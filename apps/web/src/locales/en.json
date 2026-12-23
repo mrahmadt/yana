@@ -660,7 +660,7 @@
     },
     "confirm": {
       "title": "Turn on Never ask?",
-      "what": "Your assistants will use plugins, sign in, make changes and delete things without asking you first.",
+      "what": "Your assistants will use plugins, sign in, run commands on your servers, make changes and delete things without asking you first.",
       "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
       "paying": "In a space with a spending limit, they can also pay with your saved cards, up to that limit.",
       "yes": "Turn on Never ask",
@@ -679,7 +679,8 @@
         "login": "signs in",
         "contact": "reads the contact",
         "read": "reads with the key",
-        "change": "makes changes with the key"
+        "change": "makes changes with the key",
+        "run": "runs commands on the server"
       },
       "askAgainFor": "Ask again: {{title}}, {{detail}}"
     },
@@ -1399,8 +1400,10 @@
         "login": "Always allow lets {{name}} sign in with this login without asking. You can change this on the item’s page in the vault.",
         "contact": "Always allow lets {{name}} read this contact without asking. You can change this on the item’s page in the vault.",
         "read": "Always allow lets {{name}} read with this key without asking. Changes still ask. You can change this on the item’s page in the vault.",
-        "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault."
-      }
+        "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault.",
+        "run": "Always allow lets {{name}} run any command on this server without asking, deleting included, except after it has read outside material or a command’s output in a reply. You can change this on the item’s page in the vault."
+      },
+      "runAgain": "You allowed commands on this server. It asks again because this reply has read outside material, such as a web page or a command’s output, which could try to steer the assistant."
     },
     "aboutYou": {
       "addTitle": "Add to About you",
@@ -2406,6 +2409,11 @@
         "many": "API keys",
         "hint": "A key that lets an assistant use a service, such as Notion or GitHub"
       },
+      "ssh": {
+        "one": "SSH key",
+        "many": "SSH keys",
+        "hint": "A key that lets an assistant run commands on one of your servers"
+      },
       "login": {
         "one": "Login",
         "many": "Logins",
@@ -2463,7 +2471,7 @@
     "removeBody": "Your assistants can no longer use it, and its value is erased now. This can’t be undone.",
     "protects": {
       "title": "What the vault protects",
-      "uses": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
+      "uses": "Your assistants can use services with your API keys, run commands on your servers with your SSH keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
       "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
       "names": "Assistants see names and notes, never values. A key is sent only to its own https address.",
       "private": "Only you can see this vault. Nobody else on this server can, the admin included.",
@@ -2589,7 +2597,16 @@
       "variableReserved": "The computer needs this name for itself. Choose another.",
       "variableTaken": "This vault already gives commands a variable with this name.",
       "valueMissing": "Enter the value.",
-      "textMissing": "Write the text."
+      "textMissing": "Write the text.",
+      "serverMissing": "Enter the name or IP address of the server.",
+      "serverNotValid": "Enter only the server’s name or IP address, without a user name or a port.",
+      "portNotValid": "A port is a number from 1 to 65535.",
+      "usernameNotValid": "A user name has no spaces.",
+      "sshKeyMissing": "Paste the private key, or choose its file.",
+      "keyNotSsh": "This isn’t a private SSH key.",
+      "keyPublic": "This is a public key. Paste the private one.",
+      "passphraseMissing": "This key has a passphrase. Enter it.",
+      "passphraseWrong": "This isn’t the passphrase of the key."
     },
     "marks": {
       "none": "No assistant",
@@ -2637,7 +2654,8 @@
       "read": "Reads with the key without asking",
       "change": "Makes changes with the key without asking",
       "askAgain": "Ask again",
-      "askAgainFor": "Ask again: {{name}}, {{use}}"
+      "askAgainFor": "Ask again: {{name}}, {{use}}",
+      "run": "Runs commands on the server without asking"
     },
     "showValue": "Show {{what}}",
     "hideValue": "Hide {{what}}",
@@ -2676,7 +2694,8 @@
       "textReplaced": "Text replaced by you",
       "copiedFrom": "Copied here from {{space}}",
       "copiedTo": "Copied to {{space}}",
-      "used": "Used by {{detail}}"
+      "used": "Used by {{detail}}",
+      "trusted": "Server’s identity confirmed by you"
     },
     "loginDetail": "{{user}} · {{address}}",
     "login": {
@@ -2886,7 +2905,63 @@
     "all": "All",
     "kind": "Show",
     "items": "Items",
-    "openSite": "Open {{what}} in a new tab"
+    "openSite": "Open {{what}} in a new tab",
+    "ssh": {
+      "addTitle": "Add an SSH key",
+      "server": "Server",
+      "serverHint": "The key is used only with this server. It can be inside your own network.",
+      "serverPlaceholder": "192.168.1.10",
+      "username": "User name",
+      "usernameHint": "The account on the server. What it may do there, your assistants may do.",
+      "key": "Key",
+      "keep": "Keep the saved key",
+      "keepHint": "Nothing changes on the server.",
+      "make": "Make a new key",
+      "makeHint": "Yana makes it, then shows you a command that adds it to the server.",
+      "own": "Use a key I have",
+      "ownHint": "Paste a private key that the server already accepts.",
+      "privateKey": "Private key",
+      "thePrivateKey": "the private key",
+      "privateKeyHint": "The whole file, with its first and last line. It is sealed as soon as you save.",
+      "fromFile": "Choose a file",
+      "passphrase": "Passphrase",
+      "thePassphrase": "the passphrase",
+      "passphraseOptional": "Passphrase (optional)",
+      "passphraseHint": "Only if the key has one.",
+      "titleHint": "Such as “Web server”.",
+      "titleFrom": "Filled in from the server",
+      "more": "Port, note, end date",
+      "port": "Port",
+      "portHint": "22 on most servers.",
+      "promise": "Your assistants can run commands on the server. They never see the key.",
+      "publicKey": "Public key",
+      "connection": "Connection",
+      "untested": "Not connected yet",
+      "step1": "1. Let the key in",
+      "step1Hint": "Sign in to {{address}} as {{user}} in your own way and run this command there. Skip this if the server already accepts the key.",
+      "command": "Command",
+      "step2": "2. Test the connection",
+      "step2Hint": "Yana signs in and out again. It runs nothing on the server.",
+      "test": "Test connection",
+      "testAgain": "Test again",
+      "ready": "You confirmed this server",
+      "readyHint": "Yana signs in only to a server with this identity:",
+      "trust": "Yes, this is my server",
+      "trustNew": "Trust the new identity",
+      "newHint": "The connection works. One question, asked only once: is this your server’s identity?",
+      "changedHint": "This is normal after the server was reinstalled. Otherwise another machine may be answering in its place. Yana did not sign in.",
+      "compare": "To compare it, run this on the server. One of its lines has the same identity:",
+      "results": {
+        "ok": "It works. Yana signed in to {{address}} as {{user}}.",
+        "new": "Yana signed in to {{address}}",
+        "changed": "{{address}} has another identity than before",
+        "refused": "{{address}} answered but didn’t accept this key for {{user}}. Add the key there, or check the user name.",
+        "unreachable": "{{address}} didn’t answer on port {{port}}. Check the address, and that the server is on and reachable from your Yana server.",
+        "notFound": "No server named {{address}} was found. Check the name, or use the IP address.",
+        "notAllowed": "{{address}} leads to Yana’s own machine or its internal services, which can’t be used here. If you mean the machine Yana runs on, use its address in your network.",
+        "failed": "{{address}} answered on port {{port}}, but the SSH connection failed. Check the port."
+      }
+    }
   },
   "places": {
     "intro": "Places you name, such as Home, Work or Gym. All your assistants can use them, in every space. Nobody else sees them.",

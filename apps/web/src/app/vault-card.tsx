@@ -153,7 +153,8 @@ export function useForm<T extends Record<string, string>>(start: T) {
   return { draft, set, problems, setProblems, failed, setFailed, busy, setBusy, id };
 }
 
-export function useSave(path: string, spaceId: string, item: VaultItem | null) {
+// `open`: a new item opens on its page, where it has a next step.
+export function useSave(path: string, spaceId: string, item: VaultItem | null, open = false) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -163,7 +164,9 @@ export function useSave(path: string, spaceId: string, item: VaultItem | null) {
       : await api<VaultItem>('POST', path, { kind, ...body });
     await queryClient.invalidateQueries({ queryKey: ['vault', spaceId] });
     void queryClient.invalidateQueries({ queryKey: ['vault-history', done.id] });
-    navigate(location.pathname, { replace: true, state: { flash: { notice: 'saved', title: done.title } } });
+    const flash = { notice: 'saved', title: done.title };
+    if (open && !item) navigate(`/settings/space/${spaceId}/vault/${done.id}`, { state: { flash } });
+    else navigate(location.pathname, { replace: true, state: { flash } });
   };
 }
 

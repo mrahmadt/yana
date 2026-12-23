@@ -60,6 +60,7 @@ import {
   ScrollText,
   Search,
   SendHorizontal,
+  Server,
   Square,
   SquareTerminal,
   Volume2,
@@ -1851,6 +1852,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   // Replies saved before the list had variables and contacts.
   vault_keys: KeyRound,
   vault_request: KeyRound,
+  server_run: Server,
   computer_run: SquareTerminal,
   computer_jobs: SquareTerminal,
   screen_look: Eye,
