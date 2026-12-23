@@ -512,7 +512,8 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     await run('mkdir -p ~/Downloads && touch ~/Downloads/big.zip.crdownload');
     expect(await service.closeBrowser(a)).toEqual({ closed: false, downloading: true });
     expect(await chromes()).not.toBe('0');
-    await run('rm ~/Downloads/big.zip.crdownload');
+    // A part left by a download that was cut off does not keep Chrome open.
+    await run('touch -d "10 minutes ago" ~/Downloads/big.zip.crdownload');
     expect(await service.closeBrowser(a)).toEqual({ closed: true, downloading: false });
     expect(await chromes()).toBe('0');
     expect(await service.closeBrowser(a)).toEqual({ closed: false, downloading: false });
