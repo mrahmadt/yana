@@ -13,11 +13,12 @@ import {
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
+import { MoreOptions } from '../components/more-options';
 import { Dialog } from '../components/overlay';
 import { Field, Notice } from '../components/ui';
 import { Foot, Note, Peek, TextField, useForm, useSave } from './vault-card';
 import { ExpiresField } from './vault-copy';
-import { Detail, KindTile, MoreOptions, NO_FILL, SecretDetail, showProblems, VaultPromise } from './vault-parts';
+import { Detail, KindTile, NO_FILL, SecretDetail, showProblems, VaultPromise } from './vault-parts';
 
 // Command variables (a value for commands on the assistant's computer, by its name) and secure notes (text only the
 // person sees). Both values are sealed.

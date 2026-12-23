@@ -16,19 +16,11 @@ import { type FormEvent, type InputHTMLAttributes, type ReactNode, useId, useMem
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, errorText } from '../api';
+import { MoreOptions } from '../components/more-options';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { ExpiresField } from './vault-copy';
-import {
-  Detail,
-  KindTile,
-  MoreOptions,
-  NO_FILL,
-  SecretDetail,
-  showProblems,
-  useName,
-  VaultPromise,
-} from './vault-parts';
+import { Detail, KindTile, NO_FILL, SecretDetail, showProblems, useName, VaultPromise } from './vault-parts';
 
 // Cards and contacts. A card's number and security code are sealed; a contact is not secret, as a shop's form asks for
 // it in the open.
