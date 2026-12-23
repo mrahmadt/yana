@@ -110,6 +110,7 @@ import { copyText } from './clipboard';
 import { CodeAskCard } from './code-ask-card';
 import { useCommandMenu } from './command-menu';
 import { useCommandResults } from './command-results';
+import { ComputerOffer } from './computer-offer';
 import { dirOf } from './direction';
 import {
   addPicked,
@@ -1141,6 +1142,7 @@ export function Reply({
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
   const openFile = useContext(OpenFile);
+  const chatAssistant = useContext(ChatAssistant);
   if (message.routine?.kind === 'vault') {
     const { spaceId, itemId, title, expires } = message.routine;
     return (
@@ -1388,6 +1390,7 @@ export function Reply({
           ))}
         </div>
       )}
+      {current && offersComputer(message) && chatAssistant && <ComputerOffer assistantId={chatAssistant} name={name} />}
       {message.status !== 'streaming' && message.sources.length > 0 && <Sources sources={message.sources} />}
       {message.status === 'complete' && onKeepGoing && (
         <div className="row">
@@ -1689,6 +1692,10 @@ function ReplyActions({
 // The files that a reply gave the person, each once, in the order it first gave them: the ones it shared, and the
 // ones it wrote or changed (under the name they have after the last of these).
 const GIVES = ['file_share', 'file_write', 'file_edit'];
+// Whether a reply that has ended offers to turn the assistant's computer on: its work needed it.
+export const offersComputer = (message: ChatMessage) =>
+  message.status !== 'streaming' && message.tools.some((call) => call.computerOffer);
+
 export function sharedFiles(message: ChatMessage): MessageFile[] {
   const given = new Map<string, MessageFile>();
   // One that was deleted since has no id: its card stays, as removed.
@@ -1743,6 +1750,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   browser_act: MousePointerClick,
   browser_tabs: PanelsTopLeft,
   computer_needs_you: Monitor,
+  computer_offer: Monitor,
   computer_read: FileText,
   computer_write: FilePen,
   computer_edit: FilePen,

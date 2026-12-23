@@ -1,6 +1,6 @@
 import { skillNameOf } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { loadSkillTool, SKILL_LINE_MAX, skillsBlock, skillsThatFit } from './skills';
+import { loadSkillTool, type NoComputer, SKILL_LINE_MAX, skillsBlock, skillsThatFit } from './skills';
 
 const line = (name: string, description = `When ${name} is asked.`) => ({ id: `id-${name}`, name, description });
 const chars = (text: string) => text.length;
@@ -46,9 +46,10 @@ describe('load_skill', () => {
     },
     'id-plain': { instructions: 'Only words.', files: {}, version: 'v2' },
   };
-  const make = (room = 10_000, left = 10_000) => {
+  const make = (room = 10_000, left = 10_000, noComputer?: NoComputer) => {
     const charged: string[] = [];
     const tool = loadSkillTool({
+      ...(noComputer && { noComputer }),
       lines: [line('pdf'), line('plain'), line('gone')],
       load: async (id) => skills[id] ?? null,
       maxChars: () => room,
@@ -58,6 +59,23 @@ describe('load_skill', () => {
     const call = (input: unknown) => tool.run(input, { signal: new AbortController().signal });
     return { tool, call, charged };
   };
+
+  it('says why the scripts cannot run, and offers the computer when the person turned it off', async () => {
+    const off = await make(10_000, 10_000, 'off').call({ name: 'pdf' });
+    expect(off).toMatchObject({ status: 'done', computerOffer: true });
+    expect((off.output as { computer: string }).computer).toContain('a button under your reply to turn it on');
+    // A skill without files needs no computer.
+    expect(await make(10_000, 10_000, 'off').call({ name: 'plain' })).not.toHaveProperty('computerOffer');
+    for (const [why, words] of [
+      ['group', 'in your own chat'],
+      ['server', 'administrator can turn computers on'],
+      ['window', 'larger context window'],
+    ] as const) {
+      const told = await make(10_000, 10_000, why).call({ name: 'pdf' });
+      expect(told).not.toHaveProperty('computerOffer');
+      expect((told.output as { computer: string }).computer).toContain(words);
+    }
+  });
 
   it('gives the whole instructions and the names of the files, and charges them', async () => {
     const { call, charged, tool } = make(100);

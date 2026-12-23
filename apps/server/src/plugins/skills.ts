@@ -46,18 +46,55 @@ const Input = z.object({
 
 const failed = (error: string, summary: string): ToolOutcome => ({ output: { error }, status: 'failed', summary });
 
+// Why a reply has no computer: the person turned the assistant's off (`off`: the page offers to turn it on), the
+// reply is in a group, the server has no computers, or the model's context window is too small for its tools.
+export type NoComputer = 'off' | 'group' | 'server' | 'window';
+const NO_COMPUTER: Record<NoComputer, string> = {
+  off: 'Your computer is turned off, so this skill’s scripts cannot run now. The person now sees a button under your reply to turn it on: tell them in a line that the skill needs your computer, and that they can turn it on there and ask again.',
+  group:
+    'You have no computer in a group, so this skill’s scripts cannot run here. Tell the person that you can run it in your own chat.',
+  server:
+    'Computers are off on this Yana server, so this skill’s scripts cannot run. Tell the person that the server’s administrator can turn computers on.',
+  window:
+    'This model’s context window is too small for your computer, so this skill’s scripts cannot run. Tell the person that a model with a larger context window can run it.',
+};
+const READ_INSTEAD = 'Read its files with load_skill and file.';
+
+const OfferInput = z.object({
+  reason: z.string().describe('What you need the computer for, in a few words.'),
+});
+
+// computer_offer: offered while the person has the assistant's computer turned off. It runs nothing: its call carries
+// the offer, which the page shows as a button under the reply.
+export const computerOfferTool = (): RunTool => ({
+  description:
+    'Your computer is turned off in your settings. Call this when the work needs a computer (to run a program or a script, to use a browser or an app, to work with files on a computer): the person then sees a button under your reply to turn it on. It does not turn it on by itself, and you cannot use the computer in this reply.',
+  input: OfferInput,
+  pending: 'Offering to turn on the computer',
+  run: async () => ({
+    output: {
+      note: 'The person now sees a button under your reply to turn your computer on. Tell them in a line what you need it for, and that they can ask again once it is on. Help with what you can without it.',
+    },
+    status: 'done',
+    summary: 'Offered to turn on the computer',
+    computerOffer: true,
+  }),
+});
+
 // load_skill: a listed skill's instructions, whole, or one of its files. Read-only, so it asks no approval.
 // `load`: the skill as it is now, or null when it was removed or taken from the assistant during the reply.
 // `maxChars`, `room`, `used`: the reply's room for outside material, in characters. The instructions are never cut
 // (half a skill is worse than none): they count against the room, and when they do not fit in what is left the skill
 // is not loaded. A file is cut to the room, as any read.
-// `copy`: puts a skill's files on the assistant's computer, for its scripts; missing when the assistant has none.
+// `copy`: puts a skill's files on the assistant's computer, for its scripts; missing when the assistant has none,
+// and `noComputer` says why.
 export function loadSkillTool(options: {
   lines: SkillLine[];
   load: (id: string) => Promise<{ instructions: string; files: Record<string, string>; version: string } | null>;
   maxChars: () => number;
   room: () => number;
   used: (text: string) => void;
+  noComputer?: NoComputer;
   copy?: (
     name: string,
     version: string,
@@ -103,8 +140,9 @@ export function loadSkillTool(options: {
         if (files.length > 0) {
           if (!options.copy)
             computer = {
-              computer:
-                'You have no computer here, so this skill’s scripts cannot run. Read its files with load_skill and file.',
+              computer: options.noComputer
+                ? `${NO_COMPUTER[options.noComputer]} ${READ_INSTEAD}`
+                : `You have no computer here, so this skill’s scripts cannot run. ${READ_INSTEAD}`,
             };
           else {
             const copied = await options.copy(name, skill.version, skill.files, context.signal, context.show);
@@ -122,6 +160,7 @@ export function loadSkillTool(options: {
           output: { name, instructions: skill.instructions, ...(files.length > 0 && { files }), ...computer },
           status: 'done',
           summary: `Loaded skill ${name}`,
+          ...(files.length > 0 && !options.copy && options.noComputer === 'off' && { computerOffer: true as const }),
         };
       }
       const path = input.file.trim().replace(/^\.\//, '');
