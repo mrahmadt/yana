@@ -1762,6 +1762,20 @@ export default interface Resources {
         },
         "memory": "Memory (GB)",
         "memoryHint": "2 to {{max}}, in steps of 0.5",
+        "network": {
+          "change": "To change this, run on the server, in Yana’s folder:",
+          "open": "Computers reach the internet, this server and its private network.",
+          "reasons": {
+            "chosen": "This was chosen on the server.",
+            "desktop": "They cannot be kept off it with Docker Desktop.",
+            "failed": "The block could not be set during the installation.",
+            "nftables": "They cannot be kept off it: Docker uses nftables on this server.",
+            "rootless": "They cannot be kept off it: Docker runs without root on this server.",
+            "system": "They cannot be kept off it: this server has no iptables or no systemd."
+          },
+          "restricted": "Computers reach the internet only. This server and its private network are blocked for them.",
+          "title": "Network"
+        },
         "sizeIntro": "Each assistant uses this size unless its Computer settings choose another. This server has {{cpus}} CPUs and {{memory}} GB of memory for computers.",
         "sizeTitle": "Default size",
         "sizes": {

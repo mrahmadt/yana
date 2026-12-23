@@ -1337,6 +1337,12 @@ export function EffortPage() {
   );
 }
 
+// What the admin runs on the server to change what computers reach, by what they reach now.
+const NETWORK_COMMAND = {
+  open: 'sudo ./scripts/restrict-computers.sh on',
+  restricted: 'sudo ./scripts/restrict-computers.sh off',
+};
+
 export function ComputerSettingsPage() {
   const { t } = useTranslation();
   const saved = useQuery({
@@ -1487,6 +1493,27 @@ export function ComputerSettingsPage() {
           disabled={!dirty || sleepBad || customBad}
         />
       </form>
+
+      {view.network && (
+        <section className="stack-8">
+          <h2>{t('settings.computers.network.title')}</h2>
+          <p>{t(`settings.computers.network.${view.network.mode}`)}</p>
+          {view.network.mode === 'open' && view.network.reason && (
+            <p className="supporting">{t(`settings.computers.network.reasons.${view.network.reason}`)}</p>
+          )}
+          {(view.network.mode === 'restricted' ||
+            !view.network.reason ||
+            view.network.reason === 'chosen' ||
+            view.network.reason === 'failed') && (
+            <>
+              <p className="supporting">{t('settings.computers.network.change')}</p>
+              <p className="vault-mono" dir="ltr">
+                {NETWORK_COMMAND[view.network.mode]}
+              </p>
+            </>
+          )}
+        </section>
+      )}
 
       <section className="stack-8">
         <h2>{t('settings.computers.machines.title')}</h2>

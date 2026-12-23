@@ -314,6 +314,8 @@ export function instructionsFor(input: {
   computer?: boolean | 'screen';
   // The person turned the assistant's computer off, and the reply can offer to turn it on (computer_offer).
   computerOffer?: boolean;
+  // Its computer is kept off the server's private network.
+  computerRestricted?: boolean;
   routines?: boolean;
   // Whether the reply may suggest lines for About you (true), or could but has no tools in this request (false).
   aboutYouSuggest?: boolean;
@@ -399,7 +401,7 @@ export function instructionsFor(input: {
     input.vault ? (input.work ? VAULT_WORK_GUIDE : VAULT_GUIDE) : '',
     input.files ? (input.files === 'group' ? GROUP_FILES_GUIDE : FILES_GUIDE) : '',
     input.writeFiles ? fileWriteGuide(input.writeFiles === 'group', Boolean(input.files)) : '',
-    input.computer ? computerGuide(input.computer === 'screen', input.vault) : '',
+    input.computer ? computerGuide(input.computer === 'screen', input.vault, input.computerRestricted) : '',
     input.routines ? ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
     input.team?.length ? ASK_GUIDE : '',
