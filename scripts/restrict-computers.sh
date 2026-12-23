@@ -21,7 +21,7 @@ fail() {
 # Why this server cannot keep computers off its network; empty when it can.
 unsupported() {
   local socket info
-  socket="$(sed -n 's/^DOCKER_SOCKET=//p' "$ENV_FILE" 2>/dev/null | tail -1)"
+  socket="$(sed -n 's/^DOCKER_SOCKET=//p' "$ENV_FILE" 2>/dev/null | tail -1 || true)"
   if [ -n "$socket" ]; then export DOCKER_HOST="unix://$socket"; fi
   info="$(docker info --format '{{json .}}' 2>/dev/null)" || fail "Docker does not answer."
   case "$info" in

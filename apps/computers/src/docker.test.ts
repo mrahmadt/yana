@@ -53,16 +53,20 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(memory.output.trim()).toBe(String(1.5 * 1024 ** 3));
   });
 
-  // Expects the rules of scripts/restrict-computers.sh only where COMPUTERS_RESTRICTED_TEST=1 says they are set.
-  it('proves whether the server keeps computers off its network, and leaves nothing behind', async () => {
-    const started = Date.now();
-    const rules = process.env.COMPUTERS_RESTRICTED_TEST === '1';
-    expect(await proveRestricted(api, installation)).toBe(rules ? 'restricted' : 'reached');
-    console.log(`proof in ${Date.now() - started} ms`);
-    const filters = encodeURIComponent(JSON.stringify({ name: ['yana-proof-'] }));
-    expect(await api.call('GET', `/containers/json?all=1&filters=${filters}`)).toEqual([]);
-    expect(await api.call('GET', `/networks?filters=${filters}`)).toEqual([]);
-  });
+  // On a server with rootful Docker: COMPUTERS_NETWORK_TEST=restricted with the rules of scripts/restrict-computers.sh,
+  // reached without them.
+  const expected = process.env.COMPUTERS_NETWORK_TEST;
+  it.runIf(expected)(
+    'proves whether the server keeps computers off its network, and leaves nothing behind',
+    async () => {
+      const started = Date.now();
+      expect(await proveRestricted(api, installation)).toBe(expected);
+      console.log(`proof in ${Date.now() - started} ms`);
+      const filters = encodeURIComponent(JSON.stringify({ name: ['yana-proof-'] }));
+      expect(await api.call('GET', `/containers/json?all=1&filters=${filters}`)).toEqual([]);
+      expect(await api.call('GET', `/networks?filters=${filters}`)).toEqual([]);
+    },
+  );
 
   it('keeps two computers apart and shares the space folder', async () => {
     await service.ensure(b, spec);
