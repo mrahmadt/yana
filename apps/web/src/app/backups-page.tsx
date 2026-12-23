@@ -287,11 +287,13 @@ function Restored({ view, onClose, busy }: { view: BackupsView; onClose: () => v
         </>
       )}
       {state !== 'failed' && restored.saved && <p className="supporting">{t('settings.backups.restoreOne.saved')}</p>}
-      <div>
-        <Button onClick={onClose} busy={busy}>
-          {t('settings.backups.restoreOne.close')}
-        </Button>
-      </div>
+      {state !== 'broken' && (
+        <div>
+          <Button onClick={onClose} busy={busy}>
+            {t('settings.backups.restoreOne.close')}
+          </Button>
+        </div>
+      )}
     </Notice>
   );
 }
@@ -321,8 +323,14 @@ function RestoreComputerDialog({
   const [error, setError] = useState<string | null>(null);
   const target = choices.find((choice) => choice.id === chosen);
   const backups = view.backups.filter((backup) => holds(backup, chosen));
-  const backup = backups.find((each) => each.id === backupId) ?? backups[0];
-  if (!target || !backup) return null;
+  // Not the state before an earlier restore, unless it is chosen. The backup of a menu is never another one.
+  const usual = backups.find((each) => !each.beforeRestore) ?? backups[0];
+  const backup = backups.find((each) => each.id === backupId) ?? (from ? undefined : usual);
+  const gone = !target || !backup;
+  useEffect(() => {
+    if (gone) onClose();
+  }, [gone, onClose]);
+  if (gone) return null;
   const home = target.kind === 'home';
   const restore = async () => {
     setBusy(true);

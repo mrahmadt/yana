@@ -481,7 +481,7 @@ describe('restoring one computer', () => {
   const start = () => admin.post(`/api/assistants/${nora}/computer/start`, {});
   const impatient = () => {
     // How long a change of places is tried again.
-    Object.assign(yana.app.get(BackupsService), { swapTriesMs: 0 });
+    Object.assign(yana.app.get(BackupsService), { patienceMs: 0 });
   };
 
   beforeAll(async () => {
@@ -543,8 +543,17 @@ describe('restoring one computer', () => {
 
   it('puts a shared folder back', async () => {
     fake.put(shared(), 'shared now');
+    expect((await start()).status).toBe(204);
     expect((await restored(from, 'shared')).restored).toMatchObject({ kind: 'shared', name: 'Garden', state: 'done' });
-    expect(fake.text(shared())).toBe('shared then');
+    expect([fake.text(shared()), fake.running.size]).toEqual(['shared then', 0]);
+  });
+
+  it('makes the files again when there are none, with no earlier state', async () => {
+    fake.volumes.delete(shared());
+    const had = before(await view()).length;
+    const now = await restored(from, 'shared');
+    expect(now.restored).toMatchObject({ state: 'done', saved: false });
+    expect([fake.text(shared()), before(now).length]).toEqual(['shared then', had]);
   });
 
   it('keeps the computer off meanwhile, lets no backup start, and leaves everything as it was on Stop', async () => {
@@ -558,6 +567,15 @@ describe('restoring one computer', () => {
     expect(JSON.stringify(refused.json)).toContain('being restored');
     expect((await admin.post(`${API}/run`)).status).toBe(409);
     expect((await restore(from)).status).toBe(409);
+    // An automatic one that is due waits: its time is not moved on.
+    const due = {
+      schedule: { every: 'day', weekday: 0, day: 1, time: '03:00' },
+      next: { date: '2026-01-01', time: '03:00' },
+    };
+    await yana.db.pool.query('update server_settings set backups = backups || $1::jsonb', [JSON.stringify(due)]);
+    await yana.app.get(BackupsService).check();
+    expect((await view()).nextAt).toBe('2026-01-01T00:00:00.000Z');
+    await admin.put(API, { keep: 20, computers: true, schedule: null });
     expect((await admin.post(`${API}/stop`)).status).toBe(204);
     fake.wrong.clear();
     const now = await settled();
