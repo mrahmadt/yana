@@ -2337,6 +2337,11 @@
         "many": "API keys",
         "hint": "A key that lets an assistant use a service, such as Notion or GitHub"
       },
+      "ssh": {
+        "one": "SSH key",
+        "many": "SSH keys",
+        "hint": "A key that lets an assistant run commands on one of your servers"
+      },
       "login": {
         "one": "Login",
         "many": "Logins",
@@ -2521,7 +2526,16 @@
       "variableReserved": "The computer needs this name for itself. Choose another.",
       "variableTaken": "This vault already gives commands a variable with this name.",
       "valueMissing": "Enter the value.",
-      "textMissing": "Write the text."
+      "textMissing": "Write the text.",
+      "serverMissing": "Enter the name or IP address of the server.",
+      "serverNotValid": "Enter only the server’s name or IP address, without a user name or a port.",
+      "portNotValid": "A port is a number from 1 to 65535.",
+      "usernameNotValid": "A user name has no spaces.",
+      "sshKeyMissing": "Paste the private key, or choose its file.",
+      "keyNotSsh": "This isn’t a private SSH key.",
+      "keyPublic": "This is a public key. Paste the private one.",
+      "passphraseMissing": "This key has a passphrase. Enter it.",
+      "passphraseWrong": "This isn’t the passphrase of the key."
     },
     "marks": {
       "none": "No assistant",
@@ -2608,7 +2622,8 @@
       "textReplaced": "Text replaced by you",
       "copiedFrom": "Copied here from {{space}}",
       "copiedTo": "Copied to {{space}}",
-      "used": "Used by {{detail}}"
+      "used": "Used by {{detail}}",
+      "trusted": "Server’s identity confirmed by you"
     },
     "loginDetail": "{{user}} · {{address}}",
     "login": {
@@ -2818,7 +2833,63 @@
     "all": "All",
     "kind": "Show",
     "items": "Items",
-    "openSite": "Open {{what}} in a new tab"
+    "openSite": "Open {{what}} in a new tab",
+    "ssh": {
+      "addTitle": "Add an SSH key",
+      "server": "Server",
+      "serverHint": "The key is used only with this server. It can be inside your own network.",
+      "serverPlaceholder": "192.168.1.10",
+      "username": "User name",
+      "usernameHint": "The account on the server. What it may do there, your assistants may do.",
+      "key": "Key",
+      "keep": "Keep the saved key",
+      "keepHint": "Nothing changes on the server.",
+      "make": "Make a new key",
+      "makeHint": "Yana makes it, then shows you a command that adds it to the server.",
+      "own": "Use a key I have",
+      "ownHint": "Paste a private key that the server already accepts.",
+      "privateKey": "Private key",
+      "thePrivateKey": "the private key",
+      "privateKeyHint": "The whole file, with its first and last line. It is sealed as soon as you save.",
+      "fromFile": "Choose a file",
+      "passphrase": "Passphrase",
+      "thePassphrase": "the passphrase",
+      "passphraseOptional": "Passphrase (optional)",
+      "passphraseHint": "Only if the key has one.",
+      "titleHint": "Such as “Web server”.",
+      "titleFrom": "Filled in from the server",
+      "more": "Port, note, end date",
+      "port": "Port",
+      "portHint": "22 on most servers.",
+      "promise": "Your assistants can run commands on the server. They never see the key.",
+      "publicKey": "Public key",
+      "connection": "Connection",
+      "untested": "Not connected yet",
+      "step1": "1. Let the key in",
+      "step1Hint": "Sign in to {{address}} as {{user}} in your own way and run this command there. Skip this if the server already accepts the key.",
+      "command": "Command",
+      "step2": "2. Test the connection",
+      "step2Hint": "Yana signs in and out again. It runs nothing on the server.",
+      "test": "Test connection",
+      "testAgain": "Test again",
+      "ready": "You confirmed this server",
+      "readyHint": "Yana signs in only to a server with this identity:",
+      "trust": "Yes, this is my server",
+      "trustNew": "Trust the new identity",
+      "newHint": "The connection works. One question, asked only once: is this your server’s identity?",
+      "changedHint": "This is normal after the server was reinstalled. Otherwise another machine may be answering in its place. Yana did not sign in.",
+      "compare": "To compare it, run this on the server. One of its lines has the same identity:",
+      "results": {
+        "ok": "It works. Yana signed in to {{address}} as {{user}}.",
+        "new": "Yana signed in to {{address}}",
+        "changed": "{{address}} has another identity than before",
+        "refused": "{{address}} answered but didn’t accept this key for {{user}}. Add the key there, or check the user name.",
+        "unreachable": "{{address}} didn’t answer on port {{port}}. Check the address, and that the server is on and reachable from your Yana server.",
+        "notFound": "No server named {{address}} was found. Check the name, or use the IP address.",
+        "notAllowed": "{{address}} leads to Yana’s own machine or its internal services, which can’t be used here. If you mean the machine Yana runs on, use its address in your network.",
+        "failed": "{{address}} answered on port {{port}}, but the SSH connection failed. Check the port."
+      }
+    }
   },
   "places": {
     "intro": "Places you name, such as Home, Work or Gym. All your assistants can use them, in every space. Nobody else sees them.",

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 // The vault of a space: what the person saves for its assistants. The API never returns a saved value.
 
-export const VAULT_KINDS = ['login', 'apiKey', 'card', 'contact', 'variable', 'note'] as const;
+export const VAULT_KINDS = ['login', 'apiKey', 'ssh', 'card', 'contact', 'variable', 'note'] as const;
 export type VaultKind = (typeof VAULT_KINDS)[number];
 export const VAULT_LIMIT = 1000;
 export const VAULT_HEADERS = 10;
@@ -95,7 +95,19 @@ export type VariableItem = VaultBase & {
 };
 // Free text only the person sees: no assistant sees or uses it, so it has no access settings. The text is sealed.
 export type NoteItem = VaultBase & { kind: 'note' };
-export type VaultItem = ApiKeyItem | LoginItem | CardItem | ContactItem | VariableItem | NoteItem;
+// A key for one server, on which assistants run commands. The private key and its passphrase are sealed.
+export type SshItem = VaultBase & {
+  kind: 'ssh';
+  // `address` is the server's name or IP address.
+  port: number;
+  username: string;
+  // The public half, as the server's authorized_keys takes it.
+  publicKey: string;
+  passphrase: boolean;
+  // The server's identity as the person confirmed it, or null: then nobody uses the key yet.
+  fingerprint: string | null;
+};
+export type VaultItem = ApiKeyItem | SshItem | LoginItem | CardItem | ContactItem | VariableItem | NoteItem;
 export type VaultList = { items: VaultItem[]; limit: number };
 
 const text = (max: number) => z.string().trim().max(max);
@@ -115,6 +127,43 @@ export const ApiKeyInputSchema = z.object({
   commandVar: z.string().max(100).nullable().default(null),
 });
 export type ApiKeyInput = z.input<typeof ApiKeyInputSchema>;
+
+export const SshInputSchema = z.object({
+  title: text(100),
+  note: text(1000).default(''),
+  address: text(253),
+  port: z.coerce.number().int().default(22),
+  username: text(100),
+  // `make`: Yana makes a new key. Both missing when an edit keeps the saved key.
+  make: z.boolean().default(false),
+  key: z.string().max(32_768).optional(),
+  // The passphrase of `key`.
+  passphrase: z.string().max(1000).optional(),
+});
+export type SshInput = z.input<typeof SshInputSchema>;
+
+export function sshProblems(input: z.output<typeof SshInputSchema>, editing: boolean): VaultProblems {
+  const problems: VaultProblems = {};
+  if (!input.title) problems.title = 'titleMissing';
+  if (!input.address) problems.address = 'serverMissing';
+  else if (!/^([\p{L}\p{N}]([\p{L}\p{N}._-]*[\p{L}\p{N}])?|[\da-f:.]*:[\da-f:.]*)$/iu.test(input.address))
+    problems.address = 'serverNotValid';
+  if (!(input.port >= 1 && input.port <= 65_535)) problems.port = 'portNotValid';
+  if (!input.username) problems.username = 'basicUserMissing';
+  else if (/\s/.test(input.username)) problems.username = 'usernameNotValid';
+  if (!input.make && !input.key?.trim() && !editing) problems.key = 'sshKeyMissing';
+  return problems;
+}
+
+// What Test connection found. `new`: signed in, and the person has not confirmed the server's identity yet. `changed`:
+// it is not the identity the person confirmed, so Yana did not sign in.
+export type SshTest = {
+  result: 'ok' | 'new' | 'changed' | 'refused' | 'unreachable' | 'notFound' | 'notAllowed' | 'failed';
+  fingerprint?: string;
+  // The kind of the server's key, such as ssh-ed25519.
+  type?: string;
+};
+export const SshTrustSchema = z.object({ fingerprint: z.string().regex(/^SHA256:[A-Za-z0-9+/]{43}$/) });
 
 export const LoginInputSchema = z.object({
   title: text(100),
@@ -405,7 +454,16 @@ export type VaultProblem =
   | 'variableReserved'
   | 'variableTaken'
   | 'valueMissing'
-  | 'textMissing';
+  | 'textMissing'
+  | 'serverMissing'
+  | 'serverNotValid'
+  | 'portNotValid'
+  | 'usernameNotValid'
+  | 'sshKeyMissing'
+  | 'keyNotSsh'
+  | 'keyPublic'
+  | 'passphraseMissing'
+  | 'passphraseWrong';
 export type VaultProblems = Partial<
   Record<
     | 'title'
@@ -427,6 +485,9 @@ export type VaultProblems = Partial<
     | 'email'
     | 'phone'
     | 'commandVar'
+    | 'port'
+    | 'username'
+    | 'passphrase'
     | 'value'
     | 'text',
     VaultProblem
@@ -559,11 +620,11 @@ export const VaultUnlockSchema = z.object({ password: z.string().min(1).max(1000
 // `until`: an ISO time, or null when locked.
 export type VaultUnlock = { until: string | null };
 // `field`: a login's hidden field; without it, the item's own value (the key, the password).
-// `field` may also be `totp` (the current code), `backup` (the backup codes) or a card's `cvc`. `again`: the code shown is renewed, which
+// `field` may also be `totp` (the current code), `backup` (the backup codes) a card's `cvc` or an SSH key's `passphrase`. `again`: the code shown is renewed, which
 // the history does not list again.
 export const VaultValueSchema = z.object({
   for: z.enum(['show', 'copy']),
-  field: z.union([z.uuid(), z.enum(['totp', 'backup', 'cvc'])]).optional(),
+  field: z.union([z.uuid(), z.enum(['totp', 'backup', 'cvc', 'passphrase'])]).optional(),
   again: z.boolean().optional(),
 });
 // `left`: for a code, the seconds before it changes.
@@ -581,6 +642,7 @@ export const VAULT_EVENTS = [
   'copiedFrom',
   'copiedTo',
   'used',
+  'trusted',
 ] as const;
 // `field`: the label of the hidden field shown or copied; for `copiedFrom` and `copiedTo`, the other space's name; for
 // `used`, the assistant, the method and the address, as "Nora: GET api.notion.com/v1/search".

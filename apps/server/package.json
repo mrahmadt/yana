@@ -36,6 +36,7 @@
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
     "sharp": "0.35.6",
+    "ssh2": "1.17.0",
     "undici": "8.14.1",
     "unpdf": "3.1.0",
     "ws": "8.23.1",
@@ -47,6 +48,7 @@
     "@swc-node/register": "1.12.1",
     "@testcontainers/postgresql": "12.2.1",
     "@types/pg": "8.23.1",
+    "@types/ssh2": "1.15.6",
     "@types/ws": "8.18.2",
     "drizzle-kit": "0.31.11",
     "unplugin-swc": "2.0.0"

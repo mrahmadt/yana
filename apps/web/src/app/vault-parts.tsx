@@ -13,6 +13,7 @@ import {
   Lock,
   LockOpen,
   LogIn,
+  Server,
   SquareTerminal,
   StickyNote,
 } from 'lucide-react';
@@ -38,6 +39,7 @@ export const NO_FILL = {
 export const KIND_ICON = {
   login: LogIn,
   apiKey: KeyRound,
+  ssh: Server,
   card: CreditCard,
   contact: Contact,
   variable: SquareTerminal,

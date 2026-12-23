@@ -27,8 +27,10 @@ import {
   Hand,
   KeyRound,
   Pencil,
+  PlugZap,
   Plus,
   Search,
+  ShieldCheck,
   Trash2,
   Users,
   UserX,
@@ -69,6 +71,7 @@ import {
   VaultPromise,
 } from './vault-parts';
 import { Payments, usePayments } from './vault-payments';
+import { SshConnection, SshDetails, SshForm, serverOf } from './vault-ssh';
 
 type Flash =
   | { notice: 'saved' | 'removed'; title: string }
@@ -169,6 +172,8 @@ function VaultPage({
         items={items}
         onClose={close}
       />
+    ) : editing === 'ssh' || (typeof editing === 'object' && editing?.kind === 'ssh') ? (
+      <SshForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
     ) : editing === 'card' || (typeof editing === 'object' && editing?.kind === 'card') ? (
       <CardForm
         path={path}
@@ -382,6 +387,7 @@ function Protects() {
 // What search looks in: never a sealed value.
 const searched = (item: VaultItem) => {
   if (item.kind === 'login') return [item.address, item.username, ...item.more];
+  if (item.kind === 'ssh') return [item.address, item.username];
   if (item.kind === 'card') return [item.name, item.hint];
   if (item.kind === 'contact') return [item.name, item.email, item.phone, item.city, item.street];
   if (item.kind === 'variable' || item.kind === 'note') return [];
@@ -391,13 +397,14 @@ const matches = (item: VaultItem, query: string) =>
   [item.title, item.note, ...searched(item)].join('\n').toLowerCase().includes(query.trim().toLowerCase());
 
 // The kinds that can be added so far, in the order of the list and the Add menu.
-const KINDS = ['login', 'apiKey', 'card', 'contact', 'variable', 'note'] as const;
+const KINDS = ['login', 'apiKey', 'ssh', 'card', 'contact', 'variable', 'note'] as const;
 type AddableKind = (typeof KINDS)[number];
 
 // The second line of a row in the list.
 function RowDetail({ item }: { item: VaultItem }) {
   const { t, i18n } = useTranslation();
   if (item.kind === 'apiKey') return t('vault.keyDetail', { address: hostOf(item.address), hint: item.hint });
+  if (item.kind === 'ssh') return serverOf(item);
   if (item.kind === 'card') return t('vault.card.detail', { hint: item.hint, expiry: item.expiry });
   if (item.kind === 'contact')
     return [item.name, item.city || countryName(item.country, i18n.language)].filter(Boolean).join(' · ');
@@ -673,12 +680,15 @@ function ItemPage({
         <Marks item={item} all />
       </div>
       {flash && flash.notice !== 'removed' && <FlashNotice flash={flash} />}
+      {item.kind === 'ssh' && !item.fingerprint && <SshConnection item={item} path={path} spaceId={spaceId} />}
       <section className="stack-8">
         <h2 className="visually-hidden">{t('vault.details')}</h2>
         {item.kind !== 'contact' && <Unlocked />}
         <dl className="card vault-fields">
           {item.kind === 'apiKey' ? (
             <KeyDetails item={item} path={path} />
+          ) : item.kind === 'ssh' ? (
+            <SshDetails item={item} path={path} />
           ) : item.kind === 'card' ? (
             <CardDetails item={item} path={path} base={base} items={items} />
           ) : item.kind === 'contact' ? (
@@ -692,6 +702,7 @@ function ItemPage({
           )}
         </dl>
       </section>
+      {item.kind === 'ssh' && item.fingerprint && <SshConnection item={item} path={path} spaceId={spaceId} />}
       <section className="stack-8">
         <h2>{t('vault.access.title')}</h2>
         {item.kind === 'note' ? (
@@ -1162,6 +1173,13 @@ function Marks({ item, all = false }: { item: VaultItem; all?: boolean }) {
   const { t } = useTranslation();
   const expiry = useExpiryMark(item, all);
   const marks: Mark[] = expiry ? [expiry] : [];
+  if (item.kind === 'ssh' && !item.fingerprint && !all)
+    marks.push({
+      key: 'untested',
+      tone: 'warning',
+      icon: <PlugZap size={14} aria-hidden="true" />,
+      words: t('vault.ssh.untested'),
+    });
   if (item.ask && !all)
     marks.push({ key: 'ask', icon: <Hand size={14} aria-hidden="true" />, words: t('vault.marks.ask') });
   if (!marks.length) return null;
@@ -1184,7 +1202,8 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
   const names = useNames();
   const { kept, allowed } = split(item, assistants);
   const nobody = kept.length > 0 && !allowed.length;
-  const asks = item.ask || item.kind === 'card' ? 'ask' : item.kind === 'apiKey' ? 'key' : 'free';
+  const asks =
+    item.ask || item.kind === 'card' || item.kind === 'ssh' ? 'ask' : item.kind === 'apiKey' ? 'key' : 'free';
   // Never ask and Auto overrule the item, but not a card: it asks unless Never ask has a spending limit.
   const how =
     asks === 'free' || item.kind === 'card' || me.user.approvalMode === 'ask'
@@ -1385,8 +1404,8 @@ function AccessDialog({
             </fieldset>
           )}
         </fieldset>
-        {/* A card asks every time, whatever is chosen here. */}
-        {item.kind !== 'card' && (
+        {/* A card and an SSH key ask every time, whatever is chosen here. */}
+        {item.kind !== 'card' && item.kind !== 'ssh' && (
           <fieldset className="plain-fieldset stack-8">
             <legend className="label">{t('vault.access.when')}</legend>
             <label className="choice">
@@ -1422,6 +1441,7 @@ function AccessDialog({
 const MAIN_VALUE = {
   login: 'vault.login.password',
   apiKey: 'vault.fields.key',
+  ssh: 'vault.ssh.privateKey',
   card: 'vault.card.number',
   contact: 'vault.fields.key',
   variable: 'vault.variable.value',
@@ -1430,6 +1450,7 @@ const MAIN_VALUE = {
 const REPLACED = {
   login: 'vault.history.passwordReplaced',
   apiKey: 'vault.history.keyReplaced',
+  ssh: 'vault.history.keyReplaced',
   card: 'vault.history.numberReplaced',
   contact: 'vault.history.changed',
   variable: 'vault.history.valueReplaced',
@@ -1445,6 +1466,7 @@ const HISTORY_ICON: Partial<Record<VaultEvent['what'], typeof Plus>> = {
   copied: Copy,
   access: Users,
   used: Bot,
+  trusted: ShieldCheck,
 };
 function HistoryIcon({ what }: { what: VaultEvent['what'] }) {
   const Icon = HISTORY_ICON[what] ?? Pencil;
@@ -1483,9 +1505,11 @@ function History({ item, path }: { item: VaultItem; path: string }) {
                           ? t('vault.login.code')
                           : event.field === '@cvc'
                             ? t('vault.card.cvc')
-                            : event.field === '@backup'
-                              ? t('vault.login.backup')
-                              : (event.field ?? t(MAIN_VALUE[item.kind])),
+                            : event.field === '@passphrase'
+                              ? t('vault.ssh.passphrase')
+                              : event.field === '@backup'
+                                ? t('vault.login.backup')
+                                : (event.field ?? t(MAIN_VALUE[item.kind])),
                     })
                   : event.what === 'added' && event.field
                     ? t('vault.history.made', { detail: event.field })

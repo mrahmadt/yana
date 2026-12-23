@@ -276,6 +276,12 @@ function valueForms(kind: string, opened: string): string[] {
       const amex = number.length === 15 ? [number.replace(/^(.{4})(.{6})/, '$1 $2 ')] : [];
       return [number, groups.join(' '), groups.join('-'), ...amex];
     }
+    if (kind === 'ssh') {
+      const key = String(secrets.key ?? '');
+      // Also each long line of it: a page or a file may wrap or cut the whole.
+      const lines = key.split('\n').filter((one) => one.length >= 40 && !one.startsWith('-----'));
+      return [key.trim(), ...lines, ...(typeof secrets.passphrase === 'string' ? [secrets.passphrase] : [])];
+    }
     if (kind === 'login')
       return [
         secrets.password,
