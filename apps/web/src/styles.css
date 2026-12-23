@@ -7404,7 +7404,7 @@ a.file-card:hover {
 /* On a phone the button goes under the words, which keep the width; the menu stays beside them. */
 @media (max-width: 47.99rem) {
   .account-list > li > .grow {
-    flex-basis: 7rem;
+    flex-basis: calc(100% - 2 * var(--space-48) - var(--space-24));
   }
 
   .account-list > li > .button {
