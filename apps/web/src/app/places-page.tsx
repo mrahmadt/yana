@@ -10,7 +10,7 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LocateFixed, MapPin, Search } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
@@ -124,6 +124,7 @@ function PlaceDialog({
   const { t } = useTranslation();
   const adding = place === 'new';
   const withinId = useId();
+  const nameField = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [where, setWhere] = useState('');
   const [point, setPoint] = useState<PlaceFound | null>(null);
@@ -187,6 +188,8 @@ function PlaceDialog({
         setPoint({ lat: position.coords.latitude, lng: position.coords.longitude, address: null });
         setWhere('');
         setIsHere(true);
+        // The row that was pressed is gone.
+        nameField.current?.focus();
         setFinding(null);
       },
       (failure) => {
@@ -203,7 +206,7 @@ function PlaceDialog({
     event.preventDefault();
     // Typed and not looked up yet: the point is shown first, and Add place is pressed again.
     if (!point) {
-      if (where.trim() && finding === null) await find();
+      if (where.trim() && matches.length === 0 && finding === null) await find();
       return;
     }
     setBusy(true);
@@ -261,7 +264,10 @@ function PlaceDialog({
       busy={busy}
     >
       <form className="stack" onSubmit={submit} noValidate>
-        <Field label={t('places.dialog.where')} hint={rows.length === 0 ? t('places.dialog.whereHint') : undefined}>
+        <Field
+          label={t('places.dialog.where')}
+          hint={matches.length === 0 && !isHere ? t('places.dialog.whereHint') : undefined}
+        >
           {(props) => (
             <div className="find-box">
               <Search className="find-box-icon" size={18} aria-hidden="true" />
@@ -314,6 +320,7 @@ function PlaceDialog({
             <input
               {...props}
               className="input"
+              ref={nameField}
               placeholder={t('places.dialog.nameExample')}
               maxLength={PLACE_NAME_MAX}
               value={name}
@@ -354,7 +361,9 @@ function PlaceDialog({
             type="submit"
             variant="primary"
             busy={busy}
-            disabled={!name.trim() || (!point && !where.trim()) || radiusBad || finding !== null}
+            disabled={
+              !name.trim() || (!point && (matches.length > 0 || !where.trim())) || radiusBad || finding !== null
+            }
           >
             {adding ? t('places.dialog.save') : t('common.save')}
           </Button>

@@ -925,6 +925,7 @@ a {
 
 .disclosure {
   justify-content: space-between;
+  text-align: start;
   inline-size: 100%;
 }
 
@@ -7626,6 +7627,10 @@ fieldset:disabled .row-card-row {
 .provider-group {
   font-size: var(--text-label-size);
   line-height: var(--text-label-line-height);
+}
+
+.provider-group .supporting {
+  font-weight: var(--text-supporting-weight);
 }
 
 .provider-tiles {
