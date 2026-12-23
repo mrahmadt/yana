@@ -92,6 +92,17 @@ describe('a program over a stream', () => {
     ).rejects.toThrow('Notes could not start: There is no room for another computer.');
   });
 
+  it('stops while the program starts, and does not start it again', async () => {
+    starts = 0;
+    answer = () => {};
+    const stop = new AbortController();
+    const waiting = connectProgram(open, 'Notes', { secrets: [], signal: stop.signal });
+    await expect.poll(() => starts).toBe(1);
+    stop.abort();
+    await expect(waiting).rejects.toThrow();
+    expect(starts).toBe(1);
+  });
+
   it('ends a call whose program stopped', async () => {
     answer = (message, socket) => (message.method === 'tools/call' ? void socket.end() : older(message, socket));
     const client = await connect();

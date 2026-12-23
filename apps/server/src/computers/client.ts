@@ -161,11 +161,17 @@ export function computerClient(url: string, secret: string) {
       });
       req.on('upgrade', (_res, socket, head) => {
         if (head.length) socket.unshift(head);
+        // One that breaks before its reader listens must not end the server; the reader sees it closed.
+        socket.on('error', () => {});
         resolve(socket);
       });
       req.on('response', (res) => {
         res.resume();
-        reject(new ComputerServiceError(res.statusCode === 409 ? 'asleep' : 'unreachable', failed));
+        reject(
+          res.statusCode === 431
+            ? new ComputerServiceError('too-large', 'Its keys and arguments are too long')
+            : new ComputerServiceError(res.statusCode === 409 ? 'asleep' : 'unreachable', failed),
+        );
       });
       req.on('timeout', () => req.destroy(new Error('timeout')));
       req.on('error', () => reject(new ComputerServiceError('unreachable', 'The computer service does not answer')));

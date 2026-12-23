@@ -509,7 +509,7 @@ export function computers(
     const command =
       spec.runner === 'npx'
         ? ['npx', '-y', ...(spec.bin ? ['--package', spec.package, '--', spec.bin] : ['--', spec.package])]
-        : ['uvx', ...(spec.bin ? ['--from', spec.package, spec.bin] : [spec.package])];
+        : ['uvx', '--from', spec.package.replace('@', '=='), spec.bin ?? spec.package.replace(/[[@].*$/, '')];
     return docker.tunnel(
       computerName(assistantId),
       ['node', '/usr/local/lib/yana/program.js', ...command, ...spec.args],

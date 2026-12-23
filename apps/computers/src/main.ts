@@ -236,7 +236,7 @@ function parseFile(body: unknown): FileRequest | null {
 
 // A program's request, in one header (base64 of JSON), since the connection itself becomes its stream.
 const PACKAGE = {
-  npx: /^(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*@\d[A-Za-z0-9.+-]*$/i,
+  npx: /^(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*@\d+\.\d+\.\d+([-+][A-Za-z0-9.+-]*)?$/i,
   uvx: /^[a-z0-9][a-z0-9._-]*(\[[a-z0-9,._-]+\])?@\d[A-Za-z0-9.+!-]*$/i,
 };
 export function parseProgram(header: unknown): ProgramSpec | null {

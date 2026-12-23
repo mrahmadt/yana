@@ -84,16 +84,22 @@ export async function connectProgram(
   { secrets, ...options }: { secrets: string[]; signal?: AbortSignal; held?: Held },
 ): Promise<Client> {
   let transport: ProgramTransport | undefined;
+  // The SDK does not hear a stop while it asks which protocol the program speaks.
+  const stop = () => void transport?.close();
+  options.signal?.addEventListener('abort', stop);
   try {
     return await connectOver(
       async () => {
         transport = new ProgramTransport(await open());
+        if (options.signal?.aborted) stop();
         return transport;
       },
       { ...options, timeout: PROGRAM_START_MS },
     );
   } catch (error) {
     throw programProblem(error, name, transport?.ended, secrets);
+  } finally {
+    options.signal?.removeEventListener('abort', stop);
   }
 }
 
@@ -106,7 +112,7 @@ export function programProblem(
 ): ServerProblem {
   if (error instanceof ServerProblem) return error;
   if (error instanceof ComputerServiceError)
-    return new ServerProblem('unreachable', `${name} could not start: ${error.message}.`);
+    return new ServerProblem('unreachable', `${name} could not start: ${error.message.replace(/\.$/, '')}.`);
   if (ended) {
     const said = plain(hidden(ended.said, secrets).slice(-600), 600);
     return new ServerProblem('server', `${name} stopped (exit code ${ended.code})${said ? `: ${said}` : '.'}`);
