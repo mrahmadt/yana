@@ -176,6 +176,8 @@ Icons come from one family, Lucide, on every platform.
 | Page header | `PageHead` in `apps/web/src/components/page-head.tsx`. The start of every page but a chat: one `page-title`, at most one short line under it, and the main action at the end. Always in the page's own column, never in a bar above it. |
 | Side menu | `apps/web/src/app/sidebar.tsx`. Chats first: each row has its picture, name and time, with the newest message, or what the assistant is doing, under them. + beside a heading makes a new one. The other places are one row of small tiles, and Settings is beside the person's name. |
 | Assistant tabs | `apps/web/src/app/assistant-page.tsx`. An assistant's page has one head (picture, name, what it is doing) with tabs under it: Chat, Files, Open work, Routines, Memory, with the number of each. How it is set up is in Settings, behind the gear. |
+| Vault tabs | `VaultTabs` in `apps/web/src/app/vault-page.tsx`. The same tabs as an assistant's page, under the page header: Items and Payments, with the number of each, on a phone too. |
+| More options | `MoreOptions` in `apps/web/src/app/vault-parts.tsx`. In a form, only the fields that most people need are open; the others wait behind one row that names them. It is open from the start when one of them has a value, and opens when one has a problem. |
 | First chat | A chat with no messages: the assistant says hello, with the message box and four ideas in the middle. An idea puts the start of a message in the box and never sends it. |
 | Sources | Under an answer: up to three sites as small chips, then "2 more", which lists every page by its title. |
 | Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. |

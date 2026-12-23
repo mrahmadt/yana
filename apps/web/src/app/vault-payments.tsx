@@ -1,4 +1,5 @@
 import {
+  type AssistantView,
   PAY_CURRENCIES,
   PAY_PERIODS,
   type PayLimit,
@@ -8,11 +9,12 @@ import {
   type VaultPayments,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Trash2 } from 'lucide-react';
+import { Bot, Trash2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
+import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
@@ -23,51 +25,51 @@ import { NO_FILL } from './vault-parts';
 // The payments of a space's assistants on its vault page: the spending limit and what of it is used, and the latest
 // presses that paid.
 
-// How many payments show before Show all.
-const FIRST = 5;
+const pathOf = (spaceId: string) => `/api/spaces/${spaceId}/payments`;
+export const usePayments = (spaceId: string) =>
+  useQuery({
+    queryKey: ['vault-payments', spaceId],
+    queryFn: () => api<VaultPayments>('GET', pathOf(spaceId)),
+  });
 
-export function Payments({ spaceId }: { spaceId: string }) {
+export function Payments({ spaceId, assistants }: { spaceId: string; assistants: AssistantView[] }) {
   const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
   const [editing, setEditing] = useState(false);
-  const path = `/api/spaces/${spaceId}/payments`;
-  const query = useQuery({ queryKey: ['vault-payments', spaceId], queryFn: () => api<VaultPayments>('GET', path) });
+  const query = usePayments(spaceId);
   const data = query.data;
+  if (query.isPending) return <Loading shape="rows" />;
+  if (!data)
+    return (
+      <Notice tone="error">
+        <p>{t('vault.payments.loadFailed')}</p>
+      </Notice>
+    );
   return (
-    <section className="stack">
-      <div className="stack-8">
-        <h2>{t('vault.payments.title')}</h2>
+    <>
+      <section className="stack-8">
+        <h2 className="visually-hidden">{t('vault.payments.form.title')}</h2>
+        <div className="card pay-limit">
+          <Limit limit={data.limit} />
+          <Button onClick={() => setEditing(true)}>
+            {t(data.limit ? 'vault.payments.change' : 'vault.payments.set')}
+          </Button>
+        </div>
         <p className="supporting">
           {t(me.user.approvalMode === 'never' ? 'vault.payments.introNever' : 'vault.payments.intro')}
         </p>
-      </div>
-      {query.isPending ? (
-        <Loading shape="rows" />
-      ) : !data ? (
-        <Notice tone="error">
-          <p>{t('vault.payments.loadFailed')}</p>
-        </Notice>
-      ) : (
-        <>
-          <div className="card pay-limit">
-            <Limit limit={data.limit} />
-            <Button onClick={() => setEditing(true)}>
-              {t(data.limit ? 'vault.payments.change' : 'vault.payments.set')}
-            </Button>
-          </div>
-          <Recent payments={data.payments} path={path} spaceId={spaceId} />
-          {editing && (
-            <LimitForm
-              limit={data.limit}
-              currency={data.payments.find((one) => one.currency)?.currency ?? ''}
-              path={path}
-              spaceId={spaceId}
-              onClose={() => setEditing(false)}
-            />
-          )}
-        </>
+      </section>
+      <Recent payments={data.payments} assistants={assistants} path={pathOf(spaceId)} spaceId={spaceId} />
+      {editing && (
+        <LimitForm
+          limit={data.limit}
+          currency={data.payments.find((one) => one.currency)?.currency ?? ''}
+          path={pathOf(spaceId)}
+          spaceId={spaceId}
+          onClose={() => setEditing(false)}
+        />
       )}
-    </section>
+    </>
   );
 }
 
@@ -82,40 +84,71 @@ function Limit({ limit }: { limit: VaultPayments['limit'] }) {
     );
   const each = limit.each !== null ? formatMoney(limit.each, limit.currency) : '';
   if (limit.total === null) return <p className="label">{t('vault.payments.eachTitle', { amount: each })}</p>;
-  const words = t(`vault.payments.used.${limit.period}`, {
-    used: formatMoney(limit.used, limit.currency),
-    total: formatMoney(limit.total, limit.currency),
-  });
-  const resets = formatDate(`${limit.resets}T00:00:00Z`, {
-    timeZone: 'UTC',
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-  });
+  const next = Date.parse(`${limit.resets}T00:00:00Z`);
+  const title =
+    limit.period === 'month'
+      ? t('vault.payments.spent.month', {
+          month: formatDate(new Date(next - 86_400_000), { timeZone: 'UTC', month: 'long' }),
+        })
+      : t(`vault.payments.spent.${limit.period}`);
+  const [used, total] = [formatMoney(limit.used, limit.currency), formatMoney(limit.total, limit.currency)];
+  const resets = formatDate(new Date(next), { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' });
   return (
-    <div className="stack-8">
-      <p className="label">{words}</p>
+    <>
+      <div className="pay-spent">
+        <p className="supporting">{title}</p>
+        <p>
+          <Trans
+            i18nKey="vault.payments.of"
+            values={{ used, total }}
+            components={{ used: <bdi className="pay-used" />, total: <bdi className="pay-total" /> }}
+          />
+        </p>
+      </div>
       <meter
         className={`note-meter pay-meter ${limit.used >= limit.total * 0.9 ? 'high' : ''}`}
         min={0}
         max={limit.total}
         value={Math.min(limit.used, limit.total)}
-        aria-label={words}
+        aria-label={title}
+        aria-valuetext={t('vault.payments.ofPlain', { used, total })}
       />
-      <p className="supporting">
+      <p className="supporting pay-rule">
+        {each && `${t('vault.payments.each', { amount: each })} `}
         {t('vault.payments.resets', { date: resets })}
-        {each && ` ${t('vault.payments.each', { amount: each })}`}
       </p>
-    </div>
+    </>
   );
 }
 
-function Recent({ payments, path, spaceId }: { payments: VaultPayment[]; path: string; spaceId: string }) {
+// The payments of each month, newest first, as the server lists them.
+function byMonth(payments: VaultPayment[], timeZone: string) {
+  const months: { name: string; payments: VaultPayment[] }[] = [];
+  const thisYear = formatDate(new Date(), { timeZone, year: 'numeric' });
+  for (const one of payments) {
+    const year = formatDate(one.at, { timeZone, year: 'numeric' });
+    const name = formatDate(one.at, { timeZone, month: 'long', ...(year !== thisYear && { year: 'numeric' }) });
+    if (months.at(-1)?.name !== name) months.push({ name, payments: [] });
+    months.at(-1)?.payments.push(one);
+  }
+  return months;
+}
+
+function Recent({
+  payments,
+  assistants,
+  path,
+  spaceId,
+}: {
+  payments: VaultPayment[];
+  assistants: AssistantView[];
+  path: string;
+  spaceId: string;
+}) {
   const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
   const timeZone = me.user.timeZone ?? me.serverTimeZone;
-  const [all, setAll] = useState(false);
   const [removing, setRemoving] = useState<VaultPayment | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,53 +169,63 @@ function Recent({ payments, path, spaceId }: { payments: VaultPayment[]; path: s
   const total = (one: VaultPayment) =>
     one.amount !== null && one.currency ? formatMoney(one.amount, one.currency) : one.shown;
   return (
-    <div className="stack-8">
-      <h3 className="label">{t('vault.payments.recent')}</h3>
-      {payments.length === 0 ? (
-        <p className="supporting">{t('vault.payments.empty')}</p>
-      ) : (
-        <ul className="card list vault-list">
-          {(all ? payments : payments.slice(0, FIRST)).map((one) => (
-            <li key={one.id} className="pay-row">
-              <span className="pay-row-text">
-                <span className="label">
-                  <bdi dir="ltr">{one.site}</bdi>
-                </span>
-                <span className="supporting">
-                  {t('vault.payments.by', {
-                    name: one.assistant ?? t('vault.payments.deleted'),
-                    at: formatDate(one.at, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
-                  })}
-                </span>
-              </span>
-              <span className={total(one) ? 'label pay-amount' : 'supporting'}>
-                <bdi>{total(one) ?? t('vault.payments.unknown')}</bdi>
-              </span>
-              <RowMenu
-                label={t('vault.payments.more', { site: one.site })}
-                items={[
-                  {
-                    label: t('vault.payments.remove'),
-                    icon: <Trash2 size={16} aria-hidden="true" />,
-                    danger: true,
-                    onSelect: () => {
-                      setError(null);
-                      setRemoving(one);
-                    },
-                  },
-                ]}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {payments.length > FIRST && (
-        <div>
-          <Button variant="tonal" aria-expanded={all} onClick={() => setAll(!all)}>
-            {all ? t('vault.payments.showLess') : t('vault.payments.showAll', { count: payments.length })}
-          </Button>
-        </div>
-      )}
+    <>
+      {payments.length === 0 && <p className="supporting">{t('vault.payments.empty')}</p>}
+      {byMonth(payments, timeZone).map((month) => (
+        <section key={month.name} className="stack-8">
+          <h2>{month.name}</h2>
+          <ul className="card list vault-list">
+            {month.payments.map((one) => {
+              const assistant = assistants.find((each) => each.name === one.assistant);
+              return (
+                <li key={one.id} className="pay-row">
+                  {assistant ? (
+                    <AssistantMark assistant={assistant} size="small" />
+                  ) : (
+                    <span className="pay-nobody">
+                      <Bot size={18} aria-hidden="true" />
+                    </span>
+                  )}
+                  <span className="pay-row-text">
+                    <span className="label">
+                      <bdi dir="ltr">{one.site}</bdi>
+                    </span>
+                    <span className="supporting">
+                      {t('vault.payments.by', {
+                        name: one.assistant ?? t('vault.payments.deleted'),
+                        at: formatDate(one.at, {
+                          timeZone,
+                          month: 'short',
+                          day: 'numeric',
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        }),
+                      })}
+                    </span>
+                  </span>
+                  <span className={total(one) ? 'label pay-amount' : 'supporting'}>
+                    <bdi>{total(one) ?? t('vault.payments.unknown')}</bdi>
+                  </span>
+                  <RowMenu
+                    label={t('vault.payments.more', { site: one.site })}
+                    items={[
+                      {
+                        label: t('vault.payments.remove'),
+                        icon: <Trash2 size={16} aria-hidden="true" />,
+                        danger: true,
+                        onSelect: () => {
+                          setError(null);
+                          setRemoving(one);
+                        },
+                      },
+                    ]}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
       <ConfirmDialog
         open={removing !== null}
         title={t('vault.payments.removeTitle')}
@@ -197,7 +240,7 @@ function Recent({ payments, path, spaceId }: { payments: VaultPayment[]; path: s
         onClose={() => setRemoving(null)}
         onConfirm={() => void remove()}
       />
-    </div>
+    </>
   );
 }
 
