@@ -160,6 +160,8 @@ export const serverSettings = pgTable('server_settings', {
   computers: jsonb('computers'),
   // Plugin settings: whether the catalog is off.
   plugins: jsonb('plugins'),
+  // Backups: whether they are on, how many to keep, and why the last one failed.
+  backups: jsonb('backups'),
   updatedAt: timestamp('updated_at')
     .defaultNow()
     .$onUpdate(() => new Date())

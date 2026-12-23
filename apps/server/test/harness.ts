@@ -34,6 +34,21 @@ export async function startYana(options: Partial<Config> = {}) {
     WEB_ADDRESS_RULE: 'on',
     // A folder of its own for each server's files.
     FILES_DIR: mkdtempSync(join(tmpdir(), 'yana-files-')),
+    // A backup folder of its own, and the database's own container writes the copy: this machine may have no pg_dump.
+    BACKUP_DATA_DIR: mkdtempSync(join(tmpdir(), 'yana-backups-')),
+    BACKUP_DIR: './backups',
+    PG_DUMP: [
+      'docker',
+      'exec',
+      container.getId(),
+      'pg_dump',
+      '-Fc',
+      '-O',
+      '-x',
+      '-U',
+      container.getUsername(),
+      container.getDatabase(),
+    ],
     WEB_ALLOW_LOOPBACK: true,
     APPROVAL_PRACTICE: 'off',
     // No secret: computers are off, unless a test gives its own computer service.
@@ -104,6 +119,7 @@ export async function startYana(options: Partial<Config> = {}) {
   const yana = {
     app,
     db,
+    container,
     // The server's settings, which a test may change while it runs.
     config,
     url: `http://127.0.0.1:${port}`,

@@ -26,6 +26,7 @@
     "@nestjs/common": "12.3.3",
     "@nestjs/core": "12.3.3",
     "@nestjs/platform-fastify": "12.3.3",
+    "age-encryption": "0.4.0",
     "ai": "7.0.162",
     "better-auth": "1.7.18",
     "drizzle-orm": "0.45.4",

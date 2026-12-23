@@ -56,7 +56,8 @@ export class VaultUnlocks {
     return row?.until ?? null;
   }
 
-  async unlock(request: AuthedRequest, password: string): Promise<Date> {
+  // Checks the person's password, with a limit on wrong ones.
+  async confirm(request: AuthedRequest, password: string): Promise<void> {
     const userId = request.user?.id ?? '';
     const now = Date.now();
     const recent = (this.wrong.get(userId) ?? []).filter((at) => now - at < TRIES_WINDOW_MS);
@@ -74,8 +75,12 @@ export class VaultUnlocks {
       throw new HttpException('That password isn’t right. Try again.', HttpStatus.BAD_REQUEST);
     }
     this.wrong.delete(userId);
+  }
+
+  async unlock(request: AuthedRequest, password: string): Promise<Date> {
+    await this.confirm(request, password);
     const sessionId = await this.sessionId(request);
-    const until = new Date(now + VAULT_UNLOCK_MINUTES * 60_000);
+    const until = new Date(Date.now() + VAULT_UNLOCK_MINUTES * 60_000);
     await this.db
       .insert(vaultUnlocks)
       .values({ sessionId, until })
