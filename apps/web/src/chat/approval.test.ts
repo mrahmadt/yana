@@ -53,7 +53,8 @@ describe('the approval card', () => {
   it('takes the place of a waiting call in the reply, with its title, detail and both answers', () => {
     const html = inChat(createElement(Reply, { message: reply([waiting]), name: 'Nora' }));
     expect(html).toContain('<li class="tool-line approval"><section class="approval-card"');
-    expect(html).toContain('<bdi>Nora</bdi> wants to run a practice action');
+    expect(html).toContain('<bdi>Run a practice action</bdi>?');
+    expect(html).toContain('<bdi>Nora</bdi> asks');
     expect(html).toContain('It does nothing. It is here to try approvals.');
     expect(html).toContain('Sending a message counts as Deny.');
     expect(html).toMatch(/class="button primary[^"]*"[^>]*>Allow once<\/button>/);
@@ -78,7 +79,7 @@ describe('the approval card', () => {
         },
       }),
     );
-    expect(html).toContain('<bdi>Nora</bdi> needs the code for <bdi dir="ltr">github.com</bdi>');
+    expect(html).toContain('What is the code for <bdi dir="ltr">github.com</bdi>?');
     expect(html).toContain('GitHub sent a code to your phone.');
     expect(html).toContain('autoComplete="one-time-code"');
     expect(html).toContain('>Not now</button>');
@@ -103,8 +104,8 @@ describe('the approval card', () => {
           },
         }),
       );
-    expect(asked(false)).toContain('<bdi>Nora</bdi> wants to fill in Visa ·· 4242 on shop.example');
-    expect(asked(false)).toContain('Nora says: “2 tickets, 84 SAR”');
+    expect(asked(false)).toContain('<bdi>Fill in Visa ·· 4242 on shop.example</bdi>?');
+    expect(asked(false)).toMatch(/Nora says<\/dt><dd><span dir="auto">“2 tickets, 84 SAR”/);
     expect(asked(false)).toContain('This does not pay yet: Nora asks you again before the press that pays.');
     expect(asked(false)).toContain('Allow once');
     expect(asked(false)).not.toContain('<input');
@@ -127,11 +128,13 @@ describe('the approval card', () => {
           },
         }),
       );
-    expect(asked('84.00 SAR')).toContain('<bdi>Nora</bdi> wants to pay on <bdi dir="ltr">shop.example</bdi>');
-    expect(asked('84.00 SAR')).toContain('Nora says: “2 tickets”');
-    expect(asked('84.00 SAR')).toContain('<bdi>84.00 SAR</bdi>');
-    expect(asked('84.00 SAR')).toContain('<bdi>Place order</bdi>');
-    expect(asked('84.00 SAR')).toContain('Allow this payment');
+    expect(asked('84.00 SAR')).toContain('<bdi>Nora</bdi> asks · <bdi dir="ltr">shop.example</bdi>');
+    expect(asked('84.00 SAR')).toMatch(/Nora says<\/dt><dd><span dir="auto">“2 tickets”/);
+    expect(asked('84.00 SAR')).toContain('Pay <bdi>84.00 SAR</bdi>?');
+    expect(asked('84.00 SAR')).toContain('<bdi>“Place order”</bdi>');
+    expect(asked('84.00 SAR')).toContain('>Pay 84.00 SAR</button>');
+    expect(asked(null)).toContain('Pay on <bdi dir="ltr">shop.example</bdi>?');
+    expect(asked(null)).toContain('>Allow this payment</button>');
     expect(asked(null)).toContain('Yana could not read a total on this page.');
   });
 
@@ -168,7 +171,7 @@ describe('the approval card', () => {
         ),
       ),
     );
-    expect(html).toContain('<bdi>Nora</bdi> needs your login for <bdi dir="ltr">shop.example</bdi>');
+    expect(html).toContain('Sign in to <bdi dir="ltr">shop.example</bdi>?');
     expect(html).toContain('value="omar"');
     expect(html).toContain('type="password"');
     expect(html).toContain('Your vault has My shop for this site, but Nora may not use it.');
@@ -234,7 +237,7 @@ describe('the approval card', () => {
 
   it('shows the server’s line when the request was answered already', () => {
     const html = card({ initial: { error: 'This request was already answered.' } });
-    expect(html).toContain('<p class="field-error" role="alert">This request was already answered.</p>');
+    expect(html).toContain('<p role="alert" class="field-error">This request was already answered.</p>');
   });
 
   it('offers Always allow on a plugin tool’s card, and says why an allowed tool asks again', () => {
@@ -246,6 +249,19 @@ describe('the approval card', () => {
     const again = card({ call: { ...waiting, approval: { ...approval, again: true } } });
     expect(again).not.toContain('>Always allow<');
     expect(again).toContain('It asks again because this reply has read outside material');
+  });
+
+  it('shows what a plugin’s tool would get as facts, with nothing left out', () => {
+    const detail = (text: string) => card({ call: { ...waiting, approval: { ...approval, detail: text } } });
+    const html = detail('{"title":"Trip","tags":["a","b"],"note":"","draft":false}');
+    expect(html.match(/<dt>/g)).toHaveLength(4);
+    expect(html).toContain('<bdi>title</bdi></dt><dd><span class="reminder-text" dir="auto">Trip</span>');
+    expect(html).toContain('[&quot;a&quot;,&quot;b&quot;]');
+    expect(html).toContain('>&quot;&quot;</span>');
+    expect(html).toContain('>false</span>');
+    expect(detail('{}')).not.toContain('<dl');
+    // Cut off by the server: shown as it is.
+    expect(detail('{"title":"Tr…')).toContain('{&quot;title&quot;:&quot;Tr…');
   });
 
   it('says what Always allow covers on a card for a vault item', () => {
@@ -266,7 +282,7 @@ describe('the approval card', () => {
   });
 
   it('names an Arabic assistant in its own direction', () => {
-    expect(card({ name: 'نورة' })).toContain('<bdi>نورة</bdi> wants to run a practice action');
+    expect(card({ name: 'نورة' })).toContain('<bdi>نورة</bdi> asks');
   });
 });
 

@@ -222,11 +222,15 @@
       "change": "Change this routine?",
       "before": "Before",
       "after": "After",
+      "task": "Task",
+      "messages": "Messages",
+      "model": "Model",
+      "next": "Next: {{when}}",
+      "nextIfResumed": "Next if resumed: {{when}}",
       "manual": "Run manually only",
       "every": "Send a message after every run.",
       "conditional": "Stay silent when there’s nothing to report.",
       "end": "Stay silent until there’s a match, then send one message and stop.",
-      "ifResumed": "Next times if resumed",
       "hint": "{{name}} will use AI for each run. Usage charges may apply.",
       "expires": "Sending another message dismisses this proposal.",
       "dismiss": "Not now",
@@ -1329,7 +1333,8 @@
     "yesterday": "Yesterday {{time}}",
     "dateAndTime": "{{date}}, {{time}}",
     "approval": {
-      "title": "<name>{{name}}</name> wants to {{action}}",
+      "title": "<action>{{action}}</action>?",
+      "from": "<name>{{name}}</name> asks",
       "allow": "Allow once",
       "always": "Always allow",
       "deny": "Deny",
@@ -1360,8 +1365,8 @@
       "dismissed": "Not added to About you."
     },
     "keyAsk": {
-      "title": "<name>{{name}}</name> asks for a key for <service>{{service}}</service>",
-      "goesTo": "Sent only to <host>{{host}}</host> · {{sent}}",
+      "title": "Give a key for <service>{{service}}</service>?",
+      "sentTo": "Sent only to",
       "which": "Which key?",
       "useSaved": "Use {{title}}, saved in your vault",
       "addNew": "Add a new key",
@@ -1371,13 +1376,14 @@
       "notNow": "Not now"
     },
     "cardAsk": {
-      "says": "{{name}} says: “{{reason}}”",
+      "reason": "{{name}} says",
+      "why": "Why",
       "after": "This does not pay yet: {{name}} asks you again before the press that pays.",
       "cvc": "Security code",
       "hint": "It is not saved with this card. It is typed into {{host}} once and not kept."
     },
     "loginAsk": {
-      "title": "<name>{{name}}</name> needs your login for <host>{{host}}</host>",
+      "title": "Sign in to <host>{{host}}</host>?",
       "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
       "kept": "Your vault has {{title}} for this site, but {{name}} may not use it.",
       "expired": "Your vault has {{title}} for this site, but it has expired.",
@@ -1385,7 +1391,7 @@
       "use": "Use {{title}}"
     },
     "codeAsk": {
-      "title": "<name>{{name}}</name> needs the code for <host>{{host}}</host>",
+      "title": "What is the code for <host>{{host}}</host>?",
       "code": "Code",
       "hint": "It is typed into {{host}} once and not kept. {{name}} never sees it.",
       "missing": "Type the code.",
@@ -1442,12 +1448,14 @@
       "decline": "Decline"
     },
     "payAsk": {
-      "title": "<name>{{name}}</name> wants to pay on <host>{{host}}</host>",
-      "total": "Total on the page",
+      "title": "Pay <total>{{total}}</total>?",
+      "titleNoTotal": "Pay on <host>{{host}}</host>?",
+      "from": "<name>{{name}}</name> asks · <host>{{host}}</host>",
       "noTotal": "Yana could not read a total on this page. Check it on the computer’s screen before you allow this.",
-      "button": "Button",
+      "button": "Presses",
       "read": "Yana read the total and the button from the page. It cannot check that they are true.",
-      "allow": "Allow this payment"
+      "allow": "Allow this payment",
+      "pay": "Pay {{total}}"
     }
   },
   "groups": {

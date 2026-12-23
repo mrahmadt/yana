@@ -1,55 +1,88 @@
 import type { RoutineProposal, WorkPlan } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus } from 'lucide-react';
+import { Bot, CalendarPlus, Webhook } from 'lucide-react';
 import { useContext, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { assistantTab } from '../app/data';
 import { modelName, useModelChoices } from '../app/model-names';
-import { NextTimes, RepeatDescription } from '../app/repeat-fields';
+import { RepeatDescription } from '../app/repeat-fields';
 import { Button } from '../components/ui';
+import { formatDate } from '../i18n/format';
 import { Approvals } from './approval-card';
+import { AskEnd, AskFacts, AskShell } from './ask-shell';
 
-function Plan({ plan, timeZone }: { plan: WorkPlan; timeZone: string }) {
+// The routine as its row on the Routines page, then what it does and when it writes.
+function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; model?: string | null }) {
   const { t } = useTranslation();
-  const { schedule } = plan;
+  const { schedule, webhook } = plan;
+  const next = schedule?.next[0];
+  // A time of day leads, as on the page; an interval has none of its own.
+  const timed = !plan.done && schedule && schedule.repeat?.kind !== 'interval';
+  const Icon = webhook ? Webhook : Bot;
   return (
-    <div className="approval-text">
-      {plan.name && <strong dir="auto">{plan.name}</strong>}
-      <p className="reminder-text" dir="auto">
-        {plan.message}
-      </p>
-      {plan.done ? (
-        <span>{t('routines.ended')}</span>
-      ) : schedule ? (
-        <>
-          {schedule.repeat && (
-            <span className="label">
-              <RepeatDescription repeat={schedule.repeat} time={schedule.time} paused={plan.paused} />
+    <>
+      <div className="ask-routine">
+        {timed && (
+          <time className="routine-time" dateTime={schedule.time}>
+            {formatDate(`2000-01-01T${schedule.time}Z`, { timeZone: 'UTC', timeStyle: 'short' })}
+          </time>
+        )}
+        <span className="routine-type task">
+          <Icon size={18} aria-hidden="true" />
+        </span>
+        <div className="approval-text">
+          {plan.name && <strong dir="auto">{plan.name}</strong>}
+          <span className="supporting">
+            {plan.done ? (
+              t('routines.ended')
+            ) : schedule ? (
+              schedule.repeat ? (
+                <RepeatDescription repeat={schedule.repeat} time={schedule.time} bare />
+              ) : (
+                t('routines.often.once')
+              )
+            ) : (
+              t(webhook ? 'routines.proposal.webhook' : 'routines.proposal.manual')
+            )}
+          </span>
+          {!plan.done && plan.paused && (schedule?.repeat || webhook) && (
+            <span className="supporting">{t('routines.webhook.paused')}</span>
+          )}
+          {!plan.done && next && (
+            <span className="supporting">
+              {t(plan.paused ? 'routines.proposal.nextIfResumed' : 'routines.proposal.next', {
+                when: formatDate(next, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
+              })}
             </span>
           )}
-          {plan.paused && <span className="supporting">{t('routines.proposal.ifResumed')}</span>}
-          <NextTimes times={schedule.next} timeZone={timeZone} />
-        </>
-      ) : (
-        <>
-          {plan.webhook && plan.paused && <span className="label">{t('routines.webhook.paused')}</span>}
-          <span className="supporting">
-            {t(plan.webhook ? 'routines.proposal.webhook' : 'routines.proposal.manual')}
-          </span>
-        </>
-      )}
-      <span className="supporting">
-        {t(
-          plan.endAfterReport
-            ? 'routines.proposal.end'
-            : plan.onlyWhenNeeded
-              ? 'routines.proposal.conditional'
-              : 'routines.proposal.every',
-        )}
-      </span>
-    </div>
+        </div>
+      </div>
+      <AskFacts
+        facts={[
+          {
+            name: t('routines.proposal.task'),
+            value: (
+              <span className="reminder-text" dir="auto">
+                {plan.message}
+              </span>
+            ),
+          },
+          {
+            name: t('routines.proposal.messages'),
+            value: t(
+              plan.endAfterReport
+                ? 'routines.proposal.end'
+                : plan.onlyWhenNeeded
+                  ? 'routines.proposal.conditional'
+                  : 'routines.proposal.every',
+            ),
+          },
+          ...(model ? [{ name: t('routines.proposal.model'), value: model }] : []),
+        ]}
+      />
+    </>
   );
 }
 
@@ -103,49 +136,36 @@ export function RoutineCard({
   };
   return (
     <li className="tool-line approval">
-      <section className="approval-card" aria-labelledby={titleId}>
-        <div className="approval-head">
-          <CalendarPlus size={18} className="approval-icon" aria-hidden="true" />
-          <div className="approval-text">
-            <p className="approval-title" id={titleId}>
-              {t(before ? 'routines.proposal.change' : 'routines.proposal.create')}
-            </p>
-            <span className="supporting">{t('routines.zone', { zone: timeZone })}</span>
-          </div>
-        </div>
+      <AskShell
+        id={titleId}
+        icon={CalendarPlus}
+        title={t(before ? 'routines.proposal.change' : 'routines.proposal.create')}
+      >
         {before && (
-          <div className="tight">
+          <div className="stack-8">
             <span className="label">{t('routines.proposal.before')}</span>
             <Plan plan={before} timeZone={timeZone} />
           </div>
         )}
-        <div className="tight">
+        <div className="stack-8">
           {before && <span className="label">{t('routines.proposal.after')}</span>}
-          <Plan plan={after} timeZone={timeZone} />
-          {proposal.model && (
-            <span className="supporting">
-              {t('routines.model.row', { name: modelName(models.data, proposal.model) })}
-            </span>
-          )}
+          <Plan plan={after} timeZone={timeZone} model={proposal.model && modelName(models.data, proposal.model)} />
         </div>
-        <div className="tight supporting">
-          <p>{t('routines.proposal.hint', { name: chat.name })}</p>
-          <p>{t('routines.proposal.expires')}</p>
-        </div>
-        {error && (
-          <p role="alert" className="field-error">
-            {error}
-          </p>
-        )}
-        <div className="approval-actions">
+        <AskEnd
+          error={error}
+          notes={[
+            t('routines.proposal.hint', { name: chat.name }),
+            `${t('routines.zone', { zone: timeZone })}. ${t('routines.proposal.expires')}`,
+          ]}
+        >
           <Button variant="primary" busy={busy === 'save'} disabled={!!busy} onClick={() => void decide('save')}>
             {t('routines.saveWork')}
           </Button>
           <Button disabled={!!busy} busy={busy === 'dismiss'} onClick={() => void decide('dismiss')}>
             {t('routines.proposal.dismiss')}
           </Button>
-        </div>
-      </section>
+        </AskEnd>
+      </AskShell>
     </li>
   );
 }

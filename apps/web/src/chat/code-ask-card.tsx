@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
+import { AskEnd, AskShell } from './ask-shell';
 import { OpenScreen } from './needs-you-card';
 
 // A card on which the assistant asks the person for a one-time code that a site sent them. The code is typed into the
@@ -54,77 +55,59 @@ export function CodeAskCard({
 
   return (
     <li className="tool-line approval">
-      <section className="approval-card" aria-labelledby={`${ids}-title`}>
-        <form className="stack-8" onSubmit={submit} noValidate>
-          <div className="approval-head">
-            <KeyRound size={18} className="approval-icon" aria-hidden="true" />
-            <div className="approval-text">
-              <p className="approval-title" id={`${ids}-title`}>
-                <Trans
-                  i18nKey="chat.codeAsk.title"
-                  values={{ name, host }}
-                  components={{ name: <bdi />, host: <bdi dir="ltr" /> }}
-                />
-              </p>
-              {call.approval.detail && (
-                <p className="supporting" dir="auto">
-                  {call.approval.detail}
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="field">
-            <label className="label" htmlFor={`${ids}-code`}>
-              {t('chat.codeAsk.code')}
-            </label>
-            <input
-              id={`${ids}-code`}
-              className="input vault-mono"
-              dir="ltr"
-              autoComplete="one-time-code"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              maxLength={100}
-              value={code}
-              aria-describedby={`${ids}-hint`}
-              onChange={(event) => setCode(event.target.value)}
-            />
-            <p id={`${ids}-hint`} className="supporting">
-              {t('chat.codeAsk.hint', { name, host })}
-            </p>
-          </div>
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
+      <AskShell
+        id={`${ids}-title`}
+        icon={KeyRound}
+        title={<Trans i18nKey="chat.codeAsk.title" values={{ host }} components={{ host: <bdi dir="ltr" /> }} />}
+        from={<Trans i18nKey="chat.approval.from" values={{ name }} components={{ name: <bdi /> }} />}
+        onSubmit={submit}
+      >
+        {call.approval.detail && <p dir="auto">{call.approval.detail}</p>}
+        <div className="field">
+          <label className="label" htmlFor={`${ids}-code`}>
+            {t('chat.codeAsk.code')}
+          </label>
+          <input
+            id={`${ids}-code`}
+            className="input vault-mono"
+            dir="ltr"
+            autoComplete="one-time-code"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={100}
+            value={code}
+            aria-describedby={`${ids}-hint`}
+            onChange={(event) => setCode(event.target.value)}
+          />
+          <p id={`${ids}-hint`} className="supporting">
+            {t('chat.codeAsk.hint', { name, host })}
+          </p>
+        </div>
+        <AskEnd error={error} notes={[t('chat.codeAsk.messageCounts')]}>
+          <Button type="submit" variant="primary" busy={busy === 'send'} disabled={busy !== null}>
+            {t('chat.codeAsk.continue')}
+          </Button>
+          {openScreen && (
+            <Button
+              disabled={busy !== null}
+              onClick={() =>
+                openScreen({
+                  id: call.approval.id,
+                  reason: t('chat.codeAsk.onScreen', { host }),
+                  decision: 'computer',
+                })
+              }
+            >
+              <Monitor size={18} aria-hidden="true" />
+              {t('chat.codeAsk.computer')}
+            </Button>
           )}
-          <p className="supporting">{t('chat.codeAsk.messageCounts')}</p>
-          <div className="approval-actions">
-            <Button type="submit" variant="primary" busy={busy === 'send'} disabled={busy !== null}>
-              {t('chat.codeAsk.continue')}
-            </Button>
-            {openScreen && (
-              <Button
-                disabled={busy !== null}
-                onClick={() =>
-                  openScreen({
-                    id: call.approval.id,
-                    reason: t('chat.codeAsk.onScreen', { host }),
-                    decision: 'computer',
-                  })
-                }
-              >
-                <Monitor size={18} aria-hidden="true" />
-                {t('chat.codeAsk.computer')}
-              </Button>
-            )}
-            <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void notNow()}>
-              {t('chat.codeAsk.notNow')}
-            </Button>
-          </div>
-        </form>
-      </section>
+          <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void notNow()}>
+            {t('chat.codeAsk.notNow')}
+          </Button>
+        </AskEnd>
+      </AskShell>
     </li>
   );
 }
