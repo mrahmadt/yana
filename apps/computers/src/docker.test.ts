@@ -505,7 +505,19 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       ok: true,
       started: true,
       title: 'Done',
-    });
+    }); // A Chrome that nothing has used for a while is closed, as its own Quit does: not while it downloads, and its
+    // tabs open again at its next start.
+    const chromes = async () =>
+      (await api.exec(computerName(a), ['pgrep', '-c', '-r', 'R,S,D,T,I', '-x', 'chrome|chromium'])).output.trim();
+    await run('mkdir -p ~/Downloads && touch ~/Downloads/big.zip.crdownload');
+    expect(await service.closeBrowser(a)).toEqual({ closed: false, downloading: true });
+    expect(await chromes()).not.toBe('0');
+    // A part left by a download that was cut off does not keep Chrome open.
+    await run('touch -d "10 minutes ago" ~/Downloads/big.zip.crdownload');
+    expect(await service.closeBrowser(a)).toEqual({ closed: true, downloading: false });
+    expect(await chromes()).toBe('0');
+    expect(await service.closeBrowser(a)).toEqual({ closed: false, downloading: false });
+    expect(await service.browser(a, { tool: 'read' })).toMatchObject({ ok: true, started: true, title: 'Done' });
   });
 
   it('answers page questions, uploads, downloads, saves a PDF, follows a new tab, and restarts a Chrome that froze', async () => {
