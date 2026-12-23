@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ComputerServiceError, type RunResult } from '../computers/client';
 import type { ComputersService } from '../computers/computers.service';
-import { computerTools, cutOutput } from './computer-tools';
+import { computerTools } from './computer-tools';
+import { cutOutput } from './cut-output';
 import { NO_LIMITS } from './no-limits.test-helper';
 import type { ToolOutcome } from './tools';
 

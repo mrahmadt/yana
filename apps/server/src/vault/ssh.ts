@@ -130,3 +130,79 @@ export async function openSsh(
     }
   });
 }
+
+// A command is ended after this long.
+export const SSH_COMMAND_MS = 120_000;
+// The most of an output that is kept: its start and, longer, its end.
+const KEPT_START = 100_000;
+const KEPT_END = 200_000;
+
+export type SshRun = {
+  output: string;
+  // The command's exit code; null when a signal or the time limit ended it, or the connection broke.
+  code: number | null;
+  end: 'exit' | 'time' | 'stopped' | 'lost';
+};
+
+// Runs one command, with nothing to type into it. Its output and its errors come as one text, in the order they came.
+export function runSsh(
+  client: ssh2.Client,
+  command: string,
+  signal: AbortSignal,
+  limit = SSH_COMMAND_MS,
+): Promise<SshRun> {
+  return new Promise((resolve) => {
+    let start = '';
+    let rest = '';
+    let left = 0;
+    let code: number | null = null;
+    let end: SshRun['end'] = 'lost';
+    let done = false;
+    let kill = () => {};
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
+      resolve({ output: `${start}${left ? `\n[… ${left} characters left out …]\n` : ''}${rest}`, code, end });
+    };
+    const add = (text: string) => {
+      const room = KEPT_START - start.length;
+      start += text.slice(0, Math.max(0, room));
+      rest += text.slice(Math.max(0, room));
+      if (rest.length > KEPT_END * 2) {
+        left += rest.length - KEPT_END;
+        rest = rest.slice(-KEPT_END);
+      }
+    };
+    // The server ends the command and what it started; when it does not say so soon, the connection is left.
+    const cut = (why: 'time' | 'stopped') => {
+      if (done || end === 'time' || end === 'stopped') return;
+      end = why;
+      kill();
+      setTimeout(finish, 1_000);
+    };
+    const stop = () => cut('stopped');
+    const timer = setTimeout(() => cut('time'), limit);
+    if (signal.aborted) return stop();
+    signal.addEventListener('abort', stop);
+    client.on('close', finish);
+    client.exec(command, (error, stream) => {
+      if (error) return finish();
+      // The library sends no signal once the input is closed, so this goes one step under it.
+      kill = () => {
+        const inner = client as unknown as { _protocol: { signal(id: number, name: string): void } };
+        inner._protocol.signal((stream as unknown as { outgoing: { id: number } }).outgoing.id, 'KILL');
+      };
+      if (end !== 'lost') return kill();
+      stream.setEncoding('utf8').on('data', add);
+      stream.stderr.setEncoding('utf8').on('data', add);
+      stream.on('exit', (exit: number | null) => {
+        code = exit;
+        if (end === 'lost') end = 'exit';
+      });
+      stream.on('close', finish);
+      stream.end();
+    });
+  });
+}

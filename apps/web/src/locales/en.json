@@ -655,7 +655,7 @@
     },
     "confirm": {
       "title": "Turn on Never ask?",
-      "what": "Your assistants will use plugins, sign in, make changes and delete things without asking you first.",
+      "what": "Your assistants will use plugins, sign in, run commands on your servers, make changes and delete things without asking you first.",
       "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
       "paying": "In a space with a spending limit, they can also pay with your saved cards, up to that limit.",
       "yes": "Turn on Never ask",
@@ -674,7 +674,8 @@
         "login": "signs in",
         "contact": "reads the contact",
         "read": "reads with the key",
-        "change": "makes changes with the key"
+        "change": "makes changes with the key",
+        "run": "runs commands on the server"
       },
       "askAgainFor": "Ask again: {{title}}, {{detail}}"
     },
@@ -1362,8 +1363,10 @@
         "login": "Always allow lets {{name}} sign in with this login without asking. You can change this on the item’s page in the vault.",
         "contact": "Always allow lets {{name}} read this contact without asking. You can change this on the item’s page in the vault.",
         "read": "Always allow lets {{name}} read with this key without asking. Changes still ask. You can change this on the item’s page in the vault.",
-        "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault."
-      }
+        "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault.",
+        "run": "Always allow lets {{name}} run any command on this server without asking, deleting included, except after it has read outside material or a command’s output in a reply. You can change this on the item’s page in the vault."
+      },
+      "runAgain": "You allowed commands on this server. It asks again because this reply has read outside material, such as a web page or a command’s output, which could try to steer the assistant."
     },
     "aboutYou": {
       "addTitle": "Add to About you",
@@ -2399,7 +2402,7 @@
     "removeBody": "Your assistants can no longer use it, and its value is erased now. This can’t be undone.",
     "protects": {
       "title": "What the vault protects",
-      "uses": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
+      "uses": "Your assistants can use services with your API keys, run commands on your servers with your SSH keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
       "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
       "names": "Assistants see names and notes, never values. A key is sent only to its own https address.",
       "private": "Only you can see this vault. Nobody else on this server can, the admin included.",
@@ -2583,7 +2586,8 @@
       "read": "Reads with the key without asking",
       "change": "Makes changes with the key without asking",
       "askAgain": "Ask again",
-      "askAgainFor": "Ask again: {{name}}, {{use}}"
+      "askAgainFor": "Ask again: {{name}}, {{use}}",
+      "run": "Runs commands on the server without asking"
     },
     "showValue": "Show {{what}}",
     "hideValue": "Hide {{what}}",

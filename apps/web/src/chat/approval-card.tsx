@@ -83,10 +83,25 @@ export function ApprovalCard({
         }
         from={<Trans i18nKey="chat.approval.from" values={{ name }} components={{ name: <bdi /> }} />}
       >
-        {call.approval.detail && <AskDetail detail={call.approval.detail} />}
+        {call.approval.vaultUse === 'run' ? (
+          // The whole command, as the server's shell gets it.
+          <pre className="ask-command vault-mono" dir="ltr">
+            {call.approval.detail}
+          </pre>
+        ) : (
+          call.approval.detail && <AskDetail detail={call.approval.detail} />
+        )}
         {call.approval.unsure && <p className="supporting">{t('chat.approval.unsure')}</p>}
         {call.approval.again && (
-          <p className="supporting">{t(call.approval.vaultUse ? 'chat.approval.vaultAgain' : 'chat.approval.again')}</p>
+          <p className="supporting">
+            {t(
+              call.approval.vaultUse === 'run'
+                ? 'chat.approval.runAgain'
+                : call.approval.vaultUse
+                  ? 'chat.approval.vaultAgain'
+                  : 'chat.approval.again',
+            )}
+          </p>
         )}
         <AskEnd
           error={error}

@@ -16,6 +16,7 @@ import { PageError, sendOnce } from '@app/search';
 import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { clean, cutOutput } from '../chat/cut-output';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 import type { CardDetail } from '../computers/client';
 import type { Db } from '../db';
@@ -24,8 +25,9 @@ import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { addItem, sameLogin, shownHost, usableBy } from './add';
 import { recordEvent } from './events';
-import { prepare } from './kinds';
+import { prepare, type SshDetails } from './kinds';
 import { openValue, sealValue } from './seal';
+import { openSsh, runSsh, SSH_COMMAND_MS, type SshSecrets } from './ssh';
 import { totpCode } from './totp';
 
 // The vault's tools in a chat reply: the API keys the assistant may use, by their names and notes, and a request that
@@ -135,6 +137,34 @@ const RequestInput = z.object({
     .describe('How much of the answer, 100 to 50,000 characters. Default 8,000.'),
   offset: z.number().int().min(0).max(5_000_000).optional().describe('Where to start in the answer, to read more.'),
 });
+
+const RunInput = z.object({
+  server: z.string().trim().min(1).max(200).describe('The server’s id from vault_list.'),
+  command: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4000)
+    .describe('The command, for the server’s shell. Each call starts afresh, in the home folder: join steps with &&.'),
+});
+// Characters that would make a command look different on the card from what it does: controls but tab and new line, and
+// invisible ones that turn or hide text.
+const UNSEEN = /[\p{Cc}\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u;
+const unseen = (command: string) => UNSEEN.test(command.replace(/[\t\n]/g, ''));
+// user@host, with the port when it is not the usual one.
+const serverName = (row: { address: string | null; details: unknown }) => {
+  const { username, port } = row.details as SshDetails;
+  return `${username}@${row.address}${port === 22 ? '' : ` port ${port}`}`;
+};
+const NOT_CONNECTED: Record<string, string> = {
+  changed:
+    'The server has another identity than the one the person confirmed, so Yana did not sign in. Tell the person to open this key in the vault and test the connection.',
+  refused: 'The server did not accept the key. Tell the person to check it on the key’s page in the vault.',
+  unreachable: 'The server did not answer.',
+  notFound: 'No server was found at its address.',
+  notAllowed: 'Its address leads to Yana’s own machine, which cannot be used.',
+  failed: 'The server answered, but the connection failed.',
+};
 
 type LoginDetails = {
   more: string[];
@@ -390,7 +420,7 @@ export class VaultTools {
     userId: string,
     spaceId: string,
     assistantId: string,
-    kinds: ('apiKey' | 'variable' | 'contact' | 'login' | 'card')[],
+    kinds: ('apiKey' | 'ssh' | 'variable' | 'contact' | 'login' | 'card')[],
   ) {
     return this.db
       .select({
@@ -1011,6 +1041,132 @@ export class VaultTools {
     return this.usable(userId, spaceId, assistantId, ['apiKey']);
   }
 
+  // Runs a command on a server of the vault's SSH keys. Every command asks: what it does cannot be known from its text.
+  private serverRun(
+    options: {
+      userId: string;
+      spaceId: string;
+      assistantId: string;
+      assistantName: string;
+      maxChars: () => number;
+      used?: (text: string) => void;
+      allowAddress?: (address: string) => boolean;
+    },
+    // The servers as the reply began: the card is decided from them.
+    known: Awaited<ReturnType<VaultTools['usable']>>,
+    always: ReadonlySet<string>,
+  ): RunTool {
+    const find = (rows: typeof known, name: string) =>
+      rows.find((one) => one.id === name) ?? rows.find((one) => one.title.toLowerCase() === name.toLowerCase());
+    const failed = (error: string, summary: string): ToolOutcome => ({ output: { error }, status: 'failed', summary });
+    return {
+      description: `Run a command on one of the person’s own servers, over SSH. vault_list gives the servers. The person sees the exact command on a card first, unless they chose otherwise. You get its output with its errors, and its exit code. Nothing can be typed into it: use options that ask nothing, and never sudo with a password. It is ended after ${SSH_COMMAND_MS / 60_000} minutes. Do only what the person asked for: look first, and change or delete nothing they did not mention.`,
+      input: RunInput,
+      pending: (raw) => {
+        const parsed = RunInput.safeParse(raw);
+        const row = parsed.success ? find(known, parsed.data.server) : undefined;
+        return row ? `Running a command on ${row.title}…` : 'Running a command…';
+      },
+      approval: (raw, call) => {
+        const parsed = RunInput.safeParse(raw);
+        const row = parsed.success ? find(known, parsed.data.server) : undefined;
+        if (!parsed.success || !row || !(row.details as SshDetails).fingerprint || unseen(parsed.data.command))
+          return null;
+        const key = allowKey(row.id, 'run');
+        const allowed = always.has(key) || call?.always.has(key) === true;
+        if (allowed && call?.outside === false) return null;
+        const action = `run a command on ${row.title} (${serverName(row)})`;
+        return {
+          action,
+          detail: parsed.data.command,
+          whole: `${action}: ${parsed.data.command}`,
+          vault: { itemId: row.id, use: 'run' },
+          ...(allowed && { again: true as const }),
+        };
+      },
+      completed: ({ output }) => {
+        const text = (output as { text?: string })?.text;
+        if (text) options.used?.(text);
+      },
+      run: async (raw, { signal }): Promise<ToolOutcome> => {
+        const { server, command } = RunInput.parse(raw);
+        const rows = await this.usable(options.userId, options.spaceId, options.assistantId, ['ssh']);
+        const row = find(rows, server);
+        if (!row)
+          return failed(
+            'There is no such server for you. Call vault_list to see the servers you may use.',
+            'Couldn’t find that server',
+          );
+        // Only the server that the card named, as it was then.
+        const before = find(known, server);
+        if (before?.id !== row.id || before.updatedAt.getTime() !== row.updatedAt.getTime()) {
+          known.splice(0, known.length, ...rows);
+          return failed(CHANGED_ITEM, `Didn’t run a command on ${row.title}`);
+        }
+        if (unseen(command))
+          return failed(
+            'Not run: the command has invisible characters. Write it without them.',
+            `Didn’t run a command on ${row.title}`,
+          );
+        const details = row.details as SshDetails;
+        if (!details.fingerprint)
+          return failed(
+            'This server is not ready: ask the person to test the connection on the key’s page in the vault.',
+            `${row.title} isn’t connected yet`,
+          );
+        const opened = openValue(this.box, row.id, row.sealed);
+        const connected = await openSsh(
+          { ...details, host: row.address ?? '' },
+          JSON.parse(opened) as SshSecrets,
+          options.allowAddress?.('127.0.0.1') === true,
+        );
+        if (!connected.client)
+          return failed(
+            NOT_CONNECTED[connected.test.result] ?? 'The connection failed.',
+            `Couldn’t connect to ${row.title}`,
+          );
+        const line = command.replace(/\s+/g, ' ');
+        try {
+          await recordEvent(
+            this.db,
+            row.id,
+            'used',
+            `${options.assistantName}: ${line.length > 200 ? `${line.slice(0, 200)}…` : line}`,
+          );
+          const ran = await runSsh(connected.client, command, signal);
+          const forms = valueForms('ssh', opened).flatMap((one) => formsOf(one, null));
+          const max = Math.max(100, Math.min(20_000, options.maxChars()));
+          const text = cutOutput(clean(hidden(ran.output, forms)), max);
+          const why = {
+            exit: undefined,
+            time: `Yana ended it after ${SSH_COMMAND_MS / 60_000} minutes. Part of it may have been done.`,
+            stopped: 'It was stopped. Part of it may have been done.',
+            lost: 'The connection ended before the command did. It may still be running.',
+          }[ran.end];
+          return {
+            output: {
+              exitCode: ran.code,
+              ...(why && { error: why }),
+              text: text ? wrapped(text) : '',
+              note: text ? UNTRUSTED.replace('the service', 'the server') : 'It printed nothing.',
+            },
+            status: ran.end === 'exit' && ran.code === 0 ? 'done' : 'failed',
+            summary:
+              ran.end === 'time'
+                ? `A command on ${row.title} took too long and was ended`
+                : ran.end === 'exit' && ran.code === 0
+                  ? `Ran a command on ${row.title}`
+                  : ran.end === 'exit' && ran.code !== null
+                    ? `A command on ${row.title} ended with code ${ran.code}`
+                    : `A command on ${row.title} was cut off`,
+          };
+        } finally {
+          connected.close();
+        }
+      },
+    };
+  }
+
   async tools(options: {
     userId: string;
     spaceId: string;
@@ -1046,6 +1202,8 @@ export class VaultTools {
       rows.find((one) => one.id === key) ?? rows.find((one) => one.title.toLowerCase() === key.toLowerCase());
     const gives = options.replyId !== undefined;
     const routine = !gives && !options.asks;
+    // The servers likewise. A routine's run that cannot ask has none.
+    const servers = routine ? [] : await this.usable(options.userId, options.spaceId, options.assistantId, ['ssh']);
     // The logins of the space that this assistant may not use, or that have expired: named on a card that asks for one.
     const usableLogins = options.computer
       ? new Set(
@@ -1245,7 +1403,7 @@ export class VaultTools {
           },
         }),
       vault_list: {
-        description: `List what you may use from the vault, never a secret value. ${options.computer ? 'logins: saved sign-ins, with their id, title, sites, user name and the labels of their fields; fill one into a page with fill_login steps of browser_act, and its code with fill_code when it has an authenticator or backupCodes. cards: payment cards, with the last four digits; fill one in with fill_card steps, which ask the person every time. ' : ''}keys: API keys, with their id, title, note (when to use it) and the address they are sent to; use one with vault_request. variables: the names of the values your computer_run commands have as environment variables ($NAME). contacts: the person’s details, such as name, email, phone and address, to fill in forms.`,
+        description: `List what you may use from the vault, never a secret value. ${options.computer ? 'logins: saved sign-ins, with their id, title, sites, user name and the labels of their fields; fill one into a page with fill_login steps of browser_act, and its code with fill_code when it has an authenticator or backupCodes. cards: payment cards, with the last four digits; fill one in with fill_card steps, which ask the person every time. ' : ''}servers: machines you can run commands on with server_run, with their id and title; when there is none, the person can add one in the vault as an SSH key. keys: API keys, with their id, title, note (when to use it) and the address they are sent to; use one with vault_request. variables: the names of the values your computer_run commands have as environment variables ($NAME). contacts: the person’s details, such as name, email, phone and address, to fill in forms.`,
         input: KeysInput,
         pending: 'Looking in the vault…',
         run: async (): Promise<ToolOutcome> => {
@@ -1253,6 +1411,7 @@ export class VaultTools {
             'apiKey',
             'variable',
             'contact',
+            ...(routine ? [] : (['ssh'] as const)),
             ...(options.computer ? (['login', 'card'] as const) : []),
           ]);
           const expires = (row: (typeof rows)[number]) => row.expiresOn && { expires: row.expiresOn };
@@ -1332,8 +1491,21 @@ export class VaultTools {
                 ...(postal.has(row.id) && { postalCode: true }),
               };
             });
+          const machines = rows
+            .filter((row) => row.kind === 'ssh')
+            .map((row) => ({
+              id: row.id,
+              title: row.title,
+              ...(row.note && { note: row.note }),
+              server: serverName(row),
+              ...(!(row.details as SshDetails).fingerprint && {
+                notReady: 'The person must first test the connection on the key’s page in the vault.',
+              }),
+              ...expires(row),
+            }));
           const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
           const found = [
+            machines.length && count(machines.length, 'server'),
             keys.length && count(keys.length, 'key'),
             variables.length && count(variables.length, 'variable'),
             contacts.length && count(contacts.length, 'contact'),
@@ -1343,6 +1515,7 @@ export class VaultTools {
           return {
             output: {
               ...(options.computer && { logins, cards }),
+              ...(!routine && { servers: machines }),
               keys,
               variables,
               contacts,
@@ -1400,6 +1573,9 @@ export class VaultTools {
           };
         },
       },
+      ...(servers.length > 0 && {
+        server_run: this.serverRun(options, servers, always),
+      }),
       vault_request: {
         description:
           'Use a service with an API key saved in the vault: Yana sends the request to the address with the key and gives you the answer, with the key taken out. The address must be at or under the key’s address. GET reads at once; POST, PUT, PATCH and DELETE change something, and the person is asked to allow it first. Long answers come in parts: read more with offset.',

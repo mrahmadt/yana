@@ -27,7 +27,8 @@ export default interface Resources {
           "change": "makes changes with the key",
           "contact": "reads the contact",
           "login": "signs in",
-          "read": "reads with the key"
+          "read": "reads with the key",
+          "run": "runs commands on the server"
         },
         "waiting": "While Never ask is on, assistants don’t ask for anything else either. This list counts again when you go back to Ask."
       },
@@ -45,7 +46,7 @@ export default interface Resources {
         "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
         "routines": "This counts for routines too, also when you are away and when another service starts them.",
         "title": "Turn on Never ask?",
-        "what": "Your assistants will use plugins, sign in, make changes and delete things without asking you first.",
+        "what": "Your assistants will use plugins, sign in, run commands on your servers, make changes and delete things without asking you first.",
         "yes": "Turn on Never ask"
       },
       "intro": "Choose when your assistants ask you before they act. It counts for all your assistants and their routines, in every space.",
@@ -232,6 +233,7 @@ export default interface Resources {
         "deny": "Deny",
         "from": "<name>{{name}}</name> asks",
         "messageCounts": "Sending a message counts as Deny.",
+        "runAgain": "You allowed commands on this server. It asks again because this reply has read outside material, such as a web page or a command’s output, which could try to steer the assistant.",
         "sends": "What it would send",
         "title": "<action>{{action}}</action>?",
         "unsure": "The safety check wasn’t sure that you asked for this, so you decide.",
@@ -240,7 +242,8 @@ export default interface Resources {
           "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault.",
           "contact": "Always allow lets {{name}} read this contact without asking. You can change this on the item’s page in the vault.",
           "login": "Always allow lets {{name}} sign in with this login without asking. You can change this on the item’s page in the vault.",
-          "read": "Always allow lets {{name}} read with this key without asking. Changes still ask. You can change this on the item’s page in the vault."
+          "read": "Always allow lets {{name}} read with this key without asking. Changes still ask. You can change this on the item’s page in the vault.",
+          "run": "Always allow lets {{name}} run any command on this server without asking, deleting included, except after it has read outside material or a command’s output in a reply. You can change this on the item’s page in the vault."
         },
         "vaultAgain": "You allowed changes with this key. It asks again because this reply has read outside material, such as a web page or a service’s answer, which could try to steer the assistant."
       },
@@ -2839,6 +2842,7 @@ export default interface Resources {
         "contact": "Reads it without asking",
         "login": "Signs in without asking",
         "read": "Reads with the key without asking",
+        "run": "Runs commands on the server without asking",
         "title": "Always allowed"
       },
       "back": "Back to the vault",
@@ -3252,7 +3256,7 @@ export default interface Resources {
         "private": "Only you can see this vault. Nobody else on this server can, the admin included.",
         "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
         "title": "What the vault protects",
-        "uses": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number."
+        "uses": "Your assistants can use services with your API keys, run commands on your servers with your SSH keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number."
       },
       "reminder": {
         "body": "It stops working on {{date}}. Renew it, then save the new one in your vault.",
