@@ -6997,16 +6997,28 @@ a.file-card:hover {
     max-block-size: none;
   }
 
+  /* A message has no use for the room, and its button must be in view. */
+  .screen-stage:has(> .screen-message) > .screen-view {
+    max-block-size: max(12rem, calc(100dvh - 14rem));
+  }
+
   .screen-bar {
+    --edge: var(--space-24);
     position: sticky;
-    inset-block-end: calc(-1 * var(--space-24));
-    margin-block-end: calc(-1 * var(--space-24));
-    padding-block: var(--space-12) var(--space-24);
+    inset-block-end: calc(-1 * var(--edge));
+    margin-block-end: calc(-1 * var(--edge));
+    padding-block: var(--space-12) var(--edge);
     background: var(--color-panel);
   }
 
   .screen-clipboard {
     margin-block-start: var(--space-24);
+  }
+}
+
+@media (max-height: 45rem) and (max-width: 47.99rem) {
+  .screen-bar {
+    --edge: var(--space-12);
   }
 }
 
