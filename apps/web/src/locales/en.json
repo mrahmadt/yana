@@ -1848,8 +1848,8 @@
       "again": "Try again",
       "intro": "Copies of this server, for a failure or a move to a new machine.",
       "off": "Backups are off",
-      "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key, which you save when you turn backups on.",
-      "notYet": "Not here yet: the files on assistants’ computers and automatic backups.",
+      "offText": "A backup holds the chats, files, settings, saved keys and the files on assistants’ computers. Each backup is locked with a recovery key, which you save when you turn backups on.",
+      "notYet": "Not here yet: automatic backups, and restoring one computer alone.",
       "turnOn": "Turn on backups",
       "now": "Back up now",
       "today": "Today, {{time}}",
@@ -1862,11 +1862,14 @@
       "noneText": "Choose Back up now to make the first one.",
       "running": {
         "button": "Backing up…",
-        "database": "Backing up chats and settings (1 of 2)",
-        "files": "Backing up files (2 of 2)",
+        "database": "Backing up chats and settings",
+        "files": "Backing up files",
         "started": "Started: {{time}}. You can leave this page.",
         "startedBy": "Started by {{name}}: {{time}}. You can leave this page.",
-        "stop": "Stop"
+        "stop": "Stop",
+        "home": "Backing up {{name}}’s computer ({{number}} of {{of}})",
+        "shared": "Backing up the shared folder of {{name}} ({{number}} of {{of}})",
+        "computers": "Backing up computers"
       },
       "failure": {
         "title": "The backup did not finish ({{time}})",
@@ -1878,7 +1881,6 @@
       "where": "Where backups are kept",
       "list": "Backups",
       "listEmpty": "Your backups show here.",
-      "madeBy": "Made by {{name}} · {{size}}",
       "more": "More actions for the backup: {{time}}",
       "others_one": "{{count}} other backup is in this folder. It is incomplete or belongs to another recovery key, so Yana does not list or delete it.",
       "others_other": "{{count}} other backups are in this folder. They are incomplete or belong to another recovery key, so Yana does not list or delete them.",
@@ -1925,7 +1927,20 @@
         "copy": "Copy command",
         "copied": "Copied.",
         "copyFailed": "The command could not be copied. Select it and copy it yourself."
-      }
+      },
+      "computers": "Include assistants’ computers",
+      "computersHint": "The files on each computer and in each space’s shared folder. Programs installed with sudo are not included.",
+      "holds_one": "Server and {{count}} computer",
+      "holds_other": "Server and {{count}} computers",
+      "holdsServer": "Server only",
+      "skipped": {
+        "title": "The last backup is not complete ({{time}})",
+        "text": "These could not be copied:",
+        "home": "{{name}}’s computer",
+        "shared": "The shared folder of {{name}}",
+        "after": "Everything else is safe in this backup. The last good copy of these stays in an older backup, if there is one. Choose Back up now to try again."
+      },
+      "madeBy": "Made by {{name}}"
     }
   },
   "assistantSettings": {

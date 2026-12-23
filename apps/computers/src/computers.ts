@@ -9,7 +9,17 @@ import { fillFocused } from './secret';
 // A failure the main server shows to people: `code` says which.
 export class ComputerError extends Error {
   constructor(
-    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy' | 'asleep' | 'lost' | 'network',
+    readonly code:
+      | 'no-room'
+      | 'image'
+      | 'docker'
+      | 'not-ready'
+      | 'not-ours'
+      | 'busy'
+      | 'asleep'
+      | 'lost'
+      | 'network'
+      | 'gone',
     message: string,
   ) {
     super(message);

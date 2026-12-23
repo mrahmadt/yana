@@ -96,6 +96,9 @@ function fakeDocker(options: { memGb?: number; image?: string | null } = {}) {
     async pipe() {
       throw new Error('not used');
     },
+    async command() {
+      throw new Error('no command in this test');
+    },
     async tunnel() {
       throw new Error('no tunnel in this test');
     },

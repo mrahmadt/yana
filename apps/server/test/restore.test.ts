@@ -17,12 +17,17 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { sealTo } from '../src/backups/archive';
 import { check, clean, describe as describeBackup, load, saveFirst, swap, swapBegan } from '../src/backups/restore';
 import { createSetupLink } from '../src/setup/links';
+import { startFakeVolumes } from './fake-volumes';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 let yana: Yana;
 let admin: ReturnType<Yana['browser']>;
 let key: string;
 let routines: string;
+let fake: Awaited<ReturnType<typeof startFakeVolumes>>;
+// The computer of the assistant, its space's shared folder.
+let home: string;
+let shared: string;
 // The backup that the tests restore.
 let backup: string;
 const signal = new AbortController().signal;
@@ -55,13 +60,14 @@ async function restore(folder: string): Promise<void> {
   await yana.restart(async () => {
     await load(yana.config, folder, key);
     await disconnect();
-    await swap(yana.config);
+    await swap(yana.config, folder);
     await clean(yana.config);
   });
 }
 
 beforeAll(async () => {
-  yana = await startYana();
+  fake = await startFakeVolumes();
+  yana = await startYana(fake.config);
   yana.db.pool.on('error', () => undefined);
   yana.config.PG_RESTORE = [
     ...['docker', 'exec', '-i', yana.container.getId(), 'pg_restore', '--exit-on-error', '--single-transaction'],
@@ -76,6 +82,10 @@ beforeAll(async () => {
   );
   await admin.put('/api/setup/server', { name: 'Home', timeZone: 'Asia/Riyadh' });
   const space = await admin.post('/api/spaces', { name: 'Home', assistantName: 'Nora' });
+  home = `home/${space.json.mainAssistantId}`;
+  shared = `shared/${space.json.id}`;
+  fake.put(home, 'home as in the backup');
+  fake.put(shared, 'shared as in the backup');
   routines = `/api/assistants/${space.json.mainAssistantId}/routines`;
   expect((await admin.post(routines, { message: 'Call', date: '2099-03-07', time: '09:00' })).status).toBe(201);
   write('kept.txt', 'as in the backup');
@@ -92,12 +102,15 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await yana?.close();
+  fake?.close();
 });
 
 it('refuses a wrong key, a cut part and a newer Yana before anything is touched', async () => {
-  await expect(check(backup, `${key.slice(0, -1)}${key.endsWith('2') ? '3' : '2'}`)).rejects.toMatchObject({
-    wrongKey: true,
-  });
+  await expect(check(yana.config, backup, `${key.slice(0, -1)}${key.endsWith('2') ? '3' : '2'}`)).rejects.toMatchObject(
+    {
+      wrongKey: true,
+    },
+  );
   const cut = copy();
   truncateSync(join(cut, 'database.age'), 100);
   await expect(describeBackup(cut)).rejects.toThrow('database.age is incomplete');
@@ -105,8 +118,8 @@ it('refuses a wrong key, a cut part and a newer Yana before anything is touched'
   edit(newer, (list) => {
     list.migrations = 9999;
   });
-  await expect(check(newer, key)).rejects.toThrow('newer version');
-  expect(await check(backup, key)).toEqual({
+  await expect(check(yana.config, newer, key)).rejects.toThrow('newer version');
+  expect(await check(yana.config, backup, key)).toEqual({
     SECRETS_KEY: yana.config.SECRETS_KEY,
     AUTH_SECRET: yana.config.AUTH_SECRET,
   });
@@ -116,8 +129,9 @@ it('puts back the database and the files, with routines paused, and can be undon
   await admin.post('/api/people', { name: 'Mira', email: 'mira@example.com', password: 'correct horse 2' });
   write('kept.txt', 'changed later');
   write('later.txt', 'made later');
+  fake.put(home, 'home later');
 
-  const before = await saveFirst(yana.config, key);
+  const before = await saveFirst(yana.config, key, backup);
   expect(before).toMatch(/^before-restore-\d{4}-/);
   // Not one of the page's backups.
   expect((await admin.get('/api/settings/backups')).json).toMatchObject({ others: 0, backups: [{}] });
@@ -126,6 +140,7 @@ it('puts back the database and the files, with routines paused, and can be undon
   expect(await people()).toEqual(['sam@example.com']);
   expect(files()).toEqual(['kept.txt']);
   expect(readFileSync(join(yana.config.FILES_DIR, 'kept.txt'), 'utf8')).toBe('as in the backup');
+  expect([fake.text(home), fake.text(shared)]).toEqual(['home as in the backup', 'shared as in the backup']);
   const again = yana.browser();
   const signIn = { email: 'sam@example.com', password: 'correct horse 1' };
   expect((await again.post('/api/auth/sign-in/email', signIn)).status).toBe(200);
@@ -136,6 +151,7 @@ it('puts back the database and the files, with routines paused, and can be undon
   await restore(join(yana.config.BACKUP_DATA_DIR, before));
   expect(await people()).toEqual(['mira@example.com', 'sam@example.com']);
   expect(files()).toEqual(['kept.txt', 'later.txt']);
+  expect(fake.text(home)).toBe('home later');
 }, 180_000);
 
 it('leaves everything as it was when a part is damaged', async () => {
@@ -150,8 +166,27 @@ it('leaves everything as it was when a part is damaged', async () => {
 
   const wrong = copy();
   rmSync(join(wrong, 'database.age'));
-  await sealTo(join(wrong, 'database.age'), Readable.from([Buffer.from('PGDMP and no more')]), key, signal);
+  const bytesNow = await sealTo(
+    join(wrong, 'database.age'),
+    Readable.from([Buffer.from('PGDMP and no more')]),
+    key,
+    signal,
+  );
+  edit(wrong, (list) => {
+    for (const part of list.parts as { name: string; bytes: number }[])
+      if (part.name === 'database.age') part.bytes = bytesNow;
+  });
   await expect(load(yana.config, wrong, key)).rejects.toThrow('ended with');
+
+  fake.wrong.set(shared, 'load');
+  await expect(load(yana.config, backup, key)).rejects.toThrow('It broke off');
+  // The next save would have no copy of it: the restore ends before anything is replaced.
+  fake.wrong.clear();
+  fake.wrong.set(home, 'refused');
+  await expect(saveFirst(yana.config, key, backup)).rejects.toThrow('image is missing');
+  fake.wrong.clear();
+  expect([...fake.volumes.values()].map((each) => each.loaded)).toEqual([null, null]);
+  expect(fake.text(home)).toBe('home later');
 
   expect(await people()).toEqual(was);
   expect(files()).toEqual(had);
@@ -162,22 +197,29 @@ it('refuses to change places while Yana runs, and finishes a change that broke o
   await yana.restart(async () => {
     await load(yana.config, backup, key);
     const inUse = await yana.db.pool.connect();
-    await expect(swap(yana.config)).rejects.toThrow('being accessed');
+    await expect(swap(yana.config, backup)).rejects.toThrow('being accessed');
     inUse.release();
     expect(await swapBegan(yana.config)).toBe(false);
 
     // Breaks off after the databases and before the files.
     await disconnect();
     const folder = yana.config.FILES_DIR;
-    await expect(swap({ ...yana.config, FILES_DIR: join(folder, 'kept.txt') })).rejects.toThrow();
+    await expect(swap({ ...yana.config, FILES_DIR: join(folder, 'kept.txt') }, backup)).rejects.toThrow();
     expect(await swapBegan(yana.config)).toBe(true);
     await load(yana.config, backup, key);
     await disconnect();
-    await swap(yana.config);
+    // And once more, between two computers.
+    fake.wrong.set(shared, 'swap');
+    await expect(swap(yana.config, backup)).rejects.toThrow('It broke off');
+    fake.wrong.clear();
+    await load(yana.config, backup, key);
+    await disconnect();
+    await swap(yana.config, backup);
     await clean(yana.config);
     expect(await swapBegan(yana.config)).toBe(false);
   });
   expect(await people()).toEqual(['sam@example.com']);
   expect(files()).toEqual(['kept.txt']);
   expect(existsSync(join(yana.config.FILES_DIR, '.restore-old'))).toBe(false);
+  expect([fake.text(home), fake.text(shared)]).toEqual(['home as in the backup', 'shared as in the backup']);
 }, 180_000);
