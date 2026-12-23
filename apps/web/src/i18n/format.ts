@@ -24,6 +24,16 @@ export function formatUsd(amount: string | number): string {
   return value > 0 && value < 0.01 ? i18n.t('usage.lessThan', { amount: money(0.01) }) : money(value);
 }
 
+// The same amount as a number wherever it stands inside a sentence: "$0.0042".
+export const formatUsdPlain = (amount: string | number): string => {
+  const small = Number(amount) > 0 && Number(amount) < 0.01;
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    ...(small && { maximumSignificantDigits: 2 }),
+  }).format(Number(amount));
+};
+
 const BYTE_UNITS = ['bytes', 'kilobytes', 'megabytes', 'gigabytes', 'terabytes'] as const;
 
 // A size, in steps of 1000: "512 bytes", "1.5 MB", "12 GB".

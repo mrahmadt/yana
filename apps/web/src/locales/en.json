@@ -2306,8 +2306,7 @@
       "only": "Only {{name}}",
       "notFor": "Not for {{names}}",
       "ask": "Asks each time",
-      "onlyYou": "Only you",
-      "nobody": "No assistant"
+      "onlyYou": "Only you"
     },
     "access": {
       "title": "Who may use it",

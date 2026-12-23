@@ -24,7 +24,7 @@ import { Loading } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { Tabs } from '../components/tabs';
 import { Button, Notice } from '../components/ui';
-import { formatDate, formatDateRange, formatNumber, formatUsd } from '../i18n/format';
+import { formatDate, formatDateRange, formatNumber, formatUsd, formatUsdPlain } from '../i18n/format';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
 import { PersonMark } from './sidebar';
@@ -173,7 +173,9 @@ function Summary({ data }: { data: Report }) {
           <p className="usage-figure">{priced ? <Cost totals={total} /> : <Tokens totals={total} />}</p>
         </div>
         <div className="supporting">
-          {priced && days > 1 && <p>{t('usage.perDay', { amount: formatUsd(Number(total.usd) / days) })}</p>}
+          {priced && days > 1 && Number(total.usd) / days >= 0.01 && (
+            <p>{t('usage.perDay', { amount: formatUsd(Number(total.usd) / days) })}</p>
+          )}
           <p>{priced ? <TokenWords totals={total} /> : t('usage.noPrice')}</p>
         </div>
       </div>
@@ -206,7 +208,9 @@ function Bars({ series: { step, bars }, byCost }: { series: UsageSeries; byCost:
   const { t } = useTranslation();
   const value = (bar: UsageBar) => (byCost ? Number(bar.usd ?? 0) : bar.tokens);
   const words = (bar: UsageBar) =>
-    byCost ? formatUsd(bar.usd ?? 0) : t('routines.tokens', { count: bar.tokens, amount: formatNumber(bar.tokens) });
+    byCost
+      ? formatUsdPlain(bar.usd ?? 0)
+      : t('routines.tokens', { count: bar.tokens, amount: formatNumber(bar.tokens) });
   const day = (date: string) =>
     formatDate(`${date}T00:00Z`, {
       timeZone: 'UTC',

@@ -29,7 +29,6 @@ import {
   Pencil,
   Plus,
   Search,
-  ShieldCheck,
   SquareTerminal,
   StickyNote,
   Trash2,
@@ -45,7 +44,7 @@ import { ApiError, api, errorText } from '../api';
 import { FilterChips } from '../components/filter-chips';
 import { AssistantMark, AssistantStack } from '../components/kite';
 import { Loading } from '../components/loading';
-import { ConfirmDialog, Dialog, MenuButton, RowMenu } from '../components/overlay';
+import { ConfirmDialog, Dialog, Disclosure, MenuButton, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { useAssistants } from './data';
@@ -309,12 +308,7 @@ function Empty({ onAdd, onImport }: { onAdd: (kind: AddableKind) => void; onImpo
 function Protects() {
   const { t } = useTranslation();
   return (
-    <details className="vault-protects">
-      <summary className="text-toggle">
-        <ShieldCheck size={16} aria-hidden="true" />
-        {t('vault.protects.title')}
-        <ChevronDown size={16} aria-hidden="true" />
-      </summary>
+    <Disclosure label={t('vault.protects.title')}>
       <ul className="stack-8 vault-protects-list">
         <li>{t('vault.protects.uses')}</li>
         <li>{t('vault.protects.sealed')}</li>
@@ -323,7 +317,7 @@ function Protects() {
         <li>{t('vault.protects.erased')}</li>
         <li>{t('vault.protects.limits')}</li>
       </ul>
-    </details>
+    </Disclosure>
   );
 }
 
@@ -1111,11 +1105,12 @@ function split(item: VaultItem, assistants: AssistantView[]) {
 function MayUse({ item, assistants }: { item: VaultItem; assistants: AssistantView[] }) {
   const { t } = useTranslation();
   const { allowed } = split(item, assistants);
+  if (item.kind !== 'note' && assistants.length === 0) return null;
   if (item.kind !== 'note' && allowed.length > 0) return <AssistantStack assistants={allowed} />;
   return (
     <span className="supporting vault-only">
       <EyeOff size={14} aria-hidden="true" />
-      {t(item.kind === 'note' ? 'vault.marks.onlyYou' : 'vault.marks.nobody')}
+      {t(item.kind === 'note' ? 'vault.marks.onlyYou' : 'vault.marks.none')}
     </span>
   );
 }

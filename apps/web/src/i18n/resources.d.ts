@@ -2912,7 +2912,6 @@ export default interface Resources {
       "loginDetail": "{{user}} · {{address}}",
       "marks": {
         "ask": "Asks each time",
-        "nobody": "No assistant",
         "none": "No assistant",
         "notFor": "Not for {{names}}",
         "only": "Only {{name}}",

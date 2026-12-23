@@ -230,12 +230,7 @@ function Day({ run }: { run: ActivityRun }) {
   const { timeZone } = run;
   const day = (when: Date | number) => formatDate(new Date(when), { timeZone, dateStyle: 'short' });
   const now = Date.now();
-  const date = formatDate(at, {
-    timeZone,
-    month: 'long',
-    day: 'numeric',
-    ...(now - at.getTime() > 300 * 86_400_000 && { year: 'numeric' }),
-  });
+  const date = formatDate(at, { timeZone, month: 'long', day: 'numeric' });
   if (day(at) === day(now)) return t('routines.groups.today');
   if (day(at) === day(now - 86_400_000)) return t('runActivity.yesterday');
   return (
