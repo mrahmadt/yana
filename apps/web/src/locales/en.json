@@ -2840,12 +2840,13 @@
       "open": "Open",
       "openLabel": "Open {{name}}",
       "later": "Nothing is connected when you add this. You connect each server on the plugin’s page.",
+      "program": "<name>{{package}}</name> · runs on the assistant’s computer",
       "without": "Not used yet by <names>{{names}}</names>.",
       "give_one": "Give it to this assistant",
       "give_other": "Give it to these assistants",
       "stay": "These servers stay connected: <names>{{names}}</names>. Remove each on its own page.",
       "problem": {
-        "local": "Can’t be used: it runs on a computer.",
+        "local": "Can’t be connected from here. If its page gives an npx or uvx command, add it with Program.",
         "incomplete": "Can’t be used from here: the package gives no full address. Add it with Server by address.",
         "address": "Can’t be used: it needs a public https address and a connection type that Yana supports."
       }
