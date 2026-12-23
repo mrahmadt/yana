@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
@@ -18,7 +18,11 @@ let dir: string;
 let pgDump: string[] | undefined;
 const API = '/api/settings/backups';
 
-const view = async () => (await admin.get(API)).json as BackupsView;
+const view = async () => {
+  const answer = await admin.get(API);
+  expect(answer.status).toBe(200);
+  return answer.json as BackupsView;
+};
 // Waits until no backup runs.
 async function settled(): Promise<BackupsView> {
   for (;;) {
@@ -31,6 +35,12 @@ async function backUp(): Promise<BackupsView> {
   expect((await admin.post(`${API}/run`)).status).toBe(204);
   return await settled();
 }
+// Runs a program without holding the server, which lives in this process: a held one loses its database connections.
+const run = (program: string, args: string[], input?: Buffer) =>
+  new Promise<string>((resolve, reject) => {
+    const child = execFile(program, args, (error, out) => (error ? reject(error) : resolve(out)));
+    child.stdin?.end(input);
+  });
 const partials = () => readdirSync(dir).filter((name) => name.startsWith('.partial-'));
 const opened = async (id: string, name: string) => buffer(await openFrom(join(dir, id, name), key));
 // Stands in for pg_dump: a shell command.
@@ -108,17 +118,18 @@ describe('a backup', () => {
     const dump = await opened(id, 'database.age');
     expect(dump.subarray(0, 5).toString()).toBe('PGDMP');
     const inDatabase = (args: string[], input?: Buffer) =>
-      execFileSync('docker', ['exec', '-i', yana.container.getId(), ...args], { input }).toString();
+      run('docker', ['exec', '-i', yana.container.getId(), ...args], input);
     const user = yana.container.getUsername();
-    inDatabase(['createdb', '-U', user, 'restored']);
-    inDatabase(['pg_restore', '--exit-on-error', '--no-owner', '-U', user, '-d', 'restored'], dump);
-    const ask = (question: string) => inDatabase(['psql', '-U', user, '-d', 'restored', '-tAc', question]).trim();
-    expect(ask('select name from server_settings')).toBe('Home');
-    expect(ask('select count(*) from "user"')).toBe('2');
-    expect(ask("select count(*) from server_secrets where name = 'backups.key'")).toBe('1');
+    await inDatabase(['createdb', '-U', user, 'restored']);
+    await inDatabase(['pg_restore', '--exit-on-error', '--no-owner', '-U', user, '-d', 'restored'], dump);
+    const ask = async (question: string) =>
+      (await inDatabase(['psql', '-U', user, '-d', 'restored', '-tAc', question])).trim();
+    expect(await ask('select name from server_settings')).toBe('Home');
+    expect(await ask('select count(*) from "user"')).toBe('2');
+    expect(await ask("select count(*) from server_secrets where name = 'backups.key'")).toBe('1');
 
     const files = await opened(id, 'files.tar.gz.age');
-    expect(execFileSync('tar', ['-xzOf', '-', './one/تقرير.txt'], { input: files }).toString()).toBe('the file');
+    expect(await run('tar', ['-xzOf', '-', './one/تقرير.txt'], files)).toBe('the file');
     const password = new URL(yana.config.DATABASE_URL).password;
     expect(JSON.parse((await opened(id, 'secrets.age')).toString())).toEqual({
       SECRETS_KEY: yana.config.SECRETS_KEY,
