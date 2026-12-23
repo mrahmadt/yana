@@ -4,7 +4,7 @@ import type { GitHubSkill } from './github';
 type Package = { skills: GitHubSkill[]; servers: PackageServer[] };
 
 const sameServer = (a: PackageServer, b: PackageServer) =>
-  a.address === b.address && a.header === b.header && a.problem === b.problem;
+  a.address === b.address && a.header === b.header && a.program?.text === b.program?.text && a.problem === b.problem;
 
 // What a newer version of a package changes: skills and servers by name, the old and new text of each changed skill, and
 // the names of the files beside it that changed.
