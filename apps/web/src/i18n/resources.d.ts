@@ -1229,7 +1229,7 @@ export default interface Resources {
         "add": "Add",
         "edit": "Change",
         "editTitle": "Change the skill",
-        "file": "Or take it from a file",
+        "file": "Take it from a file",
         "fileHint": "A SKILL.md, Markdown or text file. It replaces what is in the fields.",
         "fileTooLong": "This file is longer than a skill may be ({{count}} characters of instructions). Shorten it first.",
         "instructions": "Instructions",

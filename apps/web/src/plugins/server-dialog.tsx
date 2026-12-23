@@ -121,7 +121,7 @@ export function ServerDialog({
           t('plugins.server.title')
         )
       }
-      intro={found && <bdi dir="ltr">{URL.parse(found.address)?.host ?? found.address}</bdi>}
+      intro={found && <bdi dir="ltr">{found.address}</bdi>}
       icon={found && <PluginIcon plugin={{ id: found.name, name: found.name }} />}
       onClose={onClose}
     >
@@ -168,7 +168,7 @@ export function ServerDialog({
               <MoreOptions
                 title={t('plugins.server.needsKey')}
                 what={t('plugins.server.needsKeyWhat')}
-                startOpen={named?.header !== undefined}
+                startOpen={named?.header !== undefined || headerName.trim() !== '' || headerValue !== ''}
                 problems={halfKey}
                 fields={['key']}
               >
@@ -233,7 +233,15 @@ export function ServerDialog({
           </Notice>
         )}
         <div className="row spread vault-foot">
-          <Button variant="quiet" onClick={() => (found && !only ? setPreview(null) : onClose())} disabled={busy}>
+          <Button
+            variant="quiet"
+            onClick={() => {
+              if (!found || only) return onClose();
+              setPreview(null);
+              setFailed(null);
+            }}
+            disabled={busy}
+          >
             {t(found && !only ? 'plugins.program.back' : 'common.cancel')}
           </Button>
           {!needsSignIn && (

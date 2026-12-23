@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { SpaceMark } from '../app/sidebar';
+import { TextToggle } from '../components/overlay';
 
 // A plugin without a picture of its own shows its first letter on a soft colour chosen from its id.
 export function PluginIcon({ plugin, small }: { plugin: { id: string; name: string }; small?: boolean }) {
@@ -72,15 +73,14 @@ function ToolAbout({ tool }: { tool: PluginToolView }) {
         </span>
       )}
       {long && (
-        <button
-          type="button"
-          className="tool-more"
-          aria-expanded={open}
-          aria-label={t(open ? 'plugins.tools.lessOf' : 'plugins.tools.moreOf', { name: tool.name })}
-          onClick={() => setOpen(!open)}
-        >
-          {t(open ? 'plugins.tools.less' : 'plugins.tools.more')}
-        </button>
+        <span className="supporting">
+          <TextToggle
+            label={t(open ? 'plugins.tools.less' : 'plugins.tools.more')}
+            name={t(open ? 'plugins.tools.lessOf' : 'plugins.tools.moreOf', { name: tool.name })}
+            expanded={open}
+            onClick={() => setOpen(!open)}
+          />
+        </span>
       )}
       {tool.onlyViews && <span className="supporting">{t('plugins.server.onlyViews')}</span>}
       {tool.leftOut && (
@@ -265,7 +265,7 @@ function RuleChoice({
 // The second step of adding a plugin: what it brings. The focus goes to it, as the first step's fields are gone.
 export function AddStep({ children }: { children: ReactNode }) {
   const step = useRef<HTMLElement>(null);
-  useEffect(() => step.current?.focus(), []);
+  useEffect(() => step.current?.focus({ preventScroll: true }), []);
   return (
     <section ref={step} tabIndex={-1} className="stack add-step">
       {children}

@@ -7382,8 +7382,7 @@ a.file-card:hover {
 
 .use-chip:focus-visible,
 .account-add > button:focus-visible,
-.tool-group:focus-visible,
-.tool-more:focus-visible {
+.tool-group:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-focus);
   outline-offset: var(--focus-ring-gap);
 }
@@ -7395,8 +7394,12 @@ a.file-card:hover {
 }
 
 .list.account-list > li {
-  flex-wrap: nowrap;
   gap: var(--space-12);
+}
+
+/* On a small phone the button goes under the words before they get too narrow. */
+.account-list > li > .grow {
+  flex-basis: 7rem;
 }
 
 .account-tile {
@@ -7477,19 +7480,6 @@ a.file-card:hover {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-
-.tool-more {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-ink-muted);
-  font: inherit;
-  font-size: var(--text-label-size);
-  font-weight: var(--text-label-weight);
-  text-decoration: underline;
-  cursor: pointer;
 }
 
 /* On a phone the choice goes under the tool and takes the width. */
