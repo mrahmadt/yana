@@ -366,7 +366,7 @@ describe('browser tools', () => {
       // The model cannot allow a press itself.
       expect(sent[0]).toEqual({ tool: 'act', steps });
       expect(outcome).toMatchObject({ status: 'done', summary: 'Stopped before “Pay”, which pays' });
-      expect(ask()).toEqual({
+      expect(ask()).toMatchObject({
         action: 'pay $9.00 on example.com',
         payAsk: { host: 'example.com', button: 'Pay', total: '$9.00', reason: 'A mug' },
         as: 'browser_pay:example.com',

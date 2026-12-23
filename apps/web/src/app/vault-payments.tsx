@@ -28,6 +28,7 @@ const FIRST = 5;
 
 export function Payments({ spaceId }: { spaceId: string }) {
   const { t } = useTranslation();
+  const { me } = useOutletContext<ShellContext>();
   const [editing, setEditing] = useState(false);
   const path = `/api/spaces/${spaceId}/payments`;
   const query = useQuery({ queryKey: ['vault-payments', spaceId], queryFn: () => api<VaultPayments>('GET', path) });
@@ -36,7 +37,9 @@ export function Payments({ spaceId }: { spaceId: string }) {
     <section className="stack">
       <div className="stack-8">
         <h2>{t('vault.payments.title')}</h2>
-        <p className="supporting">{t('vault.payments.intro')}</p>
+        <p className="supporting">
+          {t(me.user.approvalMode === 'never' ? 'vault.payments.introNever' : 'vault.payments.intro')}
+        </p>
       </div>
       {query.isPending ? (
         <Loading shape="rows" />
