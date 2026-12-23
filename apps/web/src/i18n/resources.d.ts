@@ -693,7 +693,7 @@ export default interface Resources {
       "chose": "Yana chose {{names}}.",
       "delete": {
         "action": "Delete group",
-        "body": "The group’s messages are deleted. Its assistants stay, with their memory and their own chats.",
+        "body": "The group’s messages and files are deleted. Its assistants stay, with their memory and their own chats.",
         "title": "Delete {{name}}?"
       },
       "edit": {
