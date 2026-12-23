@@ -2993,7 +2993,7 @@ export default interface Resources {
         "nameHint": "As printed on the document. If it has no family name, put the whole name under Given names.",
         "noEnd": "Not set",
         "number": "Document number",
-        "promise": "Your assistants can fill it in on websites. They see its type, country and expiry date, not the details you type here.",
+        "promise": "Your assistants can fill it in on websites. They see its name in the vault, type, country, expiry date and note, but never the other details.",
         "remind": "Yana reminds you a month before.",
         "remindPassport": "Yana reminds you 6 months before. Many countries ask for that long.",
         "removed": "Removed when you save",
