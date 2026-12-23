@@ -7,7 +7,7 @@ import {
   type SpaceView,
 } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { Folder, Pencil, Trash2 } from 'lucide-react';
+import { Check, Folder, Pencil, Trash2 } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
@@ -19,6 +19,7 @@ import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { Button, Field, Notice } from '../components/ui';
+import { i18n } from '../i18n';
 import { useAssistants, useGroups } from './data';
 import type { ShellContext } from './shell';
 import { FirstSpace } from './shell';
@@ -33,6 +34,9 @@ function GroupMarks({ members }: { members: AssistantView[] }) {
     </span>
   );
 }
+
+// Names in a sentence, as the interface's language joins them: "You, Nora and Wren".
+const listOf = (names: string[]) => new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(names);
 
 // What the group is for: a few lines that every assistant in it reads.
 function PurposeField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -68,36 +72,42 @@ function AssistantChoices({
 }) {
   const { t } = useTranslation();
   return (
-    <fieldset className="choice-cards" disabled={disabled}>
-      <legend className="label">{t('groups.new.assistants')}</legend>
-      <p className="supporting">{t('groups.new.assistantsHint', { min: GROUP_MEMBERS_MIN, max: GROUP_MEMBERS_MAX })}</p>
-      {list.map((assistant) => {
-        const on = chosen.includes(assistant.id);
-        return (
-          <label key={assistant.id} className="choice-card">
-            <input
-              type="checkbox"
-              checked={on}
-              disabled={!on && chosen.length >= GROUP_MEMBERS_MAX}
-              onChange={() => onChange(on ? chosen.filter((id) => id !== assistant.id) : [...chosen, assistant.id])}
-            />
-            <AssistantMark assistant={{ ...assistant, newest: null }} size="small" />
-            <span className="choice-card-text">
-              <bdi className="choice-card-title">{assistant.name}</bdi>
+    <fieldset className="plain-fieldset stack-8" disabled={disabled}>
+      <legend className="label">
+        {t('groups.new.assistants')}{' '}
+        <span className="supporting">
+          {t('groups.new.assistantsHint', { min: GROUP_MEMBERS_MIN, max: GROUP_MEMBERS_MAX })}
+        </span>
+      </legend>
+      <div className="face-cards">
+        {list.map((assistant) => {
+          const on = chosen.includes(assistant.id);
+          return (
+            <label key={assistant.id} className="face-card">
+              <input
+                type="checkbox"
+                className="visually-hidden"
+                checked={on}
+                disabled={!on && chosen.length >= GROUP_MEMBERS_MAX}
+                onChange={() => onChange(on ? chosen.filter((id) => id !== assistant.id) : [...chosen, assistant.id])}
+              />
+              <span className="face-card-check">{on && <Check size={14} aria-hidden="true" />}</span>
+              <AssistantMark assistant={{ ...assistant, newest: null }} size="large" />
+              <bdi className="face-card-name">{assistant.name}</bdi>
               {assistant.about.trim() && (
-                <span className="supporting" dir="auto">
+                <span className="supporting face-card-about" dir="auto">
                   {assistant.about.trim().split('\n')[0]}
                 </span>
               )}
-            </span>
-          </label>
-        );
-      })}
+            </label>
+          );
+        })}
+      </div>
     </fieldset>
   );
 }
 
-// A new group: its name, what it is for and 2 to 5 of the space's assistants.
+// A new group: who is in it, its name and what it is for, and the group as it will be with Create beside it.
 export function NewGroupPage() {
   const { t } = useTranslation();
   const { space } = useOutletContext<ShellContext>();
@@ -113,6 +123,7 @@ export function NewGroupPage() {
   if (!space) return <FirstSpace />;
   if (assistants.isPending) return <Loading label={t('sidebar.loadingAssistants')} page />;
   const list = assistants.data ?? [];
+  const members = chosen.flatMap((id) => list.find((assistant) => assistant.id === id) ?? []);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -141,7 +152,8 @@ export function NewGroupPage() {
           <Link to={`/s/${space.id}/new-assistant`}>{t('groups.new.newAssistant')}</Link>
         </Notice>
       ) : (
-        <form className="stack" onSubmit={submit} noValidate>
+        <form className="stack-24" onSubmit={submit} noValidate>
+          <AssistantChoices list={list} chosen={chosen} onChange={setChosen} disabled={busy} />
           <Field label={t('groups.new.name')}>
             {(props) => (
               <input
@@ -155,20 +167,32 @@ export function NewGroupPage() {
             )}
           </Field>
           <PurposeField value={purpose} onChange={setPurpose} />
-          <AssistantChoices list={list} chosen={chosen} onChange={setChosen} disabled={busy} />
           {error && <Notice tone="error">{error}</Notice>}
-          <div className="row">
-            <Button
-              type="submit"
-              variant="primary"
-              busy={busy}
-              disabled={!name.trim() || chosen.length < GROUP_MEMBERS_MIN}
-            >
-              {t('groups.new.create')}
-            </Button>
-            <Button variant="quiet" onClick={() => navigate(-1)}>
-              {t('common.cancel')}
-            </Button>
+          <div className="group-preview">
+            {members.length > 0 && <GroupMarks members={members} />}
+            <span className="group-preview-words">
+              <bdi className="label">{name.trim() || t('groups.new.unnamed')}</bdi>
+              <span className="supporting" role="status">
+                {members.length < GROUP_MEMBERS_MIN
+                  ? t('groups.new.chooseMore', { min: GROUP_MEMBERS_MIN })
+                  : name.trim()
+                    ? listOf([t('groups.new.you'), ...members.map((member) => member.name)])
+                    : t('groups.new.needsName')}
+              </span>
+            </span>
+            <span className="row">
+              <Button variant="quiet" onClick={() => navigate(-1)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                busy={busy}
+                disabled={!name.trim() || members.length < GROUP_MEMBERS_MIN}
+              >
+                {t('groups.new.create')}
+              </Button>
+            </span>
           </div>
         </form>
       )}
