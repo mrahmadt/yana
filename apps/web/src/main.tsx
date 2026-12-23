@@ -127,17 +127,6 @@ function App() {
                 />
               }
             />
-            <Route
-              path="computers"
-              element={
-                <LaterPage
-                  group="account"
-                  groupName={account}
-                  title={t('later.computers.title')}
-                  text={t('later.computers.text')}
-                />
-              }
-            />
           </Route>
           <Route path="server">
             <Route path="people" element={<PeoplePage />} />
