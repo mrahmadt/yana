@@ -5,6 +5,7 @@ import {
   CHAT_SEARCH_MODES,
   type ComputerSize,
   type ComputerView,
+  type DescribingView,
   defaultKite,
   EFFORT_LEVELS,
   type ModelChoices,
@@ -598,6 +599,13 @@ export const saveDescribeFiles = (assistantId: string, describeFiles: boolean, r
 export function DescribeFiles({ assistant }: { assistant: AssistantDetail }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  // Which models get the parts of a file, or the picture.
+  const describing = useQuery({
+    queryKey: ['describing', assistant.id],
+    queryFn: () => api<DescribingView>('GET', `/api/assistants/${assistant.id}/describing`),
+  });
+  const models = describing.data?.on ? describing.data : null;
+  const text = models?.text ?? models?.pictures;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const change = async (on: boolean) => {
@@ -623,6 +631,13 @@ export function DescribeFiles({ assistant }: { assistant: AssistantDetail }) {
         busy={busy}
         onChange={(on) => void change(on)}
       />
+      {text && (
+        <p className="supporting">
+          {models?.pictures && models.pictures !== text
+            ? t('assistantSettings.profile.describeToBoth', { text, pictures: models.pictures })
+            : t('assistantSettings.profile.describeTo', { model: text })}
+        </p>
+      )}
       {error && <Notice tone="error">{error}</Notice>}
     </section>
   );

@@ -8,23 +8,36 @@ const units = ['minutes', 'hours', 'days'] as const;
 const days = [1, 2, 3, 4, 5, 6, 0];
 const weekday = (day: number, style: 'short' | 'long') =>
   formatDate(new Date(Date.UTC(2023, 0, 1 + day)), { weekday: style, timeZone: 'UTC' });
-const dayNames = (selected: number[]) =>
+const dayNames = (selected: number[], style: 'short' | 'long' = 'short') =>
   days
     .filter((day) => selected.includes(day))
-    .map((day) => weekday(day, 'short'))
+    .map((day) => weekday(day, style))
     .join(', ');
 const localTime = (time: string) => formatDate(`2000-01-01T${time}Z`, { timeZone: 'UTC', timeStyle: 'short' });
 
+// `bare`: without the time of day, where that is shown beside it: "Every day".
 export function RepeatDescription({
   repeat,
   time,
   paused = false,
+  bare = false,
 }: {
   repeat: Repeat;
   time: string;
   paused?: boolean;
+  bare?: boolean;
 }) {
   const { t } = useTranslation();
+  if (bare)
+    switch (repeat.kind) {
+      case 'daily':
+      case 'weekdays':
+        return t(`routines.often.${repeat.kind}`);
+      case 'weekly':
+        return t('routines.often.weekly', { days: dayNames(repeat.days, repeat.days.length === 1 ? 'long' : 'short') });
+      case 'monthly':
+        return t('routines.often.monthly', { day: formatNumber(repeat.day) });
+    }
   const at = localTime(time);
   let text: string;
   switch (repeat.kind) {
