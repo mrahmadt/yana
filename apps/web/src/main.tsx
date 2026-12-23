@@ -11,6 +11,7 @@ import { BackupsPage } from './app/backups-page';
 import { FilesPage } from './app/files-page';
 import { GroupPage, NewGroupPage } from './app/groups';
 import { MemoryPage } from './app/memory-page';
+import { NotificationsPage } from './app/notifications-page';
 import { OpenWorkPage } from './app/open-work-page';
 import { NewAssistantPage, SpaceHome } from './app/pages';
 import { PlacesPage, ServerPlacesPage } from './app/places-page';
@@ -116,17 +117,7 @@ function App() {
                 />
               }
             />
-            <Route
-              path="notifications"
-              element={
-                <LaterPage
-                  group="account"
-                  groupName={account}
-                  title={t('later.notifications.title')}
-                  text={t('later.notifications.text')}
-                />
-              }
-            />
+            <Route path="notifications" element={<NotificationsPage />} />
           </Route>
           <Route path="server">
             <Route path="people" element={<PeoplePage />} />

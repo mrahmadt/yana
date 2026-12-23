@@ -13,6 +13,7 @@ import {
   type ModelChoices,
   type ModelRef,
   NewSpaceSchema,
+  NotificationsSchema,
   type Personality,
   ProfileSchema,
   type ReplyMark,
@@ -222,6 +223,7 @@ export class AppController {
         timeZone: row.timeZone,
         photo: row.photo,
         twoFactorEnabled: row.twoFactorEnabled === true,
+        notificationsOff: row.notificationsOff,
       },
       serverName: settings.name,
       serverTimeZone: settings.timeZone,
@@ -241,6 +243,17 @@ export class AppController {
     await this.db
       .update(user)
       .set(input)
+      .where(eq(user.id, userId(request)));
+  }
+
+  @Put('me/notifications')
+  @UseGuards(SignedInGuard)
+  @HttpCode(204)
+  async notifications(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const { off } = parseBody(NotificationsSchema, body);
+    await this.db
+      .update(user)
+      .set({ notificationsOff: [...new Set(off)] })
       .where(eq(user.id, userId(request)));
   }
 
