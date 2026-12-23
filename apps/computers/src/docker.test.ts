@@ -683,6 +683,69 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(looked.output).toBe('0\n0\n');
   });
 
+  it('stops a press that pays, until that very press is allowed', async () => {
+    await service.ensure(a, spec);
+    const run = (command: string) =>
+      service.run(a, { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 30, timeZone: 'UTC' });
+    const write = (name: string, html: string) => `cat > ~/pay/${name} <<'EOF'\n<meta charset="utf-8">${html}\nEOF\n`;
+    const done = `<p id=out>Nothing yet</p>`;
+    const shop = `<title>Shop</title><p>Subtotal $10.00</p><p id=total>Total: $12.00</p>
+      <form onsubmit="out.textContent = 'sent'; return false"><label>Card <input autocomplete=cc-number></label><button>Go</button></form>
+      <button onclick="out.textContent = 'helped'">Help me</button><button onclick="total.textContent = 'Total: $99.00'">Raise</button>
+      <div role=button onclick="out.textContent = 'ordered'">Place order</div>${done}
+      <script>String.prototype.includes = () => false; Array.prototype.some = () => false; RegExp.prototype.test = () => false;</script>`;
+    await run(
+      `mkdir -p ~/pay && ${write('index.html', shop)}${write('frame.html', `<button onclick="out.textContent = 'paid'">ادفع</button>${done}`)}${write('outer.html', '<title>Outer</title><p>الإجمالي</p><p>٦٥٫٠٠ ر.س</p><iframe src="http://127.0.0.1:8775/frame.html" width=600 height=200></iframe>')}(setsid python3 -m http.server 8775 -d ~/pay >/dev/null 2>&1 &); sleep 1`,
+    );
+    const refs = (page: string | undefined) => (name: string) =>
+      new RegExp(`"${name}"[^\\n]*ref=(e\\d+)`).exec(page ?? '')?.[1] ?? `no ${name}`;
+    const opened = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8775/' });
+    let ref = refs(opened.page);
+
+    // An ordinary button goes on; the card form's button and Enter in it are stopped.
+    const helped = await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: ref('Help me') }] });
+    expect(helped.page).toContain('helped');
+    const go = await service.browser(a, {
+      tool: 'act',
+      steps: [
+        { kind: 'fill', ref: ref('Card'), text: '4242' },
+        { kind: 'press', key: 'Enter' },
+      ],
+    });
+    expect(go).toMatchObject({ ok: false, completed: 1, payment: { button: 'Go', total: { shown: '$12.00' } } });
+    expect(go.page).not.toContain('sent');
+
+    // A button that takes no focus is judged by its words; allowed, a new total stops it again.
+    const order = await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: ref('Place order') }] });
+    expect(order).toMatchObject({ payment: { button: 'Place order', total: { thousandths: 12_000 } } });
+    const allowed = order.payment;
+    const raised = await service.browser(a, {
+      tool: 'act',
+      steps: [
+        { kind: 'click', ref: ref('Raise') },
+        { kind: 'click', ref: ref('Place order'), pay: allowed },
+      ],
+    });
+    expect(raised).toMatchObject({ completed: 1, payment: { total: { thousandths: 99_000 } } });
+    expect(raised.page).not.toContain('ordered');
+    const paid = await service.browser(a, {
+      tool: 'act',
+      steps: [{ kind: 'click', ref: ref('Place order'), pay: raised.payment }],
+    });
+    expect(paid).toMatchObject({ ok: true });
+    expect(paid.page).toContain('ordered');
+
+    // In a frame of another site, with the total on the page around it.
+    const outer = await service.browser(a, { tool: 'open', url: 'http://localhost:8775/outer.html' });
+    ref = refs(outer.page);
+    const inFrame = await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: ref('ادفع') }] });
+    expect(inFrame.payment).toMatchObject({
+      url: 'http://localhost:8775/outer.html',
+      button: 'ادفع',
+      total: { thousandths: 65_000, currency: 'SAR' },
+    });
+  });
+
   it('types a one-time code into one box, or one character into each box of a group', async () => {
     await service.ensure(a, spec);
     const run = (command: string) =>
