@@ -220,6 +220,7 @@ export function serverRunTools(options: {
         return {
           action: several ? `use ${label} (${account.label})` : `use ${label}`,
           detail: shownInput(args),
+          whole: `Use the tool ${label}${several ? ` (${account.label})` : ''} with ${JSON.stringify(args)}`,
           pluginToolId: choice.toolId,
           ...(account.id && { pluginAccountId: account.id }),
           ...(allowed && { again: true as const }),

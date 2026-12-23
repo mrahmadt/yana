@@ -251,6 +251,12 @@ describe('the approval card', () => {
     expect(again).toContain('It asks again because this reply has read outside material');
   });
 
+  it('says when Auto’s safety check left it to the person', () => {
+    const html = card({ call: { ...waiting, approval: { ...approval, unsure: true } } });
+    expect(html).toContain('The safety check wasn’t sure');
+    expect(card()).not.toContain('safety check');
+  });
+
   it('shows what a plugin’s tool would get as facts, with nothing left out', () => {
     const detail = (text: string) => card({ call: { ...waiting, approval: { ...approval, detail: text } } });
     const html = detail('{"title":"Trip","tags":["a","b"],"note":"","draft":false}');
