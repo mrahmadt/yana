@@ -345,7 +345,7 @@ function timeZones(): string[] {
   }
 }
 
-export function ServerStep({ progress, onNext }: StepProps & { progress: SetupProgress }) {
+export function ServerStep({ progress, onNext, onBack }: StepProps & { progress: SetupProgress }) {
   const { t } = useTranslation();
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [name, setName] = useState(progress.serverName);
@@ -403,7 +403,7 @@ export function ServerStep({ progress, onNext }: StepProps & { progress: SetupPr
           )}
         </Field>
       </div>
-      <StepFooter>
+      <StepFooter onBack={onBack}>
         <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>
           {t('setup.basics.server.submit')}
         </Button>

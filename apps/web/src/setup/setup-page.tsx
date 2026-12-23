@@ -151,7 +151,13 @@ export function SetupPage() {
       content = <TwoStepStep onNext={() => go('server')} />;
       break;
     case 'server':
-      content = progress.data && <ServerStep progress={progress.data} onNext={after('ai')} />;
+      content = progress.data && (
+        <ServerStep
+          progress={progress.data}
+          onNext={after('ai')}
+          onBack={fromReview ? () => go('review') : undefined}
+        />
+      );
       break;
     case 'ai':
       content = <AiStep onBack={() => go('server')} onNext={after('memory')} onLater={later('ai', 'memory')} />;
@@ -177,7 +183,6 @@ export function SetupPage() {
         <ReviewStep
           progress={progress.data}
           onBack={() => go('assistant')}
-          assistantName={assistant?.name}
           onOpen={(step) => setParams({ step, from: 'review' })}
           onNext={async () => {
             await refresh();
@@ -221,9 +226,13 @@ export function SetupPage() {
         </p>
         <ol>
           {PARTS.map((one, at) => {
-            const passed = (at < part || screen === 'review') && progress.data?.steps[one.id] === 'done';
+            const passed = (at < part || screen === 'review' || fromReview) && progress.data?.steps[one.id] === 'done';
             return (
-              <li key={one.id} aria-current={at === part ? 'step' : undefined}>
+              <li
+                key={one.id}
+                className={at === part ? 'open' : undefined}
+                aria-current={at === part && screen === 'review' ? 'step' : undefined}
+              >
                 <span className="setup-part">
                   {passed ? (
                     <Check size={16} className="rail-icon done" aria-label={t('setup.page.done')} />

@@ -2,6 +2,8 @@ import type { SetupProgress, TrackedStep } from '@app/contracts';
 import {
   Brain,
   Check,
+  ChevronDown,
+  ChevronUp,
   Globe,
   type LucideIcon,
   MessageCircle,
@@ -32,11 +34,10 @@ export const canChat = (progress: SetupProgress) => progress.steps.ai === 'done'
 // The last page: start now, or first set up what was left for later.
 export function ReviewStep({
   progress,
-  assistantName,
   onNext,
   onBack,
   onOpen,
-}: StepProps & { progress: SetupProgress; assistantName?: string; onOpen: (step: TrackedStep) => void }) {
+}: StepProps & { progress: SetupProgress; onOpen: (step: TrackedStep) => void }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +62,7 @@ export function ReviewStep({
   return (
     <div className="stack-24">
       <p className="supporting">
-        {ready && assistantName
+        {ready
           ? t('setup.review.start', { server: progress.serverName })
           : t(progress.steps.ai === 'done' ? 'setup.review.needsAssistant' : 'setup.review.needsAi')}
       </p>
@@ -103,6 +104,7 @@ export function ReviewStep({
               </span>
               <Button aria-expanded={showCode} aria-controls={codeId} onClick={() => setShowCode(!showCode)}>
                 {t(showCode ? 'setup.review.hideCode' : 'setup.review.showCode')}
+                {showCode ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
               </Button>
             </div>
             <div id={codeId} className="stack setup-code" hidden={!showCode}>

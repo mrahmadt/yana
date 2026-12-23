@@ -556,9 +556,10 @@ a {
 /* One card in the middle of the window, under the logo. On a phone the page itself is the card. */
 .auth-page {
   display: grid;
-  align-content: center;
+  align-content: start;
   min-block-size: 100dvh;
-  padding: var(--space-48) var(--gutter-narrow);
+  /* From a set place at the top, so that nothing moves when the help under the card opens. */
+  padding: max(var(--space-48), 16dvh) var(--gutter-narrow) var(--space-48);
 }
 
 .auth-frame {
@@ -600,7 +601,7 @@ a {
 
 @media (max-width: 29.99rem) {
   .auth-page {
-    align-content: start;
+    padding-block-start: var(--space-48);
   }
 }
 
@@ -693,7 +694,7 @@ a {
   font-weight: var(--text-label-weight);
 }
 
-[aria-current="step"] > .setup-part {
+.setup-rail .open > .setup-part {
   color: var(--color-ink);
 }
 
@@ -761,6 +762,25 @@ a {
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-12) var(--space-16);
+}
+
+.row-line > .button {
+  gap: var(--space-4);
+}
+
+/* On a small phone the button goes under the words. */
+@media (max-width: 22.99rem) {
+  .row-line:not(.short):has(> .button) {
+    flex-wrap: wrap;
+  }
+
+  .row-line:not(.short):has(> .button) > .grow {
+    flex-basis: calc(100% - var(--space-48));
+  }
+
+  .row-line:not(.short) > .button {
+    margin-inline-start: calc(var(--space-32) + var(--space-12));
+  }
 }
 
 .row-line.short {
