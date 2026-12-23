@@ -13,6 +13,11 @@ export type VaultSentAs = (typeof VAULT_SENT_AS)[number];
 export const VAULT_MORE_ADDRESSES = 10;
 export const VAULT_FIELDS = 8;
 
+// What a card can allow for good, for one assistant and one item: signing in with a login, reading a contact, and, apart
+// from each other, reading and changing something with an API key.
+export const VAULT_USES = ['login', 'contact', 'read', 'change'] as const;
+export type VaultUse = (typeof VAULT_USES)[number];
+
 type VaultBase = {
   id: string;
   title: string;
@@ -22,6 +27,8 @@ type VaultBase = {
   except: string[];
   // Ask me each time: an assistant asks before each use.
   ask: boolean;
+  // The assistants that no longer ask for a use, after Always allow on its card.
+  always: { assistantId: string; use: VaultUse }[];
   // The day it stops working, YYYY-MM-DD, or null. A card's comes from its expiry month.
   expires: string | null;
   createdAt: string;

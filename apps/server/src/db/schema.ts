@@ -1050,6 +1050,9 @@ export const approvals = pgTable(
     // A plugin tool's card: the tool it asks for, and whether the person chose "Always allow" (which set its rule).
     pluginToolId: uuid('plugin_tool_id'),
     pluginAccountId: uuid('plugin_account_id'),
+    // A card for a use of a vault item that can be allowed for good: the item, and the use.
+    vaultItemId: uuid('vault_item_id'),
+    vaultUse: text('vault_use', { enum: ['login', 'contact', 'read', 'change'] }),
     always: boolean('always').notNull().default(false),
     // A server's question to the person, and their answer (sealed), kept only until the call has gone on with it.
     // A question of a call that is held open has a negative `seq`.
@@ -1166,6 +1169,21 @@ export const vaultItemExclusions = pgTable(
       .references(() => assistants.id, { onDelete: 'cascade' }),
   },
   (table) => [primaryKey({ columns: [table.itemId, table.assistantId] })],
+);
+
+// Always allow on a card of the vault: the assistant no longer asks for this use of the item.
+export const vaultItemAllows = pgTable(
+  'vault_item_allows',
+  {
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => vaultItems.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    use: text('use', { enum: ['login', 'contact', 'read', 'change'] }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.itemId, table.assistantId, table.use] })],
 );
 
 // A session in which the person confirmed it's them: until `until`, vault values can be shown and copied. Signing out

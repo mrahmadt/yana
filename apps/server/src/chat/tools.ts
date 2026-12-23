@@ -7,6 +7,7 @@ import type {
   ToolCall,
   VaultKeyAsk,
   VaultLoginAsk,
+  VaultUse,
 } from '@app/contracts';
 import { z } from 'zod';
 import type { BrowserStep, Payment } from '../computers/client';
@@ -79,6 +80,8 @@ export type RunTool = {
     pluginToolId?: string;
     pluginAccountId?: string;
     again?: true;
+    // A use of a vault item that "Always allow" can cover, with `again` as above; in `call.always` as `allowKey` gives it.
+    vault?: { itemId: string; use: VaultUse };
     // The tool the card is about when another tool calls it (`server_tool_use`): "Always allow" and an earlier Deny
     // count for it, not for the tool that called it.
     as?: string;

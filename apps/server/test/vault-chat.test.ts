@@ -360,7 +360,12 @@ describe('vault: the assistant reads with a key', () => {
     ai.script.push({ calls: [{ name: 'vault_contact', args: { contact: 'Villa' } }] }, { text: 'Read.' });
     const first = await chat.send('Use my Villa address.');
     const card = await chat.card(first);
-    expect(card).toMatchObject({ action: 'read your contact Villa', detail: 'Name, email, phone and address.' });
+    expect(card).toMatchObject({
+      action: 'read your contact Villa',
+      detail: 'Name, email, phone and address.',
+      always: true,
+      vaultUse: 'contact',
+    });
     await owner.post(`/api/approvals/${card.id}`, { decision: 'allow' });
     await chat.ended(first);
     expect(JSON.parse(toolResults()[0] ?? '{}').contact).toMatchObject({ title: 'Villa', street: 'Palm Street 9' });
@@ -511,6 +516,61 @@ describe('vault: the assistant reads with a key', () => {
     await owner.post(`/api/approvals/${card.id}`, { decision: 'allow' });
     expect((await chat.ended(reply)).text).toBe('Your balance.');
     expect(api.requests.at(-1)).toMatchObject({ method: 'GET', url: '/api/balance' });
+  });
+
+  it('stops asking after Always allow: for that use, item and assistant, until it is taken back', async () => {
+    const id = await key({ title: 'Ledger' });
+    await owner.put(`${vault}/${id}/access`, { except: [], ask: true });
+    const chat = await newChat('Trusted');
+    const read = { calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/balance` } }] };
+    const change = {
+      calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/rows`, method: 'POST', body: { a: 1 } } }],
+    };
+    // The read is allowed for good on its first card: the second in the same reply does not ask.
+    ai.script.push(read, read, { text: 'Read.' });
+    const first = await chat.send('Balance?');
+    const card = await chat.card(first);
+    expect(card).toMatchObject({ always: true, vaultUse: 'read' });
+    expect((await owner.post(`/api/approvals/${card.id}`, { decision: 'always' })).status).toBe(204);
+    const done = await chat.ended(first);
+    expect(done.tools.map((call) => call.approval?.decision)).toEqual(['always', undefined]);
+    const always = async () => (await owner.get(`${vault}/${id}`)).json.always;
+    expect(await always()).toEqual([{ assistantId: chat.assistantId, use: 'read' }]);
+
+    // A change is allowed apart.
+    ai.script.push(change, { text: 'Added.' });
+    const second = await chat.send('Add a row.');
+    const asked = await chat.card(second);
+    expect(asked).toMatchObject({ always: true, vaultUse: 'change' });
+    await owner.post(`/api/approvals/${asked.id}`, { decision: 'always' });
+    await chat.ended(second);
+
+    // In a later reply: at once, but again after the service's answer, which comes from outside.
+    ai.script.push(change, change, { text: 'Added both.' });
+    const third = await chat.send('Add two rows.');
+    const again = await chat.card(third);
+    expect(again).toMatchObject({ again: true, vaultUse: 'change' });
+    expect(again.always).toBeUndefined();
+    await owner.post(`/api/approvals/${again.id}`, { decision: 'allow' });
+    const both = await chat.ended(third);
+    expect(both.tools.map((call) => call.approval?.decision)).toEqual([undefined, 'allowed']);
+
+    // Another assistant still asks.
+    const other = await newChat('Stranger');
+    ai.script.push(read, { text: 'No.' });
+    const theirs = await other.send('Balance?');
+    await owner.post(`/api/approvals/${(await other.card(theirs)).id}`, { decision: 'deny' });
+    await other.ended(theirs);
+
+    // Taken back: it asks again. Kept from the item: nothing of it stays.
+    const gone = await owner.request('DELETE', `${vault}/${id}/always/${chat.assistantId}/read`);
+    expect(gone.json.always).toEqual([{ assistantId: chat.assistantId, use: 'change' }]);
+    ai.script.push(read, { text: 'No.' });
+    const fourth = await chat.send('Balance?');
+    await owner.post(`/api/approvals/${(await chat.card(fourth)).id}`, { decision: 'deny' });
+    await chat.ended(fourth);
+    await owner.put(`${vault}/${id}/access`, { except: [chat.assistantId], ask: true });
+    expect(await always()).toEqual([]);
   });
 
   it('asks the person for a key on a card: saved into the vault, never into the chat, or a saved one chosen', async () => {

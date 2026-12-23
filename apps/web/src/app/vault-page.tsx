@@ -630,6 +630,7 @@ function ItemPage({
         ) : (
           <>
             <Who item={item} assistants={assistants} spaceName={spaceName} />
+            <AlwaysAllowed item={item} assistants={assistants} path={path} spaceId={spaceId} />
           </>
         )}
       </section>
@@ -1176,8 +1177,75 @@ function Who({ item, assistants, spaceName }: { item: VaultItem; assistants: Ass
             ? t('vault.access.allExcept', { names: names(kept) })
             : t('vault.access.none')}
       </p>
-      <p>{item.ask || item.kind === 'card' ? t('vault.access.askText') : t('vault.access.freeText')}</p>
+      <p>
+        {!item.ask && item.kind !== 'card'
+          ? t(item.kind === 'apiKey' ? 'vault.access.freeKey' : 'vault.access.freeText')
+          : t(item.always.some((one) => one.use !== 'change') ? 'vault.access.askExcept' : 'vault.access.askText')}
+      </p>
     </>
+  );
+}
+
+// The assistants that no longer ask for a use of the item, after Always allow on its card, and taking that back.
+function AlwaysAllowed({
+  item,
+  assistants,
+  path,
+  spaceId,
+}: {
+  item: VaultItem;
+  assistants: AssistantView[];
+  path: string;
+  spaceId: string;
+}) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const rows = item.always.flatMap(({ assistantId, use }) => {
+    const assistant = assistants.find((one) => one.id === assistantId);
+    return assistant ? [{ key: `${assistantId}/${use}`, assistant, use }] : [];
+  });
+  if (!rows.length) return null;
+  const askAgain = async (key: string) => {
+    setBusy(key);
+    setFailed(null);
+    try {
+      await api<VaultItem>('DELETE', `${path}/${item.id}/always/${key}`);
+      await queryClient.invalidateQueries({ queryKey: ['vault', spaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['vault-history', item.id] });
+    } catch (cause) {
+      setFailed(errorText(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="stack-8 vault-always">
+      <h3 className="label">{t('vault.always.title')}</h3>
+      {failed && <Notice tone="error">{failed}</Notice>}
+      <ul className="list">
+        {rows.map(({ key, assistant, use }) => (
+          <li key={key}>
+            <AssistantMark assistant={assistant} size="small" />
+            <span className="tight vault-always-text">
+              <span className="label">
+                <bdi>{assistant.name}</bdi>
+              </span>
+              <span className="supporting">{t(`vault.always.${use}`)}</span>
+            </span>
+            <Button
+              busy={busy === key}
+              disabled={busy !== null}
+              aria-label={t('vault.always.askAgainFor', { name: assistant.name, use: t(`vault.always.${use}`) })}
+              onClick={() => void askAgain(key)}
+            >
+              {t('vault.always.askAgain')}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

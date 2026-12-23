@@ -948,11 +948,11 @@ export function computerTools(options: {
       input: browserActInput,
       pending: 'Working on the page…',
       // A login that asks each time, a code from the person and a backup code: a card first.
-      approval: (value) => {
+      approval: (value, call) => {
         const parsed = browserActInput.safeParse(value);
         if (!parsed.success || !options.logins) return null;
         const { steps } = parsed.data;
-        return steps.some(vaultStep) && !wrongFill(steps) ? options.logins.card(steps, page) : null;
+        return steps.some(vaultStep) && !wrongFill(steps) ? options.logins.card(steps, page, call?.always) : null;
       },
       completed(outcome) {
         seeActed(outcome);
