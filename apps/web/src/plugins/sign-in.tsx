@@ -79,6 +79,9 @@ export function SignInPanel({
       if (tab) {
         tab.opener = null;
         tab.location.href = begun.link;
+      } else {
+        // Yana Desktop refuses an empty tab, and opens this address in the person's browser.
+        window.open(begun.link, '_blank', 'noopener');
       }
     } catch (error) {
       tab?.close();
