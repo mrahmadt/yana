@@ -30,6 +30,16 @@ export type RunSpec = {
   timeZone: string;
   env?: Record<string, string>;
 };
+// A plugin's program: an npm (`npx`) or PyPI (`uvx`) package at an exact version, the command of it to run when that is
+// not its main one, and its arguments. `env` (its keys) goes into its environment only.
+export type ProgramSpec = {
+  runner: 'npx' | 'uvx';
+  package: string;
+  bin?: string;
+  args: string[];
+  env: Record<string, string>;
+  timeZone: string;
+};
 // What it did: its exit code, its output (stdout and stderr together; the middle of a long one left out, with
 // `outputBytes` saying how long it was), the folder it ended in (null when it left with `exit`), and what ended it: itself,
 // its time limit, Stop, or more than 50 MB of output.
@@ -493,6 +503,20 @@ export function computers(
     return docker.tunnel(computerName(assistantId), ['node', '/usr/local/lib/yana/pipe.js', '5900']);
   }
 
+  // Starts a plugin's program: a byte stream to its stdin and from its stdout. It ends with the stream.
+  async function program(assistantId: string, spec: ProgramSpec) {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const command =
+      spec.runner === 'npx'
+        ? ['npx', '-y', ...(spec.bin ? ['--package', spec.package, '--', spec.bin] : ['--', spec.package])]
+        : ['uvx', '--from', spec.package.replace('@', '=='), spec.bin ?? spec.package.replace(/[[@].*$/, '')];
+    return docker.tunnel(
+      computerName(assistantId),
+      ['node', '/usr/local/lib/yana/program.js', ...command, ...spec.args],
+      { env: [...Object.entries(spec.env).map(([key, value]) => `${key}=${value}`), ...userEnv(spec.timeZone)] },
+    );
+  }
+
   // The screen's two passwords, new at each start: control, and watch only.
   async function screenPasswords(assistantId: string): Promise<{ control: string; watch: string }> {
     if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
@@ -519,6 +543,7 @@ export function computers(
     run,
     file,
     screen,
+    program,
     jobs,
     screenAct,
     screenPasswords,

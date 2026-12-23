@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, describe, expect, it } from 'vitest';
 import { computers } from './computers';
 import { docker } from './docker';
-import { screenUpgrade } from './main';
+import { streamUpgrade } from './main';
 import { computerName, homeVolume, installationOf, networkName, sharedVolume } from './names';
 import type { CardDetail } from './secret';
 
@@ -137,8 +137,9 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     });
     await jobs('stop', stopped.runId);
     await until(stopped.runId, 'stopped');
-    const left = await run('pgrep -c -f "sleep 40[1-2]" || true', 20);
-    expect(left.output.trim()).toBe('0');
+    // The job is stopped when its shell has ended; what sudo started goes a moment later.
+    const left = async () => (await run('pgrep -c -f "sleep 40[1-2]" || true', 20)).output.trim();
+    await expect.poll(left, { timeout: 5_000, interval: 300 }).toBe('0');
     // Stop after its end changes nothing.
     await jobs('stop', slow.runId);
     expect((await jobs('state', slow.runId)).jobs[0]?.state).toBe('done');
@@ -282,7 +283,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(passwords.control).toMatch(/^[A-Za-z0-9]{8}$/);
     expect(passwords.watch).not.toBe(passwords.control);
     const server = http.createServer((_req, res) => res.writeHead(404).end());
-    server.on('upgrade', screenUpgrade(service, 's'.repeat(32)));
+    server.on('upgrade', streamUpgrade(service, 's'.repeat(32)));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
       const greeting = await new Promise<string>((resolve, reject) => {
@@ -309,6 +310,88 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       });
       // The VNC server's first words.
       expect(greeting.slice(0, 12)).toBe('RFB 003.008\n');
+    } finally {
+      server.close();
+    }
+  });
+
+  it('runs a plugin’s program over the link, with its key, and ends it with the link', async () => {
+    await service.ensure(a, spec);
+    const server = http.createServer((_req, res) => res.writeHead(404).end());
+    server.on('upgrade', streamUpgrade(service, 's'.repeat(32)));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const open = (program: object) =>
+      new Promise<import('node:net').Socket>((resolve, reject) => {
+        const req = http.request({
+          port: (server.address() as AddressInfo).port,
+          host: '127.0.0.1',
+          path: `/computers/${a}/program`,
+          headers: {
+            authorization: `Bearer ${'s'.repeat(32)}`,
+            connection: 'Upgrade',
+            upgrade: 'yana-program',
+            'x-yana-program': Buffer.from(JSON.stringify({ args: [], env: {}, timeZone: 'UTC', ...program })).toString(
+              'base64',
+            ),
+          },
+        });
+        req.on('upgrade', (_res, socket, head) => {
+          if (head.length) socket.unshift(head);
+          resolve(socket);
+        });
+        req.on('response', (res) => reject(new Error(`answered ${res.statusCode}`)));
+        req.on('error', reject);
+        req.end();
+      });
+    // What it sends until `done` finds what it waits for.
+    const until = (socket: import('node:net').Socket, done: string) =>
+      new Promise<string>((resolve) => {
+        let text = '';
+        socket.on('data', (part) => {
+          text += part;
+          if (text.includes(done)) resolve(text);
+        });
+        socket.on('close', () => resolve(text));
+      });
+    const shown = async () => (await api.exec(computerName(a), ['ps', '-eo', 'args'])).output;
+    try {
+      const everything = await open({
+        runner: 'npx',
+        package: '@modelcontextprotocol/server-everything@2.5.0',
+        env: { NOTES_KEY: 'key-12345' },
+      });
+      const ask = (id: number, method: string, params: object) =>
+        everything.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+      ask(1, 'initialize', {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'x', version: '1' },
+      });
+      expect(await until(everything, '"id":1')).toContain('serverInfo');
+      ask(2, 'tools/call', { name: 'get-env', arguments: {} });
+      expect(await until(everything, '"id":2')).toContain('NOTES_KEY');
+      expect(await shown()).toContain('server-everything');
+      expect(await shown()).not.toContain('key-12345');
+      everything.destroy();
+
+      // One that does not end when its input closes is ended too, with all it started.
+      const lasting = await open({ runner: 'npx', package: 'serve@14.2.5', args: ['-l', '4555'] });
+      await expect.poll(shown, { timeout: 60_000, interval: 500 }).toContain('4555');
+      lasting.destroy();
+      await expect.poll(shown, { timeout: 15_000, interval: 500 }).not.toContain('4555');
+      expect(await shown()).not.toContain('server-everything');
+
+      const time = await open({ runner: 'uvx', package: 'mcp-server-time@2026.12.18' });
+      time.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } } })}\n`,
+      );
+      expect(await until(time, '"id":1')).toContain('serverInfo');
+      time.destroy();
+
+      // One that cannot start says why.
+      const missing = await until(await open({ runner: 'uvx', package: 'yana-has-no-such-package@1.0.0' }), 'ended');
+      expect(JSON.parse(missing.trim())).toMatchObject({ yana: 'ended', said: expect.stringContaining('no-such') });
+      await expect(open({ runner: 'npx', package: 'serve@latest' })).rejects.toThrow('answered 400');
     } finally {
       server.close();
     }

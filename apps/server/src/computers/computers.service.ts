@@ -34,6 +34,7 @@ import {
   computerClient,
   type JobAnswer,
   type JobOp,
+  type ProgramSpec,
   type RunResult,
   type RunSpec,
   type ScreenAction,
@@ -312,6 +313,26 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     state: (now: WorkState) => void,
   ): Promise<Record<string, unknown>> {
     return this.use(assistantId, state, (timeZone) => this.need().file(assistantId, { ...request, timeZone }), signal);
+  }
+
+  // Starts a plugin's program on the assistant's computer, woken for it: a byte stream to the program, which ends with
+  // the stream. Until then the computer stays awake.
+  program(
+    assistantId: string,
+    spec: Omit<ProgramSpec, 'timeZone'>,
+    signal: AbortSignal,
+    state: (now: WorkState) => void,
+  ) {
+    return this.use(
+      assistantId,
+      state,
+      async (timeZone) => {
+        const stream = await this.need().program(assistantId, { ...spec, timeZone });
+        stream.once('close', this.hold(assistantId));
+        return stream;
+      },
+      signal,
+    );
   }
 
   // The screen's passwords and a byte stream to it, for the person's screen view (ScreenService).

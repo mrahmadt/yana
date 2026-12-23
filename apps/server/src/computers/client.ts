@@ -92,6 +92,17 @@ export type ScreenAnswer =
   | { ok: false; error: string; message: string; done: number };
 
 // Whether a failed request never reached the service (so it did nothing).
+// A plugin's program on a computer: an npm (`npx`) or PyPI (`uvx`) package at an exact version, the command of it to run
+// when that is not its main one, its arguments, and its keys by variable name.
+export type ProgramSpec = {
+  runner: 'npx' | 'uvx';
+  package: string;
+  bin?: string;
+  args: string[];
+  env: Record<string, string>;
+  timeZone: string;
+};
+
 const notReached = (error: unknown) =>
   ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH'].includes(
     String(((error as { cause?: { code?: unknown } })?.cause as { code?: unknown } | undefined)?.code),
@@ -141,6 +152,32 @@ export function computerClient(url: string, secret: string) {
     return (text ? JSON.parse(text) : null) as T;
   }
 
+  // A connection of the computer service that becomes a byte stream.
+  const stream = (assistantId: string, action: string, headers: Record<string, string>, failed: string) =>
+    new Promise<Socket>((resolve, reject) => {
+      const req = http.request(`${url}/computers/${assistantId}/${action}`, {
+        headers: { ...headers, authorization: `Bearer ${secret}`, connection: 'Upgrade', upgrade: `yana-${action}` },
+        timeout: 15_000,
+      });
+      req.on('upgrade', (_res, socket, head) => {
+        if (head.length) socket.unshift(head);
+        // One that breaks before its reader listens must not end the server; the reader sees it closed.
+        socket.on('error', () => {});
+        resolve(socket);
+      });
+      req.on('response', (res) => {
+        res.resume();
+        reject(
+          res.statusCode === 431
+            ? new ComputerServiceError('too-large', 'Its keys and arguments are too long')
+            : new ComputerServiceError(res.statusCode === 409 ? 'asleep' : 'unreachable', failed),
+        );
+      });
+      req.on('timeout', () => req.destroy(new Error('timeout')));
+      req.on('error', () => reject(new ComputerServiceError('unreachable', 'The computer service does not answer')));
+      req.end();
+    });
+
   return {
     status: () => call<ComputerStatus>('GET', '/status', undefined, 5_000),
     list: () => call<ComputerListed[]>('GET', '/computers'),
@@ -177,29 +214,15 @@ export function computerClient(url: string, secret: string) {
     screenPasswords: (assistantId: string) =>
       call<{ control: string; watch: string }>('GET', `/computers/${assistantId}/screen-passwords`),
     // A byte stream to the computer's VNC server, for the person's screen view.
-    screen: (assistantId: string) =>
-      new Promise<Socket>((resolve, reject) => {
-        const req = http.request(`${url}/computers/${assistantId}/screen`, {
-          headers: { authorization: `Bearer ${secret}`, connection: 'Upgrade', upgrade: 'yana-screen' },
-          timeout: 15_000,
-        });
-        req.on('upgrade', (_res, socket, head) => {
-          if (head.length) socket.unshift(head);
-          resolve(socket);
-        });
-        req.on('response', (res) => {
-          res.resume();
-          reject(
-            new ComputerServiceError(
-              res.statusCode === 409 ? 'asleep' : 'unreachable',
-              "The computer's screen did not open",
-            ),
-          );
-        });
-        req.on('timeout', () => req.destroy(new Error('timeout')));
-        req.on('error', () => reject(new ComputerServiceError('unreachable', 'The computer service does not answer')));
-        req.end();
-      }),
+    screen: (assistantId: string) => stream(assistantId, 'screen', {}, "The computer's screen did not open"),
+    // A byte stream to a plugin's program that starts on the computer, and ends with the stream.
+    program: (assistantId: string, spec: ProgramSpec) =>
+      stream(
+        assistantId,
+        'program',
+        { 'x-yana-program': Buffer.from(JSON.stringify(spec)).toString('base64') },
+        'The program did not start on the computer',
+      ),
     stop: (assistantId: string) => call<null>('POST', `/computers/${assistantId}/stop`, {}, 30_000),
     remove: (assistantId: string, keepHome = false) =>
       call<null>('DELETE', `/computers/${assistantId}`, { keepHome }, 30_000),
