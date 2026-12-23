@@ -598,6 +598,7 @@ export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 
 export * from './chat';
 export * from './files';
 export * from './models';
+export * from './payments';
 export * from './places';
 export * from './plugins';
 export * from './questions';

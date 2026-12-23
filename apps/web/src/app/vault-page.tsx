@@ -56,6 +56,7 @@ import { ImportDialog } from './vault-import';
 import { LoginDetails, LoginForm } from './vault-login';
 import { NoteDetails, NoteForm, VariableDetails, VariableForm, variableTaken } from './vault-note';
 import { Detail, NO_FILL, SecretDetail, Unlocked } from './vault-parts';
+import { Payments } from './vault-payments';
 
 type Flash =
   | { notice: 'saved' | 'removed'; title: string }
@@ -202,6 +203,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
           ) : (
             <List items={items} assistants={assistants} base={base} path={path} spaceId={spaceId} onEdit={setEditing} />
           )}
+          <Payments spaceId={spaceId} />
           <Protects />
         </>,
         items.length > 0 && !full && (
@@ -284,7 +286,7 @@ function Empty({ onAdd, onImport }: { onAdd: (kind: AddableKind) => void; onImpo
           const Icon = KIND_ICON[kind];
           return (
             <li key={kind}>
-              <button type="button" className="pick-option vault-kind" onClick={() => onAdd(kind)}>
+              <button type="button" className="vault-kind" onClick={() => onAdd(kind)}>
                 <Icon size={20} aria-hidden="true" />
                 <span className="tight">
                   <span className="label">{t(`vault.kinds.${kind}.one`)}</span>

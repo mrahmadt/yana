@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ComputersService } from '../computers/computers.service';
 import { computerTools } from './computer-tools';
+import { NO_LIMITS } from './no-limits.test-helper';
 import type { ToolOutcome } from './tools';
 
 type Request = { op: string; cwd: string } & Record<string, unknown>;
@@ -24,6 +25,7 @@ function setup(answers: Record<string, unknown>[]) {
     },
   } as unknown as ComputersService;
   const tools = computerTools({
+    payments: NO_LIMITS,
     computers,
     assistantId: 'a',
     workflowId: 'w',

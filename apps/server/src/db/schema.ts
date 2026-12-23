@@ -3,6 +3,7 @@ import type {
   LocalMinute,
   MessageQuote,
   PackageServer,
+  PayLimit,
   PluginProgram,
   Reminder,
   Repeat,
@@ -1212,6 +1213,39 @@ export const vaultEvents = pgTable(
     at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('vault_events_item_idx').on(table.itemId, table.at)],
+);
+
+// A space's limit on the payments its assistants make: for a day, week or month (`total`), for one purchase (`each`), or
+// both. Amounts are in thousandths of the currency.
+export const vaultPayLimits = pgTable('vault_pay_limits', {
+  spaceId: uuid('space_id')
+    .primaryKey()
+    .references(() => spaces.id, { onDelete: 'cascade' }),
+  currency: text('currency').$type<PayLimit['currency']>().notNull(),
+  total: bigint('total', { mode: 'number' }),
+  period: text('period', { enum: ['day', 'week', 'month'] }).notNull(),
+  each: bigint('each', { mode: 'number' }),
+});
+
+// The presses that paid, as the page showed them: counted just before the press. `callKey` names the reply's call, so
+// that a recovered reply counts it once. The 50 newest stay, and those of the last month.
+export const vaultPayments = pgTable(
+  'vault_payments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'set null' }),
+    callKey: text('call_key').notNull().unique(),
+    site: text('site').notNull(),
+    // The total as the page showed it; null when none could be read. `currency` is null for a sign Yana does not know.
+    shown: text('shown'),
+    amount: bigint('amount', { mode: 'number' }),
+    currency: text('currency'),
+    at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('vault_payments_space_idx').on(table.spaceId, table.at)],
 );
 
 // A person's saved places: Home, Work, Gym. Their own, for all their assistants in every space; names are unique for
