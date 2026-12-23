@@ -100,7 +100,7 @@ function Pages({ base, pages, label, alert }: { base: string; pages: Page[]; lab
         <li key={page.path}>
           <NavLink to={`${base}/${page.path}`} className="nav-row settings-row">
             <page.icon className="settings-icon" size={16} aria-hidden="true" />
-            {t(page.label)}
+            <span className="grow">{t(page.label)}</span>
             {page.path === alert && <AttentionMark />}
           </NavLink>
         </li>
