@@ -998,7 +998,7 @@ export default interface Resources {
         "problem": {
           "address": "Can’t be used: it needs a public https address and a connection type that Yana supports.",
           "incomplete": "Can’t be used from here: the package gives no full address. Add it with Server by address.",
-          "local": "Can’t be connected from here: Yana runs programs from npm or PyPI, and this one is of another kind or needs a value of yours in its command."
+          "local": "Can’t be connected from here. If its page gives an npx or uvx command, add it with Program."
         },
         "program": "<name>{{package}}</name> · runs on the assistant’s computer",
         "skills": "Skills",
