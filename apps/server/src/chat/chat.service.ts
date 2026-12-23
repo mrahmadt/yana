@@ -4257,6 +4257,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         writeFiles: withTools && Boolean(run.choices?.writeFiles) && (group ? 'group' : true),
         computer:
           withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
+        computerOffer: withTools && run.choices?.noComputer === 'off',
         routines: withTools && Boolean(run.choices?.reminderAt),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         ...(team &&
