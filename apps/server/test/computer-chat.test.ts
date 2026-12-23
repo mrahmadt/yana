@@ -4,6 +4,7 @@ import type { ChatMessage } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ComputersService } from '../src/computers/computers.service';
 import { ComputerJobs } from '../src/computers/jobs';
+import { outsideCall } from '../src/routines/tool';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -378,6 +379,25 @@ describe('computer_run', () => {
     await chat.ended(await chat.send('Hello'));
     expect(offered()).not.toContain('computer_run');
     expect(ai.requests.at(-1)?.messages[0]?.content).toContain('use apps or a computer');
+    // Instead it can offer the person to turn the computer on: its call carries the offer, and runs nothing.
+    expect(offered()).toContain('computer_offer');
+    ai.script.push(
+      { calls: [{ name: 'computer_offer', args: { reason: 'to run the script' } }] },
+      { text: 'Turn it on and ask again.' },
+    );
+    const reply = await chat.ended(await chat.send('Run my script'));
+    expect(reply.tools).toMatchObject([
+      { name: 'computer_offer', status: 'done', summary: 'Offered to turn on the computer', computerOffer: true },
+    ]);
+    expect(ai.requests.at(-1)?.messages[0]?.content).toContain('when the work needs it, call computer_offer');
+    // The offer reads nothing from outside.
+    expect(outsideCall('computer_offer')).toBe(false);
+    expect(outsideCall('computer_run')).toBe(true);
+    // With the computer on again, the offer is gone.
+    expect((await owner.patch(`/api/assistants/${chat.assistantId}`, { computer: true })).status).toBe(200);
+    await chat.ended(await chat.send('Hello again'));
+    expect(offered()).toContain('computer_run');
+    expect(offered()).not.toContain('computer_offer');
   });
 
   it('Stop ends a running command, and the computer stays awake while it runs', async () => {

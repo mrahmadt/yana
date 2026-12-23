@@ -160,6 +160,9 @@ export type ToolCall = {
   // A file the assistant wrote (the start of its content) or edited (the replaced text and the new), on its computer,
   // with the space's vault values taken out.
   computerFile?: { path: string; preview?: string; old?: string; new?: string };
+  // The work needs the assistant's computer, which the person turned off in its settings: the page offers, under the
+  // reply, to turn it on.
+  computerOffer?: true;
   // The assistant's computer was rebuilt or updated (a new system) just before this call; shown once, above it.
   computerNote?: 'rebuilt' | 'updated';
   // A screen tool's picture of the screen after the call, by its id (GET /api/screen-pictures/:id).
