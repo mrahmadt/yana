@@ -625,10 +625,6 @@
       "title": "Notifications",
       "text": "What reaches your phone and when."
     },
-    "computers": {
-      "title": "Computers",
-      "text": "Your personal computer, your spaces' computers and assistants' own computers, with their size and files."
-    },
     "updates": {
       "title": "Updates",
       "text": "A daily check for a new version of Yana, and Install."
@@ -1532,7 +1528,6 @@
         "aboutYou": "About you",
         "approvals": "Approvals",
         "notifications": "Notifications",
-        "computers": "Computers",
         "places": "Places"
       },
       "space": {
