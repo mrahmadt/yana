@@ -1772,7 +1772,7 @@
       "intro": "Copies of this server, for a failure or a move to a new machine.",
       "off": "Backups are off",
       "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key, which you save when you turn backups on.",
-      "notYet": "Not here yet: the files on assistants’ computers, automatic backups and the restore command.",
+      "notYet": "Not here yet: the files on assistants’ computers and automatic backups.",
       "turnOn": "Turn on backups",
       "now": "Back up now",
       "today": "Today, {{time}}",
@@ -1834,6 +1834,20 @@
         "action": "Delete backup",
         "title": "Delete this backup?",
         "text": "The backup is deleted for good: {{time}}. You can no longer restore from it."
+      },
+      "restore": {
+        "title": "Restore",
+        "server": "The whole server",
+        "text": "After a failure, or to move Yana to a new machine. It is one command on the server machine.",
+        "how": "Show how",
+        "hide": "Hide",
+        "newMachine": "On a new machine, first install Yana with ./install.sh and copy the backup’s folder there.",
+        "run": "In the Yana folder, run this command. It is for your newest backup; for another one, use its folder.",
+        "runNone": "In the Yana folder, run this command with the folder of a backup.",
+        "key": "Enter your recovery key when it asks. The command says what it will replace before it changes anything.",
+        "copy": "Copy command",
+        "copied": "Copied.",
+        "copyFailed": "The command could not be copied. Select it and copy it yourself."
       }
     }
   },
