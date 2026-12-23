@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { checkRequest, saidYes } from './safety-check';
+import { checkRequest, saidYes, within } from './safety-check';
 
 describe('the safety check of Auto', () => {
   it('takes only a plain yes', () => {
     for (const text of ['yes', 'Yes.', ' YES\n', '<think>They asked for it.</think>\nyes'])
-      expect(saidYes(text)).toBe(true);
+      expect(saidYes({ text, finishReason: 'stop' })).toBe(true);
     for (const text of ['', 'no', 'yes, but only once', 'yes no', '<think>yes', 'نعم', 'Answer: yes'])
-      expect(saidYes(text)).toBe(false);
+      expect(saidYes({ text, finishReason: 'stop' })).toBe(false);
+    // Cut off by the time limit or the length limit.
+    for (const finishReason of [null, 'length']) expect(saidYes({ text: 'yes', finishReason })).toBe(false);
+  });
+
+  it('ends at its time limit, whatever it waits for', async () => {
+    await expect(within(20, new Promise(() => {}))).rejects.toThrow('too long');
+    await expect(within(1_000, Promise.resolve('yes'))).resolves.toBe('yes');
   });
 
   it('shows the action whole or not at all, and lets no text leave its block', () => {

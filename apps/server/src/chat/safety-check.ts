@@ -34,5 +34,21 @@ export function checkRequest(words: string[], action: string): { system: string;
   };
 }
 
-// Whether the check said yes. Some servers write a model's thinking into its text, before the answer.
-export const saidYes = (text: string) => /^yes[.!]*$/i.test(text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/, '').trim());
+// Whether the check said yes, in an answer that came to its end: one that was cut off could have gone on after its yes.
+// Some servers write a model's thinking into its text, before the answer.
+export const saidYes = ({ text, finishReason }: { text: string; finishReason: string | null }) =>
+  finishReason === 'stop' && /^yes[.!]*$/i.test(text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/, '').trim());
+
+// What `work` gives, or a failure when it takes longer. The work itself is not stopped: it may be renewing the sign-in of
+// a connection, which must not be cut off halfway.
+export async function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The safety check took too long')), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

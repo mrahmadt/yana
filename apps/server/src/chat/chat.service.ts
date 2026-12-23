@@ -211,7 +211,7 @@ import {
 } from './instructions';
 import { messageView } from './message-view';
 import { practiceTools } from './practice-tool';
-import { CHECK_MESSAGES, CHECK_MS, CHECK_OUTPUT_TOKENS, checkRequest, saidYes } from './safety-check';
+import { CHECK_MESSAGES, CHECK_MS, CHECK_OUTPUT_TOKENS, checkRequest, saidYes, within } from './safety-check';
 import { chosenIn, SELECTOR_HISTORY, selectorRequest } from './selector';
 import {
   multiplierOf,
@@ -3443,12 +3443,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ask.whole ?? [ask.action, ask.detail].filter(Boolean).join('. '),
       );
       if (!request) return false;
-      const answer = await this.ai.generate(
-        { ...ref, effort: (await this.ai.lowestEffort(ref)) ?? null },
-        { ...request, maxOutputTokens: CHECK_OUTPUT_TOKENS, timeoutMs: CHECK_MS },
-        { kind: 'judge', userId: chat.userId, assistantId: chat.assistantId, chatId: run.chatId, messageId: run.id },
+      const effort = (await this.ai.lowestEffort(ref)) ?? null;
+      const answer = await within(
+        CHECK_MS,
+        this.ai.generate(
+          { ...ref, effort },
+          { ...request, maxOutputTokens: CHECK_OUTPUT_TOKENS, timeoutMs: CHECK_MS },
+          { kind: 'judge', userId: chat.userId, assistantId: chat.assistantId, chatId: run.chatId, messageId: run.id },
+        ),
       );
-      return saidYes(answer.text);
+      return saidYes(answer);
     } catch (error) {
       this.logger.warn(`The safety check of an action failed: ${kindOf(error)}`);
       return false;
