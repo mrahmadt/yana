@@ -197,8 +197,14 @@ describe('a backup', () => {
     const disk = vi.spyOn(BackupsService.prototype as never as { folder: () => unknown }, 'folder');
     disk.mockResolvedValue({ path: './backups', ready: true, freeBytes: 1_000_000 });
     expect((await backUp()).failure?.reason).toBe('space');
-    disk.mockRestore();
     expect((await view()).backups).toEqual(before);
+    // Without computers, a small server needs less.
+    const { COMPUTERS_SECRET } = yana.config;
+    yana.config.COMPUTERS_SECRET = undefined;
+    disk.mockResolvedValue({ path: './backups', ready: true, freeBytes: 500_000_000 });
+    expect((await backUp()).failure).toBeNull();
+    yana.config.COMPUTERS_SECRET = COMPUTERS_SECRET;
+    disk.mockRestore();
   });
 });
 
