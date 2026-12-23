@@ -21,7 +21,10 @@ import {
   NoteInputSchema,
   noteProblems,
   parseTotp,
+  SshInputSchema,
+  type SshItem,
   siteAddress,
+  sshProblems,
   type Totp,
   VariableInputSchema,
   type VaultItem,
@@ -33,6 +36,7 @@ import { isPublicAddress } from '@app/search';
 import { BadRequestException } from '@nestjs/common';
 import type { vaultItems } from '../db/schema';
 import { parseBody } from '../http';
+import { makeKey, readKey, type SshSecrets } from './ssh';
 import { totpCode } from './totp';
 
 // What each kind of item keeps in the open (`details`) and sealed, and how it is checked, saved and shown.
@@ -70,6 +74,15 @@ const SAID: Record<VaultProblem, string> = {
   variableTaken: 'This vault already gives commands a variable with this name.',
   valueMissing: 'Enter the value.',
   textMissing: 'Write the text.',
+  serverMissing: 'Enter the name or IP address of the server.',
+  serverNotValid: 'Enter only the name or IP address of the server.',
+  portNotValid: 'A port is a number from 1 to 65535.',
+  usernameNotValid: 'A user name has no spaces.',
+  sshKeyMissing: 'Paste the private key.',
+  keyNotSsh: 'This is not a private SSH key.',
+  keyPublic: 'This is a public key. Paste the private one.',
+  passphraseMissing: 'This key has a passphrase. Enter it.',
+  passphraseWrong: 'This is not the passphrase of the key.',
   fieldsNotValid: 'Check the more fields: each needs a label, once, and a value.',
 };
 
@@ -77,6 +90,7 @@ export type Row = Omit<typeof vaultItems.$inferSelect, 'userId' | 'spaceId' | 's
 type KeyDetails = Pick<ApiKeyItem, 'sentAs' | 'headerName' | 'basicUser' | 'headers'> & { commandVar?: string | null };
 type VariableDetails = { name: string };
 type NoteDetails = Record<string, never>;
+export type SshDetails = Pick<SshItem, 'port' | 'username' | 'publicKey' | 'passphrase' | 'fingerprint'>;
 type CardDetails = Pick<CardItem, 'brand' | 'expiry' | 'name' | 'cvc' | 'contactId'>;
 type ContactDetails = Omit<ContactItem, keyof VaultItemBase | 'kind'>;
 type VaultItemBase = Omit<
@@ -114,6 +128,7 @@ export function view(row: Row, except: string[] = [], always: VaultItem['always'
   if (row.kind === 'contact') return { ...base, kind: 'contact', ...(row.details as ContactDetails) };
   if (row.kind === 'variable')
     return { ...base, kind: 'variable', name: (row.details as VariableDetails).name, hint: row.hint };
+  if (row.kind === 'ssh') return { ...base, kind: 'ssh', ...(row.details as SshDetails) };
   // No assistant sees or uses a note, whatever its rows say.
   if (row.kind === 'note') return { ...base, kind: 'note', except: [], ask: false };
   if (row.kind === 'login') {
@@ -158,7 +173,7 @@ export type Prepared = {
   title: string;
   note: string;
   address: string;
-  details: KeyDetails | LoginDetails | CardDetails | ContactDetails | VariableDetails | NoteDetails;
+  details: KeyDetails | LoginDetails | CardDetails | ContactDetails | VariableDetails | NoteDetails | SshDetails;
   // The name under which commands get the value, which must be the only one of its vault; null when none.
   variable: string | null;
   // Set by the kind itself (a card's, from its expiry); otherwise the body's `expires` is used.
@@ -168,13 +183,47 @@ export type Prepared = {
   value: (old: string | null) => string | null;
 };
 
-export function prepare(kind: VaultItem['kind'], body: unknown, old: { details: unknown } | null): Prepared {
+export function prepare(
+  kind: VaultItem['kind'],
+  body: unknown,
+  old: { details: unknown; address: string | null } | null,
+): Prepared {
   if (kind === 'login') return prepareLogin(body, old?.details as LoginDetails | undefined);
   if (kind === 'card') return prepareCard(body, old?.details as CardDetails | undefined);
   if (kind === 'contact') return prepareContact(body);
   if (kind === 'variable') return prepareVariable(body, old !== null);
   if (kind === 'note') return prepareNote(body, old !== null);
+  if (kind === 'ssh') return prepareSsh(body, old && { ...(old.details as SshDetails), address: old.address });
   return prepareKey(body, old !== null);
+}
+
+function prepareSsh(body: unknown, old: (SshDetails & { address: string | null }) | null): Prepared {
+  const input = parseBody(SshInputSchema, body);
+  refuse(sshProblems(input, old !== null));
+  const read = input.make ? makeKey() : input.key?.trim() ? readKey(input.key, input.passphrase) : null;
+  if (read && 'problem' in read)
+    refuse({ [read.problem.startsWith('passphrase') ? 'passphrase' : 'key']: read.problem });
+  const key = read && 'key' in read ? read : null;
+  const address = input.address.toLowerCase();
+  const passphrase = input.make ? undefined : input.passphrase || undefined;
+  const same = old?.address === address && old.port === input.port;
+  return {
+    title: input.title,
+    note: input.note,
+    address,
+    details: {
+      port: input.port,
+      username: input.username,
+      publicKey: key?.publicKey ?? old?.publicKey ?? '',
+      passphrase: key ? passphrase !== undefined : (old?.passphrase ?? false),
+      // Another server has another identity, to be confirmed anew.
+      fingerprint: same ? old.fingerprint : null,
+    },
+    variable: null,
+    hint: '',
+    replaced: key !== null,
+    value: () => key && JSON.stringify({ key: key.key, passphrase } satisfies SshSecrets),
+  };
 }
 
 function prepareVariable(body: unknown, editing: boolean): Prepared {
@@ -348,6 +397,12 @@ export function pick(
     if (!field) return { value: card.number, label: null };
     if (field === 'cvc' && card.cvc) return { value: card.cvc, label: '@cvc' };
     throw new BadRequestException('field: This card has no such field.');
+  }
+  if (row.kind === 'ssh') {
+    const secrets = JSON.parse(opened) as SshSecrets;
+    if (!field) return { value: secrets.key, label: null };
+    if (field === 'passphrase' && secrets.passphrase) return { value: secrets.passphrase, label: '@passphrase' };
+    throw new BadRequestException('field: This key has no such field.');
   }
   if (row.kind !== 'login') {
     if (field) throw new BadRequestException('field: This item has no such field.');

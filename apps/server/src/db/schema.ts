@@ -1061,7 +1061,7 @@ export const approvals = pgTable(
     pluginAccountId: uuid('plugin_account_id'),
     // A card for a use of a vault item that can be allowed for good: the item, and the use.
     vaultItemId: uuid('vault_item_id'),
-    vaultUse: text('vault_use', { enum: ['login', 'contact', 'read', 'change'] }),
+    vaultUse: text('vault_use', { enum: ['login', 'contact', 'read', 'change', 'run'] }),
     always: boolean('always').notNull().default(false),
     // A server's question to the person, and their answer (sealed), kept only until the call has gone on with it.
     // A question of a call that is held open has a negative `seq`.
@@ -1147,7 +1147,7 @@ export const vaultItems = pgTable(
     spaceId: uuid('space_id')
       .notNull()
       .references(() => spaces.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: ['login', 'apiKey', 'card', 'contact', 'variable', 'note'] }).notNull(),
+    kind: text('kind', { enum: ['login', 'apiKey', 'ssh', 'card', 'contact', 'variable', 'note'] }).notNull(),
     title: text('title').notNull(),
     note: text('note').notNull().default(''),
     address: text('address'),
@@ -1190,7 +1190,7 @@ export const vaultItemAllows = pgTable(
     assistantId: uuid('assistant_id')
       .notNull()
       .references(() => assistants.id, { onDelete: 'cascade' }),
-    use: text('use', { enum: ['login', 'contact', 'read', 'change'] }).notNull(),
+    use: text('use', { enum: ['login', 'contact', 'read', 'change', 'run'] }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.itemId, table.assistantId, table.use] })],
 );
@@ -1234,6 +1234,7 @@ export const vaultEvents = pgTable(
         'copiedFrom',
         'copiedTo',
         'used',
+        'trusted',
       ],
     }).notNull(),
     // The label of a login's hidden field that was shown or copied; for a copy, the other space's name; for a use, the

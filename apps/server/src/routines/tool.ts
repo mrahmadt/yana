@@ -52,6 +52,7 @@ export const outsideCall = (name: string) =>
   name === 'file_read' ||
   name === 'files_find' ||
   name === 'vault_request' ||
+  name === 'server_run' ||
   // The pages in the computer's Chrome.
   name.startsWith('browser_') ||
   // computer_offer reads nothing: it only shows the person a button.
