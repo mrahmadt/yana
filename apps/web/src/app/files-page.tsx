@@ -498,7 +498,12 @@ function FileMeta({ file, short = false }: { file: FileView; short?: boolean }) 
     size: file.pages
       ? t('files.sizePages', { size: formatBytes(file.size), count: file.pages })
       : formatBytes(file.size),
-    date: formatDate(file.createdAt, { dateStyle: 'medium' }),
+    date: formatDate(
+      file.createdAt,
+      short && new Date(file.createdAt).getFullYear() === new Date().getFullYear()
+        ? { month: 'short', day: 'numeric' }
+        : { dateStyle: 'medium' },
+    ),
     used: file.lastUsedAt ? formatDate(file.lastUsedAt, { dateStyle: 'medium' }) : '',
     folder: file.folder ?? '',
   };

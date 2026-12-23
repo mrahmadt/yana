@@ -88,7 +88,7 @@ describe('FileTile', () => {
     expect(html).toContain(
       `<button type="button" class="file-tile-name" title="${ARABIC}"><bdi>${ARABIC}</bdi></button>`,
     );
-    expect(html).toMatch(/>3\.2 KB · [^<]*2026/);
+    expect(html).toMatch(/>3\.2 KB · [^<]+/);
     expect(html).not.toContain('CSV ·');
   });
 
@@ -100,7 +100,7 @@ describe('FileTile', () => {
 
   it('shows the same in English', () => {
     const english = row({ name: 'car-policy.txt', kind: 'text', size: 12_000 });
-    expect(english).toMatch(/>12 KB · [^<]*2026/);
+    expect(english).toMatch(/>12 KB · [^<]+/);
     expect(english).not.toContain('Text ·');
     expect(english).toContain('<span class="file-tile-ending">txt</span>');
   });
