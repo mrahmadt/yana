@@ -1,7 +1,7 @@
 import type { AssistantView, MemoryFact, MemoryView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, SlidersHorizontal } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
@@ -11,6 +11,7 @@ import { PageHead } from '../components/page-head';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, SegmentedChoice } from '../components/ui';
 import { formatDate } from '../i18n/format';
+import { addNote, changeNote, notesOf, oneLine } from './memory-notes';
 import { useSaved } from './settings-pages';
 import type { ShellContext } from './shell';
 
@@ -48,43 +49,240 @@ export function MemoryPage() {
   return (
     <div className="page stack-24">
       <PageHead
-        title={t('memory.title')}
+        title={t('memory.title', { name })}
         intro={t(view.mode === 'basic' ? 'memory.basicIntro' : 'memory.advancedIntro', { name })}
       />
       {view.mode === 'basic' && (
-        <>
-          <NotesEditor
-            assistantId={assistantId}
-            name={name}
-            notes={view}
-            // The notes as they are now, or null when they could not be read again.
-            reload={async () => {
-              const fresh = await memory.refetch();
-              return fresh.isSuccess && fresh.data.mode === 'basic' ? fresh.data.notes : null;
-            }}
-          />
-        </>
+        <Notes
+          assistantId={assistantId}
+          name={name}
+          notes={view}
+          // The notes as they are now, or null when they could not be read again.
+          reload={async () => {
+            const fresh = await memory.refetch();
+            return fresh.isSuccess && fresh.data.mode === 'basic' ? fresh.data.notes : null;
+          }}
+        />
       )}
-      {view.mode === 'advanced' && (
-        <>
-          <FactsList assistantId={assistantId} name={name} facts={view.facts} />
-        </>
-      )}
+      {view.mode === 'advanced' && <FactsList assistantId={assistantId} name={name} facts={view.facts} />}
     </div>
   );
 }
 
-function NotesEditor({
-  assistantId,
-  name,
-  notes,
-  reload,
-}: {
+type NotesProps = {
   assistantId: string;
   name: string;
-  notes: { notes: string; max: number };
+  notes: { notes: string; used: number; max: number };
   reload: () => Promise<string | null>;
-}) {
+};
+
+// From here on the notes are nearly full, and the page says how full.
+const NEARLY_FULL = 0.8;
+
+// Basic memory: a row for each note, a box to add one, and all of them as one text for a bigger change.
+function Notes({ assistantId, name, notes, reload }: NotesProps) {
+  const { t } = useTranslation();
+  const [asText, setAsText] = useState(false);
+  const [draft, setDraft] = useState('');
+  // The note being changed, by its place, and its new words.
+  const [editing, setEditing] = useState<{ at: number; note: string; text: string } | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'add' | 'edit' | 'delete' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const list = notesOf(notes.notes);
+  // After an edit, the keyboard goes on from that row's menu.
+  const rows = useRef<HTMLUListElement>(null);
+  const left = useRef<number | null>(null);
+  useEffect(() => {
+    if (editing || left.current === null) return;
+    rows.current?.children[left.current]?.querySelector('button')?.focus();
+    left.current = null;
+  }, [editing]);
+  const stopEditing = () => {
+    left.current = editing?.at ?? null;
+    setEditing(null);
+  };
+  const full = notes.used / notes.max;
+
+  // Saves the notes as `edit` makes them. The assistant can save a note of its own meanwhile: then the change is made
+  // once more, on the notes as they are now.
+  const save = async (kind: 'add' | 'edit' | 'delete', edit: (text: string) => string | null): Promise<boolean> => {
+    setBusy(kind);
+    setError(null);
+    try {
+      let before: string | null = notes.notes;
+      for (let tries = 0; before !== null; tries++) {
+        const after = edit(before);
+        if (after === null) throw new Error(t('memory.noteGone'));
+        if ([...after.trim()].length > notes.max && after.length > before.length) throw new Error(t('memory.full'));
+        try {
+          await api('PUT', `/api/assistants/${assistantId}/memory`, { notes: after.trim(), before });
+          break;
+        } catch (cause) {
+          if (!(cause instanceof ApiError && cause.status === 409) || tries > 1) throw cause;
+          before = await reload();
+          if (before === null) throw cause;
+        }
+      }
+      await reload();
+      return true;
+    } catch (cause) {
+      setError(errorText(cause));
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const add = async (event: FormEvent) => {
+    event.preventDefault();
+    const note = oneLine(draft);
+    if (note && (await save('add', (text) => addNote(text, note)))) setDraft('');
+  };
+  const change = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!editing || busy) return;
+    const next = oneLine(editing.text);
+    if (next && (await save('edit', (text) => changeNote(text, editing.note, next)))) stopEditing();
+  };
+
+  if (asText)
+    return (
+      <NotesEditor
+        assistantId={assistantId}
+        name={name}
+        notes={notes}
+        reload={reload}
+        onDone={() => setAsText(false)}
+      />
+    );
+  return (
+    <div className="stack-24">
+      <form className="note-add" onSubmit={add} noValidate>
+        <input
+          className="note-input"
+          dir="auto"
+          aria-label={t('memory.addFact')}
+          placeholder={t('memory.addFactPlaceholder', { name })}
+          value={draft}
+          readOnly={busy !== null}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <Button type="submit" variant="tonal" busy={busy === 'add'} disabled={!draft.trim() || busy !== null}>
+          {t('common.add')}
+        </Button>
+      </form>
+      {error && <Notice tone="error">{error}</Notice>}
+      {list.length === 0 ? (
+        <p className="supporting">{t('memory.notesPlaceholder', { name })}</p>
+      ) : (
+        <ul ref={rows} className="card list note-list">
+          {list.map((note, at) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: two notes can say the same.
+            <li key={at}>
+              {editing?.at === at ? (
+                <form className="note-edit" onSubmit={change} noValidate>
+                  <textarea
+                    className="textarea"
+                    rows={2}
+                    dir="auto"
+                    aria-label={t('memory.editNote')}
+                    // biome-ignore lint/a11y/noAutofocus: the person asked to change this note.
+                    autoFocus
+                    value={editing.text}
+                    readOnly={busy !== null}
+                    onChange={(event) => setEditing({ ...editing, text: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') stopEditing();
+                      // A note is one line, so Enter saves it.
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        event.currentTarget.form?.requestSubmit();
+                      }
+                    }}
+                  />
+                  <div className="row">
+                    <Button type="submit" variant="primary" busy={busy === 'edit'} disabled={!editing.text.trim()}>
+                      {t('common.save')}
+                    </Button>
+                    <Button variant="quiet" onClick={stopEditing}>
+                      {t('common.cancel')}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <span className="grow note-text" dir="auto">
+                    {note}
+                  </span>
+                  <RowMenu
+                    label={t('memory.moreActions', { fact: note })}
+                    disabled={busy !== null}
+                    items={[
+                      {
+                        label: t('memory.edit'),
+                        onSelect: () => {
+                          setError(null);
+                          setEditing({ at, note, text: note });
+                        },
+                      },
+                      { label: t('common.delete'), danger: true, onSelect: () => setDeleting(note) },
+                    ]}
+                  />
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="note-foot">
+        <span className="note-room">
+          <meter
+            className={`note-meter ${full >= NEARLY_FULL ? 'high' : ''}`}
+            min={0}
+            max={notes.max}
+            value={notes.used}
+            aria-label={t('memory.room')}
+          />
+          <span className="supporting">
+            {full >= 1
+              ? t('memory.full')
+              : full >= NEARLY_FULL
+                ? t('memory.nearlyFull', { used: notes.used, max: notes.max })
+                : t('memory.roomLeft')}
+          </span>
+        </span>
+        {list.length > 0 && (
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setError(null);
+              setAsText(true);
+            }}
+          >
+            {t('memory.editAll')}
+          </Button>
+        )}
+      </div>
+      <ConfirmDialog
+        open={deleting !== null}
+        title={t('memory.deleteTitle')}
+        body={<p>{t('memory.deleteBody', { name, fact: deleting ?? '' })}</p>}
+        confirmLabel={t('memory.deleteConfirm')}
+        busy={busy === 'delete'}
+        onClose={() => setDeleting(null)}
+        onConfirm={async () => {
+          if (deleting === null) return;
+          await save('delete', (text) => changeNote(text, deleting, null));
+          setDeleting(null);
+        }}
+      />
+    </div>
+  );
+}
+
+// All the notes as one text.
+function NotesEditor({ assistantId, name, notes, reload, onDone }: NotesProps & { onDone: () => void }) {
   const { t } = useTranslation();
   const [text, setText] = useState<string | null>(null);
   // The notes that the person's text was written from: a save names them, so that it never erases a note that the
@@ -144,6 +342,11 @@ function NotesEditor({
           />
         )}
       </Field>
+      <div>
+        <Button disabled={busy} onClick={onDone}>
+          {dirty ? t('saveBar.discard') : t('memory.backToList')}
+        </Button>
+      </div>
       <SaveBar dirty={dirty} saved={saved.saved} busy={busy} error={error} disabled={!dirty || used > notes.max} />
     </form>
   );

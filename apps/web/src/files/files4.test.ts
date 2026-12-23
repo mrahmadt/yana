@@ -4,7 +4,7 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { FileRow, FilesPage } from '../app/files-page';
+import { FilesPage, FileTile } from '../app/files-page';
 import { type Attachment, addPicked, addReady, imagesFull, readyFiles, settleUpload } from '../chat/drafts';
 import { readPaste } from '../chat/paste';
 import { startI18n } from '../i18n';
@@ -172,7 +172,7 @@ describe('thumbnails', () => {
     expect(removed).not.toContain('<img');
   });
 
-  it('show on a Files row, and not for text', () => {
+  it('show on a Files tile, and not for text', () => {
     const file: FileView = {
       id: 'f1',
       name: ARABIC,
@@ -187,17 +187,19 @@ describe('thumbnails', () => {
     };
     const row = (over: Partial<FileView>) =>
       app(
-        createElement(FileRow, {
+        createElement(FileTile, {
           file: { ...file, ...over },
           onView: nothing,
           onUse: nothing,
           onDelete: nothing,
-          onSave: async () => {},
+          onDescribe: nothing,
           onMove: nothing,
           onRename: nothing,
         }),
       );
-    expect(row({})).toMatch(/<span class="file-tile"><img class="file-thumb" src="\/api\/files\/f1\/thumbnail"/);
+    expect(row({})).toMatch(
+      /<span class="file-tile-picture" aria-hidden="true"><img class="file-thumb" src="\/api\/files\/f1\/thumbnail"/,
+    );
     expect(row({ kind: 'text', name: 'a.txt' })).not.toContain('thumbnail');
   });
 });

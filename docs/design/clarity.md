@@ -151,12 +151,6 @@ Every tappable control looks tappable at rest.
 7. Phone header actions are icons with names (⋯ Options), never a word in the title's color beside the title.
 8. One primary button per task: the one that commits it.
 
-**Exception: file rows.** On an assistant's Files screen, a file row's name opens its preview, and on a wide screen
-its other actions (Use in chat, View, Download, Edit description, Move to folder, Rename, Delete) show as icon buttons
-at the row's end, each with a specific accessible name and a tooltip with the same words ("Delete *name*"). Delete
-still asks for a confirmation that names the file. On a narrow screen the same actions are in the ⋯ menu, with Delete
-last, red, after a separator.
-
 Icons come from one family, Lucide, on every platform.
 
 ## Components
@@ -185,6 +179,9 @@ Icons come from one family, Lucide, on every platform.
 | First chat | A chat with no messages: the assistant says hello, with the message box and four ideas in the middle. An idea puts the start of a message in the box and never sends it. |
 | Sources | Under an answer: up to three sites as small chips, then "2 more", which lists every page by its title. |
 | Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. |
+| File tile | `FileTile` in `apps/web/src/app/files-page.tsx`. A file as a picture (a thumbnail, or the icon and ending of its kind), its name, short details and the start of its description. The whole tile opens it; everything else is in its ⋯ menu, with Delete last. Two in a row on a phone. |
+| One row for each fact | Basic memory in `apps/web/src/app/memory-page.tsx`. A box at the top adds one; each row is changed or deleted by itself and saved at once. |
+| Agenda | Routines in `apps/web/src/app/routines-page.tsx`, in the order of `routine-agenda.ts`: what needs the person, what runs now, then day by day, and last what has no day. The time starts the row; the icon's color tells a task (`information`) from a reminder (`warning`). A row says how the last run went only when it failed. |
 | List row | Identity, label, optional detail or status, one main tap target and a ⋯ menu. Long text wraps. |
 | Notice | Information, success, warning or error, each with its own role colors. Says what to do next. |
 | Status and progress | Words plus a non-color sign. A percentage only with real progress data. |

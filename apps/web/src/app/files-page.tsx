@@ -7,21 +7,7 @@ import {
   type FileView,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowLeft,
-  Check,
-  Download,
-  Eye,
-  Folder,
-  FolderInput,
-  FolderMinus,
-  Loader2,
-  MessageCircle,
-  Pencil,
-  TextCursorInput,
-  Trash2,
-  Upload,
-} from 'lucide-react';
+import { ArrowLeft, Check, Folder, FolderMinus, Loader2, Upload } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -44,7 +30,7 @@ import {
   uploadFile,
   viewAddress,
 } from '../files/files';
-import { formatBytes, formatDate } from '../i18n/format';
+import { formatBytes, formatDate, formatNumber } from '../i18n/format';
 import { useGroups } from './data';
 
 // The folders of a list of files, by name, with how many files each holds.
@@ -79,12 +65,14 @@ export function FilesPage() {
     queryKey: ['files', assistantId],
     queryFn: () => api<FileView[]>('GET', `${base}/files`),
   });
-  // Whether the assistant describes new files, and with which model: said above the list while it does. In a group,
-  // the first of its assistants that describes files does.
-  const describing = useQuery({
+  // In a group, one of its assistants describes new files: the page says which. An assistant's own settings say it for
+  // its files.
+  const describer = useQuery({
     queryKey: ['describing', assistantId],
-    queryFn: () => api<Describing>('GET', `${base}/describing`),
+    queryFn: () => api<DescribingView>('GET', `${base}/describing`),
+    enabled: !!groupId,
   });
+  const by = groupId && describer.data?.on ? describer.data.assistant : undefined;
   // A description written meanwhile: the list is read again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: listens for as long as the page is open.
   useEffect(
@@ -106,6 +94,7 @@ export function FilesPage() {
   // The folder chip chosen; null shows every file.
   const [folder, setFolder] = useState<string | null>(null);
   const [moving, setMoving] = useState<FileView | null>(null);
+  const [describing, setDescribing] = useState<FileView | null>(null);
   const [renaming, setRenaming] = useState<FileView | null>(null);
   const [previewing, setPreviewing] = useState<FileRef | null>(null);
   const [deleting, setDeleting] = useState<FileView | null>(null);
@@ -121,12 +110,6 @@ export function FilesPage() {
       <Notice tone="error">{(assistant.error ?? groups.error ?? files.error)?.message ?? t('common.notFound')}</Notice>
     );
   const name = owner.name;
-  // Never missing while the assistant describes: until the server says with which models (or if it cannot), the line
-  // shows without them. Uploading never waits for it. A group says it once the server named the assistant that does.
-  const notice = describingNotice(describing.data, groupId ? false : assistant.data?.describeFiles);
-  // Who writes the descriptions: the assistant, or in a group the one the server named.
-  const describer = groupId ? describing.data?.assistant : { id: assistantId, name };
-
   const folders = foldersOf(files.data);
   // A folder that emptied is no longer a choice.
   const shownFolder = folder !== null && folders.some((item) => item.name === folder) ? folder : null;
@@ -220,7 +203,6 @@ export function FilesPage() {
             </>
           }
         />
-        {notice && describer && <DescribingLine assistantId={describer.id} name={describer.name} {...notice} />}
         {error && <Notice tone="error">{error}</Notice>}
         {refused.length > 0 && (
           <Notice tone="error">
@@ -241,23 +223,40 @@ export function FilesPage() {
         {files.data.length === 0 ? (
           <p className="files-empty supporting">{t('files.empty')}</p>
         ) : (
-          <ul className="file-rows">
+          <ul className="file-tiles">
             {shown.map((file) => (
-              <FileRow
+              <FileTile
                 key={file.id}
                 file={file}
-                onView={() => (file.kind === 'pdf' ? openView(file.id) : setPreviewing(file))}
+                onView={() => setPreviewing(file)}
                 onUse={() => sendToChat(file)}
                 onDelete={() => setDeleting(file)}
-                onSave={(description) => change(file, { description })}
+                onDescribe={() => setDescribing(file)}
                 onMove={() => setMoving(file)}
                 onRename={() => setRenaming(file)}
-                assistantName={groupId ? undefined : name}
               />
             ))}
           </ul>
         )}
+        {by && (
+          <p className="supporting">
+            <Trans
+              i18nKey="files.groupDescribing"
+              values={{ name: by.name }}
+              components={{ settings: <Link to={`/settings/assistant/${by.id}/profile`} /> }}
+            />
+          </p>
+        )}
       </div>
+      <DescribeDialog
+        file={describing}
+        assistantName={groupId ? undefined : name}
+        onClose={() => setDescribing(null)}
+        onSave={async (file, description) => {
+          await change(file, { description });
+          setDescribing(null);
+        }}
+      />
       <MoveDialog
         file={moving}
         folders={folders}
@@ -289,207 +288,155 @@ export function FilesPage() {
   );
 }
 
-// One file: its icon, name, details and description, and what can be done with it: icons on a wide screen, ⋯ on a
-// narrow one. The description is edited in the row.
-export function FileRow({
+// One file: its picture, name, details and description. The whole tile opens the file; the rest is in its ⋯ menu.
+export function FileTile({
   file,
   onView,
   onUse,
   onDelete,
-  onSave,
+  onDescribe,
   onMove,
   onRename,
-  assistantName,
 }: {
   file: FileView;
   onView: () => void;
   onUse: () => void;
   onDelete: () => void;
-  // Saves the description; a refusal throws with the server's words.
-  onSave: (description: string) => Promise<void>;
+  onDescribe: () => void;
   onMove: () => void;
   onRename: () => void;
-  // Whose description it may be: "Written by {{name}}".
-  assistantName?: string;
 }) {
   const { t } = useTranslation();
   const { name } = file;
-  // The description being written, or null when it is not being edited.
-  const [editing, setEditing] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const download = () => {
     const link = document.createElement('a');
     link.href = downloadAddress(file.id);
     link.download = name;
     link.click();
   };
-  const edit = () => {
-    setError(null);
-    setEditing(file.description ?? '');
-  };
-  const save = async () => {
-    if (editing === null) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await onSave(editing.trim());
-      setEditing(null);
-    } catch (cause) {
-      // What was typed stays, with the reason.
-      setError(errorText(cause));
-    } finally {
-      setSaving(false);
-    }
-  };
+  const ending = /\.([^.\s]{1,5})$/.exec(name)?.[1];
   return (
-    <li className="file-row">
-      <span className="file-tile">
-        <FileThumb file={file} size={20} />
+    <li className="file-tile">
+      <span className="file-tile-picture" aria-hidden="true">
+        <FileThumb file={file} size={32} />
+        {ending && <span className="file-tile-ending">{ending}</span>}
       </span>
-      <div className="file-row-text">
+      <div className="file-tile-text">
         {file.kind === 'pdf' ? (
           <a
-            className="file-row-name"
+            className="file-tile-name"
             href={viewAddress(file.id)}
             {...NEW_TAB}
             aria-label={t('files.openPdf', { name })}
+            title={name}
           >
             <bdi>{name}</bdi>
           </a>
         ) : (
-          <button type="button" className="file-row-name" onClick={onView}>
+          <button type="button" className="file-tile-name" title={name} onClick={onView}>
             <bdi>{name}</bdi>
           </button>
         )}
         <span className="supporting">
-          <FileMeta file={file} />
+          <FileMeta file={file} short />
         </span>
-        {editing !== null ? (
-          <DescriptionEditor
-            name={name}
-            text={editing}
-            error={error}
-            busy={saving}
-            onChange={setEditing}
-            onSave={() => void save()}
-            onCancel={() => {
-              setEditing(null);
-              setError(null);
-            }}
-          />
-        ) : file.description ? (
-          <p className="file-description">
-            <span className="file-description-text" dir="auto">
-              {file.description}
-            </span>
-            {file.descriptionBy === 'assistant' && (
-              <span className="file-description-by">
-                {assistantName ? t('files.writtenBy', { name: assistantName }) : t('files.writtenByAssistant')}
-              </span>
-            )}
+        {file.description && (
+          <p className="file-tile-description" dir="auto">
+            {file.description}
           </p>
-        ) : (
-          <div className="row">
-            <Button variant="tonal" onClick={edit}>
-              <Pencil size={16} aria-hidden="true" />
-              {t('files.addDescription')}
-            </Button>
-          </div>
         )}
       </div>
-      <span className="file-row-actions">
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t('files.useNamedInChat', { name })}
-          title={t('files.useNamedInChat', { name })}
-          onClick={onUse}
-        >
-          <MessageCircle size={18} aria-hidden="true" />
-        </button>
-        {file.kind === 'pdf' ? (
-          <a
-            className="icon-button"
-            href={viewAddress(file.id)}
-            {...NEW_TAB}
-            aria-label={t('files.openPdf', { name })}
-            title={t('files.openPdf', { name })}
-          >
-            <Eye size={18} aria-hidden="true" />
-          </a>
-        ) : (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t('files.viewNamed', { name })}
-            title={t('files.viewNamed', { name })}
-            onClick={onView}
-          >
-            <Eye size={18} aria-hidden="true" />
-          </button>
-        )}
-        <a
-          className="icon-button"
-          href={downloadAddress(file.id)}
-          download={name}
-          aria-label={t('files.downloadNamed', { name })}
-          title={t('files.downloadNamed', { name })}
-        >
-          <Download size={18} aria-hidden="true" />
-        </a>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t('files.editDescriptionOf', { name })}
-          title={t('files.editDescriptionOf', { name })}
-          onClick={edit}
-        >
-          <Pencil size={18} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t('files.moveNamed', { name })}
-          title={t('files.moveNamed', { name })}
-          onClick={onMove}
-        >
-          <FolderInput size={18} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t('files.renameNamed', { name })}
-          title={t('files.renameNamed', { name })}
-          onClick={onRename}
-        >
-          <TextCursorInput size={18} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t('files.deleteNamed', { name })}
-          title={t('files.deleteNamed', { name })}
-          onClick={onDelete}
-        >
-          <Trash2 size={18} aria-hidden="true" />
-        </button>
-      </span>
-      <span className="file-row-menu">
-        <RowMenu
-          label={t('files.moreActions', { name })}
-          items={[
-            { label: t('files.useInChat'), onSelect: onUse },
-            { label: t('files.view'), onSelect: file.kind === 'pdf' ? () => openView(file.id) : onView },
-            { label: t('files.download'), onSelect: download },
-            { label: t('files.editDescription'), onSelect: edit },
-            { label: t('files.move'), onSelect: onMove },
-            { label: t('files.rename'), onSelect: onRename },
-            { label: t('common.delete'), danger: true, onSelect: onDelete },
-          ]}
-        />
-      </span>
+      <RowMenu
+        label={t('files.moreActions', { name })}
+        items={[
+          { label: t('files.useInChat'), onSelect: onUse },
+          { label: t('files.view'), onSelect: file.kind === 'pdf' ? () => openView(file.id) : onView },
+          { label: t('files.download'), onSelect: download },
+          { label: t('files.describe'), onSelect: onDescribe },
+          { label: t('files.move'), onSelect: onMove },
+          { label: t('files.rename'), onSelect: onRename },
+          { label: t('common.delete'), danger: true, onSelect: onDelete },
+        ]}
+      />
     </li>
+  );
+}
+
+// A file's details, with its description to write or change.
+export function DescribeDialog({
+  file,
+  assistantName,
+  onClose,
+  onSave,
+}: {
+  file: FileView | null;
+  // Whose description it may be: "Written by {{name}}". Left out in a group, where it may be any of its assistants.
+  assistantName?: string;
+  onClose: () => void;
+  // Saves the description; a refusal throws with the server's words.
+  onSave: (file: FileView, description: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={file !== null} title={t('files.describeTitle')} onClose={onClose}>
+      {file && (
+        <DescribeForm key={file.id} file={file} assistantName={assistantName} onClose={onClose} onSave={onSave} />
+      )}
+    </Dialog>
+  );
+}
+
+export function DescribeForm({
+  file,
+  assistantName,
+  onClose,
+  onSave,
+}: {
+  file: FileView;
+  assistantName?: string;
+  onClose: () => void;
+  onSave: (file: FileView, description: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [text, setText] = useState(file.description ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(file, text.trim());
+    } catch (cause) {
+      // What was typed stays, with the reason.
+      setError(errorText(cause));
+      setSaving(false);
+    }
+  };
+  return (
+    <>
+      <div className="tight">
+        <bdi className="file-name-whole">{file.name}</bdi>
+        <span className="supporting">
+          <FileMeta file={file} />
+        </span>
+      </div>
+      <DescriptionEditor
+        name={file.name}
+        text={text}
+        error={error}
+        busy={saving}
+        by={
+          file.description && file.descriptionBy === 'assistant'
+            ? assistantName
+              ? t('files.writtenBy', { name: assistantName })
+              : t('files.writtenByAssistant')
+            : undefined
+        }
+        onChange={setText}
+        onSave={() => void save()}
+        onCancel={onClose}
+      />
+    </>
   );
 }
 
@@ -499,6 +446,7 @@ export function DescriptionEditor({
   text,
   error,
   busy,
+  by,
   onChange,
   onSave,
   onCancel,
@@ -507,6 +455,8 @@ export function DescriptionEditor({
   text: string;
   error: string | null;
   busy: boolean;
+  // Who wrote it, when that was not the person.
+  by?: string;
   onChange: (text: string) => void;
   onSave: () => void;
   onCancel: () => void;
@@ -515,7 +465,7 @@ export function DescriptionEditor({
   const used = [...text.trim()].length;
   return (
     <form
-      className="file-description-editor stack-8"
+      className="stack-8"
       aria-label={t('files.editDescriptionOf', { name })}
       noValidate
       onSubmit={(event) => {
@@ -525,7 +475,12 @@ export function DescriptionEditor({
     >
       <Field
         label={t('files.description')}
-        hint={t('files.descriptionHint', { used, max: FILE_DESCRIPTION_MAX })}
+        hint={
+          <>
+            {by && `${by} · `}
+            {t('files.descriptionHint', { used, max: FILE_DESCRIPTION_MAX })}
+          </>
+        }
         error={error}
       >
         {(props) => (
@@ -553,23 +508,29 @@ export function DescriptionEditor({
   );
 }
 
-// The details of a file: its folder, size, when it was added, and when the assistant last used it.
-function FileMeta({ file }: { file: FileView }) {
+// The details of a file: its folder, size, when it was added, and when the assistant last used it (not in `short`).
+function FileMeta({ file, short = false }: { file: FileView; short?: boolean }) {
   const { t } = useTranslation();
   const values = {
     // A PDF's pages follow its size.
     size: file.pages
       ? t('files.sizePages', { size: formatBytes(file.size), count: file.pages })
       : formatBytes(file.size),
-    date: formatDate(file.createdAt, { dateStyle: 'medium' }),
+    date: formatDate(
+      file.createdAt,
+      short && new Date(file.createdAt).getFullYear() === new Date().getFullYear()
+        ? { month: 'short', day: 'numeric' }
+        : { dateStyle: 'medium' },
+    ),
     used: file.lastUsedAt ? formatDate(file.lastUsedAt, { dateStyle: 'medium' }) : '',
     folder: file.folder ?? '',
   };
+  const withUse = !short && file.lastUsedAt;
   const key = file.folder
-    ? file.lastUsedAt
+    ? withUse
       ? 'files.metaFolderUsed'
       : 'files.metaFolder'
-    : file.lastUsedAt
+    : withUse
       ? 'files.metaUsed'
       : 'files.meta';
   return <Trans i18nKey={key} values={values} components={{ folder: <bdi /> }} />;
@@ -599,13 +560,12 @@ export function FolderChips({
         title={label}
         onClick={() => onChoose(folder)}
       >
-        {on ? (
-          <Check size={16} className="folder-chip-icon" aria-hidden="true" />
-        ) : (
-          folder !== null && <Folder size={16} className="folder-chip-icon" aria-hidden="true" />
-        )}
+        {folder !== null && <Folder size={16} className="folder-chip-icon" aria-hidden="true" />}
         <bdi className="folder-chip-name">{label}</bdi>
-        <span className="folder-chip-count">{t('files.folderCount', { count })}</span>
+        <span className="folder-chip-count" aria-hidden="true">
+          {formatNumber(count)}
+        </span>
+        <span className="visually-hidden">{t('files.folderCount', { count })}</span>
       </button>
     );
   };
@@ -839,44 +799,3 @@ export function RenameForm({
 // Whether an event of the stream says that an assistant's files changed, as when it wrote a description.
 export const filesChanged = (event: ChatEvent, assistantId: string) =>
   event.type === 'notices' && event.assistantId === assistantId && event.files === true;
-
-// Whether the assistant describes new files, and the names of the models it sends to: one for text, one for pictures
-// and scans (null when none can).
-export type Describing = DescribingView;
-
-// The line above the list: with the models' names once known, without them before (or when they could not be read),
-// as long as the assistant describes; null when it does not.
-export function describingNotice(
-  describing: Describing | undefined,
-  describeFiles: boolean | undefined,
-): { text: string | null; pictures: string | null } | null {
-  if (describing) return describing.on ? { text: describing.text, pictures: describing.pictures } : null;
-  return describeFiles === false ? null : { text: null, pictures: null };
-}
-
-// Above the list, while the assistant describes new files: what it sends, to which models, and where to turn it off.
-export function DescribingLine({
-  assistantId,
-  name,
-  text,
-  pictures,
-}: {
-  assistantId: string;
-  name: string;
-  text: string | null;
-  pictures: string | null;
-}) {
-  const settings = <Link to={`/settings/assistant/${assistantId}/profile`} />;
-  const model = text ?? pictures;
-  return (
-    <p className="supporting">
-      {text && pictures && pictures !== text ? (
-        <Trans i18nKey="files.describingToBoth" values={{ name, text, pictures }} components={{ settings }} />
-      ) : model ? (
-        <Trans i18nKey="files.describingTo" values={{ name, model }} components={{ settings }} />
-      ) : (
-        <Trans i18nKey="files.describing" values={{ name }} components={{ settings }} />
-      )}
-    </p>
-  );
-}
