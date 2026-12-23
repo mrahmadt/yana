@@ -1680,6 +1680,27 @@ a {
   pointer-events: none;
 }
 
+/* Several assistants in little room, one over the other. */
+.assistant-stack {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.assistant-stack > .kite,
+.assistant-stack > img {
+  box-sizing: content-box;
+  inline-size: var(--space-24);
+  block-size: var(--space-24);
+  border: var(--focus-ring-gap) solid var(--color-panel);
+  border-radius: var(--radius-control);
+  object-fit: cover;
+}
+
+.assistant-stack > :nth-child(n + 2):not(.visually-hidden, .supporting) {
+  margin-inline-start: calc(-1 * var(--space-12));
+}
+
 /* The app frame */
 
 .app {
@@ -4529,8 +4550,8 @@ button.file-card:hover {
   line-height: var(--text-supporting-line-height);
 }
 
-/* Folder chips filter the list; on a narrow page they scroll sideways. */
-.folder-chips {
+/* Chips that filter the list under them; on a narrow page they scroll sideways. */
+.filter-chips {
   display: flex;
   min-inline-size: 0;
   gap: var(--space-8);
@@ -4538,7 +4559,7 @@ button.file-card:hover {
   padding-block: var(--space-4);
 }
 
-.folder-chip {
+.filter-chip {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -4558,37 +4579,37 @@ button.file-card:hover {
 }
 
 /* A long folder name ends with … on one line; the chip chosen shows all of it, and wraps. Its title holds it whole. */
-.folder-chip-name {
+.filter-chip-name {
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.folder-chip.on .folder-chip-name {
+.filter-chip.on .filter-chip-name {
   overflow: visible;
   overflow-wrap: anywhere;
 }
 
-.folder-chip:hover {
+.filter-chip:hover {
   background: var(--button-tonal-hover-fill);
 }
 
-.folder-chip.on {
+.filter-chip.on {
   white-space: normal;
   border-color: var(--color-ink);
   background: var(--color-ink);
   color: var(--color-panel);
 }
 
-.folder-chip.on .folder-chip-count {
+.filter-chip.on .filter-chip-count {
   color: inherit;
 }
 
-.folder-chip-icon {
+.filter-chip-icon {
   flex: none;
 }
 
-.folder-chip-count {
+.filter-chip-count {
   flex: none;
   white-space: nowrap;
   color: var(--color-ink-muted);
@@ -4861,25 +4882,45 @@ article.saved-content {
   font-weight: var(--text-section-title-weight);
 }
 
-.activity-filters {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.4fr);
+.activity-choices {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.activity-choices > .select {
+  inline-size: auto;
+}
+
+.agenda-list > li + li {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.activity-row {
+  display: flex;
+  align-items: center;
   gap: var(--space-12);
-  align-items: end;
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-card);
+  color: inherit;
+  text-decoration: none;
 }
 
-.activity-filters .select {
-  inline-size: 100%;
-  min-block-size: var(--control-touch-target);
+.activity-words {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 47.99rem) {
-  .activity-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.activity-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
 
-  .activity-filters > :last-child {
-    grid-column: 1 / -1;
+@media (hover: hover) {
+  .activity-row:hover {
+    background: var(--color-subtle);
   }
 }
 
@@ -5393,7 +5434,7 @@ a.file-card:hover {
   gap: var(--space-12);
 }
 
-.routines-group {
+.agenda-day {
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--space-8);
@@ -5402,7 +5443,7 @@ a.file-card:hover {
   font-weight: var(--text-section-title-weight);
 }
 
-.routines-list {
+.agenda-list {
   container: routines / inline-size;
   display: flex;
   flex-direction: column;
@@ -5704,12 +5745,12 @@ a.file-card:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.routines-list .switch-row {
+.agenda-list .switch-row {
   min-inline-size: 0;
   gap: var(--space-8);
 }
 
-.routines-list .switch-text .label {
+.agenda-list .switch-text .label {
   font-size: var(--text-body-size);
   line-height: var(--text-body-line-height);
   font-weight: var(--text-section-title-weight);
@@ -5759,50 +5800,63 @@ a.file-card:hover {
   }
 }
 
-/* Usage: one summary, a table grouped one way at a time, and how it is calculated. */
-.usage {
+/* Usage: what it cost with a bar for each day, then who or what used it. */
+.usage-summary {
+  display: grid;
+  gap: var(--space-16);
   font-variant-numeric: tabular-nums;
 }
 
-.usage-period {
+.usage-total {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8) var(--space-16);
+  align-items: flex-end;
+  gap: var(--space-8) var(--space-32);
 }
 
-.usage-period .select {
-  inline-size: auto;
-  max-inline-size: 100%;
-  cursor: pointer;
+.usage-figure {
+  font-size: var(--text-page-title-size);
+  line-height: var(--text-page-title-line-height);
+  font-weight: var(--text-page-title-weight);
 }
 
-@media (pointer: coarse) {
-  .usage-period .select {
-    min-block-size: var(--control-touch-target);
-  }
-}
-
-.usage-ledger {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: var(--space-32);
-  padding: var(--space-16) var(--space-24);
-  border-radius: var(--radius-card);
-  background: var(--color-subtle);
-}
-
-.usage dl,
-.usage dd {
-  margin: 0;
-}
-
-.usage-measure,
-.usage-cachelist {
-  display: grid;
+.usage-bars {
+  display: flex;
+  align-items: stretch;
   gap: var(--space-4);
-  font-size: var(--text-supporting-size);
-  line-height: var(--text-supporting-line-height);
+  block-size: calc(2 * var(--space-48) + var(--space-32));
+}
+
+.usage-bar {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+}
+
+.usage-bar > span {
+  flex: 1;
+  border-start-start-radius: var(--space-4);
+  border-start-end-radius: var(--space-4);
+  background: var(--color-ink);
+}
+
+/* Now. */
+.usage-bar:last-child > span {
+  background: var(--color-action);
+}
+
+.usage-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-block-start: var(--space-8);
+  color: var(--color-ink-muted);
+  font-size: var(--text-metadata-size);
+  line-height: var(--text-metadata-line-height);
+}
+
+.usage-lines {
+  display: grid;
+  margin: 0;
 }
 
 .usage-line {
@@ -5810,33 +5864,16 @@ a.file-card:hover {
   flex-wrap: wrap;
   justify-content: space-between;
   column-gap: var(--space-8);
-  color: var(--color-ink);
+  padding-block: var(--space-8);
+  border-block-start: 1px solid var(--color-separator);
 }
 
 .usage-line > dt {
   color: var(--color-ink-muted);
 }
 
-.usage-cachelist-line {
-  padding-block: var(--space-8);
-  border-block-start: 1px solid var(--color-separator);
-}
-
-.usage-reading {
-  margin-block-end: var(--space-4);
-  padding-block-end: var(--space-12);
-  border-block-end: 1px solid var(--color-separator);
-}
-
-.usage-reading > dt {
-  font-weight: var(--text-label-weight);
-}
-
-.usage-reading > dd {
-  padding-block-start: var(--space-4);
-  font-size: var(--text-section-title-size);
-  line-height: var(--text-section-title-line-height);
-  font-weight: var(--text-section-title-weight);
+.usage-line > dd {
+  margin: 0;
 }
 
 .usage-partial {
@@ -5849,48 +5886,41 @@ a.file-card:hover {
   flex: none;
 }
 
-.usage-table {
-  inline-size: 100%;
-  border-collapse: collapse;
-  overflow-wrap: anywhere;
+.card.usage-rows {
+  padding: 0 var(--space-16);
 }
 
-.usage-cell {
-  padding-block: var(--space-12);
-  font-weight: var(--text-body-weight);
-  text-align: start;
-}
-
-.usage-head {
-  padding-block: var(--space-8);
-  font-weight: var(--text-label-weight);
-  color: var(--color-ink-muted);
-  font-size: var(--text-label-size);
-}
-
-.usage-number {
-  padding-inline-start: var(--space-16);
-  text-align: end;
-  white-space: nowrap;
-}
-
-.usage-head.usage-number {
-  font-weight: var(--text-label-weight);
+.usage-rows > li {
+  flex-wrap: nowrap;
+  gap: var(--space-12);
 }
 
 .usage-row {
-  border-block-start: 1px solid var(--color-separator);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  flex: 1;
+  gap: var(--space-4) var(--space-16);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
-.usage-route {
+.usage-number {
+  text-align: end;
+}
+
+.usage-share {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  block-size: var(--space-4);
+  border-radius: var(--space-4);
+  background: var(--color-tonal);
+}
+
+.usage-share > span {
   display: block;
-  font-weight: var(--text-supporting-weight);
-}
-
-.usage-identity {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
+  block-size: 100%;
+  background: var(--color-ink);
 }
 
 .usage-former,
@@ -5920,22 +5950,8 @@ a.file-card:hover {
 }
 
 @media (max-width: 33rem) {
-  .usage-ledger {
-    column-gap: var(--space-16);
-    padding-inline: var(--space-16);
-  }
-
-  .usage-table {
-    font-size: var(--text-label-size);
-    line-height: var(--text-label-line-height);
-  }
-
-  .usage-number {
-    padding-inline-start: var(--space-8);
-  }
-
-  .usage-identity {
-    gap: var(--space-8);
+  .usage-bars {
+    gap: calc(var(--space-4) / 2);
   }
 }
 
@@ -6116,22 +6132,21 @@ a.file-card:hover {
   overflow-wrap: anywhere;
 }
 
-.vault-group {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-8);
+.card.vault-list,
+.card.plugin-list {
+  padding: 0 var(--space-12);
 }
 
-.list.vault-list > li {
+.list.vault-list > li,
+.list.plugin-list > li {
   flex-wrap: nowrap;
-  align-items: flex-start;
   padding-block: var(--space-4);
 }
 
 .vault-row {
   display: flex;
   flex: 1;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-12);
   min-inline-size: 0;
   padding: var(--space-8) var(--space-4);
@@ -6151,10 +6166,6 @@ a.file-card:hover {
   }
 }
 
-.vault-list .menu-wrapper {
-  padding-block-start: var(--space-8);
-}
-
 .vault-icon {
   display: grid;
   flex: none;
@@ -6166,7 +6177,32 @@ a.file-card:hover {
   color: var(--color-ink);
 }
 
+/* What kind of thing it is, by color too. */
+.vault-icon[data-kind="login"] {
+  background: var(--color-information-soft);
+  color: var(--color-information);
+}
+
+.vault-icon[data-kind="apiKey"],
+.vault-icon[data-kind="variable"] {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.vault-icon[data-kind="card"] {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.vault-only {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+}
+
 .vault-row-text {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -6205,21 +6241,8 @@ a.file-card:hover {
   gap: var(--space-12);
 }
 
-.vault-protects > summary {
-  inline-size: fit-content;
-  list-style: none;
-}
-
-.vault-protects > summary::-webkit-details-marker {
-  display: none;
-}
-
-.vault-protects[open] > summary.disclosure svg {
-  transform: rotate(180deg);
-}
-
 .vault-protects-list {
-  margin: var(--space-12) 0 0;
+  margin: 0;
   padding-inline-start: var(--space-24);
 }
 
@@ -6334,6 +6357,7 @@ a.file-card:hover {
   color: var(--color-ink);
 }
 
+.pill.danger,
 .pill.vault-mark.danger {
   border-color: var(--color-danger);
   background: var(--color-danger-soft);
@@ -6430,6 +6454,7 @@ a.file-card:hover {
 
 .plugins-page {
   inline-size: 100%;
+  max-inline-size: calc(var(--width-reading) + 2 * var(--gutter-narrow));
 }
 
 .plugin-filters {
@@ -6446,18 +6471,16 @@ a.file-card:hover {
 
 .plugin-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--width-form) / 2)), 1fr));
-  gap: var(--space-16);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--width-reading) / 2 - var(--space-8))), 1fr));
+  gap: var(--space-12);
 }
 
 .plugin-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: var(--space-16);
-  block-size: 100%;
-  color: inherit;
-  text-decoration: none;
+  gap: var(--space-12);
 }
 
 @media (hover: hover) {
@@ -6467,8 +6490,45 @@ a.file-card:hover {
   }
 }
 
+/* The whole tile opens its page. */
+.plugin-card-name {
+  color: inherit;
+  text-decoration: none;
+}
+
+.plugin-card-name::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+}
+
+.plugin-card-name:focus-visible {
+  outline: none;
+}
+
+.plugin-card-name:focus-visible::after {
+  border-radius: var(--radius-card);
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-gap);
+}
+
+.plugin-card-add {
+  position: relative;
+}
+
+.plugin-does {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.plugin-unused {
+  flex: none;
+}
+
 .plugin-card-head,
-.plugin-head,
 .plugin-choice {
   display: flex;
   align-items: flex-start;
@@ -6477,6 +6537,7 @@ a.file-card:hover {
 
 .plugin-card-text,
 .plugin-row-text {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -6489,16 +6550,10 @@ a.file-card:hover {
   gap: var(--space-4);
 }
 
-.list.plugin-list > li {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  padding-block: var(--space-4);
-}
-
 .plugin-row {
   display: flex;
   flex: 1;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-12);
   min-inline-size: 0;
   padding: var(--space-8) var(--space-4);
@@ -6513,8 +6568,24 @@ a.file-card:hover {
   }
 }
 
-.plugin-list .menu-wrapper {
-  padding-block-start: var(--space-8);
+.plugin-row-text > .pill {
+  align-self: flex-start;
+}
+
+/* On a phone, who uses it goes under the words, which then keep the row's width. */
+@media (max-width: 47.99rem) {
+  .vault-row,
+  .plugin-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: var(--space-4);
+  }
+
+  .vault-row > :nth-child(3),
+  .plugin-row > :nth-child(3) {
+    grid-column: 2;
+    justify-self: start;
+  }
 }
 
 .plugin-choice {

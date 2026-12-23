@@ -4,19 +4,24 @@ import {
   ACTIVITY_STATUSES,
   type ActivityPage as ActivityResult,
   type ActivityRun,
+  type AssistantView,
   type SpaceView,
 } from '@app/contracts';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ChevronRight, Hourglass, Play, Search, X } from 'lucide-react';
+import { Hourglass, Play, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link, useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
+import { FilterChips } from '../components/filter-chips';
+import { AssistantStack } from '../components/kite';
 import { Loading } from '../components/loading';
 import { PageHead } from '../components/page-head';
-import { Button, Field, Notice } from '../components/ui';
-import { assistantTab } from './data';
-import { dayTime, duration, OUTCOME_ICON, OUTCOME_TONE, type Outcome, outcomeOf, RunUsage } from './routine-runs';
+import { Button, Notice } from '../components/ui';
+import { formatDate } from '../i18n/format';
+import { problemOf } from './activity-problem';
+import { assistantTab, useAssistants } from './data';
+import { dayTime, OUTCOME_ICON, OUTCOME_TONE, type Outcome, outcomeOf } from './routine-runs';
 import { FirstSpace, type ShellContext } from './shell';
 
 type Status = (typeof ACTIVITY_STATUSES)[number];
@@ -35,12 +40,14 @@ function Activity({ space }: { space: SpaceView }) {
   const [days, setDays] = useState<Days>(7);
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
-  const input = useRef<HTMLInputElement>(null);
+  const [searching, setSearching] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
   // Ask the server once typing pauses.
   useEffect(() => {
     const timer = setTimeout(() => setQ(search.trim()), 300);
     return () => clearTimeout(timer);
   }, [search]);
+  const assistants = useAssistants(space.id);
   const runs = useInfiniteQuery({
     queryKey: ['routine-activity', me.user.id, space.id, status, days, q],
     queryFn: ({ pageParam }) =>
@@ -70,32 +77,26 @@ function Activity({ space }: { space: SpaceView }) {
         shown.push(run);
       }
   const filtered = status !== 'all' || !!q;
+  // By the day each run was for, in its routine's time zone. The list is in the order they ran.
+  const byDay: { day: string; runs: ActivityRun[] }[] = [];
+  for (const run of shown) {
+    const day = formatDate(shownAt(run), { timeZone: run.timeZone, dateStyle: 'full' });
+    const group = byDay.find((each) => each.day === day);
+    if (group) group.runs.push(run);
+    else byDay.push({ day, runs: [run] });
+  }
+  const problem = filtered ? null : problemOf(shown);
   return (
     <div className="saved-page">
       <div className="saved-content stack-24">
-        <PageHead title={t('runActivity.title')} intro={t('runActivity.limit')} />
-        <div className="activity-filters">
-          <Field label={t('runActivity.result')}>
-            {(props) => (
+        <PageHead
+          title={t('runActivity.title')}
+          intro={t('runActivity.intro')}
+          action={
+            <div className="activity-choices">
               <select
-                {...props}
                 className="select"
-                value={status}
-                onChange={(event) => setStatus(event.target.value as Status)}
-              >
-                {ACTIVITY_STATUSES.map((value) => (
-                  <option key={value} value={value}>
-                    {t(`runActivity.status.${value}`)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          <Field label={t('runActivity.period')}>
-            {(props) => (
-              <select
-                {...props}
-                className="select"
+                aria-label={t('runActivity.period')}
                 value={days}
                 onChange={(event) => setDays(Number(event.target.value) as Days)}
               >
@@ -105,39 +106,71 @@ function Activity({ space }: { space: SpaceView }) {
                   </option>
                 ))}
               </select>
-            )}
-          </Field>
-          <Field label={t('runActivity.search')}>
-            {(props) => (
-              <div className="saved-search">
-                <Search className="saved-search-icon" size={18} aria-hidden="true" />
-                <input
-                  {...props}
-                  type="search"
-                  ref={input}
-                  className="input"
-                  maxLength={200}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-                {search && (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={t('runActivity.clearSearch')}
-                    title={t('runActivity.clearSearch')}
-                    onClick={() => {
-                      setSearch('');
-                      input.current?.focus();
-                    }}
-                  >
-                    <X size={18} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            )}
-          </Field>
-        </div>
+              <button
+                ref={searchButton}
+                type="button"
+                className="icon-button"
+                aria-label={t(searching ? 'runActivity.closeSearch' : 'runActivity.search')}
+                title={t(searching ? 'runActivity.closeSearch' : 'runActivity.search')}
+                aria-expanded={searching}
+                onClick={() => {
+                  setSearch('');
+                  setSearching(!searching);
+                }}
+              >
+                {searching ? <X size={18} aria-hidden="true" /> : <Search size={18} aria-hidden="true" />}
+              </button>
+            </div>
+          }
+        />
+        <FilterChips
+          label={t('runActivity.result')}
+          chips={ACTIVITY_STATUSES.map((id) => ({ id, label: t(`runActivity.status.${id}`) }))}
+          chosen={status}
+          onChoose={setStatus}
+        />
+        {searching && (
+          <div className="saved-search">
+            <Search className="saved-search-icon" size={18} aria-hidden="true" />
+            <input
+              type="search"
+              className="input"
+              aria-label={t('runActivity.search')}
+              placeholder={t('runActivity.searchHint')}
+              maxLength={200}
+              // biome-ignore lint/a11y/noAutofocus: the person asked to search.
+              autoFocus
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') return;
+                setSearch('');
+                setSearching(false);
+                searchButton.current?.focus();
+              }}
+            />
+          </div>
+        )}
+        {problem && (
+          <Notice tone={problem.worked ? 'warning' : 'error'}>
+            <p>
+              <Trans
+                i18nKey="runActivity.problem"
+                values={{
+                  name: problem.run.name || problem.run.message,
+                  when: dayTime(t, shownAt(problem.run), problem.run.timeZone),
+                }}
+                components={{ name: <b dir="auto" /> }}
+              />{' '}
+              {problem.worked
+                ? t('runActivity.workedSince')
+                : problem.run.failure && t(`routines.failure.${problem.run.failure}`)}
+            </p>
+            <div>
+              <Button onClick={() => setStatus('failed')}>{t('runActivity.showProblems')}</Button>
+            </div>
+          </Notice>
+        )}
         {runs.isPending ? (
           <Loading shape="rows" label={t('runActivity.loading')} />
         ) : runs.isError && !runs.data ? (
@@ -154,13 +187,24 @@ function Activity({ space }: { space: SpaceView }) {
           </div>
         ) : (
           <>
-            <ul className="list-plain saved-list" aria-busy={runs.isFetching}>
-              {shown.map((run) => (
-                <li key={run.id}>
-                  <ActivityLine spaceId={space.id} run={run} />
-                </li>
-              ))}
-            </ul>
+            {byDay.map(({ day, runs: ofDay }) => (
+              <section key={day} className="stack-8">
+                <h2 className="agenda-day">
+                  <Day run={ofDay[0] as ActivityRun} />
+                </h2>
+                <ul className="agenda-list" aria-busy={runs.isFetching}>
+                  {ofDay.map((run) => (
+                    <li key={run.id}>
+                      <ActivityLine
+                        spaceId={space.id}
+                        run={run}
+                        assistant={assistants.data?.find((each) => each.id === run.assistantId)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
             {runs.hasNextPage && (
               <div className="row">
                 <Button busy={runs.isFetchingNextPage} onClick={() => void runs.fetchNextPage()}>
@@ -168,6 +212,7 @@ function Activity({ space }: { space: SpaceView }) {
                 </Button>
               </div>
             )}
+            <p className="supporting">{t('runActivity.limit')}</p>
           </>
         )}
       </div>
@@ -175,51 +220,69 @@ function Activity({ space }: { space: SpaceView }) {
   );
 }
 
-function ActivityLine({ run, spaceId }: { run: ActivityRun; spaceId: string }) {
+// When a run was for: a skipped or waiting one has no start of its own.
+const shownAt = (run: ActivityRun) => (run.status === 'skipped' || !run.startedAt ? run.dueAt : run.startedAt);
+
+// "Today", "Yesterday" or "Friday December 18".
+function Day({ run }: { run: ActivityRun }) {
   const { t } = useTranslation();
-  const name = run.name || run.message;
+  const at = new Date(shownAt(run));
+  const { timeZone } = run;
+  const day = (when: Date | number) => formatDate(new Date(when), { timeZone, dateStyle: 'short' });
+  const now = Date.now();
+  const date = formatDate(at, { timeZone, month: 'long', day: 'numeric' });
+  if (day(at) === day(now)) return t('routines.groups.today');
+  if (day(at) === day(now - 86_400_000)) return t('runActivity.yesterday');
+  return (
+    <>
+      {formatDate(at, { timeZone, weekday: 'long' })} <span className="supporting">{date}</span>
+    </>
+  );
+}
+
+function ActivityLine({
+  run,
+  spaceId,
+  assistant,
+}: {
+  run: ActivityRun;
+  spaceId: string;
+  assistant: AssistantView | undefined;
+}) {
+  const { t } = useTranslation();
   const outcome = outcomeOf(run, run.kind !== 'work');
   const waiting = !outcome && !!run.retryAt;
   const Icon = outcome ? OUTCOME_ICON[outcome] : waiting ? Hourglass : Play;
   const tone = outcome ? OUTCOME_TONE[outcome] : waiting ? 'warning' : '';
-  const started = run.startedAt ?? run.firedAt;
-  const shown = outcome === 'skipped' || !run.startedAt ? run.dueAt : started;
   const result = outcome
     ? t(`routines.runs.${outcome as Outcome}`)
     : t(waiting ? 'runActivity.waiting' : 'runActivity.running');
-  const took = duration(t, run.startedAt, run.finishedAt);
   return (
     <Link
-      className="saved-row activity-row"
+      className="activity-row"
       to={`${assistantTab(spaceId, run.assistantId, 'routines')}?history=${run.routineId}`}
-      aria-label={t('runActivity.open', { name })}
     >
       <span className={`routine-timeline-sign ${tone}`}>
         <Icon size={16} aria-hidden="true" />
       </span>
-      <span className="grow saved-summary">
-        <span className="saved-title" dir="auto">
-          {name}
+      <span className="grow activity-words">
+        <span className="label" dir="auto">
+          {run.name || run.message}
         </span>
         <span className="supporting">
-          {t('runActivity.line', {
-            result,
-            when: dayTime(t, shown, run.timeZone, true),
-            assistant: run.assistantName,
-          })}
+          {result}
+          {run.failure && `. ${t(`routines.failure.${run.failure}`)}`}
+          {waiting && run.retryAt && `. ${t('runActivity.nextTry', { at: dayTime(t, run.retryAt, run.timeZone) })}`}
         </span>
-        {waiting && run.retryAt && (
-          <span className="supporting">{t('runActivity.nextTry', { at: dayTime(t, run.retryAt, run.timeZone) })}</span>
-        )}
-        {run.failure && <span className="supporting">{t(`routines.failure.${run.failure}`)}</span>}
-        {(took || run.usage) && (
-          <span className="routine-timeline-meta">
-            {took && <span>{took}</span>}
-            {run.usage && <RunUsage usage={run.usage} />}
-          </span>
-        )}
       </span>
-      <ChevronRight className="saved-arrow flip-rtl" size={16} aria-hidden="true" />
+      {assistant ? (
+        <AssistantStack assistants={[assistant]} />
+      ) : (
+        <span className="supporting">{run.assistantName}</span>
+      )}
+      <time className="supporting activity-time" dateTime={shownAt(run)}>
+        {formatDate(shownAt(run), { timeZone: run.timeZone, timeStyle: 'short' })}
+      </time>
     </Link>
   );
 }
