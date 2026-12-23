@@ -9,7 +9,8 @@
     "notFound": "Not found",
     "failed": "Something went wrong. Try again.",
     "showPassword": "Show password",
-    "hidePassword": "Hide password"
+    "hidePassword": "Hide password",
+    "moreOptions": "More options"
   },
   "saveBar": {
     "unsaved": "Unsaved changes",
@@ -2483,7 +2484,6 @@
       "value": "Value",
       "note": "When to use it (optional)",
       "noteHint": "Your assistants read this to choose the right one.",
-      "more": "More options",
       "moreWhat": "How the key is sent, fixed headers, commands, note, end date",
       "titleFrom": "Filled in from the address",
       "promise": "Your assistants can use the key. They never see it.",
@@ -2911,7 +2911,7 @@
       "text": "It is deleted, and every assistant stops using it. This cannot be undone."
     },
     "assistants": {
-      "title": "Assistants",
+      "title": "Who uses it",
       "text": "Choose which assistants of {{space}} use this plugin."
     },
     "includes": {
@@ -2952,7 +2952,8 @@
       "file": "Or take it from a file",
       "fileHint": "A SKILL.md, Markdown or text file. It replaces what is in the fields.",
       "fileTooLong": "This file is longer than a skill may be ({{count}} characters of instructions). Shorten it first.",
-      "required": "Fill this in."
+      "required": "Fill this in.",
+      "startFile": "Start from a file"
     },
     "ofAssistant": {
       "intro": "The plugins {{name}} uses.",
@@ -3000,26 +3001,20 @@
       "title": "Server by address",
       "address": "Address",
       "addressHint": "The address of a remote MCP server, starting with https://. Its tools are read before you add it.",
-      "headerName": "Key header (optional)",
-      "headerHint": "Only if the server asks for a key: the header that carries it, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
+      "headerName": "Key header",
+      "headerHint": "The header that carries the key, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
       "headerValue": "Key",
       "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
       "notReviewed": "Yana has not reviewed this server. Its tools ask you first each time, until you allow them.",
       "noTools": "This server has no tools.",
       "onlyViews": "Only the plugin’s own views use it.",
-      "readOnly": "Says it only reads.",
       "leftOut": "Not offered to assistants:",
-      "tools": "Tools",
-      "toolLabel": "Tool to view",
-      "chooseTool_one": "Choose from {{count}} tool",
-      "chooseTool_other": "Choose from {{count}} tools",
-      "toolRule": "{{name}} · {{rule}}",
-      "toolLeftOut": "{{name}} · Not offered",
+      "tools": "What it may do",
       "lastError": "Last problem, {{when}}:",
-      "rules": "Choose what each tool does: Ask first, Allow or Block. With several accounts, choose for each account. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
+      "rules": "An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
       "ruleLabel": "What {{name}} does",
       "rule": {
-        "ask": "Ask first",
+        "ask": "Ask",
         "allow": "Allow",
         "block": "Block"
       },
@@ -3033,13 +3028,14 @@
         "gone": "Gone"
       },
       "accept": "Accept the changes",
-      "ruleOnLabel": "What {{name}} does on {{account}}"
+      "needsKey": "It needs a key",
+      "needsKeyWhat": "Only if the server asks for one"
     },
     "accounts": {
       "title": "Accounts",
       "text": "Each account has its own key or sign-in. With two or more, the assistant names the account to use by its label, and every assistant with this server can use all of them.",
       "unlabelled": "Your account",
-      "keySaved": "Key saved, never shown again",
+      "keySaved": "Key saved",
       "keyNone": "No key",
       "more": "More for {{name}}",
       "rename": "Rename",
@@ -3211,7 +3207,7 @@
       "variableName": "Name",
       "variableValue": "Value",
       "addVariable": "Add a key or setting",
-      "keyWarning": "The assistant controls its computer, so it could read these values and act without asking you, even if a tool is set to Ask first or Block. Use a key with few rights that you can cancel.",
+      "keyWarning": "The assistant controls its computer, so it could read these values and act without asking you, even if a tool is set to Ask or Block. Use a key with few rights that you can cancel.",
       "runs": "Yana has not reviewed this program. Try it downloads it and runs it on the assistant’s computer to read its tools.",
       "try": "Try it",
       "back": "Back",
@@ -3230,6 +3226,20 @@
     "ready": {
       "title": "Ready to add",
       "all": "Browse all"
+    },
+    "tools": {
+      "reads": "Say they only read",
+      "changes": "Can change things",
+      "out": "Not offered to assistants",
+      "more": "Show more",
+      "less": "Show less",
+      "moreOf": "Show more about {{name}}",
+      "lessOf": "Show less about {{name}}",
+      "search": "Search {{count}} tools",
+      "none": "No tools match. Try another word.",
+      "account": "Account",
+      "add": "Add {{name}}",
+      "addTitle": "Add <name>{{name}}</name>?"
     }
   },
   "screen": {

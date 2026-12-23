@@ -1,8 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { MoreOptions } from '../components/more-options';
 import { startI18n } from '../i18n';
-import { MoreOptions, siteName } from './vault-parts';
+import { siteName } from './vault-parts';
 
 beforeAll(() => startI18n(['en']));
 

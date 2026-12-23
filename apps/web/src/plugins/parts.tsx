@@ -1,7 +1,7 @@
-import { type CatalogPlugin, type PluginToolView, type PluginView, TOOL_RULES, type ToolRule } from '@app/contracts';
-import { BadgeCheck, GitBranch, Pencil, Server, Terminal, Users } from 'lucide-react';
-import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import type { CatalogPlugin, PluginToolView, PluginView, ToolRule } from '@app/contracts';
+import { BadgeCheck, Ban, ChevronDown, ChevronUp, Eye, GitBranch, Pencil, Server, Terminal, Users } from 'lucide-react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { SpaceMark } from '../app/sidebar';
 
@@ -50,115 +50,229 @@ export function useHolds() {
   };
 }
 
-// A server's tools, in a menu since there may be many: the chosen one with what it does, whether it says it only reads,
-// and why it is left out. With `onRule`, a saved tool that is offered has its rule on each account beside it: Ask
-// first, Allow or Block.
-export function ToolList({
-  tools,
-  accounts = [],
-  onRule,
-}: {
-  tools: PluginToolView[];
-  accounts?: { id: string; label: string }[];
-  onRule?: (tool: PluginToolView, accountId: string, rule: ToolRule) => Promise<void>;
-}) {
+// The tools that say they only read, the ones that can change things, and the ones that assistants are not offered.
+const groupsOf = (tools: PluginToolView[]) =>
+  [
+    { id: 'reads' as const, Icon: Eye, tools: tools.filter((tool) => !tool.leftOut && tool.readOnly) },
+    { id: 'changes' as const, Icon: Pencil, tools: tools.filter((tool) => !tool.leftOut && !tool.readOnly) },
+    { id: 'out' as const, Icon: Ban, tools: tools.filter((tool) => tool.leftOut) },
+  ].filter((group) => group.tools.length > 0);
+
+// A tool's name and what it says it does. Long words show two lines until they are pressed.
+function ToolAbout({ tool }: { tool: PluginToolView }) {
   const { t } = useTranslation();
-  const [failed, setFailed] = useState<{ name: string; text: string } | null>(null);
-  const [chosen, setChosen] = useState('');
-  if (tools.length === 0) return <p className="supporting">{t('plugins.server.noTools')}</p>;
-  const several = accounts.length > 1;
-  const tool = tools.length === 1 ? tools[0] : tools.find((one) => one.name === chosen);
-  const ruledOn = (one: PluginToolView) => Boolean(onRule && one.rules && !one.leftOut && accounts.length > 0);
-  // A tool in the menu, with its rule when there is one account.
-  const option = (one: PluginToolView) => {
-    if (one.leftOut) return t('plugins.server.toolLeftOut', { name: one.name });
-    const account = !several && ruledOn(one) && accounts[0];
-    if (!account) return one.name;
-    return t('plugins.server.toolRule', {
-      name: one.name,
-      rule: t(`plugins.server.rule.${one.rules?.[account.id] ?? 'ask'}`),
-    });
-  };
-  const select = (tool: PluginToolView, account: { id: string; label: string }) => (
-    <select
-      className="select plugin-rule"
-      aria-label={
-        several
-          ? t('plugins.server.ruleOnLabel', { name: tool.name, account: account.label })
-          : t('plugins.server.ruleLabel', { name: tool.name })
-      }
-      value={tool.rules?.[account.id] ?? 'ask'}
-      onChange={(event) => {
-        setFailed(null);
-        onRule?.(tool, account.id, event.target.value as ToolRule).catch((error) =>
-          setFailed({ name: tool.name, text: errorText(error) }),
-        );
-      }}
-    >
-      {TOOL_RULES.map((rule) => (
-        <option key={rule} value={rule}>
-          {t(`plugins.server.rule.${rule}`)}
-        </option>
-      ))}
-    </select>
-  );
-  const ruled = tool && ruledOn(tool);
+  const [open, setOpen] = useState(false);
+  const long = tool.description.length > 120 || tool.description.includes('\n');
   return (
-    <div className="stack-8">
-      {tools.length > 1 && (
-        <select
-          className="select"
-          aria-label={t('plugins.server.toolLabel')}
-          value={tool?.name ?? ''}
-          onChange={(event) => setChosen(event.target.value)}
-        >
-          <option value="">{t('plugins.server.chooseTool', { count: tools.length })}</option>
-          {tools.map((one) => (
-            <option key={one.name} value={one.name}>
-              {option(one)}
-            </option>
-          ))}
-        </select>
+    <div className="stack-4 grow">
+      <code className="plugin-tool">{tool.name}</code>
+      {tool.description && (
+        <span className={`supporting tool-words${long && !open ? ' cut' : ''}`} dir="auto">
+          {tool.description}
+        </span>
       )}
-      {tool && (
-        <ul className="list">
-          <li>
-            <span className="stack-4 grow">
-              <code className="plugin-tool">{tool.name}</code>
-              {tool.description && (
-                <span className="supporting" dir="auto">
-                  {tool.description}
-                </span>
-              )}
-              {tool.onlyViews && <span className="supporting">{t('plugins.server.onlyViews')}</span>}
-              {tool.readOnly && <span className="supporting">{t('plugins.server.readOnly')}</span>}
-              {tool.leftOut && (
-                <span className="supporting">
-                  {t('plugins.server.leftOut')} <span dir="auto">{tool.leftOut}</span>
-                </span>
-              )}
-              {ruled && several && (
-                <span className="plugin-rules">
-                  {accounts.map((account) => (
-                    <span key={account.id} className="plugin-rule-account">
-                      <span className="supporting" dir="auto">
-                        {account.label}
-                      </span>
-                      {select(tool, account)}
-                    </span>
-                  ))}
-                </span>
-              )}
-              {failed?.name === tool.name && (
-                <span className="field-error" role="alert">
-                  {failed.text}
-                </span>
-              )}
-            </span>
-            {ruled && !several && accounts[0] && select(tool, accounts[0])}
-          </li>
-        </ul>
+      {long && (
+        <button
+          type="button"
+          className="tool-more"
+          aria-expanded={open}
+          aria-label={t(open ? 'plugins.tools.lessOf' : 'plugins.tools.moreOf', { name: tool.name })}
+          onClick={() => setOpen(!open)}
+        >
+          {t(open ? 'plugins.tools.less' : 'plugins.tools.more')}
+        </button>
+      )}
+      {tool.onlyViews && <span className="supporting">{t('plugins.server.onlyViews')}</span>}
+      {tool.leftOut && (
+        <span className="supporting" dir="auto">
+          {tool.leftOut}
+        </span>
       )}
     </div>
   );
 }
+
+// What a server brings, before it is added: how many tools only read and how many can change things. Each row opens to
+// the tools themselves.
+export function ToolSummary({ tools }: { tools: PluginToolView[] }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState<string | null>(null);
+  const id = useId();
+  if (tools.length === 0) return <p className="supporting">{t('plugins.server.noTools')}</p>;
+  // Few tools with short words say what they do; many are named.
+  const inShort = (some: PluginToolView[]) =>
+    some.length <= 5 && some.every((tool) => tool.description && tool.description.length <= 60)
+      ? some.map((tool) => tool.description.replace(/[.\s]*$/, '.')).join(' ')
+      : some.map((tool) => tool.name).join(t('sidebar.listSeparator'));
+  return (
+    <ul className="card list tool-summary">
+      {groupsOf(tools).map(({ id: group, Icon, tools: some }) => (
+        <li key={group}>
+          <button
+            type="button"
+            className="tool-group"
+            data-group={group}
+            aria-expanded={open === group}
+            aria-controls={`${id}-${group}`}
+            onClick={() => setOpen(open === group ? null : group)}
+          >
+            <Icon size={18} aria-hidden="true" />
+            <span className="tight grow">
+              <span>
+                <span className="label">{t(`plugins.tools.${group}`)}</span>
+                <span className="supporting">
+                  {' · '}
+                  {t('plugins.toolCount', { count: some.length })}
+                </span>
+              </span>
+              {open !== group && (
+                <span className="supporting tool-words cut" dir="auto">
+                  {inShort(some)}
+                </span>
+              )}
+            </span>
+            {open === group ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+          </button>
+          <ul id={`${id}-${group}`} className="list" hidden={open !== group}>
+            {some.map((tool) => (
+              <li key={tool.name}>
+                <ToolAbout tool={tool} />
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// More tools than this get a search box.
+const SEARCH_FROM = 10;
+const RULES = ['allow', 'ask', 'block'] as const satisfies readonly ToolRule[];
+
+// A saved server's tools with the rule of each on one account: Allow, Ask or Block.
+export function ToolRules({
+  tools,
+  account,
+  onRule,
+}: {
+  tools: PluginToolView[];
+  // Not there: the server has no account, and so no rules.
+  account?: { id: string };
+  onRule: (tool: PluginToolView, accountId: string, rule: ToolRule) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [search, setSearch] = useState('');
+  if (tools.length === 0) return <p className="supporting">{t('plugins.server.noTools')}</p>;
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = tools.filter((tool) => {
+    const text = `${tool.name} ${tool.description}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  return (
+    <>
+      {tools.length > SEARCH_FROM && (
+        <input
+          type="search"
+          className="input"
+          aria-label={t('plugins.tools.search', { count: tools.length })}
+          placeholder={t('plugins.tools.search', { count: tools.length })}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      )}
+      {found.length === 0 ? (
+        <p className="supporting" role="status">
+          {t('plugins.tools.none')}
+        </p>
+      ) : (
+        <div className="card tool-rules">
+          {groupsOf(found).map((group) => (
+            <section key={group.id}>
+              <h3 className="supporting tool-rules-group">{t(`plugins.tools.${group.id}`)}</h3>
+              <ul className="list">
+                {group.tools.map((tool) => (
+                  <li key={tool.name}>
+                    <ToolAbout tool={tool} />
+                    {account && tool.rules && !tool.leftOut && (
+                      <RuleChoice key={account.id} tool={tool} accountId={account.id} onRule={onRule} />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+// One tool's rule on one account, saved when chosen.
+function RuleChoice({
+  tool,
+  accountId,
+  onRule,
+}: {
+  tool: PluginToolView;
+  accountId: string;
+  onRule: (tool: PluginToolView, accountId: string, rule: ToolRule) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const name = useId();
+  // The rule asked for, shown until the server has answered.
+  const [asked, setAsked] = useState<ToolRule | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const rule = asked ?? tool.rules?.[accountId] ?? 'ask';
+  return (
+    <div className="tool-rule">
+      <fieldset className="plain-fieldset">
+        <legend className="visually-hidden">{t('plugins.server.ruleLabel', { name: tool.name })}</legend>
+        <div className="segmented">
+          {RULES.map((one) => (
+            <label key={one} className="segment">
+              <input
+                type="radio"
+                className="visually-hidden"
+                name={name}
+                checked={rule === one}
+                onChange={async () => {
+                  setAsked(one);
+                  setFailed(null);
+                  try {
+                    await onRule(tool, accountId, one);
+                  } catch (error) {
+                    setFailed(errorText(error));
+                  } finally {
+                    setAsked(null);
+                  }
+                }}
+              />
+              {t(`plugins.server.rule.${one}`)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {failed && (
+        <p className="field-error" role="alert">
+          {failed}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// The second step of adding a plugin: what it brings. The focus goes to it, as the first step's fields are gone.
+export function AddStep({ children }: { children: ReactNode }) {
+  const step = useRef<HTMLElement>(null);
+  useEffect(() => step.current?.focus(), []);
+  return (
+    <section ref={step} tabIndex={-1} className="stack add-step">
+      {children}
+    </section>
+  );
+}
+
+export const AddTitle = ({ name }: { name: string }) => (
+  <Trans i18nKey="plugins.tools.addTitle" values={{ name }} components={{ name: <bdi /> }} />
+);

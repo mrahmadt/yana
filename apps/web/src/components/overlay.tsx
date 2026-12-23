@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 export function Dialog({
   open,
   title,
+  intro,
   icon,
   onClose,
   busy,
@@ -15,6 +16,8 @@ export function Dialog({
 }: {
   open: boolean;
   title: ReactNode;
+  // One short line under the title.
+  intro?: ReactNode;
   // Before the title: what the dialog is about, such as the kind of a vault item.
   icon?: ReactNode;
   onClose: () => void;
@@ -46,7 +49,10 @@ export function Dialog({
         <div className="stack">
           <div className="dialog-header">
             {icon}
-            <h2 id={titleId}>{title}</h2>
+            <div className="dialog-words">
+              <h2 id={titleId}>{title}</h2>
+              {intro && <p className="supporting">{intro}</p>}
+            </div>
             {actions}
             <button
               type="button"

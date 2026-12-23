@@ -549,6 +549,7 @@ export default interface Resources {
       "failed": "Something went wrong. Try again.",
       "hidePassword": "Hide password",
       "loading": "Loading…",
+      "moreOptions": "More options",
       "notFound": "Not found",
       "save": "Save",
       "showPassword": "Show password"
@@ -970,7 +971,7 @@ export default interface Resources {
         "keyHeader": "Key header",
         "keyHeaderHint": "The header that carries the key, such as Authorization or X-API-Key. Type the key as the service says to send it. With Authorization, that is often the word Bearer, a space and the key.",
         "keyNone": "No key",
-        "keySaved": "Key saved, never shown again",
+        "keySaved": "Key saved",
         "label": "Label",
         "labelHint": "What you and the assistant call this account. Each account of a server needs its own.",
         "more": "More for {{name}}",
@@ -993,7 +994,7 @@ export default interface Resources {
       "addNamed": "Add {{name}}",
       "assistants": {
         "text": "Choose which assistants of {{space}} use this plugin.",
-        "title": "Assistants"
+        "title": "Who uses it"
       },
       "back": "Back to Plugins",
       "blocked": {
@@ -1156,32 +1157,27 @@ export default interface Resources {
         "check": "Check the server again",
         "checkText": "Assistants use the tools as they were when you added the server. Check the server to see what changed; nothing changes until you accept.",
         "checkTitle": "Changes on the server",
-        "chooseTool_one": "Choose from {{count}} tool",
-        "chooseTool_other": "Choose from {{count}} tools",
-        "headerHint": "Only if the server asks for a key: the header that carries it, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
-        "headerName": "Key header (optional)",
+        "headerHint": "The header that carries the key, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
+        "headerName": "Key header",
         "headerValue": "Key",
         "lastError": "Last problem, {{when}}:",
         "leftOut": "Not offered to assistants:",
         "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
+        "needsKey": "It needs a key",
+        "needsKeyWhat": "Only if the server asks for one",
         "noChanges": "No changes. The tools are as you added them.",
         "noTools": "This server has no tools.",
         "notReviewed": "Yana has not reviewed this server. Its tools ask you first each time, until you allow them.",
         "onlyViews": "Only the plugin’s own views use it.",
-        "readOnly": "Says it only reads.",
         "rule": {
           "allow": "Allow",
-          "ask": "Ask first",
+          "ask": "Ask",
           "block": "Block"
         },
         "ruleLabel": "What {{name}} does",
-        "ruleOnLabel": "What {{name}} does on {{account}}",
-        "rules": "Choose what each tool does: Ask first, Allow or Block. With several accounts, choose for each account. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
+        "rules": "An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
         "title": "Server by address",
-        "toolLabel": "Tool to view",
-        "toolLeftOut": "{{name}} · Not offered",
-        "toolRule": "{{name}} · {{rule}}",
-        "tools": "Tools"
+        "tools": "What it may do"
       },
       "serverCount_one": "{{count}} server",
       "serverCount_other": "{{count}} servers",
@@ -1242,6 +1238,7 @@ export default interface Resources {
         "skillName": "Skill name",
         "skillNameHint": "The name the assistant uses for it: lowercase letters, digits and hyphens.",
         "skillNameWrong": "Use lowercase letters, digits and single hyphens, with no hyphen at the start or end.",
+        "startFile": "Start from a file",
         "title": "New skill",
         "when": "When to use it",
         "whenHint": "One line. The assistant reads it to decide when this skill applies."
@@ -1267,6 +1264,20 @@ export default interface Resources {
       "title": "Plugins",
       "toolCount_one": "{{count}} tool",
       "toolCount_other": "{{count}} tools",
+      "tools": {
+        "account": "Account",
+        "add": "Add {{name}}",
+        "addTitle": "Add <name>{{name}}</name>?",
+        "changes": "Can change things",
+        "less": "Show less",
+        "lessOf": "Show less about {{name}}",
+        "more": "Show more",
+        "moreOf": "Show more about {{name}}",
+        "none": "No tools match. Try another word.",
+        "out": "Not offered to assistants",
+        "reads": "Say they only read",
+        "search": "Search {{count}} tools"
+      },
       "update": {
         "action": "Update",
         "check": "Check for update",
@@ -2952,7 +2963,6 @@ export default interface Resources {
         "keyHint": "Paste it from the service’s settings page. It is sealed as soon as you save.",
         "keyKeep": "New key (optional)",
         "keyKeepHint": "Leave it empty to keep the saved key, which ends in {{hint}}.",
-        "more": "More options",
         "moreWhat": "How the key is sent, fixed headers, commands, note, end date",
         "name": "Name",
         "note": "When to use it (optional)",
