@@ -260,7 +260,7 @@ function GroupChatPage({
           label={t('pages.optionsFor', { name: group.name })}
           items={[
             {
-              label: t('files.open'),
+              label: t('pages.tabs.files'),
               icon: <Folder size={18} aria-hidden="true" />,
               onSelect: () => navigate(`/s/${group.spaceId}/g/${group.id}/files`),
             },
