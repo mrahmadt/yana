@@ -1053,6 +1053,7 @@ a {
 
 .disclosure {
   justify-content: space-between;
+  text-align: start;
   inline-size: 100%;
 }
 
@@ -7512,7 +7513,7 @@ a.file-card:hover {
 /* On a phone the button goes under the words, which keep the width; the menu stays beside them. */
 @media (max-width: 47.99rem) {
   .account-list > li > .grow {
-    flex-basis: 7rem;
+    flex-basis: calc(100% - 2 * var(--space-48) - var(--space-24));
   }
 
   .account-list > li > .button {
@@ -7754,6 +7755,10 @@ fieldset:disabled .row-card-row {
 .provider-group {
   font-size: var(--text-label-size);
   line-height: var(--text-label-line-height);
+}
+
+.provider-group .supporting {
+  font-weight: var(--text-supporting-weight);
 }
 
 .provider-tiles {

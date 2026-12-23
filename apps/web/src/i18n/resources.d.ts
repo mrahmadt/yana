@@ -922,7 +922,7 @@ export default interface Resources {
         "hereNow": "Where you are now",
         "locating": "Finding where you are…",
         "matches": "Choose the right one",
-        "moveTo": "Search for another address",
+        "moveTo": "Another address or link",
         "name": "What do you call it?",
         "nameExample": "Home, Work or Gym",
         "noMatch": "No match. Try a fuller address, a Google Maps link or coordinates.",

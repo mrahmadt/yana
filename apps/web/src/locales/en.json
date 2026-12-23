@@ -2872,7 +2872,7 @@
       "editTitle": "Edit place",
       "name": "What do you call it?",
       "where": "Where is it?",
-      "moveTo": "Search for another address",
+      "moveTo": "Another address or link",
       "whereHint": "An address, a Google Maps link to a pin, or coordinates.",
       "find": "Find",
       "here": "Use my current location",
