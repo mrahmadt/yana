@@ -6241,21 +6241,8 @@ a.file-card:hover {
   gap: var(--space-12);
 }
 
-.vault-protects > summary {
-  gap: var(--space-8);
-  list-style: none;
-}
-
-.vault-protects > summary::-webkit-details-marker {
-  display: none;
-}
-
-.vault-protects[open] > summary svg:last-child {
-  transform: rotate(180deg);
-}
-
 .vault-protects-list {
-  margin: var(--space-12) 0 0;
+  margin: 0;
   padding-inline-start: var(--space-24);
 }
 
@@ -6579,6 +6566,10 @@ a.file-card:hover {
   .plugin-row:hover .label {
     text-decoration: underline;
   }
+}
+
+.plugin-row-text > .pill {
+  align-self: flex-start;
 }
 
 /* On a phone, who uses it goes under the words, which then keep the row's width. */

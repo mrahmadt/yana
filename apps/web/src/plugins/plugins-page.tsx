@@ -167,7 +167,7 @@ function Ready({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =>
     ...ready.filter((each) => each.tier === 'verified'),
     ...ready.filter((each) => each.tier !== 'verified'),
   ];
-  if (all.length === 0) return null;
+  if (shown.length === 0) return null;
   return (
     <section className="stack-8">
       <div className="row spread">
