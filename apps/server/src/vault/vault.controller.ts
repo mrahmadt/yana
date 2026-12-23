@@ -38,7 +38,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { ChatService } from '../chat/chat.service';
 import type { Config } from '../config';
 import type { Db } from '../db';
@@ -458,7 +458,9 @@ export class VaultController {
           .delete(vaultItemAllows)
           .where(and(eq(vaultItemAllows.itemId, id), inArray(vaultItemAllows.assistantId, except)));
       if (!input.ask)
-        await tx.delete(vaultItemAllows).where(and(eq(vaultItemAllows.itemId, id), ne(vaultItemAllows.use, 'change')));
+        await tx
+          .delete(vaultItemAllows)
+          .where(and(eq(vaultItemAllows.itemId, id), notInArray(vaultItemAllows.use, ['change', 'run'])));
       await recordEvent(tx, id, 'access');
       return item;
     });

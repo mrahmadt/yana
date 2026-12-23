@@ -14,8 +14,8 @@ export const VAULT_MORE_ADDRESSES = 10;
 export const VAULT_FIELDS = 8;
 
 // What a card can allow for good, for one assistant and one item: signing in with a login, reading a contact, and, apart
-// from each other, reading and changing something with an API key.
-export const VAULT_USES = ['login', 'contact', 'read', 'change'] as const;
+// from each other, reading and changing something with an API key, and running commands with an SSH key.
+export const VAULT_USES = ['login', 'contact', 'read', 'change', 'run'] as const;
 export type VaultUse = (typeof VAULT_USES)[number];
 
 type VaultBase = {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cutOutput } from '../chat/computer-tools';
+import { cutOutput } from '../chat/cut-output';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 
 // A skill as the instructions list it.
