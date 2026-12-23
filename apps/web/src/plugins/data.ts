@@ -8,6 +8,9 @@ import type {
   PluginUpdate,
   PluginUpdateInput,
   PluginView,
+  ProgramAddInput,
+  ProgramPreview,
+  ProgramRead,
   ServerAddInput,
   ServerCheck,
   ServerPreview,
@@ -41,6 +44,11 @@ export function usePluginActions() {
     // Reads what a server holds; changes nothing.
     previewServer: (input: ServerAddInput) => api<ServerPreview>('POST', '/api/plugins/servers/preview', input),
     addServer: (input: ServerAddInput) => after(api<PluginView>('POST', '/api/plugins/servers', input)),
+    // The program that a pasted command or settings text names; runs nothing.
+    readProgram: (text: string) => api<ProgramRead>('POST', '/api/plugins/programs/read', { text }),
+    // Runs it on an assistant's computer to read its tools; adds nothing.
+    previewProgram: (input: ProgramAddInput) => api<ProgramPreview>('POST', '/api/plugins/programs/preview', input),
+    addProgram: (input: ProgramAddInput) => after(api<PluginView>('POST', '/api/plugins/programs', input)),
     // What a call of a server's tool does.
     setRule: (id: string, toolId: string, accountId: string, rule: ToolRule) =>
       after(api('PUT', `/api/plugins/${id}/tools/${toolId}`, { rule, accountId })),

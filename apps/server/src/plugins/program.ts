@@ -76,6 +76,10 @@ export class ProgramTransport implements Transport {
   }
 }
 
+// The link of each client, to say how its program ended.
+const links = new WeakMap<Client, ProgramTransport>();
+export const endedOf = (client: Client | undefined) => client && links.get(client)?.ended;
+
 // A connection to the program that `open` starts. `name`: what it is called in a problem; `secrets`: its keys, which no
 // problem shows.
 export async function connectProgram(
@@ -88,7 +92,7 @@ export async function connectProgram(
   const stop = () => void transport?.close();
   options.signal?.addEventListener('abort', stop);
   try {
-    return await connectOver(
+    const client = await connectOver(
       async () => {
         transport = new ProgramTransport(await open());
         if (options.signal?.aborted) stop();
@@ -96,6 +100,8 @@ export async function connectProgram(
       },
       { ...options, timeout: PROGRAM_START_MS },
     );
+    if (transport) links.set(client, transport);
+    return client;
   } catch (error) {
     throw programProblem(error, name, transport?.ended, secrets);
   } finally {

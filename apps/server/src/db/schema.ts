@@ -3,6 +3,7 @@ import type {
   LocalMinute,
   MessageQuote,
   PackageServer,
+  PluginProgram,
   Reminder,
   Repeat,
   RoutineFailure,
@@ -1283,7 +1284,11 @@ export const pluginServers = pgTable('plugin_servers', {
   pluginId: uuid('plugin_id')
     .primaryKey()
     .references(() => plugins.id, { onDelete: 'cascade' }),
+  // A program's page, with its version.
   address: text('address').notNull(),
+  // A program that runs on the assistant's computer, rather than a server on the internet. Its accounts keep its
+  // variables where others keep a header.
+  program: jsonb('program').$type<PluginProgram>(),
   serverName: text('server_name').notNull().default(''),
   lastError: text('last_error'),
   lastErrorAt: timestamp('last_error_at', { withTimezone: true }),

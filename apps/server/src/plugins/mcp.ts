@@ -281,41 +281,46 @@ export async function readServer(
 ): Promise<{ name: string; tools: ServerTool[]; more: boolean }> {
   const client = await connect(address, access, allowLoopback);
   try {
-    const tools: ServerTool[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await client.listTools(cursor ? { cursor } : undefined, { timeout: MCP_TIMEOUT_MS });
-      for (const tool of page.tools) {
-        if (tools.length >= SERVER_TOOLS_MAX) break;
-        const description = plain(tool.description ?? tool.title ?? '', DESCRIPTION_MAX);
-        const schema = (tool.inputSchema ?? {}) as Record<string, unknown>;
-        const named = TOOL_NAME.test(tool.name);
-        const name = named ? tool.name : plain(tool.name, 64);
-        const { view, callers } = viewOfTool(tool._meta);
-        tools.push({
-          name,
-          description,
-          schema,
-          readOnly: tool.annotations?.readOnlyHint === true,
-          hash: toolHash({ name, description, schema }),
-          leftOut: named ? schemaProblem(schema) : 'Its name uses characters that Yana does not take.',
-          view,
-          callers,
-        });
-      }
-      cursor = tools.length < SERVER_TOOLS_MAX ? page.nextCursor : undefined;
-    } while (cursor);
-    const info = client.getServerVersion();
-    return {
-      name: plain(info?.title ?? info?.name ?? '', PLUGIN_NAME_MAX) || (URL.parse(address)?.host ?? address),
-      tools: tools.sort((a, b) => a.name.localeCompare(b.name)),
-      more: tools.length >= SERVER_TOOLS_MAX,
-    };
+    return await readTools(client, URL.parse(address)?.host ?? address);
   } catch (error) {
     throw problemOf(error, address, Boolean(access.auth));
   } finally {
     await client.close().catch(() => {});
   }
+}
+
+// The name and tools of the server that a client speaks to. `named`: its name when it gives none.
+export async function readTools(client: Client, named: string) {
+  const tools: ServerTool[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.listTools(cursor ? { cursor } : undefined, { timeout: MCP_TIMEOUT_MS });
+    for (const tool of page.tools) {
+      if (tools.length >= SERVER_TOOLS_MAX) break;
+      const description = plain(tool.description ?? tool.title ?? '', DESCRIPTION_MAX);
+      const schema = (tool.inputSchema ?? {}) as Record<string, unknown>;
+      const usable = TOOL_NAME.test(tool.name);
+      const name = usable ? tool.name : plain(tool.name, 64);
+      const { view, callers } = viewOfTool(tool._meta);
+      tools.push({
+        name,
+        description,
+        schema,
+        readOnly: tool.annotations?.readOnlyHint === true,
+        hash: toolHash({ name, description, schema }),
+        leftOut: usable ? schemaProblem(schema) : 'Its name uses characters that Yana does not take.',
+        view,
+        callers,
+      });
+    }
+    cursor = tools.length < SERVER_TOOLS_MAX ? page.nextCursor : undefined;
+  } while (cursor);
+  const info = client.getServerVersion();
+  return {
+    name: plain(info?.title ?? info?.name ?? '', PLUGIN_NAME_MAX) || named,
+    tools: tools.sort((a, b) => a.name.localeCompare(b.name)),
+    more: tools.length >= SERVER_TOOLS_MAX,
+  };
 }
 
 // What a call gave: its text for the model (other parts named), and whether the server said it failed.

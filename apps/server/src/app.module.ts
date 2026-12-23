@@ -36,6 +36,7 @@ import { PlaceTriggers } from './places/triggers';
 import { PluginCatalogService } from './plugins/catalog';
 import { PluginsController, SignInBackController } from './plugins/plugins.controller';
 import { PluginsService } from './plugins/plugins.service';
+import { ProgramsService } from './plugins/programs.service';
 import { SignInService } from './plugins/sign-in';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
@@ -145,6 +146,7 @@ export class AppModule {
         PlacesService,
         PlaceTriggers,
         PluginsService,
+        ProgramsService,
         PluginCatalogService,
         SignInService,
         AboutYouSuggestions,

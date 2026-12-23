@@ -3,12 +3,14 @@ import {
   type OwnPluginInput,
   type PackageServer,
   PLUGINS_MAX,
+  type PluginProgram,
   type PluginView,
   type QuestionAnswer,
   type ToolRule,
 } from '@app/contracts';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
 import {
   assistantPlugins,
@@ -28,7 +30,8 @@ import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
-import type { KeptView } from './server-tools';
+import { secretsIn } from './programs.service';
+import type { KeptView, Reached } from './server-tools';
 import { type SignedIn, SignInService } from './sign-in';
 import type { SkillLine } from './skills';
 import type { ViewPage } from './views';
@@ -54,6 +57,7 @@ export class PluginsService {
     @Inject(SECRET_BOX) private readonly box: SecretBox,
     @Inject(SignInService) private readonly signIns: SignInService,
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
+    @Inject(ComputersService) private readonly computers: ComputersService,
   ) {}
 
   // Why the catalog blocks a plugin of a person: a package by its place on GitHub, a server by its address.
@@ -108,7 +112,7 @@ export class PluginsService {
         id: pluginAccounts.id,
         pluginId: pluginAccounts.pluginId,
         label: pluginAccounts.label,
-        hasKey: sql<boolean>`${pluginAccounts.headers} is not null`,
+        headers: pluginAccounts.headers,
         signIn: sql<boolean>`${pluginAccounts.signIn} is not null`,
         needsSignIn: pluginAccounts.needsSignIn,
       })
@@ -137,7 +141,15 @@ export class PluginsService {
             address: server.address,
             accounts: accounts
               .filter((account) => account.pluginId === row.id)
-              .map(({ id, label, hasKey, signIn, needsSignIn }) => ({ id, label, hasKey, signIn, needsSignIn })),
+              .map(({ id, label, headers, signIn, needsSignIn }) => ({
+                id,
+                label,
+                hasKey: headers !== null,
+                signIn,
+                needsSignIn,
+                ...(server.program && { variables: headers ? Object.keys(this.box.openJson<Headers>(headers)) : [] }),
+              })),
+            ...(server.program && { program: server.program }),
             serverName: server.serverName,
             lastError: server.lastError,
             lastErrorAt: server.lastErrorAt?.toISOString() ?? null,
@@ -197,7 +209,16 @@ export class PluginsService {
   // A server plugin, with the tools read from it. Under the person's row lock, as `create`.
   async addServer(
     userId: string,
-    input: { name: string; address: string; headers: Headers | null; signIn?: SignedIn; tools: ServerTool[] },
+    input: {
+      name: string;
+      address: string;
+      headers: Headers | null;
+      signIn?: SignedIn;
+      tools: ServerTool[];
+      // A program, and the assistant that uses it from now on.
+      program?: PluginProgram;
+      assistantId?: string;
+    },
   ): Promise<PluginResult> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select 1 from "user" where id = ${userId} for no key update`);
@@ -212,7 +233,14 @@ export class PluginsService {
         .values({ userId, kind: 'server', name: input.name, source: input.address, slug })
         .returning();
       if (!row) throw new Error('The plugin was not saved');
-      await tx.insert(pluginServers).values({ pluginId: row.id, address: input.address, serverName: input.name });
+      await tx.insert(pluginServers).values({
+        pluginId: row.id,
+        address: input.address,
+        serverName: input.name,
+        ...(input.program && { program: input.program }),
+      });
+      if (input.assistantId)
+        await tx.insert(assistantPlugins).values({ assistantId: input.assistantId, pluginId: row.id });
       await tx.insert(pluginAccounts).values({
         pluginId: row.id,
         headers: input.headers ? this.box.sealJson(input.headers) : null,
@@ -238,7 +266,7 @@ export class PluginsService {
 
   // The server tools an assistant may be offered, by plugin slug then tool name: only the usable ones, each with the
   // server's accounts it is not blocked on (oldest first) and its rule there. A tool blocked on every account is left
-  // out.
+  // out, and so is a program's when the assistant has no computer.
   async serverTools(assistantId: string, db: Pick<Db, 'select'> = this.db) {
     const found = await db
       .select({
@@ -255,9 +283,11 @@ export class PluginsService {
       .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
       .innerJoin(pluginServers, eq(pluginServers.pluginId, plugins.id))
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, plugins.id))
+      .innerJoin(assistants, eq(assistants.id, assistantPlugins.assistantId))
       .where(
         and(
           eq(assistantPlugins.assistantId, assistantId),
+          or(isNull(pluginServers.program), this.computers.on ? eq(assistants.computer, true) : sql`false`),
           sql`${pluginTools.leftOut} is null`,
           ne(pluginTools.callers, 'views'),
         ),
@@ -421,11 +451,12 @@ export class PluginsService {
     assistantId: string,
     pluginId: string,
     accountId: string | null,
-  ): Promise<{ address: string; access: Access } | null> {
+  ): Promise<Reached | null> {
     const [row] = await this.db
       .select({
         id: pluginAccounts.id,
         address: pluginServers.address,
+        program: pluginServers.program,
         headers: pluginAccounts.headers,
         signIn: sql<boolean>`${pluginAccounts.signIn} is not null`,
       })
@@ -446,7 +477,7 @@ export class PluginsService {
       .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id))
       .limit(1);
     if (!row || this.catalog.blockedReason({ server: row.address })) return null;
-    return { address: row.address, access: await this.accessOf(row) };
+    return { address: row.address, access: await this.accessOf(row), program: row.program };
   }
 
   // How a connection to an account proves who it is: its key, or its sign-in (refreshed when due).
@@ -463,8 +494,9 @@ export class PluginsService {
   // model.
   async serverSecrets(assistantId: string): Promise<string[]> {
     const rows = await this.db
-      .select({ headers: pluginAccounts.headers, signIn: pluginAccounts.signIn })
+      .select({ headers: pluginAccounts.headers, signIn: pluginAccounts.signIn, program: pluginServers.program })
       .from(pluginAccounts)
+      .innerJoin(pluginServers, eq(pluginServers.pluginId, pluginAccounts.pluginId))
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, pluginAccounts.pluginId))
       .where(eq(assistantPlugins.assistantId, assistantId));
     return rows.flatMap((row) => {
@@ -477,8 +509,9 @@ export class PluginsService {
         } catch {
           return [];
         }
-      if (!row.headers) return [];
+      if (!row.headers) return secretsIn({}, row.program?.args);
       try {
+        if (row.program) return secretsIn(this.box.openJson<Headers>(row.headers), row.program.args);
         return Object.values(this.box.openJson<Headers>(row.headers)).flatMap((value) => [
           value,
           ...(value.split(/\s+/).slice(1) as string[]),
@@ -491,11 +524,12 @@ export class PluginsService {
 
   // A server of the person's, to read again: its address, and the access of its oldest account. Null when it is not
   // theirs.
-  async ownServer(userId: string, pluginId: string): Promise<{ address: string; access: Access } | null> {
+  async ownServer(userId: string, pluginId: string): Promise<Reached | null> {
     const [row] = await this.db
       .select({
         id: pluginAccounts.id,
         address: pluginServers.address,
+        program: pluginServers.program,
         headers: pluginAccounts.headers,
         signIn: sql<boolean>`${pluginAccounts.signIn} is not null`,
       })
@@ -507,7 +541,28 @@ export class PluginsService {
       .limit(1);
     if (!row) return null;
     this.refuseBlocked({ server: row.address });
-    return { address: row.address, access: await this.accessOf(row) };
+    return { address: row.address, access: await this.accessOf(row), program: row.program };
+  }
+
+  // The assistant whose computer runs a program to read its tools: one that uses it and has a computer. Null with none.
+  async programHost(userId: string, pluginId: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({ id: assistants.id })
+      .from(assistantPlugins)
+      .innerJoin(assistants, eq(assistants.id, assistantPlugins.assistantId))
+      .where(and(eq(assistantPlugins.pluginId, pluginId), eq(assistants.userId, userId), eq(assistants.computer, true)))
+      .orderBy(asc(assistants.createdAt))
+      .limit(1);
+    return row?.id ?? null;
+  }
+
+  // Whether an assistant is the person's and has a computer.
+  async hasComputer(userId: string, assistantId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ computer: assistants.computer })
+      .from(assistants)
+      .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
+    return this.computers.on && row?.computer === true;
   }
 
   // Refuses, with why, what the catalog blocks.
@@ -616,7 +671,12 @@ export class PluginsService {
 
   // Saves a server's tools as they are now: new and changed ones ask again (their rule goes back to Ask), gone ones
   // are removed, the rest keep their rule. A reply that began before and is rebuilt finds a changed tool gone.
-  async acceptTools(userId: string, pluginId: string, read: { name: string; tools: ServerTool[] }) {
+  // `program`: a program's other version, whose tools these are, with its page.
+  async acceptTools(
+    userId: string,
+    pluginId: string,
+    read: { name: string; tools: ServerTool[]; program?: PluginProgram; address?: string },
+  ) {
     return this.db.transaction(async (tx) => {
       const [owned] = await tx
         .select({ id: plugins.id })
@@ -657,7 +717,11 @@ export class PluginsService {
           if (!same) await tx.delete(pluginToolRules).where(eq(pluginToolRules.toolId, before.id));
         } else await tx.insert(pluginTools).values({ ...values, pluginId, name: tool.name });
       }
-      await tx.update(pluginServers).set({ serverName: read.name }).where(eq(pluginServers.pluginId, pluginId));
+      await tx
+        .update(pluginServers)
+        .set({ serverName: read.name, ...(read.program && { program: read.program, address: read.address }) })
+        .where(eq(pluginServers.pluginId, pluginId));
+      if (read.address) await tx.update(plugins).set({ source: read.address }).where(eq(plugins.id, pluginId));
       await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
       return (await this.one(userId, pluginId, tx)) as PluginView;
     });

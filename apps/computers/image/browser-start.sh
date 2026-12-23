@@ -1,7 +1,7 @@
 #!/bin/bash
 # yana-browser-start: starts the computer's Chrome on the screen, as yana, with its profile in the home and its DevTools
-# port on 127.0.0.1:9222 (for the assistant's browser tools). Used by the start script, and by yana-page when the
-# browser was closed.
+# port on 127.0.0.1:9222 (for the assistant's browser tools). Used by yana-page, when the browser is first needed
+# and when it was closed.
 export HOME=/home/yana DISPLAY=:1
 PROFILE=/home/yana/.config/yana-browser
 exec yana-browser --no-sandbox --no-first-run --no-default-browser-check --password-store=basic \
