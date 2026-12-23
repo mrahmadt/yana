@@ -3,10 +3,10 @@ import type { ChatMessage, ModelRef, Personality, RoutineFailure } from '@app/co
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
-import { durableReply, savedOnce } from '../chat/durable';
+import { durableReply, patched, savedOnce } from '../chat/durable';
 import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import { outputShare, rawMessage, rawTokens, roomOf, UNCALIBRATED } from '../chat/size';
-import { addSource, modelTools, toolFailed, toolsTextOf } from '../chat/tools';
+import { addSource, modelTools, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
 import { AllowedAddresses, addressesIn } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
 import type { Config } from '../config';
@@ -18,10 +18,14 @@ import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { looksLikeSecret } from '../memory/secret-like';
 import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
+import { PluginsService } from '../plugins/plugins.service';
+import { ProgramsService } from '../plugins/programs.service';
+import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
 import { kindOf } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { CONFIG, DB } from '../tokens';
-import { VaultTools } from '../vault/tools';
+import { hidden, VaultTools } from '../vault/tools';
+import { notAllowed, RoutineAsks } from './asks';
 import { githubEvent, githubShort } from './signatures';
 
 type Task = typeof routines.$inferSelect;
@@ -69,9 +73,53 @@ export class RoutineWork {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
     @Inject(VaultTools) private readonly vault: VaultTools,
+    @Inject(RoutineAsks) private readonly asks: RoutineAsks,
+    @Inject(PluginsService) private readonly plugins: PluginsService,
+    @Inject(ProgramsService) private readonly programs: ProgramsService,
   ) {}
 
-  private async input(task: Task, runId: string, now: Date, zone: string, signal: AbortSignal, dueAt?: Date) {
+  // The tools of the assistant's plugins, as a reply offers them. A server cannot ask the person questions here, and no
+  // view is kept.
+  private async serverTools(
+    { userId, assistantId }: Task,
+    choices: ServerChoice[],
+    room: { maxChars: () => number; used: (text: string) => void },
+  ) {
+    const secrets = choices.length ? await this.plugins.serverSecrets(assistantId) : [];
+    const hide = (text: string) => hidden(text, secrets);
+    const { tools, close } = serverRunTools({
+      choices,
+      definitions: await this.plugins.toolDefinitions(choices.map((each) => each.toolId)),
+      account: (pluginId, accountId) => this.plugins.accountFor(userId, assistantId, pluginId, accountId),
+      program: ({ program, access }, name, options) => {
+        if (!program) throw new Error('Not a program');
+        return this.programs.connect(assistantId, program, access.headers, name, options);
+      },
+      noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
+      allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
+      secrets,
+      ...room,
+    });
+    return { tools, close, hide };
+  }
+
+  // The plugins' tools that a run offers: none when their definitions would take more than a quarter of the room.
+  private async serverChoices(task: Task, room: number): Promise<ServerChoice[]> {
+    const choices = chooseServerTools(await this.plugins.serverTools(task.assistantId));
+    if (!choices.length) return [];
+    const { tools } = await this.serverTools(task, choices, { maxChars: () => 0, used: () => {} });
+    return cost(toolsTextOf(tools)) > room / 4 ? [] : choices;
+  }
+
+  private async input(
+    task: Task,
+    runId: string,
+    now: Date,
+    zone: string,
+    signal: AbortSignal,
+    dueAt: Date | undefined,
+    asks: boolean,
+  ) {
     if (looksLikeSecret(`${task.name ?? ''} ${task.message}`)) throw new WorkFailure('sensitive');
     const [owner] = await this.db
       .select({
@@ -134,6 +182,7 @@ export class RoutineWork {
         zone,
         web,
         work: true,
+        asks,
         vault: web && vault,
         ...(openWork && { openWork: { canChange: false, items: openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
@@ -220,6 +269,9 @@ export class RoutineWork {
       systemWithoutTools: system(false),
       advanced: memory?.kind === 'advanced',
       vault,
+      vaultAllows: vault ? await this.vault.allows(assistant.id) : [],
+      outside: deliveries.length > 0,
+      servers: asks && vault ? await this.serverChoices(task, roomOf(window, maxOutput)) : [],
       spaceId: assistant.spaceId,
       assistantName: assistant.name,
       content,
@@ -251,12 +303,14 @@ export class RoutineWork {
     dueAt?: Date,
     workflowId = runId,
   ) {
+    // A run that began before routines could ask goes on as it began.
+    const asks = await patched('routine-asks');
     // Only the choice goes in the checkpoint. Secrets and provider objects are loaded on this server.
     const settings = await this.settings.searchSettings();
     let own: Record<string, unknown> | null = null;
     const input = await savedOnce('task', async () => {
       try {
-        const prepared = await this.input(task, runId, now, zone, signal, dueAt);
+        const prepared = await this.input(task, runId, now, zone, signal, dueAt, asks);
         if (settings?.useModelSearch)
           own = await this.ai.ownSearchFor(prepared.ref, prepared.effort.callsPerTurn).catch(() => null);
         return { ...prepared, engine: !!settings, nativeSearch: own !== null };
@@ -278,7 +332,14 @@ export class RoutineWork {
       if (addresses.find(source.url)) addSource(sources, source);
     };
     let pageRoom = 0;
-    const hide = await this.vault.hider(input.spaceId);
+    const vaultHide = await this.vault.hider(input.spaceId);
+    const servers = await this.serverTools(task, input.servers ?? [], {
+      maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+      used: (text) => {
+        pageRoom = Math.max(0, pageRoom - rawTokens(text) * 4);
+      },
+    });
+    const hide = (text: string) => servers.hide(vaultHide(text));
     const offered = {
       ...webTools({
         settings: input.engine ? settings : null,
@@ -296,12 +357,15 @@ export class RoutineWork {
           spaceId: input.spaceId,
           assistantId: task.assistantId,
           assistantName: `${input.assistantName} (routine)`,
+          asks,
+          allows: input.vaultAllows,
           maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
           used: (text) => {
             pageRoom = Math.max(0, pageRoom - rawTokens(text) * 4);
           },
           allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
         }))),
+      ...servers.tools,
     };
     const description = toolsTextOf(offered);
     // Earlier reports are optional on every model call. Let the oldest yield to a new tool result.
@@ -318,8 +382,12 @@ export class RoutineWork {
     pageRoom = Math.max(400, Math.floor(left / 2 / UNCALIBRATED) * 4);
     let failedCheck = false;
     let started = false;
+    const gate = this.asks.gate({ task, runId, workflowId, zone, outside: input.outside });
+    const outcomes = new Map<string, ToolOutcome & { name: string }>();
     const tools = modelTools(offered, {
       signal,
+      outcomes,
+      ...(asks && { approve: gate.approve }),
       hide,
       callsPerTurn: effort.callsPerTurn,
       started: () => {
@@ -328,7 +396,7 @@ export class RoutineWork {
       // Called when giving a result back to the model, including a replayed search.
       read: (outcome) => {
         started = true;
-        if (outcome.status === 'failed') failedCheck = true;
+        if (outcome.status === 'failed' && !notAllowed(outcome)) failedCheck = true;
         if (outcome.status === 'done') for (const link of outcome.links ?? []) cite(link);
       },
     });
@@ -370,8 +438,10 @@ export class RoutineWork {
         else if (part.type === 'tool-call') {
           pending.add(part.id);
           if (!part.own) called = true;
-        } else if (part.type === 'tool-result') pending.delete(part.id);
-        else if (part.type === 'usage') {
+        } else if (part.type === 'tool-result') {
+          pending.delete(part.id);
+          await gate.ended(part.id, outcomes.get(part.id));
+        } else if (part.type === 'usage') {
           finished = !part.incomplete;
           text = called ? '' : turn;
           turn = '';
@@ -383,6 +453,8 @@ export class RoutineWork {
     } catch (error) {
       if (error instanceof AiError) throw providerFailure(error, started);
       throw error;
+    } finally {
+      await servers.close();
     }
     if (!text.trim()) throw new WorkFailure('check');
     const quiet = task.onlyWhenNeeded && text.trim() === QUIET;

@@ -97,6 +97,7 @@ import {
   pluginToolRules,
   pluginTools,
   pluginViews,
+  routineRuns,
   type StoredRecall,
   savedReplies,
   screenPictures,
@@ -211,7 +212,7 @@ import {
 } from './instructions';
 import { messageView } from './message-view';
 import { practiceTools } from './practice-tool';
-import { CHECK_MESSAGES, CHECK_MS, CHECK_OUTPUT_TOKENS, checkRequest, saidYes, within } from './safety-check';
+import { allowsAction, CHECK_MESSAGES } from './safety-check';
 import { chosenIn, SELECTOR_HISTORY, selectorRequest } from './selector';
 import {
   multiplierOf,
@@ -224,7 +225,18 @@ import {
   windowFor,
 } from './size';
 import { type SummaryJob, SummaryService } from './summary';
-import { addSource, modelTools, pendingLine, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from './tools';
+import {
+  type AskedCall,
+  addSource,
+  modelTools,
+  onlyPerson,
+  pendingLine,
+  type RunTool,
+  type ToolOutcome,
+  toolFailed,
+  toolsTextOf,
+  wholeOf,
+} from './tools';
 import { AllowedAddresses, addressesIn } from './web-addresses';
 import { searchLine, webTools } from './web-tools';
 
@@ -617,11 +629,6 @@ const decisionOf = (row: { state: string; how: string | null; always?: boolean }
         : row?.how === 'stop' || row?.how === 'deleted'
           ? 'stopped'
           : 'expired';
-// What a card asks: a tool's own approval, or a server's question.
-type AskedCall = NonNullable<ReturnType<NonNullable<RunTool['approval']>>> & { question?: ServerQuestion };
-// A card for what only the person can give: a code, a key, a login, an answer, a step on the computer.
-const onlyPerson = (ask: AskedCall) =>
-  Boolean(ask.question || ask.keyAsk || ask.loginAsk || ask.codeAsk || ask.needsYou || ask.cardAsk?.cvc);
 const ALREADY_ANSWERED = 'This request was already answered.';
 const NO_LONGER_WAITING = 'This reply is no longer waiting.';
 
@@ -3419,8 +3426,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(eq(chats.id, run.chatId));
     if (chat?.mode !== 'auto') return null;
     try {
-      const ref = await this.ai.judge();
-      if (!ref) return false;
       const words = await this.db
         .select({ text: messages.text })
         .from(messages)
@@ -3435,24 +3440,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         )
         .orderBy(desc(messages.seq))
         .limit(CHECK_MESSAGES);
-      const request = checkRequest(
+      return await allowsAction(
+        this.ai,
         words
           .map((row) => row.text)
           .filter((text) => !looksLikeSecret(text))
           .reverse(),
-        ask.whole ?? [ask.action, ask.detail].filter(Boolean).join('. '),
+        wholeOf(ask),
+        { kind: 'judge', userId: chat.userId, assistantId: chat.assistantId, chatId: run.chatId, messageId: run.id },
       );
-      if (!request) return false;
-      const effort = (await this.ai.lowestEffort(ref)) ?? null;
-      const answer = await within(
-        CHECK_MS,
-        this.ai.generate(
-          { ...ref, effort },
-          { ...request, maxOutputTokens: CHECK_OUTPUT_TOKENS, timeoutMs: CHECK_MS },
-          { kind: 'judge', userId: chat.userId, assistantId: chat.assistantId, chatId: run.chatId, messageId: run.id },
-        ),
-      );
-      return saidYes(answer);
     } catch (error) {
       this.logger.warn(`The safety check of an action failed: ${kindOf(error)}`);
       return false;
@@ -3656,8 +3652,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         client,
         sql`${approvals.id} = ${approvalId} and ${approvals.expiresAt} > now() and exists (
           select 1 from ${messages} m join ${chats} c on c.id = m.chat_id
-          where m.id = ${approvals.messageId} and m.status = 'streaming' and m.workflow_id = ${approvals.workflowId}
-            and c.user_id = ${userId})`,
+          where m.id = ${approvals.messageId} and c.user_id = ${userId}
+            and ((m.status = 'streaming' and m.workflow_id = ${approvals.workflowId})
+              or (m.routine->>'kind' = 'asks' and exists (
+                select 1 from ${routineRuns} r where r.id = (m.routine->>'runId')::uuid and r.status = 'running'))))`,
         decision === 'deny' ? 'denied' : 'allowed',
         'person',
         always,

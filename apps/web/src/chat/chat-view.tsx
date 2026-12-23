@@ -868,7 +868,7 @@ export function ChatView({
                                       message.tools.some((call) => call.name === 'ask_assistant') &&
                                       chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
                                     {/* A background ask's end: its answer is folded in its line, which has its own links. */}
-                                    {message.routine?.kind !== 'answered' && message.routine?.kind !== 'job' && (
+                                    {!['answered', 'job', 'asks'].includes(message.routine?.kind ?? '') && (
                                       <ReplyActions
                                         message={message}
                                         scope={group ? null : { userId: me.user.id, spaceId }}
@@ -1218,6 +1218,23 @@ export function Reply({
       </Notice>
     );
   }
+  // A routine's run asks before it acts: its card, and the call's line once it is answered.
+  if (message.routine?.kind === 'asks')
+    return (
+      <div className="stack-8">
+        <p className="message-note">
+          <Play size={16} aria-hidden="true" />
+          <span className="reminder-text">
+            {message.routine.name ? t('routines.namedResult', { name: message.routine.name }) : t('routines.asks')}
+          </span>
+        </p>
+        <ul className="tool-lines">
+          {message.tools.map((call) => (
+            <ToolLine key={call.id} call={call} />
+          ))}
+        </ul>
+      </div>
+    );
   if (message.routine?.kind === 'reminder') {
     const { dueAt, timeZone, snoozed, snoozedUntil, snoozeZone } = message.routine;
     const late = Date.parse(message.createdAt) >= Date.parse(dueAt) + 60_000;
