@@ -27,6 +27,9 @@ async function startFakeAi() {
     // A request that took a `hold` answer, which never comes (as a model that is slow when the server stops), until
     // `drop` breaks it off, as the server's end would.
     held: false,
+    // What Auto's safety check answers, and what it was shown.
+    verdict: 'no',
+    checks: [] as string[],
     drop: () => {},
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
@@ -52,7 +55,10 @@ async function startFakeAi() {
     request.on('end', () => {
       const parsed = JSON.parse(body);
       response.setHeader('content-type', 'text/event-stream');
-      const reply = String(parsed.messages?.[0]?.content ?? '').includes(INSTRUCTIONS);
+      const system = String(parsed.messages?.[0]?.content ?? '');
+      const reply = system.includes(INSTRUCTIONS);
+      const check = system.startsWith('You decide whether an assistant may do an action');
+      if (check) state.checks.push(parsed.messages[1].content);
       if (reply) state.requests.push(parsed);
       const next = reply ? state.script.shift() : undefined;
       if (next && 'hold' in next) {
@@ -72,7 +78,10 @@ async function startFakeAi() {
         });
         send(response, {}, 'tool_calls');
       } else {
-        send(response, { role: 'assistant', content: next && 'text' in next ? next.text : reply ? 'Done.' : 'ok' });
+        send(response, {
+          role: 'assistant',
+          content: next && 'text' in next ? next.text : reply ? 'Done.' : check ? state.verdict : 'ok',
+        });
         send(response, {}, 'stop');
       }
       response.end('data: [DONE]\n\n');
@@ -283,7 +292,7 @@ describe('approvals', () => {
   it('runs without a card under Never ask, and asks again once it is turned back', async () => {
     const chat = await newChat();
     const mode = (next: string) => admin.put('/api/me/approvals', { mode: next });
-    expect((await admin.get('/api/me/approvals')).json).toEqual({ mode: 'ask', always: [] });
+    expect((await admin.get('/api/me/approvals')).json).toEqual({ mode: 'ask', check: null, always: [] });
     expect((await mode('sometimes')).status).toBe(400);
     expect((await mode('never')).status).toBe(204);
     expect((await admin.get('/api/me')).json.user.approvalMode).toBe('never');
@@ -301,6 +310,43 @@ describe('approvals', () => {
     const again = await chat.say('Once more');
     expect((await answer((await chat.card(again)).approval.id, 'deny')).status).toBe(204);
     await chat.ended(again);
+  });
+
+  it('under Auto runs what the safety check says yes to, and asks with a card otherwise', async () => {
+    const chat = await newChat();
+    const mode = (next: string) => admin.put('/api/me/approvals', { mode: next });
+    // No model for the check: it cannot be turned on.
+    expect((await mode('auto')).status).toBe(409);
+    const kept = (await admin.get('/api/ai/defaults')).json.defaults;
+    await admin.put('/api/ai/defaults', { ...kept, judgeModel: kept.assistantModel });
+    expect((await mode('auto')).status).toBe(204);
+    expect((await admin.get('/api/me/approvals')).json).toMatchObject({ mode: 'auto', check: expect.any(String) });
+    try {
+      ai.verdict = 'Yes.';
+      ai.script.push({ calls: [PRACTICE] }, { text: 'I ran it.' });
+      const first = await chat.say('Run the practice action, please');
+      const ran = await chat.ended(first);
+      expect(ran.tools[0]).toMatchObject({ status: 'done' });
+      expect(ran.tools[0]).not.toHaveProperty('approval');
+      expect(ai.checks.at(-1)).toContain('- Run the practice action, please');
+      expect(ai.checks.at(-1)).toContain('run a practice action');
+      const row = await yana.db.pool.query('select state, how from approvals where message_id = $1', [first]);
+      expect(row.rows).toEqual([{ state: 'allowed', how: 'auto' }]);
+
+      // No, or anything but a plain yes: the person decides.
+      for (const verdict of ['no', 'yes, if they want']) {
+        ai.verdict = verdict;
+        ai.script.push({ calls: [PRACTICE] }, { text: 'Asked.' });
+        const id = await chat.say('What is the weather?');
+        const card = await chat.card(id);
+        expect(card.approval).toMatchObject({ unsure: true });
+        expect((await answer(card.approval.id, 'deny')).status).toBe(204);
+        await chat.ended(id);
+      }
+    } finally {
+      await mode('ask');
+      await admin.put('/api/ai/defaults', kept);
+    }
   });
 
   it('never runs a denied call, tells the model, and refuses the same tool for the rest of the reply', async () => {

@@ -1,6 +1,7 @@
 import { ApprovalModeSchema, type ApprovalsView } from '@app/contracts';
-import { Body, Controller, Get, HttpCode, Inject, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, HttpCode, Inject, Put, Req, UseGuards } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
+import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import {
   assistants,
@@ -22,12 +23,16 @@ import { DB } from '../tokens';
 @Controller('api/me/approvals')
 @UseGuards(SignedInGuard)
 export class ApprovalsController {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(AiService) private readonly ai: AiService,
+  ) {}
 
   @Get()
   async view(@Req() request: AuthedRequest): Promise<ApprovalsView> {
     const userId = request.user?.id ?? '';
-    const [[row], tools, items] = await Promise.all([
+    const [judge, [row], tools, items] = await Promise.all([
+      this.ai.judge(),
       this.db.select({ mode: user.approvalMode }).from(user).where(eq(user.id, userId)),
       this.db
         .select({
@@ -65,6 +70,7 @@ export class ApprovalsController {
     ]);
     return {
       mode: row?.mode ?? 'ask',
+      check: judge && (await this.ai.modelName(judge)),
       always: [
         ...tools.map(({ account, several, ...tool }) => ({
           kind: 'tool' as const,
@@ -81,6 +87,8 @@ export class ApprovalsController {
   @HttpCode(204)
   async mode(@Req() request: AuthedRequest, @Body() body: unknown): Promise<void> {
     const { mode } = parseBody(ApprovalModeSchema, body);
+    if (mode === 'auto' && !(await this.ai.judge()))
+      throw new ConflictException('This server has no model for the safety check, so Auto cannot be turned on.');
     await this.db
       .update(user)
       .set({ approvalMode: mode })

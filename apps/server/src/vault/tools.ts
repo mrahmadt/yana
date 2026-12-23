@@ -1415,6 +1415,7 @@ export class VaultTools {
             detail: body
               ? `${method} ${url.href} with ${body.length > SHOWN_BODY ? `${body.slice(0, SHOWN_BODY)}…` : body}`
               : `${method} ${url.href}`,
+            whole: `${cardAction(method, `${url.host}${url.pathname}`, row.title)}: ${method} ${url.href}${body && ` with ${body}`}`,
             vault: { itemId: row.id, use },
             ...(allowed && { again: true as const }),
           };
