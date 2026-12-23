@@ -47,8 +47,8 @@ function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; mod
               t(webhook ? 'routines.proposal.webhook' : 'routines.proposal.manual')
             )}
           </span>
-          {!plan.done && plan.paused && (schedule?.repeat || webhook) && (
-            <span className="supporting">{t('routines.webhook.paused')}</span>
+          {!plan.done && plan.paused && (
+            <span className="supporting">{t(webhook ? 'routines.webhook.paused' : 'routines.proposal.paused')}</span>
           )}
           {!plan.done && next && (
             <span className="supporting">
@@ -155,7 +155,8 @@ export function RoutineCard({
           error={error}
           notes={[
             t('routines.proposal.hint', { name: chat.name }),
-            `${t('routines.zone', { zone: timeZone })}. ${t('routines.proposal.expires')}`,
+            t('routines.zone', { zone: timeZone }),
+            t('routines.proposal.expires'),
           ]}
         >
           <Button variant="primary" busy={busy === 'save'} disabled={!!busy} onClick={() => void decide('save')}>

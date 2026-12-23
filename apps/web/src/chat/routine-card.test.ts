@@ -1,0 +1,69 @@
+import type { WorkPlan } from '@app/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { startI18n } from '../i18n';
+import { Approvals } from './approval-card';
+import { RoutineCard } from './routine-card';
+
+beforeAll(() => startI18n(['en']));
+
+const card = (over: Partial<WorkPlan>) => {
+  const after = {
+    name: 'Snow report',
+    message: 'Check the snow.',
+    onlyWhenNeeded: false,
+    endAfterReport: false,
+    webhook: false,
+    schedule: null,
+    paused: false,
+    done: false,
+    ...over,
+  } as WorkPlan;
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          Approvals.Provider,
+          { value: { name: 'Nora', reload: () => {} } },
+          createElement(RoutineCard, {
+            proposal: { id: 'p1', assistantId: 'a1', timeZone: 'Asia/Riyadh', after },
+            replyId: 'r1',
+            active: true,
+          }),
+        ),
+      ),
+    ),
+  );
+};
+const daily = {
+  date: '2027-01-14',
+  time: '07:00',
+  repeat: { kind: 'daily' },
+  next: ['2027-01-14T04:00:00Z'],
+} as WorkPlan['schedule'];
+
+describe('a proposed routine', () => {
+  it('looks like its row: the time, how often, and when it comes next', () => {
+    const html = card({ schedule: daily });
+    expect(html).toMatch(/routine-time"[^>]*>7:00\sAM/);
+    expect(html).toContain('Every day');
+    expect(html).toMatch(/Next: Jan 14, 2027, 7:00\sAM/);
+    expect(html).not.toContain('Paused');
+  });
+
+  it('says that it is paused, and of refused requests only where a service calls it', () => {
+    for (const plan of [{ schedule: daily }, {}]) {
+      const html = card({ ...plan, paused: true });
+      expect(html).toContain('>Paused<');
+      expect(html).not.toContain('refused');
+    }
+    expect(card({ webhook: true, paused: true })).toContain('refused');
+  });
+});

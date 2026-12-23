@@ -171,7 +171,7 @@ describe('the approval card', () => {
         ),
       ),
     );
-    expect(html).toContain('Sign in to <bdi dir="ltr">shop.example</bdi>?');
+    expect(html).toContain('Give your login for <bdi dir="ltr">shop.example</bdi>?');
     expect(html).toContain('value="omar"');
     expect(html).toContain('type="password"');
     expect(html).toContain('Your vault has My shop for this site, but Nora may not use it.');
@@ -255,7 +255,9 @@ describe('the approval card', () => {
     const detail = (text: string) => card({ call: { ...waiting, approval: { ...approval, detail: text } } });
     const html = detail('{"title":"Trip","tags":["a","b"],"note":"","draft":false}');
     expect(html.match(/<dt>/g)).toHaveLength(4);
-    expect(html).toContain('<bdi>title</bdi></dt><dd><span class="reminder-text" dir="auto">Trip</span>');
+    expect(html).toContain(
+      '<bdi class="vault-mono">title</bdi></dt><dd><span class="reminder-text" dir="auto">Trip</span>',
+    );
     expect(html).toContain('[&quot;a&quot;,&quot;b&quot;]');
     expect(html).toContain('>&quot;&quot;</span>');
     expect(html).toContain('>false</span>');

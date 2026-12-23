@@ -223,6 +223,7 @@ export default interface Resources {
         "deny": "Deny",
         "from": "<name>{{name}}</name> asks",
         "messageCounts": "Sending a message counts as Deny.",
+        "sends": "What it would send",
         "title": "<action>{{action}}</action>?",
         "vault": {
           "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault.",
@@ -438,7 +439,7 @@ export default interface Resources {
         "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
         "kept": "Your vault has {{title}} for this site, but {{name}} may not use it.",
         "open": "Change it in the vault",
-        "title": "Sign in to <host>{{host}}</host>?",
+        "title": "Give your login for <host>{{host}}</host>?",
         "use": "Use {{title}}"
       },
       "mention": {
@@ -1520,6 +1521,7 @@ export default interface Resources {
         "model": "Model",
         "next": "Next: {{when}}",
         "nextIfResumed": "Next if resumed: {{when}}",
+        "paused": "Paused",
         "saved": "Routine saved",
         "task": "Task",
         "webhook": "Runs when its address receives a request. Set up its key or secret on the Routines page."

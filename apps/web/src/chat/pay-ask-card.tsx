@@ -59,7 +59,8 @@ export function PayAskCard({
           ]}
         />
         {!total && <Notice tone="warning">{t('chat.payAsk.noTotal')}</Notice>}
-        <AskEnd error={error} notes={[t('chat.payAsk.read'), t('chat.codeAsk.messageCounts')]}>
+        <p className="supporting">{t('chat.payAsk.read')}</p>
+        <AskEnd error={error} notes={[t('chat.codeAsk.messageCounts')]}>
           <Button
             variant="primary"
             busy={busy === 'allow'}

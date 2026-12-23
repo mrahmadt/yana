@@ -136,7 +136,7 @@ export function ScreenPanel({
       <div className="screen-stage">
         <div ref={screen} className="screen-view" data-mode={mode} />
         {status !== 'connected' && (
-          <div className="screen-message" role="status">
+          <div className="screen-message" role={status === 'failed' ? 'alert' : 'status'}>
             {status === 'connecting' ? (
               <>
                 <Monitor size={32} aria-hidden="true" />
@@ -182,7 +182,7 @@ export function ScreenPanel({
         </div>
       </div>
       {control && clipboard && (
-        <div className="screen-clipboard stack-8">
+        <div className="screen-clipboard stack-8" ref={(box) => box?.scrollIntoView({ block: 'nearest' })}>
           <label className="field">
             <span className="label">{t('screen.pasteLabel')}</span>
             <textarea

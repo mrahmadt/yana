@@ -225,6 +225,7 @@
       "task": "Task",
       "messages": "Messages",
       "model": "Model",
+      "paused": "Paused",
       "next": "Next: {{when}}",
       "nextIfResumed": "Next if resumed: {{when}}",
       "manual": "Run manually only",
@@ -1335,6 +1336,7 @@
     "approval": {
       "title": "<action>{{action}}</action>?",
       "from": "<name>{{name}}</name> asks",
+      "sends": "What it would send",
       "allow": "Allow once",
       "always": "Always allow",
       "deny": "Deny",
@@ -1383,7 +1385,7 @@
       "hint": "It is not saved with this card. It is typed into {{host}} once and not kept."
     },
     "loginAsk": {
-      "title": "Sign in to <host>{{host}}</host>?",
+      "title": "Give your login for <host>{{host}}</host>?",
       "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
       "kept": "Your vault has {{title}} for this site, but {{name}} may not use it.",
       "expired": "Your vault has {{title}} for this site, but it has expired.",
