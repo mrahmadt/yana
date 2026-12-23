@@ -11,6 +11,7 @@ import {
   SdkError,
   SdkErrorCode,
   StreamableHTTPClientTransport,
+  type Transport,
   UnauthorizedError,
 } from '@modelcontextprotocol/client';
 import { Agent, buildConnector, fetch as undiciFetch } from 'undici';
@@ -122,15 +123,14 @@ export type Headers = Record<string, string>;
 // How a connection proves who it is: a key header, or a sign-in (the SDK sends its token and refreshes it).
 export type Access = { headers: Headers; auth?: OAuthClientProvider };
 
-// A connection to a server. `name`: who the server says it is.
-// `held`: answers a question of a server that holds its call open; with it, the server is told that Yana takes
+// Answers a question of a server that holds its call open.
+export type Held = (params: unknown, signal: AbortSignal) => Promise<ElicitResult>;
+
+// A client over the transport that `transport` makes, new for each try. With `held`, the server is told that Yana takes
 // questions.
-export async function connect(
-  address: string,
-  access: Access,
-  allowLoopback = false,
-  signal?: AbortSignal,
-  held?: (params: unknown, signal: AbortSignal) => Promise<ElicitResult>,
+export async function connectOver(
+  transport: () => Promise<Transport>,
+  { signal, held, timeout = MCP_TIMEOUT_MS }: { signal?: AbortSignal; held?: Held; timeout?: number },
 ): Promise<Client> {
   const open = async (mode: 'auto' | 'legacy') => {
     const client = new Client(
@@ -144,27 +144,39 @@ export async function connect(
     if (held)
       client.setRequestHandler('elicitation/create', (request, { mcpReq }) => held(request.params, mcpReq.signal));
     try {
-      await client.connect(
-        new StreamableHTTPClientTransport(new URL(address), {
-          fetch: guardedFetch(allowLoopback, undefined, held && HELD_CALL_MS),
-          requestInit: { headers: access.headers },
-          ...(access.auth && { authProvider: access.auth }),
-        }),
-        { timeout: MCP_TIMEOUT_MS, ...(signal && { signal }) },
-      );
+      await client.connect(await transport(), { timeout, ...(signal && { signal }) });
       return client;
     } catch (error) {
       await client.close().catch(() => {});
       throw error;
     }
   };
+  // The newest protocol the server speaks, else the one with sessions. An older server may fail on the question
+  // which it speaks (as with HTTP 500): asked again as one.
+  return open('auto').catch((error) => {
+    if (error instanceof SdkError && error.code === SdkErrorCode.EraNegotiationFailed) return open('legacy');
+    throw error;
+  });
+}
+
+// A connection to a server by its address.
+export async function connect(
+  address: string,
+  access: Access,
+  allowLoopback = false,
+  signal?: AbortSignal,
+  held?: Held,
+): Promise<Client> {
   try {
-    // The newest protocol the server speaks, else the one with sessions. An older server may fail on the question
-    // which it speaks (as with HTTP 500): asked again as one.
-    return await open('auto').catch((error) => {
-      if (error instanceof SdkError && error.code === SdkErrorCode.EraNegotiationFailed) return open('legacy');
-      throw error;
-    });
+    return await connectOver(
+      async () =>
+        new StreamableHTTPClientTransport(new URL(address), {
+          fetch: guardedFetch(allowLoopback, undefined, held && HELD_CALL_MS),
+          requestInit: { headers: access.headers },
+          ...(access.auth && { authProvider: access.auth }),
+        }),
+      { ...(signal && { signal }), ...(held && { held }) },
+    );
   } catch (error) {
     throw problemOf(error, address, Boolean(access.auth));
   }

@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Computers, computers } from './computers';
 import { type Docker, DockerError } from './docker';
-import { handler } from './main';
+import { handler, parseProgram } from './main';
 import { computerName, homeVolume, LABEL } from './names';
 
 const GIB = 1024 ** 3;
@@ -251,5 +251,33 @@ describe('the HTTP handler', () => {
     expect((await request('POST', `/computers/${A}/run`, { ...run, env })).status).toBeGreaterThanOrEqual(400);
     for (const spy of spies) spy.mockRestore();
     expect(JSON.stringify(logged)).not.toContain('tok_valueForThisCommand');
+  });
+});
+
+describe('the request of a program', () => {
+  const sent = (value: unknown) => parseProgram(Buffer.from(JSON.stringify(value)).toString('base64'));
+  const good = { runner: 'npx', package: '@a/b@1.2.3', args: ['--local'], env: { KEY: 'x' }, timeZone: 'UTC' };
+
+  it('takes a package at an exact version, and nothing else', () => {
+    expect(sent(good)).toEqual(good);
+    expect(sent({ ...good, runner: 'uvx', package: 'notes[all]@0.14.1', bin: 'notes-mcp' })?.bin).toBe('notes-mcp');
+    for (const bad of [
+      { runner: 'bash' },
+      { package: '@a/b' },
+      { package: '@a/b@latest' },
+      { package: 'git+https://a.example/b@1.0.0' },
+      { package: '--yes@1.0.0' },
+      { package: '../b@1.0.0' },
+      { bin: '-c' },
+      { bin: 'a b' },
+      { args: 'x' },
+      { args: ['a\0b'] },
+      { env: { 'A=B': 'x' } },
+      { env: { A: 1 } },
+      { timeZone: 'a b' },
+    ])
+      expect(sent({ ...good, ...bad }), JSON.stringify(bad)).toBeNull();
+    expect(parseProgram(undefined)).toBeNull();
+    expect(parseProgram('no')).toBeNull();
   });
 });
