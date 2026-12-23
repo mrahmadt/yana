@@ -3,6 +3,7 @@ import { setTimeout } from 'node:timers/promises';
 import {
   addressProblem,
   keyAddress,
+  plainCode,
   type QuestionAnswer,
   siteAddress,
   type Totp,
@@ -147,7 +148,9 @@ export type VaultStep = {
   kind: string;
   login?: string;
   field?: string;
-  from?: 'authenticator' | 'person' | 'backup';
+  from?: 'authenticator' | 'email' | 'person' | 'backup';
+  // fill_code from email: the code, as the assistant read it with a mail tool.
+  code?: string;
   reason?: string;
   // fill_card: the card's id or title, and which detail of it.
   card?: string;
@@ -175,6 +178,8 @@ const CODE_FOR = 'type your code into ';
 // Whether a request is a card on which the person types a code.
 export const asksCode = (ask: { tool: string; action: string }) =>
   ask.tool === 'browser_act' && ask.action.startsWith(CODE_FOR);
+// The answer of a person who typed the code on the assistant's computer rather than on the card.
+export const CODE_ON_COMPUTER: QuestionAnswer = { action: 'accept', content: { onComputer: true } };
 const CARD_FOR = 'fill in ';
 // Whether what the person types on the card goes with the answer: a code, or a payment card's security code.
 export const takesCode = (ask: { tool: string; action: string }) =>
@@ -215,7 +220,8 @@ export type LoginFills = {
   open(
     steps: VaultStep[],
     call: { page: string | undefined; callId?: string; signal: AbortSignal; show?: (line: string) => void },
-  ): Promise<{ fills: LoginFill[] } | { error: string; line: string }>;
+    // `onComputer`: the site on which the person typed the code themselves, so that nothing is left to type.
+  ): Promise<{ fills: LoginFill[] } | { onComputer: string } | { error: string; line: string }>;
   // The person allowed a login that asks each time: its authenticator codes do not ask again in this reply.
   allowed(id: string): void;
   // Writes a use into the login's history.
@@ -676,6 +682,7 @@ export class VaultTools {
             line,
           };
         const answer = allowed?.answer ? this.box.openJson<QuestionAnswer>(allowed.answer) : null;
+        if (allowed?.action === action && answer?.content?.onComputer === true) return { onComputer: host(call.page) };
         const code = answer?.content?.code;
         if (allowed?.action === action && typeof code !== 'string')
           return {
@@ -853,6 +860,24 @@ export class VaultTools {
         }
         const fills: LoginFill[] = [];
         for (const step of steps) {
+          if (step.kind === 'fill_code' && step.from === 'email') {
+            const line = 'Didn’t type the code from your email';
+            const value = plainCode(step.code ?? '');
+            if (!/^[\p{L}\p{N}-]{4,12}$/u.test(value))
+              return { error: 'code is only the code itself, as 418295. Nothing was done.', line };
+            if (!call.page || !host(call.page) || !/^https?:/.test(call.page))
+              return { error: 'Read the page that asks for the code first (browser_read). Nothing was done.', line };
+            fills.push({
+              id: null,
+              title: '',
+              did: '',
+              value,
+              sites: [new URL(call.page).origin],
+              hidden: true,
+              code: true,
+            });
+            continue;
+          }
           const row = find(rows, step.login);
           if (!row) return { error: NO_LOGIN, line: 'Couldn’t find that login in the vault' };
           const details = row.details as LoginDetails;
@@ -863,7 +888,7 @@ export class VaultTools {
           if (step.kind === 'fill_code') {
             if (!details.totp)
               return {
-                error: `${row.title} has no authenticator key, so Yana cannot make its code. If the site sent the person a code, use fill_code with from: person. Nothing was done.`,
+                error: `${row.title} has no authenticator key, so Yana cannot make its code. If the site sent the person a code, use fill_code with from: email when you can read that mailbox, else from: person. Nothing was done.`,
                 line: `Couldn’t fill a code from ${row.title}: it has no authenticator key`,
               };
             const totp = this.secretsOf(row)?.totp;

@@ -913,6 +913,49 @@ describe('typing a one-time code', () => {
     expect(await saved('880431')).toBe(false);
   });
 
+  it('types a code the assistant read in an email, without a card, on the page it is on only', async () => {
+    const chat = await newChat('Salma');
+    const sent = fake.browsers.length;
+    const emailed = (value?: string) => act(code('email', { ...(value && { code: value }) }), verify);
+    // No page read, no code, and more than a code: nothing is typed.
+    ai.script.push(emailed('418295'), { calls: [open] }, emailed(), emailed('Your code is 418295'));
+    const refused = await chat.ended(await chat.send('Sign in.'));
+    expect(refused.tools.map((one) => one.status)).toEqual(['failed', 'done', 'failed', 'failed']);
+    expect(fake.browsers.length).toBe(sent + 1);
+
+    ai.script.push({ calls: [open] }, emailed('418 295'));
+    const reply = await chat.ended(await chat.send('Sign in now.'));
+    expect(reply.tools[1]?.summary).toBe('Typed the code from your email on forge.example · Clicked “Sign in”');
+    expect(reply.tools[1]?.approval).toBeUndefined();
+    expect(fake.browsers.at(-1)?.steps).toEqual([
+      { kind: 'secret', ref: 'e1', value: '418295', sites: ['https://forge.example'], hidden: true, code: true },
+      verify,
+    ]);
+  });
+
+  it('goes on from the page when the person typed the code on the computer themselves', async () => {
+    const chat = await newChat('Tariq');
+    ai.script.push({ calls: [open] }, act(texted, verify));
+    const reply = await chat.send('Sign in.');
+    const shown = await card(chat, reply);
+    expect((await owner.post(`/api/approvals/${shown.id}`, { decision: 'computer' })).status).toBe(204);
+    const done = await chat.ended(reply);
+    expect(done.tools[1]).toMatchObject({
+      status: 'done',
+      summary: 'You typed the code for forge.example on the computer',
+    });
+    expect(fake.browsers.at(-1)).toEqual({ tool: 'read' });
+    expect(told()).toContain('The person typed the code on your computer themselves');
+
+    // Only a card for a code takes that answer.
+    ai.script.push({ calls: [{ name: 'computer_needs_you', args: { reason: 'A CAPTCHA.' } }] });
+    const other = await chat.send('Go on.');
+    const needs = await card(chat, other);
+    expect((await owner.post(`/api/approvals/${needs.id}`, { decision: 'computer' })).status).toBe(400);
+    await owner.post(`/api/approvals/${needs.id}`, { decision: 'deny' });
+    await chat.ended(other);
+  });
+
   it('asks before a backup code, strikes it from the login, and puts it back when it was not typed', async () => {
     const chat = await newChat('Rami');
     const count = async () =>
