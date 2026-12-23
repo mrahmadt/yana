@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { type BrowserAnswer, type BrowserRequest, ComputerServiceError } from '../computers/client';
 import type { ComputersService, WorkState } from '../computers/computers.service';
+import type { PayBook } from '../vault/payments';
 import { computerGuide, computerTools } from './computer-tools';
+import { NO_LIMITS } from './no-limits.test-helper';
 
 // The browser tools against a computers service in memory: what they send, and what the model and the page get.
-function setup(answers: { answer: BrowserAnswer; handedBack?: boolean }[], options: { firstSend?: boolean } = {}) {
+function setup(
+  answers: { answer: BrowserAnswer; handedBack?: boolean }[],
+  options: { firstSend?: boolean; payments?: PayBook } = {},
+) {
   const sent: BrowserRequest[] = [];
   const lines: string[] = [];
   const computers = {
@@ -20,6 +25,7 @@ function setup(answers: { answer: BrowserAnswer; handedBack?: boolean }[], optio
     },
   } as unknown as ComputersService;
   const tools = computerTools({
+    payments: options.payments ?? NO_LIMITS,
     computers,
     assistantId: 'a',
     workflowId: 'w',
@@ -204,6 +210,7 @@ describe('browser tools', () => {
 
   it('an act whose answer did not come back is unknown: the model is told to read before going on', async () => {
     const tools = computerTools({
+      payments: NO_LIMITS,
       computers: {
         takeNotice: async () => null,
         firstSend: async () => true,
@@ -343,8 +350,8 @@ describe('browser tools', () => {
     const stopped = page({ ok: false, error: 'This press pays', completed: 0, uncertain: false, payment });
     const steps = [{ kind: 'click', ref: 'e1' }];
     // As the chat does: the card first, then the run, then what it gave.
-    const setupPay = (answers: Parameters<typeof setup>[0]) => {
-      const all = setup(answers);
+    const setupPay = (answers: Parameters<typeof setup>[0], payments?: PayBook) => {
+      const all = setup(answers, { payments });
       const act = async (name: string, input: unknown) => {
         const outcome = await all.call(name, input);
         all.tools[name]?.completed?.(outcome);
@@ -391,6 +398,58 @@ describe('browser tools', () => {
       const paid = await act('browser_pay', { reason: 'A mug' });
       expect(paid.summary).toBe('Didn’t pay on example.com: the page changed after you allowed it');
       expect(ask()?.payAsk?.total).toBe('$90.00');
+    });
+
+    // A list of payments in memory.
+    const bookOf = (refused: { error: string; line: string } | null = null) => {
+      const counted = new Map<string, string>();
+      const book: PayBook = {
+        refusal: async () => null,
+        take: async (key, site) => {
+          if (!refused) counted.set(key, site);
+          return refused;
+        },
+        putBack: async (key) => void counted.delete(key),
+      };
+      return { book, counted };
+    };
+
+    it('over the limit, the person is not asked and nothing waits', async () => {
+      const refusal = { error: 'The person’s spending limit refuses this payment', line: '9 USD is over the limit' };
+      const { act, ask } = setupPay([{ answer: stopped }], { ...NO_LIMITS, refusal: async () => refusal });
+      const outcome = await act('browser_act', { steps });
+      expect(outcome).toMatchObject({
+        status: 'failed',
+        summary: 'Didn’t pay on example.com: 9 USD is over the limit',
+        output: { notDone: refusal.error },
+      });
+      expect(ask()).toBeNull();
+    });
+
+    it('a limit that is reached after the card is shown stops the press', async () => {
+      const { book } = bookOf({ error: 'refused', line: 'nothing is left' });
+      const { act, ask, sent } = setupPay([{ answer: stopped }], book);
+      await act('browser_act', { steps });
+      ask();
+      expect((await act('browser_pay', { reason: 'A mug' })).summary).toBe(
+        'Didn’t pay on example.com: nothing is left',
+      );
+      expect(sent).toHaveLength(1);
+    });
+
+    it.each([
+      ['done', page({ completed: 1 }), false, 1],
+      ['perhaps done', page({ ok: false, error: 'No answer', completed: 0, uncertain: true }), false, 1],
+      ['certainly not done', page({ ok: false, error: 'No such element', completed: 0, uncertain: false }), false, 0],
+      ['changed', stopped, false, 0],
+      ['not done, as the person used the computer', page(), true, 0],
+    ])('a press that was %s counts or not', async (_what, answer, handedBack, count) => {
+      const { book, counted } = bookOf();
+      const { act, ask } = setupPay([{ answer: stopped }, { answer, handedBack }], book);
+      await act('browser_act', { steps });
+      ask();
+      await act('browser_pay', { reason: 'A mug' });
+      expect([...counted]).toEqual(count ? [['w:c1', 'example.com']] : []);
     });
 
     it('another act or page forgets the waiting press', async () => {

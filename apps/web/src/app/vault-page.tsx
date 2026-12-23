@@ -56,6 +56,7 @@ import { ImportDialog } from './vault-import';
 import { LoginDetails, LoginForm } from './vault-login';
 import { NoteDetails, NoteForm, VariableDetails, VariableForm, variableTaken } from './vault-note';
 import { Detail, NO_FILL, SecretDetail, Unlocked } from './vault-parts';
+import { Payments } from './vault-payments';
 
 type Flash =
   | { notice: 'saved' | 'removed'; title: string }
@@ -202,6 +203,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
           ) : (
             <List items={items} assistants={assistants} base={base} path={path} spaceId={spaceId} onEdit={setEditing} />
           )}
+          <Payments spaceId={spaceId} />
           <Protects />
         </>,
         items.length > 0 && !full && (

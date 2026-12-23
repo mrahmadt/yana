@@ -6357,6 +6357,39 @@ a.file-card:hover {
   }
 }
 
+/* The spending limit and its button; the button goes under it on a phone. */
+.card.pay-limit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.pay-limit > :first-child {
+  flex: 1 1 calc(5 * var(--space-48));
+  min-inline-size: 0;
+}
+
+.note-meter.pay-meter {
+  display: block;
+  inline-size: 100%;
+}
+
+.pay-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding-block: var(--space-8);
+  overflow-wrap: anywhere;
+}
+
+.pay-amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
 .vault-form > fieldset {
   padding-block-start: var(--space-8);
 }

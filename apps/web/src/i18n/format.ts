@@ -34,6 +34,15 @@ export const formatUsdPlain = (amount: string | number): string => {
   }).format(Number(amount));
 };
 
+// An amount in thousandths of a currency, such as a payment's: "SAR 84.00".
+export function formatMoney(thousandths: number, currency: string): string {
+  return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(thousandths / 1000);
+}
+
+// How many decimals a currency has: 2 for riyals, 3 for Kuwaiti dinars, none for yen.
+export const moneyDecimals = (currency: string): number =>
+  new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+
 const BYTE_UNITS = ['bytes', 'kilobytes', 'megabytes', 'gigabytes', 'terabytes'] as const;
 
 // A size, in steps of 1000: "512 bytes", "1.5 MB", "12 GB".
