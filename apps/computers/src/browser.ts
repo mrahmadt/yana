@@ -6,6 +6,7 @@
 // One answer of agent-browser's batch, in the order of the commands.
 export type AbResult = { success: boolean; error: string | null; result: Record<string, unknown> | null };
 
+import { type Payment, type PressBy, type PressFacts, paymentOf, samePayment } from './pay';
 import { CARD_DETAILS, type CardDetail, type SecretFill, type SecretResult } from './secret';
 
 // The tab in front of the computer's Chrome, whether Chrome had to be started, and whether a Chrome that did not answer
@@ -32,6 +33,8 @@ export type Page = {
   // The hidden values typed into this computer's pages, which no read shows: a box in another site's frame is not
   // among those the page's own state names.
   typed?: Map<string, number>;
+  // What the page says of the element that has the focus in the tab `targetId`, for a press that may pay (pay.ts).
+  press?(targetId: string, by: PressBy): Promise<PressFacts | null>;
   front(): Promise<Front>;
   // Ends Chrome and starts it again on the same profile.
   restart(): Promise<Front>;
@@ -46,10 +49,11 @@ export type Page = {
 };
 
 export type BrowserStep =
-  | { kind: 'click'; ref: string }
+  // `pay`: the payment that the person allowed this press to make, which the main server adds.
+  | { kind: 'click'; ref: string; pay?: Payment }
   | { kind: 'fill'; ref: string; text: string }
   | { kind: 'type'; ref: string; text: string }
-  | { kind: 'press'; key: string }
+  | { kind: 'press'; key: string; pay?: Payment }
   | { kind: 'upload'; ref?: string; paths: string[] }
   | { kind: 'answer'; choice: 'ok' | 'cancel'; text?: string }
   // A value of the vault, which the main server adds; the model never writes this step.
@@ -83,6 +87,8 @@ export type BrowserAnswer = {
   // What happened besides: alerts closed, tabs the page opened.
   notes?: string[];
   downloads?: Download[];
+  // The step after the completed ones pays, so it was not done: the person must allow it first.
+  payment?: Payment;
   // An open question of the page: nothing else can be done there until it is answered.
   question?: Question;
   // A PDF the page shows, saved for reading.
@@ -169,6 +175,8 @@ export function secretRefusal(
       return 'The field could not take the focus, so nothing was typed. Read the page and try its number again.';
   }
 }
+export const PAYS =
+  'This press pays, so it was not done and nothing was paid. The person allows it first: call browser_pay.';
 export const LAST_TAB = 'This is the last tab, so it was not closed.';
 export const RESTARTED = 'The browser did not answer, so it was restarted; its tabs were opened again.';
 export const questionText = (question: Question) =>
@@ -580,6 +588,26 @@ const SAVE_PAGE = `(() => {
 // A refusal or failure of a step.
 class Settled extends Error {}
 class NotKept extends Error {}
+// A press that pays and was not allowed.
+class Pays extends Error {
+  constructor(readonly payment: Payment) {
+    super(PAYS);
+  }
+}
+// Controls that a click only fills or picks in.
+const NOT_PRESSED = new Set([
+  'textbox',
+  'searchbox',
+  'checkbox',
+  'radio',
+  'combobox',
+  'listbox',
+  'option',
+  'tab',
+  'switch',
+  'slider',
+  'spinbutton',
+]);
 // A message that already says how to go on.
 class Final extends Error {}
 
@@ -798,6 +826,35 @@ export function pageBrowser(page: Page) {
     return { node, secret: kind === 'password', type: kind };
   }
 
+  // Stops a press that pays, unless the person allowed exactly this one. The element has the focus as it is read; a
+  // control that takes none is judged by its words in the snapshot.
+  async function payGate(targetId: string, by: PressBy, node: Node | null, allowed?: Payment): Promise<void> {
+    const press = page.press;
+    if (!press) return;
+    const look = async (): Promise<Payment | null> => {
+      let facts: PressFacts | null;
+      try {
+        facts = await press(targetId, by);
+      } catch {
+        // Not readable: its words alone decide.
+        facts = node && { url: '', name: node.name, sends: false, cardForm: false, text: '' };
+      }
+      if (!facts) return null;
+      const [have, want] = [letters(facts.name), letters(node?.name ?? '')];
+      if (node && !(have && want && (have.includes(want) || want.includes(have))))
+        facts = { ...facts, name: node.name || facts.name.slice(0, 80), sends: node.role === 'button' };
+      return paymentOf(facts);
+    };
+    let payment = await look();
+    if (!payment) return;
+    // A page may still be writing its total.
+    if (!allowed || !samePayment(payment, allowed)) {
+      await settle(1_500, 300);
+      payment = await look();
+    }
+    if (payment && !(allowed && samePayment(payment, allowed))) throw new Pays(payment);
+  }
+
   // The file field a site hides behind its own button or label: the one the label names, or the page's only one.
   async function fileField(ref: string): Promise<string | null> {
     const [named] = ref ? await page.batch([['get', 'attr', `@${ref}`, 'for']], { bail: false }) : [];
@@ -1008,6 +1065,12 @@ export function pageBrowser(page: Page) {
           asked = null;
         } else if (step.kind === 'press') {
           targets.push(null);
+          const by = /^(numpad)?(enter|return)$/i.test(step.key.trim())
+            ? 'enter'
+            : /^(space| )$/i.test(step.key)
+              ? 'space'
+              : null;
+          if (by) await payGate(attached.id, by, null, step.pay);
           uncertain = true;
           await batch([['press', step.key]]);
         } else if (step.kind === 'upload') {
@@ -1052,6 +1115,17 @@ export function pageBrowser(page: Page) {
           const { node, secret } = await control(step.ref, step.kind !== 'click');
           targets.push({ role: node.role, name: node.name, ...(secret && { secret: true as const }) });
           const select = nativeOptions(node).length > 0;
+          // A line break typed into a box sends its form, as Enter does.
+          const enters = step.kind === 'type' && /[\r\n]/.test(step.text);
+          if (page.press && !select && (enters || (step.kind === 'click' && !NOT_PRESSED.has(node.role)))) {
+            await page.batch([['focus', `@${step.ref}`]], { bail: false });
+            await payGate(
+              attached.id,
+              enters ? 'enter' : 'click',
+              enters ? null : node,
+              'pay' in step ? step.pay : undefined,
+            );
+          }
           uncertain = true;
           if (step.kind === 'click') await batch([[select ? 'focus' : 'click', `@${step.ref}`]]);
           else if (step.kind === 'fill' && select) await batch([['select', `@${step.ref}`, step.text]]);
@@ -1083,6 +1157,7 @@ export function pageBrowser(page: Page) {
       }
       return await after({ ok: true, uncertain: false }, ACT_SETTLE_MS);
     } catch (error) {
+      if (error instanceof Pays) return after({ ok: false, error: PAYS, payment: error.payment, uncertain: false }, 0);
       let message = error instanceof Error ? error.message : String(error);
       // A step whose page asked a question while it ran was done; the question stops the rest.
       const now = /dialog/i.test(message) ? await question().catch(() => null) : null;

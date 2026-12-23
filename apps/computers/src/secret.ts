@@ -38,7 +38,7 @@ export type SecretResult =
     };
 
 // How deep the field's frame may be.
-const MAX_FRAMES = 4;
+export const MAX_FRAMES = 4;
 
 // What runs in the page is kept as JavaScript text, sent to Chrome as it is.
 
@@ -65,7 +65,7 @@ const SECURE = `function (http) {
 }`;
 
 // The focused element of a document, through open shadow roots.
-const FOCUSED = `(() => {
+export const FOCUSED = `(() => {
   let el = document.activeElement;
   while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
   return el;
@@ -217,7 +217,7 @@ type Answer = {
 };
 
 // A connection to one tab of the computer's Chrome, through `tunnel` (a byte stream to its debugging port).
-async function connect(tunnel: Duplex, targetId: string, timeoutMs: number) {
+export async function connect(tunnel: Duplex, targetId: string, timeoutMs: number) {
   const socket = new WebSocket(`ws://127.0.0.1:9222/devtools/page/${encodeURIComponent(targetId)}`, {
     createConnection: () => tunnel as never,
     perMessageDeflate: false,
@@ -286,7 +286,7 @@ async function connect(tunnel: Duplex, targetId: string, timeoutMs: number) {
   return { call, sessions, close: () => socket.terminate() };
 }
 
-type Remote = { result: { objectId?: string; value?: unknown; subtype?: string }; exceptionDetails?: unknown };
+export type Remote = { result: { objectId?: string; value?: unknown; subtype?: string }; exceptionDetails?: unknown };
 
 // Fills the element that has the focus in the tab `targetId`, following the focus into frames. `http`: a test setting
 // that lets a page on this computer itself (127.0.0.1) go without HTTPS.

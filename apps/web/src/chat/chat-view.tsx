@@ -136,6 +136,7 @@ import { Markdown, PictureAddresses } from './markdown';
 import { type Mentionable, useMentionMenu } from './mention-menu';
 import { NeedsYouCard } from './needs-you-card';
 import { readPaste } from './paste';
+import { PayAskCard } from './pay-ask-card';
 import { QuestionCard } from './question-card';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
@@ -1984,14 +1985,14 @@ function WithCode({ text }: { text: string }) {
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page and shows
 // its pictures (`pictures`: shown, waiting to be asked for, or under another read of the page); a search opens to
 // what it found.
-const PAGE_TOOLS = new Set(['web_fetch', 'browser_open', 'browser_read', 'browser_act', 'browser_tabs']);
+const PAGE_TOOLS = new Set(['web_fetch', 'browser_open', 'browser_read', 'browser_act', 'browser_pay', 'browser_tabs']);
 
 export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string }) {
   const approvals = useContext(Approvals);
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
-    const { keyAsk, loginAsk, codeAsk, cardAsk, question } = call.approval;
+    const { keyAsk, loginAsk, codeAsk, cardAsk, payAsk, question } = call.approval;
     // A new card for each question of a call, so that one never keeps what was typed in the last.
     if (question)
       return (
@@ -2015,6 +2016,15 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
         <LoginAskCard
           key={call.approval.id}
           call={{ ...call, approval: { ...call.approval, loginAsk } }}
+          name={approvals.name}
+          reload={approvals.reload}
+        />
+      );
+    if (payAsk)
+      return (
+        <PayAskCard
+          key={call.approval.id}
+          call={{ ...call, approval: { ...call.approval, payAsk } }}
           name={approvals.name}
           reload={approvals.reload}
         />
