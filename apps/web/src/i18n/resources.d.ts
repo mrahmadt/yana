@@ -14,6 +14,56 @@ export default interface Resources {
       "reload": "Reload",
       "starting": "Loading"
     },
+    "approvals": {
+      "always": {
+        "askAgainFor": "Ask again: {{title}}, {{detail}}",
+        "item": "{{name}} {{use}} · {{space}}",
+        "none": "Nothing yet. Always allow on a card in the chat adds to this list.",
+        "text": "What you chose Always allow for. Choose Ask again to get the card back.",
+        "title": "Always allowed",
+        "tool": "Plugin tool · {{plugin}}",
+        "toolOn": "Plugin tool · {{plugin}} · {{account}}",
+        "uses": {
+          "change": "makes changes with the key",
+          "contact": "reads the contact",
+          "login": "signs in",
+          "read": "reads with the key"
+        },
+        "waiting": "While Never ask is on, assistants don’t ask for anything else either. This list counts again when you go back to Ask."
+      },
+      "anyway": {
+        "blocked": "Plugin tools you blocked stay blocked. A plugin’s own view in the chat still asks.",
+        "person": "A card still appears when an assistant needs something only you can give, such as a code, a password or help on its computer.",
+        "routines": "Routines can’t make changes with vault keys, or use vault items that ask each time.",
+        "title": "With either choice"
+      },
+      "confirm": {
+        "no": "Keep asking me",
+        "paying": "In a space with a spending limit, they can also pay with your saved cards, up to that limit.",
+        "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
+        "title": "Turn on Never ask?",
+        "what": "Your assistants will use plugins, sign in, make changes and delete things without asking you first.",
+        "yes": "Turn on Never ask"
+      },
+      "intro": "Choose when your assistants ask you before they act. It counts for all your assistants, in every space.",
+      "loadFailed": "Couldn’t load your approvals. Check your connection and try again.",
+      "modes": {
+        "ask": {
+          "name": "Ask",
+          "text": "A card in the chat asks you first, except for what you always allowed."
+        },
+        "never": {
+          "name": "Never ask",
+          "text": "Assistants act without asking. They pay only within a space’s spending limit; without one, they ask."
+        }
+      },
+      "note": "Never ask is on, so your assistants don’t ask now.",
+      "noteCard": "Never ask is on: with a spending limit in this space, your assistants fill it in without asking.",
+      "noteLink": "Approvals",
+      "title": "Approvals",
+      "tryAgain": "Try again",
+      "when": "Before an assistant acts"
+    },
     "assistantSettings": {
       "chatSearch": {
         "fallback": "Using keyword search until the admin sets up an embedding model in This server › Memory.",
@@ -692,10 +742,6 @@ export default interface Resources {
       "useAutomatic": "Use automatic kite"
     },
     "later": {
-      "approvals": {
-        "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask.",
-        "title": "Approvals"
-      },
       "updates": {
         "text": "A daily check for a new version of Yana, and Install.",
         "title": "Updates"
@@ -3067,6 +3113,7 @@ export default interface Resources {
           "total": "Limit for all payments"
         },
         "intro": "Your assistants ask you in the chat before each press that pays.",
+        "introNever": "Never ask is on. With a spending limit, your assistants pay up to it without asking you. Without one, they ask first.",
         "loadFailed": "Couldn’t load the payments. Check your connection and try again.",
         "more": "More actions for the payment on {{site}}",
         "none": "No spending limit",
