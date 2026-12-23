@@ -137,7 +137,8 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     });
     await jobs('stop', stopped.runId);
     await until(stopped.runId, 'stopped');
-    const left = await run('pgrep -c -f "sleep 40[1-2]" || true', 20);
+    // The program that kept the job leaves a moment after the job is said to be stopped.
+    const left = await run('sleep 1; pgrep -c -f "sleep 40[1-2]" || true', 20);
     expect(left.output.trim()).toBe('0');
     // Stop after its end changes nothing.
     await jobs('stop', slow.runId);
