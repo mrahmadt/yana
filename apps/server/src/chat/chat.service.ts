@@ -137,7 +137,7 @@ import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import { VaultPaymentsService } from '../vault/payments';
-import { asksCode, hidden, takesCode, VaultTools } from '../vault/tools';
+import { asksCode, CODE_ON_COMPUTER, hidden, takesCode, VaultTools } from '../vault/tools';
 import {
   cutAtLeast,
   documentsSent,
@@ -3499,9 +3499,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   async answerApproval(
     userId: string,
     approvalId: string,
-    decision: 'allow' | 'always' | 'deny',
+    decision: 'allow' | 'always' | 'deny' | 'computer',
     withKey = false,
-    answer?: QuestionAnswer,
+    given?: QuestionAnswer,
   ): Promise<void> {
     const [found] = await this.db
       .select({
@@ -3517,6 +3517,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(approvals.id, approvalId), eq(chats.userId, userId)));
     if (!found) throw new NotFoundException('This request no longer exists');
+    if (decision === 'computer' && !asksCode(found)) throw new BadRequestException('This card asks for no code.');
+    const answer = decision === 'computer' ? CODE_ON_COMPUTER : given;
     if (asksCode(found) && decision !== 'deny' && !answer) throw new BadRequestException('Type the code on its card.');
     if (!takesCode(found) && Boolean(found.question) !== Boolean(answer))
       throw new BadRequestException('Answer the question on its card.');
