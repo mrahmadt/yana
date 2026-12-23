@@ -655,7 +655,6 @@ export default interface Resources {
       "wholeQuestion": "Whole question"
     },
     "kite": {
-      "automatic": "Automatic kite",
       "colours": {
         "cloud": "Cloud",
         "meadow": "Meadow",
@@ -2096,7 +2095,7 @@ export default interface Resources {
       "assistant": {
         "about": "About",
         "aboutHint": "Your other assistants read this to choose who helps.",
-        "aboutLater": "Written by the AI when you leave the answer above.",
+        "aboutLater": "The AI writes this for you.",
         "aboutPreview": "How your other assistants will see {{name}}",
         "create": "Create assistant",
         "createNamed": "Create {{name}}",
