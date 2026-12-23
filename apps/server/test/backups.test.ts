@@ -200,9 +200,11 @@ describe('a backup', () => {
     expect((await view()).backups).toEqual(before);
     // Without computers, a small server needs less.
     const { COMPUTERS_SECRET } = yana.config;
-    yana.config.COMPUTERS_SECRET = undefined;
+    yana.config.COMPUTERS_SECRET = '';
     disk.mockResolvedValue({ path: './backups', ready: true, freeBytes: 500_000_000 });
-    expect((await backUp()).failure).toBeNull();
+    const small = await backUp();
+    expect(small.failure).toBeNull();
+    await admin.request('DELETE', `${API}/${small.backups[0]?.id}`);
     yana.config.COMPUTERS_SECRET = COMPUTERS_SECRET;
     disk.mockRestore();
   });
