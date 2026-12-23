@@ -1013,6 +1013,39 @@ export default interface Resources {
         "rules": "rules",
         "servers": "servers"
       },
+      "program": {
+        "addVariable": "Add a key or setting",
+        "args": "Arguments",
+        "argsText": "Arguments are saved and shown as they are here. If one is a key, see whether the program can take it under Keys and settings instead.",
+        "assistant": "Assistant",
+        "assistantHint": "The program runs on this assistant’s computer, and this assistant uses it. You can give it to others later.",
+        "assistantNeeded": "Choose an assistant.",
+        "back": "Back",
+        "bin": "Command",
+        "checkText": "You have version {{version}}. It changes only when you update.",
+        "checking": "This can take a minute or two when the program has to start.",
+        "choose": "Choose an assistant",
+        "command": "Command or settings",
+        "commandHint": "Paste what the program’s page says to run, as npx -y notes-mcp or uvx notes-mcp, or the JSON it says to put in an app’s settings. Yana reads it first and runs nothing.",
+        "keyWarning": "The assistant controls its computer, so it could read these values and act without asking you, even if a tool is set to Ask first or Block. Use a key with few rights that you can cancel.",
+        "needsComputer": "Can’t use it: its computer is off.",
+        "newVersion": "Version {{version}} is available. Tools that are new or changed in it ask you first again.",
+        "noChanges": "No changes. You have the newest version.",
+        "noComputer": "No assistant in this space has a computer. Turn one on in an assistant’s settings, under Computer, then add the program.",
+        "notReviewed": "Yana has not reviewed this program. Its tools ask you first each time, until you allow them.",
+        "package": "Package",
+        "runs": "Yana has not reviewed this program. Try it downloads it and runs it on the assistant’s computer to read its tools.",
+        "saved": "Saved, never shown again: {{names}}",
+        "savedNone": "No keys or settings",
+        "starting": "Starting it on {{name}}’s computer. The first time can take a minute or two.",
+        "title": "Program",
+        "try": "Try it",
+        "variableName": "Name",
+        "variableValue": "Value",
+        "variables": "Keys and settings",
+        "variablesText": "The program’s page says which ones it needs. Leave the others empty.",
+        "version": "Version"
+      },
       "remove": {
         "action": "Remove",
         "text": "It is deleted, and every assistant stops using it. This cannot be undone.",
@@ -1131,6 +1164,7 @@ export default interface Resources {
         "community": "Community",
         "github": "Not reviewed",
         "own": "Written by you",
+        "program": "Not reviewed",
         "server": "Not reviewed",
         "verified": "Verified"
       },
@@ -1138,6 +1172,7 @@ export default interface Resources {
         "community": "Not published by the service itself. Yana checked where it comes from, not everything it does.",
         "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
         "own": "You wrote this plugin. It is not in the Yana catalog.",
+        "program": "A program you added. Yana has not reviewed it. It runs on the assistant’s computer.",
         "server": "A server you added by its address. Yana has not reviewed it: its tools ask you first until you allow them.",
         "verified": "Published by the service or the company named. Yana checked that, not everything the plugin does."
       },
@@ -1187,7 +1222,7 @@ export default interface Resources {
         "title": "{{tool}} of {{name}}"
       },
       "yours": {
-        "none": "You have no plugin yet. Write a skill, add one from GitHub, or add a server by its address.",
+        "none": "You have no plugin yet. Write a skill, add one from GitHub, add a server by its address, or add a program.",
         "unused": "Not used by an assistant of this space",
         "usedBy": "Used by <names>{{names}}</names>"
       }

@@ -1,5 +1,5 @@
 import type { PackageServer, PluginView } from '@app/contracts';
-import { GitBranch, Plus, Server, Trash2 } from 'lucide-react';
+import { GitBranch, Plus, Server, Terminal, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
@@ -15,6 +15,7 @@ import { usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
 import { connectedTo } from './package-servers';
 import { PluginIcon, TierBadge, useHolds } from './parts';
+import { ProgramDialog } from './program-dialog';
 import { ServerDialog } from './server-dialog';
 import { SkillDialog } from './skill-dialog';
 
@@ -26,6 +27,7 @@ export function PluginsPage() {
   const [writing, setWriting] = useState(false);
   const [fromGitHub, setFromGitHub] = useState(false);
   const [byAddress, setByAddress] = useState(false);
+  const [program, setProgram] = useState(false);
   // The one server of a package that is nothing else.
   const [named, setNamed] = useState<PackageServer | null>(null);
   const navigate = useNavigate();
@@ -44,6 +46,10 @@ export function PluginsPage() {
             <Button onClick={() => setByAddress(true)}>
               <Server size={16} aria-hidden="true" />
               {t('plugins.server.title')}
+            </Button>
+            <Button onClick={() => setProgram(true)}>
+              <Terminal size={16} aria-hidden="true" />
+              {t('plugins.program.title')}
             </Button>
             <Button onClick={() => setFromGitHub(true)}>
               <GitBranch size={16} aria-hidden="true" />
@@ -81,6 +87,13 @@ export function PluginsPage() {
       )}
       {byAddress && (
         <ServerDialog onClose={() => setByAddress(false)} onAdded={(plugin) => navigate(`${base}/${plugin.id}`)} />
+      )}
+      {program && (
+        <ProgramDialog
+          spaceId={space.id}
+          onClose={() => setProgram(false)}
+          onAdded={(plugin) => navigate(`${base}/${plugin.id}`)}
+        />
       )}
       {fromGitHub && (
         <GitHubDialog

@@ -6,6 +6,7 @@ import { errorText } from '../api';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { usePluginActions } from './data';
+import { envOf, ProgramVariables, type Variable } from './program-variables';
 import { SignInAgain, SignInPanel } from './sign-in';
 
 type Account = NonNullable<PluginView['server']>['accounts'][number];
@@ -29,15 +30,19 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
             <span className="stack-4 grow">
               <span dir="auto">{account.label || t('plugins.accounts.unlabelled')}</span>
               <span className="supporting">
-                {t(
-                  account.needsSignIn
-                    ? 'plugins.accounts.needsSignIn'
-                    : account.signIn
-                      ? 'plugins.accounts.signedIn'
-                      : account.hasKey
-                        ? 'plugins.accounts.keySaved'
-                        : 'plugins.accounts.keyNone',
-                )}
+                {account.variables
+                  ? account.variables.length > 0
+                    ? t('plugins.program.saved', { names: account.variables.join(t('sidebar.listSeparator')) })
+                    : t('plugins.program.savedNone')
+                  : t(
+                      account.needsSignIn
+                        ? 'plugins.accounts.needsSignIn'
+                        : account.signIn
+                          ? 'plugins.accounts.signedIn'
+                          : account.hasKey
+                            ? 'plugins.accounts.keySaved'
+                            : 'plugins.accounts.keyNone',
+                    )}
               </span>
             </span>
             {account.needsSignIn && (
@@ -102,6 +107,11 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
   const [signIn, setSignIn] = useState<string | null>(null);
   const [headerName, setHeaderName] = useState('');
   const [headerValue, setHeaderValue] = useState('');
+  // A program's variables rather than a key: the names that its other accounts have.
+  const [variables, setVariables] = useState<Variable[]>(() =>
+    [...new Set(plugin.server?.accounts.flatMap((each) => each.variables ?? []))].map((name) => ({ name, value: '' })),
+  );
+  const program = plugin.server?.program !== undefined;
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -122,6 +132,7 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
           ...(needsFirst && { firstLabel }),
           ...(keyed && { header: { name: headerName.trim(), value: headerValue.trim() } }),
           ...(signIn && { signIn }),
+          ...(program && { env: envOf(variables) }),
         });
       onClose();
     } catch (error) {
@@ -187,7 +198,8 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
           ) : (
             <SignInPanel address={plugin.server?.address ?? ''} busy={busy} onSignedIn={setSignIn} />
           ))}
-        {!account && !signsIn && (
+        {!account && program && <ProgramVariables variables={variables} busy={busy} onChange={setVariables} />}
+        {!account && !signsIn && !program && (
           <>
             <Field
               label={t('plugins.server.headerName')}

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   AccountAddSchema,
   AccountRenameSchema,
@@ -8,10 +9,15 @@ import {
   OwnPluginSchema,
   PLUGINS_MAX,
   type PluginCatalog,
+  type PluginProgram,
   type PluginUpdate,
   PluginUpdateSchema,
   type PluginView,
   type PluginViewData,
+  ProgramAddSchema,
+  type ProgramPreview,
+  type ProgramRead,
+  ProgramReadSchema,
   ServerAcceptSchema,
   ServerAddSchema,
   type ServerCheck,
@@ -26,7 +32,7 @@ import {
   type ViewCallAnswer,
   ViewCallSchema,
 } from '@app/contracts';
-import { ProtocolError } from '@modelcontextprotocol/client';
+import { type Client, ProtocolError } from '@modelcontextprotocol/client';
 import {
   BadRequestException,
   Body,
@@ -63,11 +69,15 @@ import {
   problemOf,
   readServer,
   ServerProblem,
+  type ServerTool,
   serverAddress,
   signInOf,
   toolChanges,
 } from './mcp';
 import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
+import { endedOf, programProblem } from './program';
+import { ProgramsService, programPage, secretsIn } from './programs.service';
+import type { Reached } from './server-tools';
 import { type SignedIn, SignInService } from './sign-in';
 import { packageChanges } from './update';
 import { fitsView, viewPolicy } from './views';
@@ -102,6 +112,15 @@ function accountAnswer(result: AccountResult): PluginView {
   }
 }
 
+// A tool as a preview shows it.
+const toolView = ({ name, description, readOnly, leftOut, callers }: ServerTool) => ({
+  name,
+  description,
+  readOnly,
+  leftOut,
+  ...(callers === 'views' && { onlyViews: true as const }),
+});
+
 function answer(result: PluginResult): PluginView {
   if ('plugin' in result) return result.plugin;
   if (result.error === 'full') throw new ConflictException(`You can have at most ${PLUGINS_MAX} plugins.`);
@@ -115,6 +134,7 @@ function answer(result: PluginResult): PluginView {
 export class PluginsController {
   constructor(
     @Inject(PluginsService) private readonly plugins: PluginsService,
+    @Inject(ProgramsService) private readonly programs: ProgramsService,
     @Inject(SignInService) private readonly signIns: SignInService,
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
@@ -144,13 +164,7 @@ export class PluginsController {
         name: read.name,
         address: url,
         more: read.more,
-        tools: read.tools.map(({ name, description, readOnly, leftOut, callers }) => ({
-          name,
-          description,
-          readOnly,
-          leftOut,
-          ...(callers === 'views' && { onlyViews: true as const }),
-        })),
+        tools: read.tools.map(toolView),
       };
     } catch (error) {
       if (error instanceof ServerProblem && error.kind === 'refused' && !input.header && !input.signIn) {
@@ -176,6 +190,62 @@ export class PluginsController {
     // Used up once a server holds it.
     if (input.signIn) await this.signIns.signedIn(userOf(request), input.signIn, true);
     return added;
+  }
+
+  // The program that a pasted command or settings text names. Nothing runs.
+  @Post('programs/read')
+  @HttpCode(200)
+  async programRead(@Body() body: unknown): Promise<ProgramRead> {
+    const read = await this.programs.read(parseBody(ProgramReadSchema, body).text);
+    this.plugins.refuseBlocked({ server: read.page });
+    return read;
+  }
+
+  // Runs a program on an assistant's computer to read its tools, before it is added.
+  @Post('programs/preview')
+  @HttpCode(200)
+  async programPreview(@Req() request: AuthedRequest, @Body() body: unknown): Promise<ProgramPreview> {
+    const { read } = await this.tryProgram(userOf(request), body);
+    return { name: read.name, more: read.more, tools: read.tools.map(toolView) };
+  }
+
+  // Adds a program, with its tools as they are now, and gives it to the assistant whose computer ran it.
+  @Post('programs')
+  async programAdd(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
+    const { read, input, address } = await this.tryProgram(userOf(request), body);
+    return answer(
+      await this.plugins.addServer(userOf(request), {
+        ...read,
+        address,
+        headers: Object.keys(input.env).length > 0 ? input.env : null,
+        program: input.program,
+        assistantId: input.assistantId,
+      }),
+    );
+  }
+
+  private async tryProgram(userId: string, body: unknown) {
+    const input = parseBody(ProgramAddSchema, body);
+    const address = programPage(input.program);
+    this.plugins.refuseBlocked({ server: address });
+    if (!(await this.plugins.hasComputer(userId, input.assistantId)))
+      throw new BadRequestException('This assistant has no computer. Turn it on in the assistant’s settings.');
+    return { input, address, read: await this.programTools(input.assistantId, input.program, input.env) };
+  }
+
+  private async programTools(...[assistantId, program, env]: Parameters<ProgramsService['tools']>) {
+    try {
+      return await this.programs.tools(assistantId, program, env);
+    } catch (error) {
+      throw asRequestError(programProblem(error, program.package, undefined, secretsIn(env, program.args)));
+    }
+  }
+
+  // A saved program's tools, read on the computer of an assistant that uses it.
+  private async savedProgramTools(userId: string, id: string, program: PluginProgram, env: Record<string, string>) {
+    const host = await this.plugins.programHost(userId, id);
+    if (!host) throw new BadRequestException('Give this plugin to an assistant that has a computer first.');
+    return this.programTools(host, program, env);
   }
 
   private addressOf(text: string): string {
@@ -261,14 +331,30 @@ export class PluginsController {
   private async readAgain(userId: string, id: string) {
     const server = await this.plugins.ownServer(userId, id);
     if (!server) throw new NotFoundException(GONE);
-    const read = await this.read(server.address, server.access);
+    const read = server.program
+      ? await this.savedProgramTools(userId, id, server.program, server.access.headers)
+      : await this.read(server.address, server.access);
     return { read, ...toolChanges(await this.plugins.savedTools(id), read.tools) };
+  }
+
+  // The newest version of a saved program when it is another one; it does not run before the person accepts it.
+  private async otherVersion(userId: string, id: string) {
+    const server = await this.plugins.ownServer(userId, id);
+    if (!server?.program) return null;
+    const version = await this.programs.version(server.program);
+    if (version === server.program.version) return null;
+    const program = { ...server.program, version };
+    const address = programPage(program);
+    this.plugins.refuseBlocked({ server: address });
+    return { program, address, server, seen: createHash('sha256').update(address).digest('hex') };
   }
 
   // What changed on a server since its tools were saved: nothing is saved.
   @Post(':id/check')
   @HttpCode(200)
   async check(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<ServerCheck> {
+    const other = await this.otherVersion(userOf(request), id);
+    if (other) return { changes: [], seen: other.seen, version: other.program.version };
     const { changes, seen } = await this.readAgain(userOf(request), id);
     return { changes, seen };
   }
@@ -281,7 +367,17 @@ export class PluginsController {
     @Body() body: unknown,
   ): Promise<PluginView> {
     const { seen } = parseBody(ServerAcceptSchema, body);
-    const { read, seen: now } = await this.readAgain(userOf(request), id);
+    const other = await this.otherVersion(userOf(request), id);
+    const { seen: now, ...read } = other
+      ? {
+          seen: other.seen,
+          program: other.program,
+          address: other.address,
+          ...(other.seen === seen
+            ? await this.savedProgramTools(userOf(request), id, other.program, other.server.access.headers)
+            : { name: '', tools: [] }),
+        }
+      : await this.readAgain(userOf(request), id).then((again) => ({ seen: again.seen, ...again.read }));
     if (now !== seen) throw new ConflictException('The server changed again. Check it again.');
     const plugin = await this.plugins.acceptTools(userOf(request), id, read);
     if (!plugin) throw new NotFoundException(GONE);
@@ -311,9 +407,13 @@ export class PluginsController {
     const input = parseBody(AccountAddSchema, body);
     const server = await this.plugins.ownServer(userOf(request), id);
     if (!server) throw new NotFoundException(GONE);
-    const read = await this.readServer(userOf(request), server.address, input).catch((error) => {
-      throw asRequestError(error);
-    });
+    const env = input.env ?? {};
+    if (server.program) await this.savedProgramTools(userOf(request), id, server.program, env);
+    const read = server.program
+      ? { headers: Object.keys(env).length > 0 ? env : null, signIn: undefined }
+      : await this.readServer(userOf(request), server.address, input).catch((error) => {
+          throw asRequestError(error);
+        });
     const added = accountAnswer(
       await this.plugins.addAccount(userOf(request), id, {
         label: input.label,
@@ -433,8 +533,9 @@ export class PluginsController {
     if (input.allow === 'always')
       await this.plugins.setRule(userOf(request), tool.pluginId, tool.toolId, tool.accountId, 'allow');
     const who = tool.account ? `${tool.plugin} (${tool.account})` : tool.plugin;
+    let client: Client | undefined;
     try {
-      const client = await connect(server.address, server.access, this.loopback);
+      client = await this.open(tool.assistantId ?? '', server, who);
       try {
         const { content, structuredContent, _meta, isError } = await client.callTool(
           { name: input.tool, arguments: input.arguments },
@@ -449,11 +550,19 @@ export class PluginsController {
       }
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
-      const message = problemOf(error, server.address, Boolean(server.access.auth)).message.replace(/^\S+/, who);
+      const message = server.program
+        ? programProblem(error, who, endedOf(client), secretsIn(server.access.headers, server.program.args)).message
+        : problemOf(error, server.address, Boolean(server.access.auth)).message.replace(/^\S+/, who);
       // Shown on the plugin, as after an assistant's call; not when the server only refused this call.
       if (!(error instanceof ProtocolError)) await this.plugins.noteServer(tool.pluginId, message);
       throw new BadRequestException(message);
     }
+  }
+
+  private open(assistantId: string, { address, access, program }: Reached, name: string): Promise<Client> {
+    return program
+      ? this.programs.connect(assistantId, program, access.headers, name)
+      : connect(address, access, this.loopback);
   }
 
   // A plugin the person writes.
