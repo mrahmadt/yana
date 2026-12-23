@@ -124,6 +124,8 @@ export type ToolCall = {
     again?: true;
     // The same on a card for an item of the vault: what Always allow would cover.
     vaultUse?: VaultUse;
+    // Auto's safety check did not let it run, so the person decides.
+    unsure?: true;
     // A server asks the person during a call: a form or a page to open (`POST /api/approvals/:id/question`).
     question?: ServerQuestion;
   };

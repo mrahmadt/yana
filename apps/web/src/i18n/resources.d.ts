@@ -35,8 +35,10 @@ export default interface Resources {
         "blocked": "Plugin tools you blocked stay blocked. A plugin’s own view in the chat still asks.",
         "person": "A card still appears when an assistant needs something only you can give, such as a code, a password or help on its computer.",
         "routines": "Routines can’t make changes with vault keys, or use vault items that ask each time.",
-        "title": "With either choice"
+        "title": "With any choice"
       },
+      "check": "Checked by {{model}}, with one small AI call for each action.",
+      "checkGone": "The model for the safety check is no longer available, so your assistants ask you every time.",
       "confirm": {
         "no": "Keep asking me",
         "paying": "In a space with a spending limit, they can also pay with your saved cards, up to that limit.",
@@ -52,12 +54,18 @@ export default interface Resources {
           "name": "Ask",
           "text": "A card in the chat asks you first, except for what you always allowed."
         },
+        "auto": {
+          "name": "Auto",
+          "text": "A safety check compares each action with what you wrote. If you clearly asked for it, it runs; if not, a card asks you. Payments and backup codes always ask."
+        },
         "never": {
           "name": "Never ask",
           "text": "Assistants act without asking. They pay only within a space’s spending limit; without one, they ask."
         }
       },
+      "noCheck": "Not available: this server has no model for the safety check. The admin can choose one under This server, AI.",
       "note": "Never ask is on, so your assistants don’t ask now.",
+      "noteAuto": "Auto is on, so a safety check decides when your assistants ask.",
       "noteCard": "Never ask is on: with a spending limit in this space, your assistants fill it in without asking.",
       "noteLink": "Approvals",
       "title": "Approvals",
@@ -225,6 +233,7 @@ export default interface Resources {
         "messageCounts": "Sending a message counts as Deny.",
         "sends": "What it would send",
         "title": "<action>{{action}}</action>?",
+        "unsure": "The safety check wasn’t sure that you asked for this, so you decide.",
         "vault": {
           "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault.",
           "contact": "Always allow lets {{name}} read this contact without asking. You can change this on the item’s page in the vault.",
@@ -2736,6 +2745,7 @@ export default interface Resources {
         "describe": "File descriptions",
         "draft": "Assistant drafts",
         "embed": "Indexing and searching memories and chats",
+        "judge": "Safety checks",
         "learn": "Learning from chats",
         "memory-save": "Saving notes",
         "reply": "Replies",
