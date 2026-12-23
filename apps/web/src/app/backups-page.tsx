@@ -1,0 +1,433 @@
+import { BACKUPS_KEEP_MAX, type BackupsView, type BackupView, type RecoveryKey } from '@app/contracts';
+import { useQuery } from '@tanstack/react-query';
+import { Copy, DatabaseBackup, Download } from 'lucide-react';
+import { type FormEvent, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ApiError, api, errorText } from '../api';
+import { copyText } from '../chat/clipboard';
+import { Loading, Waiting } from '../components/loading';
+import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { SaveBar } from '../components/save-bar';
+import { Button, Field, Notice, PasswordInput } from '../components/ui';
+import { i18n } from '../i18n';
+import { formatBytes, formatDate } from '../i18n/format';
+import { SettingsPage, useSaved } from './settings-pages';
+
+const API = '/api/settings/backups';
+const FOLLOW_MS = 2000;
+
+// "Today, 03:00", "Yesterday, 03:00", or the date.
+export function backupTime(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  const time = formatDate(at, { timeStyle: 'short' });
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (at.toDateString() === now.toDateString()) return i18n.t('settings.backups.today', { time });
+  if (at.toDateString() === yesterday.toDateString()) return i18n.t('settings.backups.yesterday', { time });
+  return formatDate(at, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function KeyBox({ value }: { value: string }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const download = () => {
+    const text = `${t('settings.backups.key.fileText')}\n\n${value}\n`;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    link.download = 'yana-recovery-key.txt';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+  return (
+    <div className="stack-8">
+      <p className="command-box recovery-key" dir="ltr">
+        {value}
+      </p>
+      <div className="row">
+        <Button onClick={async () => setCopied(await copyText(value))}>
+          <Copy size={16} aria-hidden="true" />
+          {t('settings.backups.key.copy')}
+        </Button>
+        <Button onClick={download}>
+          <Download size={16} aria-hidden="true" />
+          {t('settings.backups.key.download')}
+        </Button>
+        <span className="supporting" role="status">
+          {copied === true && t('settings.backups.key.copied')}
+          {copied === false && t('settings.backups.key.copyFailed')}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// The recovery key is shown and saved before backups are on.
+function TurnOnDialog({ onClose, onDone }: { onClose: () => void; onDone: () => Promise<unknown> }) {
+  const { t } = useTranslation();
+  const [key, setKey] = useState<string | null>(null);
+  const [kept, setKept] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<RecoveryKey>('POST', `${API}/key`).then(
+      (answer) => setKey(answer.key),
+      (cause) => setError(errorText(cause)),
+    );
+  }, []);
+  const turnOn = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api('POST', `${API}/on`);
+      await onDone();
+      onClose();
+    } catch (cause) {
+      setError(errorText(cause));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open title={t('settings.backups.key.saveTitle')} onClose={onClose} busy={busy}>
+      <p>{t('settings.backups.key.saveText')}</p>
+      {key && <KeyBox value={key} />}
+      {!key && !error && <Waiting label={t('settings.backups.key.loading')} />}
+      {error && <Notice tone="error">{error}</Notice>}
+      <label className="check">
+        <input type="checkbox" checked={kept} disabled={!key} onChange={(event) => setKept(event.target.checked)} />
+        {t('settings.backups.key.saved')}
+      </label>
+      <div className="row spread">
+        <Button variant="quiet" onClick={onClose} disabled={busy}>
+          {t('common.cancel')}
+        </Button>
+        <Button variant="primary" onClick={turnOn} busy={busy} disabled={!key || !kept}>
+          {t('settings.backups.turnOn')}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+// The recovery key again, after the admin's password.
+function ShowKeyDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const [password, setPassword] = useState('');
+  const [key, setKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const show = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!password) return setError(t('vault.unlock.missing'));
+    setBusy(true);
+    setError(null);
+    try {
+      setKey((await api<RecoveryKey>('POST', `${API}/key/show`, { password })).key);
+    } catch (cause) {
+      const status = cause instanceof ApiError ? cause.status : 0;
+      setError(status === 400 ? t('vault.unlock.wrong') : status === 429 ? t('vault.unlock.wait') : errorText(cause));
+    } finally {
+      setBusy(false);
+      setPassword('');
+    }
+  };
+  return (
+    <Dialog open title={t('settings.backups.key.title')} onClose={onClose} busy={busy}>
+      {key ? (
+        <>
+          <p>{t('settings.backups.key.text')}</p>
+          <KeyBox value={key} />
+        </>
+      ) : (
+        <form className="stack" onSubmit={show} noValidate>
+          <Field label={t('settings.backups.key.password')} error={error}>
+            {(props) => (
+              <PasswordInput
+                {...props}
+                autoComplete="current-password"
+                autoFocus
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            )}
+          </Field>
+          <div className="row spread">
+            <Button variant="quiet" onClick={onClose} disabled={busy}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" variant="primary" busy={busy}>
+              {t('settings.backups.key.show')}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+// Is the server protected? The one line that answers it.
+function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => void; stopping: boolean }) {
+  const { t } = useTranslation();
+  const { running, failure, folder } = view;
+  const [last] = view.backups;
+  if (running)
+    return (
+      <Notice>
+        <div className="row spread">
+          <div>
+            <p className="label">{t(`settings.backups.running.${running.part}`)}</p>
+            <p className="supporting">
+              {running.by
+                ? t('settings.backups.running.startedBy', { time: backupTime(running.startedAt), name: running.by })
+                : t('settings.backups.running.started', { time: backupTime(running.startedAt) })}
+            </p>
+          </div>
+          <Button onClick={onStop} busy={stopping}>
+            {t('settings.backups.running.stop')}
+          </Button>
+        </div>
+      </Notice>
+    );
+  const lastGood = last
+    ? t('settings.backups.lastGood', { time: backupTime(last.createdAt) })
+    : t('settings.backups.noneGood');
+  if (!folder.ready)
+    return (
+      <Notice tone="error">
+        <p className="label">{t('settings.backups.folder.notReady')}</p>
+        <p>{t('settings.backups.folder.notReadyText')}</p>
+        <p className="supporting">{lastGood}</p>
+      </Notice>
+    );
+  if (failure)
+    return (
+      <Notice tone="error">
+        <p className="label">{t('settings.backups.failure.title', { time: backupTime(failure.at) })}</p>
+        <p>{t(`settings.backups.failure.${failure.reason}`)}</p>
+        <p className="supporting">{lastGood}</p>
+      </Notice>
+    );
+  if (!last)
+    return (
+      <Notice>
+        <p className="label">{t('settings.backups.none')}</p>
+        <p className="supporting">{t('settings.backups.noneText')}</p>
+      </Notice>
+    );
+  return (
+    <Notice tone="success">
+      <p className="label">{t('settings.backups.last', { time: backupTime(last.createdAt) })}</p>
+      <p className="supporting">{t('settings.backups.lastText', { size: formatBytes(last.bytes) })}</p>
+    </Notice>
+  );
+}
+
+function KeepForm({ keep, onSaved }: { keep: number; onSaved: () => Promise<unknown> }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const done = useSaved();
+  const value = text === null ? keep : Number(text);
+  const bad = !Number.isInteger(value) || value < 1 || value > BACKUPS_KEEP_MAX;
+  const dirty = text !== null && text !== String(keep);
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (bad || !dirty) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api('PUT', API, { keep: value });
+      await onSaved();
+      setText(null);
+      done.show();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="stack-8" onSubmit={save} noValidate>
+      <Field
+        label={t('settings.backups.keep')}
+        hint={t('settings.backups.keepHint')}
+        error={bad ? t('settings.backups.keepBad', { max: BACKUPS_KEEP_MAX }) : null}
+      >
+        {(props) => (
+          <input
+            {...props}
+            className="input narrow"
+            inputMode="numeric"
+            value={text ?? String(keep)}
+            onChange={(event) => setText(event.target.value)}
+          />
+        )}
+      </Field>
+      <SaveBar dirty={dirty} saved={done.saved} busy={busy} error={error} disabled={!dirty || bad} />
+    </form>
+  );
+}
+
+export function BackupsPage() {
+  const { t } = useTranslation();
+  const [dialog, setDialog] = useState<'on' | 'key' | null>(null);
+  const [deleting, setDeleting] = useState<BackupView | null>(null);
+  const [busy, setBusy] = useState<'run' | 'stop' | 'delete' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const query = useQuery({
+    queryKey: ['settings', 'backups'],
+    queryFn: () => api<BackupsView>('GET', API),
+    refetchInterval: (current) => (current.state.data?.running ? FOLLOW_MS : false),
+  });
+  const view = query.data;
+  const act = async (what: 'run' | 'stop' | 'delete', method: string, path: string) => {
+    setBusy(what);
+    setError(null);
+    try {
+      await api(method, path);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      await query.refetch();
+      setBusy(null);
+    }
+  };
+  const page = {
+    group: 'server' as const,
+    groupName: t('settings.groups.server'),
+    title: t('settings.pages.server.backups'),
+    intro: t('settings.backups.intro'),
+  };
+  if (!view)
+    return (
+      <SettingsPage {...page}>
+        {query.error ? (
+          <Notice tone="error">
+            <p>{errorText(query.error)}</p>
+            <div>
+              <Button onClick={() => void query.refetch()}>{t('settings.backups.again')}</Button>
+            </div>
+          </Notice>
+        ) : (
+          <Loading label={t('settings.backups.loading')} page />
+        )}
+      </SettingsPage>
+    );
+  if (!view.on)
+    return (
+      <SettingsPage {...page}>
+        <div className="card stack">
+          <div className="stack-4">
+            <h2>{t('settings.backups.off')}</h2>
+            <p>{t('settings.backups.offText')}</p>
+            <p className="supporting">{t('settings.backups.noComputers')}</p>
+          </div>
+          <div>
+            <Button variant="primary" onClick={() => setDialog('on')}>
+              {t('settings.backups.turnOn')}
+            </Button>
+          </div>
+        </div>
+        {dialog === 'on' && <TurnOnDialog onClose={() => setDialog(null)} onDone={() => query.refetch()} />}
+      </SettingsPage>
+    );
+  const { folder } = view;
+  return (
+    <SettingsPage
+      {...page}
+      action={
+        <Button
+          busy={busy === 'run' || view.running !== null}
+          disabled={!folder.ready}
+          onClick={() => void act('run', 'POST', `${API}/run`)}
+        >
+          {view.running ? t('settings.backups.running.button') : t('settings.backups.now')}
+        </Button>
+      }
+    >
+      <div className="stack-8">
+        {error && <Notice tone="error">{error}</Notice>}
+        <State view={view} stopping={busy === 'stop'} onStop={() => void act('stop', 'POST', `${API}/stop`)} />
+        <p className="supporting">{t('settings.backups.noComputers')}</p>
+      </div>
+
+      <KeepForm keep={view.keep} onSaved={() => query.refetch()} />
+
+      <section className="stack-8">
+        <h2>{t('settings.backups.where')}</h2>
+        <div className="card stack">
+          <div className="stack-8">
+            <h3 className="label">{t('settings.backups.folder.title')}</h3>
+            <p className="command-box" dir="ltr">
+              {folder.path}
+            </p>
+            <p className="supporting">
+              {folder.freeBytes !== null &&
+                `${t('settings.backups.folder.free', { size: formatBytes(folder.freeBytes) })} `}
+              {t('settings.backups.folder.change')}
+            </p>
+          </div>
+          <hr className="menu-separator" />
+          <div className="row spread nowrap">
+            <div>
+              <h3 className="label">{t('settings.backups.key.title')}</h3>
+              <p className="supporting">{t('settings.backups.key.text')}</p>
+            </div>
+            <Button className="backup-key-button" onClick={() => setDialog('key')}>
+              {t('settings.backups.key.show')}
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      <section className="stack-8">
+        <h2>{t('settings.backups.list')}</h2>
+        {view.backups.length === 0 ? (
+          <p className="supporting">{t('settings.backups.listEmpty')}</p>
+        ) : (
+          <ul className="list backup-list">
+            {view.backups.map((backup) => {
+              const time = backupTime(backup.createdAt);
+              return (
+                <li key={backup.id}>
+                  <span className="vault-icon">
+                    <DatabaseBackup size={18} aria-hidden="true" />
+                  </span>
+                  <span className="vault-row-text">
+                    <span className="label">{time}</span>
+                    <span className="supporting">
+                      {backup.by
+                        ? t('settings.backups.madeBy', { name: backup.by, size: formatBytes(backup.bytes) })
+                        : formatBytes(backup.bytes)}
+                    </span>
+                  </span>
+                  <RowMenu
+                    label={t('settings.backups.more', { time })}
+                    items={[
+                      { label: t('settings.backups.delete.action'), danger: true, onSelect: () => setDeleting(backup) },
+                    ]}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {view.others > 0 && <p className="supporting">{t('settings.backups.others', { count: view.others })}</p>}
+      </section>
+
+      {dialog === 'key' && <ShowKeyDialog onClose={() => setDialog(null)} />}
+      <ConfirmDialog
+        open={deleting !== null}
+        title={t('settings.backups.delete.title')}
+        body={<p>{t('settings.backups.delete.text', { time: deleting ? backupTime(deleting.createdAt) : '' })}</p>}
+        confirmLabel={t('settings.backups.delete.action')}
+        busy={busy === 'delete'}
+        onClose={() => setDeleting(null)}
+        onConfirm={async () => {
+          if (deleting) await act('delete', 'DELETE', `${API}/${deleting.id}`);
+          setDeleting(null);
+        }}
+      />
+    </SettingsPage>
+  );
+}

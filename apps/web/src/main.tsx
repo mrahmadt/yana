@@ -7,6 +7,7 @@ import { RouterProvider } from 'react-router/dom';
 import { ActivityPage } from './app/activity-page';
 import { AssistantChatPage, AssistantPage, MovedTab } from './app/assistant-page';
 import { AssistantComputerPage, AssistantModelPage, AssistantProfilePage } from './app/assistant-settings';
+import { BackupsPage } from './app/backups-page';
 import { FilesPage } from './app/files-page';
 import { GroupPage, NewGroupPage } from './app/groups';
 import { MemoryPage } from './app/memory-page';
@@ -149,17 +150,7 @@ function App() {
             <Route path="computers" element={<ComputerSettingsPage />} />
             <Route path="plugins" element={<PluginSettingsPage />} />
             <Route path="places" element={<ServerPlacesPage />} />
-            <Route
-              path="backups"
-              element={
-                <LaterPage
-                  group="server"
-                  groupName={server}
-                  title={t('later.backups.title')}
-                  text={t('later.backups.text')}
-                />
-              }
-            />
+            <Route path="backups" element={<BackupsPage />} />
             <Route
               path="updates"
               element={

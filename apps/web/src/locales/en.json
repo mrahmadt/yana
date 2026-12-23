@@ -629,10 +629,6 @@
       "title": "Computers",
       "text": "Your personal computer, your spaces' computers and assistants' own computers, with their size and files."
     },
-    "backups": {
-      "title": "Backups",
-      "text": "The recovery key, the automatic schedule, Back up now and Restore missing computers."
-    },
     "updates": {
       "title": "Updates",
       "text": "A daily check for a new version of Yana, and Install."
@@ -1757,6 +1753,76 @@
         "text": "Other servers that run computers for this one can be added once computers are built."
       },
       "sizeIntro": "Each assistant uses this size unless its Computer settings choose another. This server has {{cpus}} CPUs and {{memory}} GB of memory for computers."
+    },
+    "backups": {
+      "loading": "Loading backups…",
+      "again": "Try again",
+      "intro": "Copies of this server that you can restore after a failure, or on a new machine.",
+      "off": "Backups are off",
+      "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key that only you hold.",
+      "noComputers": "The files on assistants’ computers are not in a backup yet.",
+      "turnOn": "Turn on backups",
+      "now": "Back up now",
+      "today": "Today, {{time}}",
+      "yesterday": "Yesterday, {{time}}",
+      "last": "Last backup: {{time}}",
+      "lastText": "It finished without problems. Size: {{size}}.",
+      "lastGood": "Your last good backup: {{time}}.",
+      "noneGood": "There is no good backup yet.",
+      "none": "No backup yet",
+      "noneText": "Choose Back up now to make the first one.",
+      "running": {
+        "button": "Backing up…",
+        "database": "Backing up chats and settings (1 of 2)",
+        "files": "Backing up files (2 of 2)",
+        "started": "Started: {{time}}. You can leave this page.",
+        "startedBy": "Started by {{name}}: {{time}}. You can leave this page.",
+        "stop": "Stop"
+      },
+      "failure": {
+        "title": "The backup did not finish ({{time}})",
+        "space": "The backup folder is full. Free some space on that disk or keep fewer backups, then choose Back up now.",
+        "folder": "Yana could not write in the backup folder. Choose Back up now to try again.",
+        "interrupted": "Yana stopped or restarted during the backup. Choose Back up now to try again.",
+        "failed": "Something went wrong. Choose Back up now to try again. If it happens again, see the server’s log."
+      },
+      "where": "Where backups are kept",
+      "list": "Backups",
+      "listEmpty": "Your backups show here.",
+      "madeBy": "Made by {{name}} · {{size}}",
+      "more": "More actions for the backup: {{time}}",
+      "others_one": "{{count}} other backup is in this folder. It is incomplete or belongs to another recovery key, so Yana does not list or delete it.",
+      "others_other": "{{count}} other backups are in this folder. They are incomplete or belong to another recovery key, so Yana does not list or delete them.",
+      "keep": "Backups to keep",
+      "keepHint": "After each new backup, Yana deletes the oldest ones beyond this number.",
+      "keepBad": "Enter a whole number from 1 to {{max}}.",
+      "folder": {
+        "title": "Backup folder",
+        "free": "{{size}} free.",
+        "change": "The folder is on the server machine. To use another one, such as a network drive, set BACKUP_DIR in the .env file of the Yana folder and run ./install.sh.",
+        "notReady": "Yana cannot write in the backup folder",
+        "notReadyText": "On the server machine, open the Yana folder, run ./install.sh and keep the current settings."
+      },
+      "key": {
+        "title": "Recovery key",
+        "text": "You need this key to restore Yana on a new server. Keep a copy outside this server.",
+        "show": "Show key",
+        "password": "Your password",
+        "saveTitle": "Save your recovery key",
+        "saveText": "You need this key to restore Yana on a new server. Without it, nobody can open a backup, not even you. Keep it outside this server, for example in a password manager.",
+        "loading": "Making the key…",
+        "saved": "I saved the recovery key",
+        "copy": "Copy",
+        "copied": "Copied.",
+        "copyFailed": "The key could not be copied. Select it and copy it yourself.",
+        "download": "Download as a file",
+        "fileText": "The recovery key of your Yana server’s backups. Keep it outside the server."
+      },
+      "delete": {
+        "action": "Delete backup",
+        "title": "Delete this backup?",
+        "text": "The backup is deleted for good: {{time}}. You can no longer restore from it."
+      }
     }
   },
   "assistantSettings": {

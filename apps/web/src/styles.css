@@ -6110,6 +6110,37 @@ a.file-card:hover {
   min-width: 0;
 }
 
+/* Backups */
+
+.list.backup-list > li {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+
+.backup-list .vault-row-text {
+  flex: 1;
+}
+
+.backup-key-button {
+  flex: none;
+}
+
+/* A path or a key to read, select and copy. */
+.command-box {
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+/* The key breaks between its groups. */
+.recovery-key {
+  overflow-wrap: normal;
+  user-select: all;
+}
+
 /* Vault */
 
 .vault-page h1 {
