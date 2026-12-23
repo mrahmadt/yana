@@ -10,7 +10,8 @@
     "failed": "Something went wrong. Try again.",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
-    "moreOptions": "More options"
+    "moreOptions": "More options",
+    "failedTitle": "Something went wrong"
   },
   "saveBar": {
     "unsaved": "Unsaved changes",
@@ -21,7 +22,8 @@
   },
   "app": {
     "starting": "Loading",
-    "reload": "Reload"
+    "reload": "Reload",
+    "crashText": "Reload the page to try again."
   },
   "api": {
     "unreachable": "Yana could not be reached. Check your connection and try again."
@@ -40,11 +42,11 @@
   },
   "signIn": {
     "loading": "Getting sign-in ready…",
-    "title": "Sign in",
+    "title": "Welcome back",
     "email": "Email address",
     "password": "Password",
     "submit": "Sign in",
-    "forgot": "Forgot your password? Ask the admin of this server to reset it.",
+    "forgot": "Ask the admin of this server to reset it.",
     "forgotAdmin": "Are you the admin? In Yana’s folder on the server, run <code>docker compose exec server yana <word>reset-password</word></code> followed by your email address.",
     "codeTitle": "Enter your code",
     "recoveryTitle": "Use a recovery code",
@@ -54,7 +56,9 @@
     "recoveryLabel": "Recovery code",
     "verify": "Verify",
     "useRecovery": "Use a recovery code instead",
-    "useApp": "Use the authenticator app instead"
+    "useApp": "Use the authenticator app instead",
+    "to": "Sign in to {{server}}",
+    "forgotTitle": "Forgot your password?"
   },
   "kite": {
     "intro": "The kite changes how the assistant looks. It does not change its personality.",
@@ -693,9 +697,17 @@
   "setup": {
     "basics": {
       "welcome": {
-        "intro": "Yana gives you assistants that do real work for you. Set up this server so you and the people you add can use them. It takes a few minutes, and you can leave optional steps for later.",
-        "github": "Explore the project on GitHub ↗",
-        "start": "Set up this server"
+        "intro": "Assistants that do real work for you, on your own server. Three short parts and you can start chatting.",
+        "part": "{{number}}. {{name}}",
+        "parts": {
+          "server": "A quick check, your account and a name",
+          "ai": "Connect the AI you already use, then memory and web search",
+          "assistant": "Reach it from your phone, then choose what it helps with"
+        },
+        "needed": "Needed",
+        "canWait": "Can wait",
+        "github": "The project on GitHub ↗",
+        "start": "Start"
       },
       "checks": {
         "intro": "Required checks must pass before you continue. The others matter for assistant computers, which you can set up later.",
@@ -960,27 +972,29 @@
     },
     "page": {
       "steps": {
-        "welcome": "Welcome",
         "checks": "System check",
         "account": "Your account",
-        "server": "Your server",
+        "server": "Name your server",
         "ai": "Connect your AI",
         "memory": "Assistant memory",
         "search": "Web search",
         "remote": "Access from anywhere",
-        "assistant": "Meet your assistant",
-        "review": "Review and finish"
+        "assistant": "Meet your assistant"
       },
       "onlyAdmin": "Only the admin can set up this server. You’re signed in as {{email}}.",
       "loading": "Loading setup…",
       "progress": "Setup progress",
-      "stepOf": "Step {{step}} of {{total}}: {{name}}",
       "done": "Done",
       "welcome": "Welcome to {{name}}",
-      "protect": "Protect your account"
+      "protect": "Protect your account",
+      "partOf": "Part {{part}} of {{total}}: {{name}}",
+      "parts": {
+        "server": "Your server",
+        "ai": "Your AI",
+        "assistant": "Your assistant"
+      }
     },
     "review": {
-      "intro": "Check what is set up. Anything left for later can be set up in Settings.",
       "rows": {
         "server": "Your server",
         "ai": "AI connection and models",
@@ -989,18 +1003,31 @@
         "remote": "Access from anywhere",
         "assistant": "Your first assistant"
       },
-      "outcome": {
-        "done": "Ready",
-        "later": "Left for later",
-        "pending": "Not set up"
-      },
       "review": "Review",
       "setUp": "Set up",
-      "mobileTitle": "Get the mobile app",
-      "mobileText": "Use Yana on your iPhone or Android phone. Scan the code with your phone’s camera to open the download page.",
+      "mobileTitle": "Yana on your phone",
+      "mobileText": "Scan a code to get the app for iPhone or Android",
       "qrTitle": "Mobile app download page",
       "openDownload": "Open the download page ↗",
-      "finish": "Finish setup"
+      "ready": "{{name}} is ready",
+      "serverReady": "{{name}} is set up",
+      "start": "{{server}} is set up. You can start now.",
+      "needsAi": "Your assistants need an AI before they can answer. Connect one below, or later in Settings.",
+      "needsAssistant": "Create your first assistant below, or later in Yana.",
+      "chat": "Start chatting",
+      "open": "Open Yana",
+      "left": "You can also do this now, or later in Settings",
+      "done": "Done",
+      "about": {
+        "server": "Its name and time zone",
+        "ai": "Assistants need one to answer",
+        "memory": "How assistants remember what matters",
+        "search": "Assistants can look things up on the web",
+        "remote": "Use Yana outside your home",
+        "assistant": "Choose what it helps with"
+      },
+      "showCode": "Show code",
+      "hideCode": "Hide code"
     },
     "footer": {
       "back": "Back",

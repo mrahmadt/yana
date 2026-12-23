@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
+import { AuthFrame } from '../components/auth-frame';
 import { Dialog } from '../components/overlay';
-import { Button, Field, Logo, Notice } from '../components/ui';
+import { Button, Field, Notice } from '../components/ui';
 import { usePluginActions } from './data';
 
 const hostOf = (address: string) => URL.parse(address)?.host ?? address;
@@ -295,16 +296,13 @@ export function SignInBackPage() {
   const done = query.get('result') === 'done';
   const host = query.get('host');
   return (
-    <main className="auth-frame">
-      <Logo />
-      <div className="stack-8">
-        <h1>
-          {host
-            ? t(done ? 'plugins.signIn.backDoneAt' : 'plugins.signIn.backFailedAt', { host })
-            : t(done ? 'plugins.signIn.backDone' : 'plugins.signIn.backFailed')}
-        </h1>
-        <p className="supporting">{t(done ? 'plugins.signIn.backDoneText' : 'plugins.signIn.backFailedText')}</p>
-      </div>
-    </main>
+    <AuthFrame
+      title={
+        host
+          ? t(done ? 'plugins.signIn.backDoneAt' : 'plugins.signIn.backFailedAt', { host })
+          : t(done ? 'plugins.signIn.backDone' : 'plugins.signIn.backFailed')
+      }
+      text={t(done ? 'plugins.signIn.backDoneText' : 'plugins.signIn.backFailedText')}
+    />
   );
 }

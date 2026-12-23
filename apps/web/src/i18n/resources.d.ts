@@ -11,6 +11,7 @@ export default interface Resources {
       "unreachable": "Yana could not be reached. Check your connection and try again."
     },
     "app": {
+      "crashText": "Reload the page to try again.",
       "reload": "Reload",
       "starting": "Loading"
     },
@@ -547,6 +548,7 @@ export default interface Resources {
       "close": "Close",
       "delete": "Delete",
       "failed": "Something went wrong. Try again.",
+      "failedTitle": "Something went wrong",
       "hidePassword": "Hide password",
       "loading": "Loading…",
       "moreOptions": "More options",
@@ -2496,9 +2498,17 @@ export default interface Resources {
           "turnOn": "Turn on two-step sign-in"
         },
         "welcome": {
-          "github": "Explore the project on GitHub ↗",
-          "intro": "Yana gives you assistants that do real work for you. Set up this server so you and the people you add can use them. It takes a few minutes, and you can leave optional steps for later.",
-          "start": "Set up this server"
+          "canWait": "Can wait",
+          "github": "The project on GitHub ↗",
+          "intro": "Assistants that do real work for you, on your own server. Three short parts and you can start chatting.",
+          "needed": "Needed",
+          "part": "{{number}}. {{name}}",
+          "parts": {
+            "ai": "Connect the AI you already use, then memory and web search",
+            "assistant": "Reach it from your phone, then choose what it helps with",
+            "server": "A quick check, your account and a name"
+          },
+          "start": "Start"
         }
       },
       "footer": {
@@ -2538,9 +2548,14 @@ export default interface Resources {
         "done": "Done",
         "loading": "Loading setup…",
         "onlyAdmin": "Only the admin can set up this server. You’re signed in as {{email}}.",
+        "partOf": "Part {{part}} of {{total}}: {{name}}",
+        "parts": {
+          "ai": "Your AI",
+          "assistant": "Your assistant",
+          "server": "Your server"
+        },
         "progress": "Setup progress",
         "protect": "Protect your account",
-        "stepOf": "Step {{step}} of {{total}}: {{name}}",
         "steps": {
           "account": "Your account",
           "ai": "Connect your AI",
@@ -2548,10 +2563,8 @@ export default interface Resources {
           "checks": "System check",
           "memory": "Assistant memory",
           "remote": "Access from anywhere",
-          "review": "Review and finish",
           "search": "Web search",
-          "server": "Your server",
-          "welcome": "Welcome"
+          "server": "Name your server"
         },
         "welcome": "Welcome to {{name}}"
       },
@@ -2630,17 +2643,26 @@ export default interface Resources {
         "yanaCloud": "Yana Cloud"
       },
       "review": {
-        "finish": "Finish setup",
-        "intro": "Check what is set up. Anything left for later can be set up in Settings.",
-        "mobileText": "Use Yana on your iPhone or Android phone. Scan the code with your phone’s camera to open the download page.",
-        "mobileTitle": "Get the mobile app",
-        "openDownload": "Open the download page ↗",
-        "outcome": {
-          "done": "Ready",
-          "later": "Left for later",
-          "pending": "Not set up"
+        "about": {
+          "ai": "Assistants need one to answer",
+          "assistant": "Choose what it helps with",
+          "memory": "How assistants remember what matters",
+          "remote": "Use Yana outside your home",
+          "search": "Assistants can look things up on the web",
+          "server": "Its name and time zone"
         },
+        "chat": "Start chatting",
+        "done": "Done",
+        "hideCode": "Hide code",
+        "left": "You can also do this now, or later in Settings",
+        "mobileText": "Scan a code to get the app for iPhone or Android",
+        "mobileTitle": "Yana on your phone",
+        "needsAi": "Your assistants need an AI before they can answer. Connect one below, or later in Settings.",
+        "needsAssistant": "Create your first assistant below, or later in Yana.",
+        "open": "Open Yana",
+        "openDownload": "Open the download page ↗",
         "qrTitle": "Mobile app download page",
+        "ready": "{{name}} is ready",
         "review": "Review",
         "rows": {
           "ai": "AI connection and models",
@@ -2650,7 +2672,10 @@ export default interface Resources {
           "search": "Web search",
           "server": "Your server"
         },
-        "setUp": "Set up"
+        "serverReady": "{{name}} is set up",
+        "setUp": "Set up",
+        "showCode": "Show code",
+        "start": "{{server}} is set up. You can start now."
       },
       "search": {
         "apiKey": "{{engine}} API key",
@@ -2722,15 +2747,17 @@ export default interface Resources {
       "codeLabel": "Code",
       "codeTitle": "Enter your code",
       "email": "Email address",
-      "forgot": "Forgot your password? Ask the admin of this server to reset it.",
+      "forgot": "Ask the admin of this server to reset it.",
       "forgotAdmin": "Are you the admin? In Yana’s folder on the server, run <code>docker compose exec server yana <word>reset-password</word></code> followed by your email address.",
+      "forgotTitle": "Forgot your password?",
       "loading": "Getting sign-in ready…",
       "password": "Password",
       "recoveryHint": "Enter one of the recovery codes you saved. Each code works once.",
       "recoveryLabel": "Recovery code",
       "recoveryTitle": "Use a recovery code",
       "submit": "Sign in",
-      "title": "Sign in",
+      "title": "Welcome back",
+      "to": "Sign in to {{server}}",
       "useApp": "Use the authenticator app instead",
       "useRecovery": "Use a recovery code instead",
       "verify": "Verify"

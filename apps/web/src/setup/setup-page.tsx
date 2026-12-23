@@ -1,22 +1,38 @@
-import { type OptionalStep, SETUP_STEPS, type SetupProgress, type SetupStep, TRACKED_STEPS } from '@app/contracts';
+import {
+  type OptionalStep,
+  SETUP_STEPS,
+  type SetupProgress,
+  type SetupStep,
+  TRACKED_STEPS,
+  type TrackedStep,
+} from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check } from 'lucide-react';
+import { Check, Circle } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, setupToken } from '../api';
+import { AuthFrame } from '../components/auth-frame';
+import { Kite } from '../components/kite';
 import { Loading } from '../components/loading';
 import { AppLoading, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { AiStep } from './step-ai';
-import { AssistantStep } from './step-assistant';
-import { AccountStep, ChecksStep, ServerStep, TwoStepStep, WelcomeStep } from './step-basics';
+import { AssistantStep, useFirstAssistant } from './step-assistant';
+import { AccountStep, ChecksStep, ServerStep, TwoStepStep, WelcomeKites, WelcomeStep } from './step-basics';
 import { MemoryStep } from './step-memory';
 import { RemoteStep } from './step-remote';
-import { ReviewStep } from './step-review';
+import { canChat, ReviewStep } from './step-review';
 import { SearchStep } from './step-search';
 
 type Screen = SetupStep | 'security';
+
+// What the person sees of the steps: three parts. The welcome comes before them.
+const PARTS = [
+  { id: 'server', steps: ['checks', 'account', 'server'] },
+  { id: 'ai', steps: ['ai', 'memory', 'search'] },
+  { id: 'assistant', steps: ['remote', 'assistant', 'review'] },
+] as const satisfies { id: TrackedStep; steps: SetupStep[] }[];
 
 // Where a signed-in admin picks up: the first step that is not done or left for later.
 function resume(progress: SetupProgress): SetupStep {
@@ -48,6 +64,8 @@ export function SetupPage() {
     enabled: admin,
   });
 
+  const assistant = useFirstAssistant(admin).data?.assistant ?? null;
+
   const requested = params.get('step') as Screen | null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus moves to the heading when the step changes.
   useEffect(() => {
@@ -55,7 +73,12 @@ export function SetupPage() {
   }, [requested]);
 
   if (linkToken || status.isPending || session.pending) return <AppLoading />;
-  if (status.error) return <Frame>{<Notice tone="error">{status.error.message}</Notice>}</Frame>;
+  if (status.error)
+    return (
+      <AuthFrame>
+        <Notice tone="error">{status.error.message}</Notice>
+      </AuthFrame>
+    );
   const state = status.data?.state;
   if (state === 'finished') return <Navigate to="/" replace />;
 
@@ -67,9 +90,9 @@ export function SetupPage() {
     if (!session.user) return <Navigate to="/sign-in?next=/setup" replace />;
     if (!admin)
       return (
-        <Frame>
+        <AuthFrame>
           <Notice>{t('setup.page.onlyAdmin', { email: session.user.email })}</Notice>
-        </Frame>
+        </AuthFrame>
       );
     if (!progress.data)
       return progress.error ? (
@@ -84,7 +107,9 @@ export function SetupPage() {
     screen = requested && allowed.includes(requested) ? requested : resume(progress.data);
   }
 
-  const go = (next: Screen) => setParams({ step: next });
+  // A step opened from the last page goes back to it, whichever way it is left.
+  const fromReview = params.get('from') === 'review';
+  const go = (next: Screen) => setParams({ step: fromReview ? 'review' : next });
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ['setup'] });
   };
@@ -152,7 +177,8 @@ export function SetupPage() {
         <ReviewStep
           progress={progress.data}
           onBack={() => go('assistant')}
-          onOpen={(step) => go(step)}
+          assistantName={assistant?.name}
+          onOpen={(step) => setParams({ step, from: 'review' })}
           onNext={async () => {
             await refresh();
             navigate('/', { replace: true });
@@ -168,49 +194,81 @@ export function SetupPage() {
     return tracked === undefined || tracked === 'done';
   };
 
+  if (screen === 'welcome')
+    return (
+      <main className="setup-welcome stack-24">
+        <WelcomeKites />
+        <h1 ref={heading} tabIndex={-1}>
+          {t('setup.page.welcome', { name: status.data?.serverName ?? 'Yana' })}
+        </h1>
+        {content}
+      </main>
+    );
+
+  const part = PARTS.findIndex((one) => (one.steps as readonly SetupStep[]).includes(railStep));
+  const ready = screen === 'review' && progress.data && canChat(progress.data) && assistant;
+
   return (
     <div className="setup">
       <nav className="setup-rail stack" aria-label={t('setup.page.progress')}>
         <Logo />
         <p className="supporting step-of">
-          {t('setup.page.stepOf', {
-            step: index + 1,
-            total: SETUP_STEPS.length,
-            name: t(`setup.page.steps.${railStep}`),
+          {t('setup.page.partOf', {
+            part: part + 1,
+            total: PARTS.length,
+            name: t(`setup.page.parts.${PARTS[part]?.id ?? 'server'}`),
           })}
         </p>
         <ol>
-          {SETUP_STEPS.map((step) => (
-            <li key={step} aria-current={step === railStep ? 'step' : undefined}>
-              {finished(step) ? (
-                <Check size={16} className="rail-icon done" aria-label={t('setup.page.done')} />
-              ) : (
-                <span className="rail-icon" aria-hidden="true" />
-              )}
-              {t(`setup.page.steps.${step}`)}
-            </li>
-          ))}
+          {PARTS.map((one, at) => {
+            const passed = (at < part || screen === 'review') && progress.data?.steps[one.id] === 'done';
+            return (
+              <li key={one.id} aria-current={at === part ? 'step' : undefined}>
+                <span className="setup-part">
+                  {passed ? (
+                    <Check size={16} className="rail-icon done" aria-label={t('setup.page.done')} />
+                  ) : (
+                    <Circle size={16} className="rail-icon" aria-hidden="true" />
+                  )}
+                  {t(`setup.page.parts.${one.id}`)}
+                </span>
+                {at === part && screen !== 'review' && (
+                  <ul>
+                    {one.steps
+                      .filter((step) => step !== 'review')
+                      .map((step) => (
+                        <li key={step} aria-current={step === railStep ? 'step' : undefined}>
+                          {t(`setup.page.steps.${step}`)}
+                          {finished(step) && <Check size={16} className="done" aria-label={t('setup.page.done')} />}
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
         </ol>
       </nav>
       <main className="setup-main stack-24">
-        <h1 ref={heading} tabIndex={-1}>
-          {screen === 'welcome'
-            ? t('setup.page.welcome', { name: status.data?.serverName ?? 'Yana' })
-            : screen === 'security'
+        <div className="setup-head">
+          {ready &&
+            (assistant.photo ? (
+              <img className="assistant-photo setup-photo" src={assistant.photo} alt="" />
+            ) : (
+              <Kite kite={assistant.kite} id={assistant.id} size="large" />
+            ))}
+          <h1 ref={heading} tabIndex={-1}>
+            {screen === 'security'
               ? t('setup.page.protect')
-              : t(`setup.page.steps.${screen}`)}
-        </h1>
+              : screen !== 'review'
+                ? t(`setup.page.steps.${screen}`)
+                : ready
+                  ? t('setup.review.ready', { name: assistant.name })
+                  : t('setup.review.serverReady', { name: progress.data?.serverName ?? 'Yana' })}
+          </h1>
+        </div>
         {content}
       </main>
     </div>
-  );
-}
-
-function Frame({ children }: { children: React.ReactNode }) {
-  return (
-    <main className="auth-frame">
-      <Logo />
-      {children}
-    </main>
   );
 }

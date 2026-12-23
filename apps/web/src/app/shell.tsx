@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation, useParams } from 'react-router';
 import type { AccessPause } from '../chat/events';
+import { AuthFrame } from '../components/auth-frame';
 import { AppLoading, Button, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { NeedsSetupLink } from '../pages/home';
@@ -176,10 +177,7 @@ function RequiredTwoStep() {
   const queryClient = useQueryClient();
   const session = useSession();
   return (
-    <main className="auth-frame">
-      <Logo />
-      <h1>{t('shell.twoStepTitle')}</h1>
-      <p>{t('shell.twoStepText')}</p>
+    <AuthFrame title={t('shell.twoStepTitle')} text={t('shell.twoStepText')}>
       <TwoStepStep
         required
         onNext={async () => {
@@ -187,6 +185,6 @@ function RequiredTwoStep() {
           await queryClient.invalidateQueries({ queryKey: ['me'] });
         }}
       />
-    </main>
+    </AuthFrame>
   );
 }
