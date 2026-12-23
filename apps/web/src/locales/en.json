@@ -1757,10 +1757,10 @@
     "backups": {
       "loading": "Loading backups…",
       "again": "Try again",
-      "intro": "Copies of this server that you can restore after a failure, or on a new machine.",
+      "intro": "Copies of this server, for a failure or a move to a new machine.",
       "off": "Backups are off",
       "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key that only you hold.",
-      "noComputers": "The files on assistants’ computers are not in a backup yet.",
+      "notYet": "Not here yet: the files on assistants’ computers, automatic backups and the restore command.",
       "turnOn": "Turn on backups",
       "now": "Back up now",
       "today": "Today, {{time}}",
@@ -2212,7 +2212,7 @@
   "vault": {
     "title": "Vault",
     "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
-    "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
+    "notYet": "Not here yet: the files on assistants’ computers, automatic backups and the restore command.",
     "add": "Add",
     "loading": "Loading the vault…",
     "loadFailed": "Couldn’t load the vault. Check your connection and try again.",

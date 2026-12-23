@@ -320,7 +320,7 @@ export function BackupsPage() {
           <div className="stack-4">
             <h2>{t('settings.backups.off')}</h2>
             <p>{t('settings.backups.offText')}</p>
-            <p className="supporting">{t('settings.backups.noComputers')}</p>
+            <p className="supporting">{t('settings.backups.notYet')}</p>
           </div>
           <div>
             <Button variant="primary" onClick={() => setDialog('on')}>
@@ -348,7 +348,7 @@ export function BackupsPage() {
       <div className="stack-8">
         {error && <Notice tone="error">{error}</Notice>}
         <State view={view} stopping={busy === 'stop'} onStop={() => void act('stop', 'POST', `${API}/stop`)} />
-        <p className="supporting">{t('settings.backups.noComputers')}</p>
+        <p className="supporting">{t('settings.backups.notYet')}</p>
       </div>
 
       <KeepForm keep={view.keep} onSaved={() => query.refetch()} />
