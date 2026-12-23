@@ -286,7 +286,7 @@ function Empty({ onAdd, onImport }: { onAdd: (kind: AddableKind) => void; onImpo
           const Icon = KIND_ICON[kind];
           return (
             <li key={kind}>
-              <button type="button" className="pick-option vault-kind" onClick={() => onAdd(kind)}>
+              <button type="button" className="vault-kind" onClick={() => onAdd(kind)}>
                 <Icon size={20} aria-hidden="true" />
                 <span className="tight">
                   <span className="label">{t(`vault.kinds.${kind}.one`)}</span>
