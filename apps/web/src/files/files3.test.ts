@@ -62,10 +62,10 @@ describe('folder chips', () => {
     );
     expect(html).toContain('<legend class="visually-hidden">Folders</legend>');
     expect(html).toMatch(
-      /aria-pressed="false" title="All">.*?<bdi class="folder-chip-name">All<\/bdi><span class="folder-chip-count" aria-hidden="true">4<\/span>.*?4 files/,
+      /aria-pressed="false" title="All">.*?<bdi class="filter-chip-name">All<\/bdi><span class="filter-chip-count" aria-hidden="true">4<\/span>.*?4 files/,
     );
     expect(html).toMatch(
-      /class="folder-chip on" aria-pressed="true" title="البيت">.*?lucide-folder.*?<bdi class="folder-chip-name">البيت<\/bdi>.*?1 file</,
+      /class="filter-chip on" aria-pressed="true" title="البيت">.*?lucide-folder.*?<bdi class="filter-chip-name">البيت<\/bdi>.*?1 file</,
     );
   });
 
@@ -75,7 +75,7 @@ describe('folder chips', () => {
       createElement(FolderChips, { folders: [{ name: long, count: 1 }], total: 1, chosen: null, onChoose: nothing }),
     );
     expect(html).toContain(`title="${long}"`);
-    expect(html).toContain(`<bdi class="folder-chip-name">${long}</bdi>`);
+    expect(html).toContain(`<bdi class="filter-chip-name">${long}</bdi>`);
   });
 });
 

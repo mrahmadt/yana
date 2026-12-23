@@ -6,6 +6,7 @@ import {
   type SpaceUsage,
   type UsageKind,
   type UsagePeriod,
+  type UsageSeries,
   type UsageTotals,
   usageTokens,
 } from '@app/contracts';
@@ -254,6 +255,7 @@ export class UsageService {
       for (const model of connection.models as { id: string; name?: string }[])
         if (model.name) named.set(`${connection.provider}\n${model.id}`, model.name);
     const firstCall = first[0]?.at ? new Date(first[0].at) : null;
+    const series = await this.series(db, where, timeZone, period === 'today' ? null : (from ?? firstCall), to);
     return {
       where,
       body: {
@@ -275,10 +277,55 @@ export class UsageService {
           (row) => row.name,
           (row) => `${row.provider}\n${row.model}`,
         ),
+        series,
         earlierEstimates: (earlier[0]?.found ?? 0) > 0,
       },
     };
   }
+
+  private async series(
+    db: Db,
+    where: SQL | undefined,
+    timeZone: string,
+    from: Date | null,
+    to: Date,
+  ): Promise<UsageSeries> {
+    if (!from) return { step: 'day', bars: [] };
+    const step = to.getTime() - from.getTime() > LONG ? 'month' : 'day';
+    const local = sql<string>`to_char(${aiUsage.createdAt} at time zone ${timeZone}, ${step === 'day' ? 'YYYY-MM-DD' : 'YYYY-MM-"01"'})`;
+    // By its place in the select: the time zone is a value, so the expression cannot be written twice.
+    const rows = await db
+      .select({ date: local, ...totals })
+      .from(aiUsage)
+      .where(where)
+      .groupBy(sql`1`);
+    const found = new Map(rows.map((row) => [row.date, row]));
+    return {
+      step,
+      bars: datesBetween(localDate(from, timeZone), localDate(to, timeZone), step).map((date) => {
+        const row = found.get(date);
+        return { date, usd: row?.usd ?? null, tokens: row ? usageTokens(row) : 0 };
+      }),
+    };
+  }
+}
+
+// All time longer than this is shown by month.
+const LONG = 62 * 86_400_000;
+
+const localDate = (at: Date, timeZone: string) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+
+// The days from one to another, or the first of each month.
+export function datesBetween(from: string, to: string, step: 'day' | 'month'): string[] {
+  const at = new Date(`${step === 'day' ? from : `${from.slice(0, 7)}-01`}T00:00:00Z`);
+  const dates: string[] = [];
+  for (let date = at.toISOString().slice(0, 10); date <= to; date = at.toISOString().slice(0, 10)) {
+    dates.push(date);
+    if (step === 'day') at.setUTCDate(at.getUTCDate() + 1);
+    else at.setUTCMonth(at.getUTCMonth() + 1);
+  }
+  return dates;
 }
 
 // The first instant of a local date: where midnight comes twice (a clock set back an hour), the earlier one.
