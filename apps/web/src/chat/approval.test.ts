@@ -103,11 +103,34 @@ describe('the approval card', () => {
       );
     expect(asked(false)).toContain('<bdi>Nora</bdi> wants to fill in Visa ·· 4242 on shop.example');
     expect(asked(false)).toContain('Nora says: “2 tickets, 84 SAR”');
-    expect(asked(false)).toContain('After this, Nora can press the button that pays.');
+    expect(asked(false)).toContain('This does not pay yet: Nora asks you again before the press that pays.');
     expect(asked(false)).toContain('Allow once');
     expect(asked(false)).not.toContain('<input');
     expect(asked(true)).toContain('Security code');
     expect(asked(true)).toContain('typed into shop.example once and not kept');
+  });
+
+  it('asks before a press that pays, with the total and the button of the page', () => {
+    const asked = (total: string | null) =>
+      inChat(
+        createElement(ToolLine, {
+          call: {
+            ...waiting,
+            name: 'browser_pay',
+            approval: {
+              id: 'ap4',
+              action: 'pay on shop.example',
+              payAsk: { host: 'shop.example', button: 'Place order', total, reason: '2 tickets' },
+            },
+          },
+        }),
+      );
+    expect(asked('84.00 SAR')).toContain('<bdi>Nora</bdi> wants to pay on <bdi dir="ltr">shop.example</bdi>');
+    expect(asked('84.00 SAR')).toContain('Nora says: “2 tickets”');
+    expect(asked('84.00 SAR')).toContain('<bdi>84.00 SAR</bdi>');
+    expect(asked('84.00 SAR')).toContain('<bdi>Place order</bdi>');
+    expect(asked('84.00 SAR')).toContain('Allow this payment');
+    expect(asked(null)).toContain('Yana could not read a total on this page.');
   });
 
   it('asks for a login, and names one of the site that the assistant may not use', () => {

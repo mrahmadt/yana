@@ -182,6 +182,10 @@ Icons come from one family, Lucide, on every platform.
 | File tile | `FileTile` in `apps/web/src/app/files-page.tsx`. A file as a picture (a thumbnail, or the icon and ending of its kind), its name, short details and the start of its description. The whole tile opens it; everything else is in its ⋯ menu, with Delete last. Two in a row on a phone. |
 | One row for each fact | Basic memory in `apps/web/src/app/memory-page.tsx`. A box at the top adds one; each row is changed or deleted by itself and saved at once. |
 | Agenda | Routines in `apps/web/src/app/routines-page.tsx`, in the order of `routine-agenda.ts`: what needs the person, what runs now, then day by day, and last what has no day. The time starts the row; the icon's color tells a task (`information`) from a reminder (`warning`). A row says how the last run went only when it failed. |
+| Filter chips | `FilterChips` in `apps/web/src/components/filter-chips.tsx`. One line of choices over a list, one chosen and filled with `ink`, with counts where they are known. It scrolls sideways on a phone. For Files, Vault and Activity. |
+| Days | A list by day (Routines, Activity): a small heading for each day, "Today" and "Yesterday" in words, and one card of rows under it with the time in each row. |
+| Assistant stack | `AssistantStack` in `apps/web/src/components/kite.tsx`. Who uses a thing, at the end of its row: up to three marks over one another. |
+| Bars | Usage: a bar for each day in `ink`, the last one, today, in `action`. The number they add up to stands above them, and a screen reader hears the first day and the highest one. |
 | List row | Identity, label, optional detail or status, one main tap target and a ⋯ menu. Long text wraps. |
 | Notice | Information, success, warning or error, each with its own role colors. Says what to do next. |
 | Status and progress | Words plus a non-color sign. A percentage only with real progress data. |

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { type BrowserAnswer, type BrowserStep, pageBrowser, type SavedPdf } from './browser';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
+import { pressFacts } from './pay';
 import { type Proof, proveRestricted } from './restricted';
 import { fillFocused } from './secret';
 
@@ -521,6 +522,8 @@ export function computers(
         fillFocused(() => docker.tunnel(container, ['node', '/usr/local/lib/yana/pipe.js', '9222']), targetId, fill, {
           http: options.httpSecrets,
         }),
+      press: (targetId, by) =>
+        pressFacts(() => docker.tunnel(container, ['node', '/usr/local/lib/yana/pipe.js', '9222']), targetId, by),
       saved,
       typed,
       downloadsSeen,
