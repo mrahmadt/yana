@@ -8,7 +8,7 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, DatabaseBackup, Download } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
@@ -664,6 +664,7 @@ export function BackupsPage() {
   const { t } = useTranslation();
   const [dialog, setDialog] = useState<'on' | 'key' | null>(null);
   const [deleting, setDeleting] = useState<BackupView | null>(null);
+  const status = useRef<HTMLDivElement>(null);
   const [restoring, setRestoring] = useState<{ from: BackupView | null } | null>(null);
   const [busy, setBusy] = useState<'run' | 'stop' | 'delete' | 'close' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -747,7 +748,7 @@ export function BackupsPage() {
         </Button>
       }
     >
-      <div className="stack-8">
+      <div className="stack-8" ref={status}>
         {error && <Notice tone="error">{error}</Notice>}
         <Restored view={view} busy={busy === 'close'} onClose={() => void act('close', 'DELETE', `${API}/restored`)} />
         <State view={view} stopping={busy === 'stop'} onStop={() => void act('stop', 'POST', `${API}/stop`)} />
@@ -858,7 +859,11 @@ export function BackupsPage() {
           view={view}
           from={restoring.from}
           onClose={() => setRestoring(null)}
-          onStarted={() => query.refetch()}
+          onStarted={async () => {
+            await query.refetch();
+            // The progress is at the top, the button further down.
+            status.current?.scrollIntoView({ block: 'center' });
+          }}
         />
       )}
 
