@@ -595,6 +595,7 @@ export type AboutYouHelpInput = z.output<typeof AboutYouHelpSchema>;
 export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 'draft'; content: string };
 
 // The assistant chat
+export * from './backups';
 export * from './chat';
 export * from './files';
 export * from './models';
