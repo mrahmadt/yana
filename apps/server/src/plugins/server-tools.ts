@@ -14,7 +14,7 @@ import {
   UrlElicitationRequiredError,
 } from '@modelcontextprotocol/client';
 import { z } from 'zod';
-import { cutOutput } from '../chat/computer-tools';
+import { cutOutput } from '../chat/cut-output';
 import { hiddenIn, pendingLine, type RunTool, type ToolOutcome } from '../chat/tools';
 import { hidden } from '../vault/tools';
 import { type Access, connect, HELD_CALL_MS, type Held, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';

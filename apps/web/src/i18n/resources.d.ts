@@ -28,7 +28,8 @@ export default interface Resources {
           "change": "makes changes with the key",
           "contact": "reads the contact",
           "login": "signs in",
-          "read": "reads with the key"
+          "read": "reads with the key",
+          "run": "runs commands on the server"
         },
         "waiting": "While Never ask is on, assistants don’t ask for anything else either. This list counts again when you go back to Ask."
       },
@@ -46,7 +47,7 @@ export default interface Resources {
         "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
         "routines": "This counts for routines too, also when you are away and when another service starts them.",
         "title": "Turn on Never ask?",
-        "what": "Your assistants will use plugins, sign in, make changes and delete things without asking you first.",
+        "what": "Your assistants will use plugins, sign in, run commands on your servers, make changes and delete things without asking you first.",
         "yes": "Turn on Never ask"
       },
       "intro": "Choose when your assistants ask you before they act. It counts for all your assistants and their routines, in every space.",
@@ -233,6 +234,7 @@ export default interface Resources {
         "deny": "Deny",
         "from": "<name>{{name}}</name> asks",
         "messageCounts": "Sending a message counts as Deny.",
+        "runAgain": "You allowed commands on this server. It asks again because this reply has read outside material, such as a web page or a command’s output, which could try to steer the assistant.",
         "sends": "What it would send",
         "title": "<action>{{action}}</action>?",
         "unsure": "The safety check wasn’t sure that you asked for this, so you decide.",
@@ -241,7 +243,8 @@ export default interface Resources {
           "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault.",
           "contact": "Always allow lets {{name}} read this contact without asking. You can change this on the item’s page in the vault.",
           "login": "Always allow lets {{name}} sign in with this login without asking. You can change this on the item’s page in the vault.",
-          "read": "Always allow lets {{name}} read with this key without asking. Changes still ask. You can change this on the item’s page in the vault."
+          "read": "Always allow lets {{name}} read with this key without asking. Changes still ask. You can change this on the item’s page in the vault.",
+          "run": "Always allow lets {{name}} run any command on this server without asking, deleting included, except after it has read outside material or a command’s output in a reply. You can change this on the item’s page in the vault."
         },
         "vaultAgain": "You allowed changes with this key. It asks again because this reply has read outside material, such as a web page or a service’s answer, which could try to steer the assistant."
       },
@@ -2921,6 +2924,7 @@ export default interface Resources {
         "contact": "Reads it without asking",
         "login": "Signs in without asking",
         "read": "Reads with the key without asking",
+        "run": "Runs commands on the server without asking",
         "title": "Always allowed"
       },
       "back": "Back to the vault",
@@ -3071,6 +3075,7 @@ export default interface Resources {
         "passwordReplaced": "Password replaced by you",
         "textReplaced": "Text replaced by you",
         "title": "History",
+        "trusted": "Server’s identity confirmed by you",
         "used": "Used by {{detail}}",
         "valueReplaced": "Value replaced by you"
       },
@@ -3147,6 +3152,11 @@ export default interface Resources {
           "hint": "Text only you can see, such as a Wi-Fi password",
           "many": "Secure notes",
           "one": "Secure note"
+        },
+        "ssh": {
+          "hint": "A key that lets an assistant run commands on one of your servers",
+          "many": "SSH keys",
+          "one": "SSH key"
         },
         "variable": {
           "hint": "A value for commands on the assistant’s computer",
@@ -3296,15 +3306,24 @@ export default interface Resources {
         "headersNotValid": "Check the fixed headers: each needs a name and a value, once, and none can be Authorization or the key’s own header.",
         "keyLines": "A key has no line breaks. Check what you pasted.",
         "keyMissing": "Paste the key.",
+        "keyNotSsh": "This isn’t a private SSH key.",
+        "keyPublic": "This is a public key. Paste the private one.",
         "moreNotValid": "Check the other addresses: each must start with https:// and be a site on the internet.",
         "nameMissing": "Enter the name.",
         "numberMissing": "Enter the card number.",
         "numberNotValid": "This card number isn’t right. Check the digits.",
+        "passphraseMissing": "This key has a passphrase. Enter it.",
+        "passphraseWrong": "This isn’t the passphrase of the key.",
         "passwordMissing": "Enter the password.",
         "phoneNotValid": "This isn’t a phone number.",
+        "portNotValid": "A port is a number from 1 to 65535.",
+        "serverMissing": "Enter the name or IP address of the server.",
+        "serverNotValid": "Enter only the server’s name or IP address, without a user name or a port.",
+        "sshKeyMissing": "Paste the private key, or choose its file.",
         "textMissing": "Write the text.",
         "titleMissing": "Give it a name.",
         "totpNotValid": "This isn’t an authenticator key. It has the letters A–Z and the digits 2–7, usually 16 or 32 of them.",
+        "usernameNotValid": "A user name has no spaces.",
         "valueMissing": "Enter the value.",
         "variableMissing": "Enter the variable name.",
         "variableNotValid": "Use capital letters, digits and _, starting with a letter.",
@@ -3318,7 +3337,7 @@ export default interface Resources {
         "private": "Only you can see this vault. Nobody else on this server can, the admin included.",
         "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
         "title": "What the vault protects",
-        "uses": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number."
+        "uses": "Your assistants can use services with your API keys, run commands on your servers with your SSH keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number."
       },
       "reminder": {
         "body": "It stops working on {{date}}. Renew it, then save the new one in your vault.",
@@ -3339,6 +3358,62 @@ export default interface Resources {
         "header": "In its own header: {{name}}"
       },
       "showValue": "Show {{what}}",
+      "ssh": {
+        "addTitle": "Add an SSH key",
+        "changedHint": "This is normal after the server was reinstalled. Otherwise another machine may be answering in its place. Yana did not sign in.",
+        "command": "Command",
+        "compare": "To compare it, run this on the server. One of its lines has the same identity:",
+        "connection": "Connection",
+        "fromFile": "Choose a file",
+        "keep": "Keep the saved key",
+        "keepHint": "Nothing changes on the server.",
+        "key": "Key",
+        "make": "Make a new key",
+        "makeHint": "Yana makes it, then shows you a command that adds it to the server.",
+        "more": "Port, note, end date",
+        "newHint": "The connection works. One question, asked only once: is this your server’s identity?",
+        "own": "Use a key I have",
+        "ownHint": "Paste a private key that the server already accepts.",
+        "passphrase": "Passphrase",
+        "passphraseHint": "Only if the key has one.",
+        "passphraseOptional": "Passphrase (optional)",
+        "port": "Port",
+        "portHint": "22 on most servers.",
+        "privateKey": "Private key",
+        "privateKeyHint": "The whole file, with its first and last line. It is sealed as soon as you save.",
+        "promise": "Your assistants can run commands on the server. They never see the key.",
+        "publicKey": "Public key",
+        "ready": "You confirmed this server",
+        "readyHint": "Yana signs in only to a server with this identity:",
+        "results": {
+          "changed": "{{address}} has another identity than before",
+          "failed": "{{address}} answered on port {{port}}, but the SSH connection failed. Check the port.",
+          "new": "Yana signed in to {{address}}",
+          "notAllowed": "{{address}} leads to Yana’s own machine or its internal services, which can’t be used here. If you mean the machine Yana runs on, use its address in your network.",
+          "notFound": "No server named {{address}} was found. Check the name, or use the IP address.",
+          "ok": "It works. Yana signed in to {{address}} as {{user}}.",
+          "refused": "{{address}} answered but didn’t accept this key for {{user}}. Add the key there, or check the user name.",
+          "unreachable": "{{address}} didn’t answer on port {{port}}. Check the address, and that the server is on and reachable from your Yana server."
+        },
+        "server": "Server",
+        "serverHint": "The key is used only with this server. It can be inside your own network.",
+        "serverPlaceholder": "192.168.1.10",
+        "step1": "1. Let the key in",
+        "step1Hint": "Sign in to {{address}} as {{user}} in your own way and run this command there. Skip this if the server already accepts the key.",
+        "step2": "2. Test the connection",
+        "step2Hint": "Yana signs in and out again. It runs nothing on the server.",
+        "test": "Test connection",
+        "testAgain": "Test again",
+        "thePassphrase": "the passphrase",
+        "thePrivateKey": "the private key",
+        "titleFrom": "Filled in from the server",
+        "titleHint": "Such as “Web server”.",
+        "trust": "Yes, this is my server",
+        "trustNew": "Trust the new identity",
+        "untested": "Not connected yet",
+        "username": "User name",
+        "usernameHint": "The account on the server. What it may do there, your assistants may do."
+      },
       "title": "Vault",
       "tryAgain": "Try again",
       "unlock": {
