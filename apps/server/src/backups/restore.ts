@@ -287,7 +287,7 @@ export async function restoreStep(config: Config, step: string, key: string | nu
         console.log("Not in it: the files on assistants' computers. The computers on this machine stay as they are.");
       if (skipped.length)
         console.log(
-          `Not in it: ${skipped.length} that could not be copied then. On this machine they stay as they are.`,
+          `Not in it: ${skipped.length} of the computers and shared folders, which could not be copied then. They stay as they are.`,
         );
       return 0;
     }

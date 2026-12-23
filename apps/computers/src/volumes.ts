@@ -108,7 +108,6 @@ export function volumes(docker: Docker, installation: string) {
           Memory: 512 * 1024 ** 2,
           PidsLimit: 64,
           Mounts: [{ Type: 'volume', Source: nameOf(kind, id), Target: '/v', ReadOnly: readOnly }],
-          RestartPolicy: { Name: 'no' },
         },
       });
     await removeContainer(name);

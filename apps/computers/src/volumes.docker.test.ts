@@ -131,12 +131,18 @@ describe.runIf(on)('the files of computers on the real Docker', { timeout: 600_0
         'bash',
         '-c',
         `mkdir -p /home/yana/busy && cd /home/yana/busy && end=$((SECONDS + ${ROUNDS * 60})) && while [ ! -e /tmp/enough ] && [ $SECONDS -lt $end ]; do sleep 0.05;
-          for i in $(seq 40); do head -c $((RANDOM * 4)) /dev/urandom >> f$i; truncate -s $((RANDOM * 2)) f$((i / 2)) ; rm -f f$((i / 3)); done; done`,
+          for i in $(seq 40); do f=f$((RANDOM % 40)); head -c $((RANDOM * 4)) /dev/urandom >> $f; [ $((RANDOM % 2)) = 0 ] && truncate -s $((RANDOM * 2)) $f; [ $((RANDOM % 5)) = 0 ] && rm -f $f; done; done`,
       ],
-      { timeoutMs: 500_000 },
+      { timeoutMs: 1_800_000 },
     );
+    writing.catch(() => undefined);
     for (let round = 0; round < ROUNDS; round += 1) {
+      const started = Date.now();
+      let bytes = 0;
       const answer = await call('GET', `${home}/content`);
+      answer.on('data', (part) => {
+        bytes += part.length;
+      });
       const list = spawn('tar', ['-tzf', '-'], { stdio: ['pipe', 'ignore', 'pipe'] });
       answer.pipe(list.stdin);
       let said = '';
@@ -145,6 +151,7 @@ describe.runIf(on)('the files of computers on the real Docker', { timeout: 600_0
       });
       const code = await new Promise((resolve) => list.on('close', resolve));
       expect([code, answer.complete, said]).toEqual([0, true, '']);
+      console.log(`copy ${round + 1}: ${Math.round(bytes / 1e6)} MB in ${Math.round((Date.now() - started) / 1000)} s`);
     }
     await api.exec(computerName(a), ['touch', '/tmp/enough']);
     await writing;

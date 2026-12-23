@@ -327,7 +327,10 @@ describe('computers', () => {
   it('do not stop the backup of the server when their service is away', async () => {
     fake.state.up = false;
     await yana.db.pool.query("insert into computers (assistant_id, state) values ($1, 'asleep')", [home.slice(5)]);
-    expect((await backUp()).backups[0]).toMatchObject({ computers: 0, skipped: [{ name: 'Nora' }] });
+    expect((await backUp()).backups[0]).toMatchObject({
+      computers: 0,
+      skipped: [{ name: 'Nora' }, { kind: 'shared', name: 'Family' }],
+    });
     fake.state.up = true;
   });
 

@@ -24,7 +24,7 @@ const KEY = 'backups.key';
 const DEFAULT_KEEP = 7;
 const ID = /^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$/;
 // The least room for a backup, and how much more than the last one a new one may need.
-const LEAST_FREE = 100 * 1024 * 1024;
+const LEAST_FREE = 1024 ** 3;
 const GROWTH = 1.2;
 const WATCH_MS = 5_000;
 

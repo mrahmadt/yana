@@ -61,20 +61,21 @@ export const computersOf = (config: Config): ComputerClient | null =>
 export type Named = VolumeRef & BackupFolder;
 
 // The computers' homes and the spaces' shared folders, by the names people know. Without the list of the computer
-// service: the computers that were ever started.
+// service: those of the computers that were ever started.
 async function foldersOf(db: Db, listed: VolumeRef[] | null): Promise<Named[]> {
   const homes = await db
-    .select({ id: assistants.id, name: assistants.name, used: computers.assistantId })
+    .select({ id: assistants.id, name: assistants.name, spaceId: assistants.spaceId, used: computers.assistantId })
     .from(assistants)
     .leftJoin(computers, eq(computers.assistantId, assistants.id))
     .orderBy(assistants.name);
   const shared = await db.select({ id: spaces.id, name: spaces.name }).from(spaces).orderBy(spaces.name);
-  const has = (kind: VolumeRef['kind'], id: string) => listed?.some((each) => each.kind === kind && each.id === id);
+  const has = (kind: VolumeRef['kind'], id: string) =>
+    listed
+      ? listed.some((each) => each.kind === kind && each.id === id)
+      : homes.some((each) => each.used && id === (kind === 'home' ? each.id : each.spaceId));
   return [
-    ...homes
-      .filter((each) => (listed ? has('home', each.id) : each.used))
-      .map(({ id, name }) => ({ kind: 'home' as const, id, name })),
-    ...shared.filter((each) => has('shared', each.id)).map(({ id, name }) => ({ kind: 'shared' as const, id, name })),
+    ...homes.filter(({ id }) => has('home', id)).map(({ id, name }) => ({ kind: 'home' as const, id, name })),
+    ...shared.filter(({ id }) => has('shared', id)).map(({ id, name }) => ({ kind: 'shared' as const, id, name })),
   ];
 }
 

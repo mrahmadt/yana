@@ -38,7 +38,7 @@ finish() {
   case "$stage" in
   stopped)
     say ""
-    say "The restore did not finish. Nothing was changed; starting Yana as it was…"
+    say "The restore did not finish. Nothing was replaced; starting Yana as it was…"
     step discard >/dev/null 2>&1
     docker compose up -d server >/dev/null 2>&1 || say "Yana did not start. Start it with:  ./install.sh"
     ;;
@@ -86,6 +86,7 @@ if [ -f .env.restored ] && [[ "$secrets" == *"SWAP_BEGAN=true"* ]]; then unfinis
 say ""
 say "This replaces everything on this Yana server with the backup:"
 say "- Chats, files, people, passwords and settings go back to that time. Newer ones are lost."
+say "- So do the files on assistants' computers, when the backup holds them. All computers are stopped."
 say "- All routines are paused, because some may already have done their work. Each person turns them on again in"
 say "  Routines."
 say "- Yana is off until it is done: minutes, or hours when there are many files on computers. It needs free space for"
