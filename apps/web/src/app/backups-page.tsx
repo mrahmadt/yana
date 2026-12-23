@@ -1,12 +1,12 @@
 import { BACKUPS_KEEP_MAX, type BackupsView, type BackupView, type RecoveryKey } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Copy, DatabaseBackup, Download } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
 import { Loading, Waiting } from '../components/loading';
-import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { ConfirmDialog, Dialog, RowMenu, TextToggle } from '../components/overlay';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, PasswordInput } from '../components/ui';
 import { i18n } from '../i18n';
@@ -269,6 +269,51 @@ function KeepForm({ keep, onSaved }: { keep: number; onSaved: () => Promise<unkn
   );
 }
 
+// The whole server is restored with a command on its machine: it must also work when Yana does not start.
+function RestoreSection({ folder, newest }: { folder: string; newest: BackupView | undefined }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const path = `${folder.replace(/\/$/, '')}/${newest?.id ?? '2026-01-31-0300'}`;
+  const command = `./install.sh restore ${/^[\w./-]+$/.test(path) ? path : `"${path}"`}`;
+  return (
+    <section className="stack-8">
+      <h2>{t('settings.backups.restore.title')}</h2>
+      <div className="card stack-8">
+        <h3 className="label">{t('settings.backups.restore.server')}</h3>
+        <p className="supporting">{t('settings.backups.restore.text')}</p>
+        <div>
+          <TextToggle
+            label={t(open ? 'settings.backups.restore.hide' : 'settings.backups.restore.how')}
+            expanded={open}
+            controls={id}
+            onClick={() => setOpen(!open)}
+          />
+        </div>
+        <div id={id} className="stack-8" hidden={!open}>
+          <p>{t('settings.backups.restore.newMachine')}</p>
+          <p>{t(newest ? 'settings.backups.restore.run' : 'settings.backups.restore.runNone')}</p>
+          <p className="command-box" dir="ltr">
+            {command}
+          </p>
+          <div className="row">
+            <Button onClick={async () => setCopied(await copyText(command))}>
+              <Copy size={16} aria-hidden="true" />
+              {t('settings.backups.restore.copy')}
+            </Button>
+            <span className="supporting" role="status">
+              {copied === true && t('settings.backups.restore.copied')}
+              {copied === false && t('settings.backups.restore.copyFailed')}
+            </span>
+          </div>
+          <p>{t('settings.backups.restore.key')}</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function BackupsPage() {
   const { t } = useTranslation();
   const [dialog, setDialog] = useState<'on' | 'key' | null>(null);
@@ -415,6 +460,8 @@ export function BackupsPage() {
         )}
         {view.others > 0 && <p className="supporting">{t('settings.backups.others', { count: view.others })}</p>}
       </section>
+
+      <RestoreSection folder={folder.path} newest={view.backups[0]} />
 
       {dialog === 'key' && <ShowKeyDialog onClose={() => setDialog(null)} />}
       <ConfirmDialog
