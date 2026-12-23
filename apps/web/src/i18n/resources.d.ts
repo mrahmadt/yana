@@ -312,6 +312,32 @@ export default interface Resources {
       "deviceSampleFailed": "This device could not read the sample.",
       "exitCode": "Exit code {{code}}",
       "failed": "This reply failed.",
+      "fewerSources": "Show fewer",
+      "hello": {
+        "ideas": "Ideas to start with",
+        "lookUp": {
+          "hint": "I search and show where it came from",
+          "text": "Look this up for me: ",
+          "title": "Look something up"
+        },
+        "reminder": {
+          "hint": "For example, bins out every Wednesday",
+          "text": "Remind me to ",
+          "title": "Set a reminder"
+        },
+        "start": "What shall we start with?",
+        "title": "Hi {{person}}, I’m {{name}}.",
+        "week": {
+          "hint": "What is coming up, and what needs doing first",
+          "text": "Help me plan my week. This is what is coming up: ",
+          "title": "Plan my week"
+        },
+        "you": {
+          "hint": "Your family, your work, how you like answers",
+          "text": "Here is what you should know about me: ",
+          "title": "Tell me about you"
+        }
+      },
       "job": {
         "done": "Finished",
         "failed": "Didn’t succeed in the background: {{command}}",
@@ -354,6 +380,8 @@ export default interface Resources {
       },
       "message": "Message {{name}}",
       "messagePlaceholder": "Message {{name}}…",
+      "moreSources_one": "{{count}} more",
+      "moreSources_other": "{{count}} more",
       "needsYou": {
         "done": "I’m done",
         "messageCounts": "A new message counts as Skip.",
@@ -453,11 +481,19 @@ export default interface Resources {
       },
       "news": {
         "couldntFinish": "{{name}} couldn’t finish",
+        "couldntFinishInGroup": "{{name}} couldn’t finish in {{group}}",
+        "couldntFinishInSomeGroup": "{{name}} couldn’t finish in a group",
         "couldntFinishText": "Open the chat to see what happened.",
         "needsYou": "{{name}} needs you",
+        "needsYouInGroup": "{{name}} needs you in {{group}}",
+        "needsYouInSomeGroup": "{{name}} needs you in a group",
         "needsYouText": "Open the chat to answer.",
         "replied": "{{name}} replied",
-        "someone": "Your assistant"
+        "repliedInGroup": "{{name}} replied in {{group}}",
+        "repliedInSomeGroup": "{{name}} replied in a group",
+        "someone": "Your assistant",
+        "waiting": "{{name}} is waiting for you",
+        "waitingText": "A background job ended. Write to continue."
       },
       "tray": {
         "open": "Open Yana",
@@ -531,7 +567,6 @@ export default interface Resources {
         "unused": "{{name}} hasn’t used these files for 3 months. Keep them or delete them?",
         "unusedHelp": "Keep: {{name}} will not ask about it again. Delete: the file is deleted after you confirm."
       },
-      "open": "Files",
       "openPdf": "Open {{name}} in a new tab",
       "opening": "Opening {{name}}…",
       "pastedName": "Pasted image {{date}} {{time}}.{{ext}}",
@@ -736,13 +771,18 @@ export default interface Resources {
       "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
       "createAssistant": "Create assistant",
       "gettingReady": "Getting ready…",
-      "main": "Main",
       "newAssistant": "New assistant",
       "newAssistantIntro": "A new assistant in {{space}}. Your main assistant can hand it work that fits what it does.",
       "openingAssistant": "Opening your assistant…",
       "openingChat": "Opening the chat…",
       "optionsFor": "Options for {{name}}",
-      "settings": "Settings"
+      "settingsOf": "{{name}}’s settings",
+      "tabs": {
+        "chat": "Chat",
+        "files": "Files"
+      },
+      "tabsOf": "Pages of {{name}}",
+      "yourMain": "Your main assistant"
     },
     "photo": {
       "choose": "Choose a photo",
