@@ -6523,6 +6523,10 @@ a.file-card:hover {
   flex: 1;
 }
 
+.vault-always {
+  margin-block-start: var(--space-8);
+}
+
 .vault-always-text {
   flex: 1;
   min-inline-size: 0;

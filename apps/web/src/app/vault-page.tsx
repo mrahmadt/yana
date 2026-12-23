@@ -1179,7 +1179,7 @@ function Who({ item, assistants, spaceName }: { item: VaultItem; assistants: Ass
       </p>
       <p>
         {!item.ask && item.kind !== 'card'
-          ? t('vault.access.freeText')
+          ? t(item.kind === 'apiKey' ? 'vault.access.freeKey' : 'vault.access.freeText')
           : t(item.always.some((one) => one.use !== 'change') ? 'vault.access.askExcept' : 'vault.access.askText')}
       </p>
     </>
@@ -1222,7 +1222,7 @@ function AlwaysAllowed({
   };
   return (
     <div className="stack-8 vault-always">
-      <h3>{t('vault.always.title')}</h3>
+      <h3 className="label">{t('vault.always.title')}</h3>
       {failed && <Notice tone="error">{failed}</Notice>}
       <ul className="list">
         {rows.map(({ key, assistant, use }) => (
