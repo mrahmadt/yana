@@ -312,6 +312,8 @@ export function instructionsFor(input: {
   // Whether the reply has the assistant's computer.
   // 'screen': with the screen tools.
   computer?: boolean | 'screen';
+  // The person turned the assistant's computer off, and the reply can offer to turn it on (computer_offer).
+  computerOffer?: boolean;
   routines?: boolean;
   // Whether the reply may suggest lines for About you (true), or could but has no tools in this request (false).
   aboutYouSuggest?: boolean;
@@ -381,7 +383,10 @@ export function instructionsFor(input: {
         ? `- Give ${input.asked.direct ? person : input.asked.by} the finished result as your answer, complete in itself. Do not wait for a reply. You cannot save notes, set reminders, open files, use apps, ask other assistants or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web for this task.'}\n- When you need something that only ${person} knows, do not guess: do what you can, then end your answer with the question.`
         : input.work
           ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot save notes, set reminders, open files, use apps or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
-          : limits(Boolean(memory), Boolean(input.web), Boolean(input.files), input.routines, Boolean(input.computer))),
+          : limits(Boolean(memory), Boolean(input.web), Boolean(input.files), input.routines, Boolean(input.computer)) +
+            (input.computerOffer
+              ? ' Your computer is turned off: when the work needs it, call computer_offer, and the person can turn it on.'
+              : '')),
     guide,
     input.openWork
       ? input.openWork.canChange
