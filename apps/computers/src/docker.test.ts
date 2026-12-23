@@ -380,6 +380,13 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       await expect.poll(shown, { timeout: 15_000, interval: 500 }).not.toContain('4555');
       expect(await shown()).not.toContain('server-everything');
 
+      const time = await open({ runner: 'uvx', package: 'mcp-server-time@2026.12.18' });
+      time.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } } })}\n`,
+      );
+      expect(await until(time, '"id":1')).toContain('serverInfo');
+      time.destroy();
+
       // One that cannot start says why.
       const missing = await until(await open({ runner: 'uvx', package: 'yana-has-no-such-package@1.0.0' }), 'ended');
       expect(JSON.parse(missing.trim())).toMatchObject({ yana: 'ended', said: expect.stringContaining('no-such') });

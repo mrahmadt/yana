@@ -154,7 +154,8 @@ export async function connectOver(
   // The newest protocol the server speaks, else the one with sessions. An older server may fail on the question
   // which it speaks (as with HTTP 500): asked again as one.
   return open('auto').catch((error) => {
-    if (error instanceof SdkError && error.code === SdkErrorCode.EraNegotiationFailed) return open('legacy');
+    if (!signal?.aborted && error instanceof SdkError && error.code === SdkErrorCode.EraNegotiationFailed)
+      return open('legacy');
     throw error;
   });
 }
