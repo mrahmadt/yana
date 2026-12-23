@@ -3,6 +3,9 @@
 # Run it from the folder that `git clone` made:  ./install.sh
 set -euo pipefail
 
+# Puts the whole server back from a backup:  ./install.sh restore backups/<date>
+if [ "${1:-}" = restore ]; then exec "$(dirname "$0")/scripts/restore.sh" "${2:-}"; fi
+
 cd "$(dirname "$0")"
 
 say() { printf '%s\n' "$*"; }
@@ -38,6 +41,7 @@ command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Dock
 docker info >/dev/null 2>&1 || fail "Docker is not running, or this user cannot use it. Start Docker and try again."
 docker compose version >/dev/null 2>&1 || fail "Docker Compose is missing. Install the Docker Compose plugin and try again."
 [ -f compose.yaml ] || fail "Run this script from the Yana folder."
+[ ! -f .env.restored ] || fail "A restore did not finish. Run it again:  ./install.sh restore <backup folder>"
 
 write_env=yes
 if [ -f .env ]; then
