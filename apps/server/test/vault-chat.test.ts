@@ -555,6 +555,11 @@ describe('vault: the assistant reads with a key', () => {
     const both = await chat.ended(third);
     expect(both.tools.map((call) => call.approval?.decision)).toEqual([undefined, 'allowed']);
 
+    // The list of everything always allowed names both.
+    const listed = (await owner.get('/api/me/approvals')).json.always as { use: string }[];
+    const mine = { kind: 'vault', title: 'Ledger', itemKind: 'apiKey', assistant: 'Trusted', space: 'Work' };
+    expect(listed).toEqual([expect.objectContaining({ ...mine, use: 'change' }), expect.objectContaining(mine)]);
+
     // Another assistant still asks.
     const other = await newChat('Stranger');
     ai.script.push(read, { text: 'No.' });
