@@ -2610,14 +2610,16 @@
       "community": "Community",
       "own": "Written by you",
       "github": "Not reviewed",
-      "server": "Not reviewed"
+      "server": "Not reviewed",
+      "program": "Not reviewed"
     },
     "tierText": {
       "verified": "Published by the service or the company named. Yana checked that, not everything the plugin does.",
       "community": "Not published by the service itself. Yana checked where it comes from, not everything it does.",
       "own": "You wrote this plugin. It is not in the Yana catalog.",
       "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
-      "server": "A server you added by its address. Yana has not reviewed it: its tools ask you first until you allow them."
+      "server": "A server you added by its address. Yana has not reviewed it: its tools ask you first until you allow them.",
+      "program": "A program you added. Yana has not reviewed it. It runs on the assistant’s computer."
     },
     "browse": {
       "search": "Search plugins",
@@ -2628,7 +2630,7 @@
       "none": "No plugin matches. Try other words or another category."
     },
     "yours": {
-      "none": "You have no plugin yet. Write a skill, add one from GitHub, or add a server by its address.",
+      "none": "You have no plugin yet. Write a skill, add one from GitHub, add a server by its address, or add a program.",
       "usedBy": "Used by <names>{{names}}</names>",
       "unused": "Not used by an assistant of this space"
     },
@@ -2906,6 +2908,39 @@
     "blocked": {
       "short": "Blocked",
       "text": "The plugin catalog blocks this plugin, so your assistants do not use it. Nothing was deleted."
+    },
+    "program": {
+      "title": "Program",
+      "command": "Command or settings",
+      "commandHint": "Paste what the program’s page says to run, as npx -y notes-mcp or uvx notes-mcp, or the JSON it says to put in an app’s settings. Yana reads it first and runs nothing.",
+      "package": "Package",
+      "version": "Version",
+      "bin": "Command",
+      "args": "Arguments",
+      "argsText": "Arguments are saved and shown as they are here. If one is a key, see whether the program can take it under Keys and settings instead.",
+      "assistant": "Assistant",
+      "assistantHint": "The program runs on this assistant’s computer, and this assistant uses it. You can give it to others later.",
+      "assistantNeeded": "Choose an assistant.",
+      "choose": "Choose an assistant",
+      "noComputer": "No assistant in this space has a computer. Turn one on in an assistant’s settings, under Computer, then add the program.",
+      "needsComputer": "Can’t use it: its computer is off.",
+      "variables": "Keys and settings",
+      "variablesText": "The program’s page says which ones it needs. Leave the others empty.",
+      "variableName": "Name",
+      "variableValue": "Value",
+      "addVariable": "Add a key or setting",
+      "keyWarning": "The assistant controls its computer, so it could read these values and act without asking you, even if a tool is set to Ask first or Block. Use a key with few rights that you can cancel.",
+      "runs": "Yana has not reviewed this program. Try it downloads it and runs it on the assistant’s computer to read its tools.",
+      "try": "Try it",
+      "back": "Back",
+      "starting": "Starting it on {{name}}’s computer. The first time can take a minute or two.",
+      "notReviewed": "Yana has not reviewed this program. Its tools ask you first each time, until you allow them.",
+      "saved": "Saved, never shown again: {{names}}",
+      "savedNone": "No keys or settings",
+      "checkText": "You have version {{version}}. It changes only when you update.",
+      "checking": "This can take a minute or two when the program has to start.",
+      "newVersion": "Version {{version}} is available. Tools that are new or changed in it ask you first again.",
+      "noChanges": "No changes. You have the newest version."
     }
   },
   "screen": {

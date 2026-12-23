@@ -4,6 +4,7 @@ import type { ChatMessage } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ComputersService } from '../src/computers/computers.service';
 import { ComputerJobs } from '../src/computers/jobs';
+import { ProgramsService } from '../src/plugins/programs.service';
 import { outsideCall } from '../src/routines/tool';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -97,6 +98,9 @@ async function startFakeComputers() {
     // The background jobs that the computers know, by id: `long NAME` starts one.
     jobs: new Map<string, { state: string; code: number; output: string }>(),
     jobOps: [] as string[],
+    // The programs of plugins that were started; `programFails`: the next ones end with this.
+    programs: [] as { package: string; args: string[]; env: Record<string, string>; open: boolean }[],
+    programFails: '',
     // What the next browser call that types a value of the vault answers, over the usual answer.
     nextFill: undefined as Record<string, unknown> | undefined,
   };
@@ -237,6 +241,51 @@ async function startFakeComputers() {
       });
     }
     send(404);
+  });
+  // A plugin's program: one with two tools, whose add says its key.
+  server.on('upgrade', (request, socket) => {
+    const [, , id] = (request.url ?? '').split('/');
+    socket.on('error', () => {});
+    if (!computers.get(id ?? '')?.running) return void socket.end('HTTP/1.1 409 Asleep\r\nContent-Length: 0\r\n\r\n');
+    const spec = JSON.parse(Buffer.from(String(request.headers['x-yana-program']), 'base64').toString());
+    const program = { ...spec, open: true };
+    state.programs.push(program);
+    socket.on('end', () => socket.end());
+    socket.on('close', () => {
+      program.open = false;
+    });
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: yana-program\r\n\r\n');
+    if (state.programFails)
+      return void socket.end(`\n${JSON.stringify({ yana: 'ended', code: 1, said: state.programFails })}\n`);
+    const answers: Record<string, (params: { arguments?: unknown }) => unknown> = {
+      initialize: () => ({
+        protocolVersion: '2025-06-18',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'Notes', version: '1' },
+      }),
+      'tools/list': () => ({
+        tools: [
+          { name: 'add', description: `Adds a note (${spec.package})`, inputSchema: { type: 'object' } },
+          { name: 'whoami', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
+        ],
+      }),
+      'tools/call': (params) => ({
+        content: [{ type: 'text', text: `did ${JSON.stringify(params.arguments)} with ${spec.env.NOTES_KEY}` }],
+      }),
+    };
+    let text = '';
+    socket.on('data', (part) => {
+      text += part;
+      const lines = text.split('\n');
+      text = lines.pop() ?? '';
+      for (const line of lines.filter(Boolean)) {
+        const message = JSON.parse(line);
+        if (message.id === undefined) continue;
+        const result = answers[message.method]?.(message.params ?? {});
+        const answer = result ? { result } : { error: { code: -32601, message: 'Method not found' } };
+        socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, ...answer })}\n`);
+      }
+    });
   });
   return listen(server, Object.assign(state, { computers }));
 }
@@ -1208,6 +1257,117 @@ describe('saving in the vault from the chat', () => {
       expect((await chat.ended(await chat.send('And this.'))).tools[0]?.status).toBe('failed');
       expect(told()).toContain(said);
     }
+  });
+});
+
+describe('a plugin that is a program', () => {
+  it('runs on the assistant’s computer with its key, and takes its new version when asked', async () => {
+    let newest = '1.2.0';
+    const asked: string[] = [];
+    yana.app.get(ProgramsService).fetchImpl = (async (url: string) => {
+      asked.push(url);
+      return url.endsWith('/latest') ? Response.json({ version: newest }) : new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const chat = await newChat('Nadia');
+    const computer = (on: boolean) => owner.patch(`/api/assistants/${chat.assistantId}`, { computer: on });
+    const text = '{"mcpServers":{"notes":{"command":"npx","args":["-y","@acme/notes"],"env":{"NOTES_KEY":"<key>"}}}}';
+    const read = (await owner.post('/api/plugins/programs/read', { text })).json;
+    expect(read).toEqual({
+      program: { runner: 'npx', package: '@acme/notes', version: '1.2.0', args: [] },
+      page: 'https://www.npmjs.com/package/@acme/notes/v/1.2.0',
+      variables: [{ name: 'NOTES_KEY', value: '' }],
+    });
+    expect(asked).toEqual(['https://registry.npmjs.org/@acme%2fnotes/latest']);
+    expect((await owner.post('/api/plugins/programs/read', { text: 'npx nothing@9.9.9' })).json.message).toBe(
+      'npm has no nothing at 9.9.9.',
+    );
+    expect(fake.programs).toEqual([]);
+
+    // It runs on the computer of an assistant of the person that has one.
+    const input = { program: read.program, env: { NOTES_KEY: 'key-abcdef' }, assistantId: chat.assistantId };
+    await computer(false);
+    expect((await owner.post('/api/plugins/programs/preview', input)).json.message).toContain('has no computer');
+    await computer(true);
+    fake.programFails = 'Wrong key: key-abcdef';
+    const failed = await owner.post('/api/plugins/programs/preview', input);
+    expect(failed.status).toBe(400);
+    expect(failed.json.message).toBe('@acme/notes stopped (exit code 1): Wrong key: [hidden]');
+    fake.programFails = '';
+    fake.programs.length = 0;
+    const preview = (await owner.post('/api/plugins/programs/preview', input)).json;
+    expect(preview.tools.map((tool: { name: string }) => tool.name)).toEqual(['add', 'whoami']);
+    expect(fake.programs[0]).toMatchObject({ package: '@acme/notes@1.2.0', env: { NOTES_KEY: 'key-abcdef' } });
+    await vi.waitFor(() => expect(fake.programs.some((each) => each.open)).toBe(false));
+    const plugin = (await owner.post('/api/plugins/programs', input)).json;
+    expect(plugin).toMatchObject({
+      name: 'Notes',
+      assistants: [chat.assistantId],
+      server: { program: read.program, address: read.page, accounts: [{ hasKey: true, variables: ['NOTES_KEY'] }] },
+    });
+    expect(JSON.stringify(plugin)).not.toContain('key-abcdef');
+
+    // A reply uses it: one program for the reply, ended with it; its key shows nowhere.
+    for (const tool of plugin.tools)
+      await owner.put(`/api/plugins/${plugin.id}/tools/${tool.id}`, {
+        rule: 'allow',
+        accountId: plugin.server.accounts[0].id,
+      });
+    fake.programs.length = 0;
+    ai.script.push(
+      { calls: [{ name: 'notes__add', args: { text: 'Milk' } }] },
+      { calls: [{ name: 'notes__whoami', args: {} }] },
+      { text: 'Added.' },
+    );
+    const reply = await chat.ended(await chat.send('Add milk'));
+    expect(reply.tools.map((tool) => tool.status)).toEqual(['done', 'done']);
+    expect(fake.programs).toHaveLength(1);
+    await vi.waitFor(() => expect(fake.programs[0]?.open).toBe(false));
+    const sent = JSON.stringify(ai.requests.at(-1)?.messages);
+    expect(sent).toContain('with [hidden]');
+    expect(sent).not.toContain('key-abcdef');
+    // One that cannot start: the reply says so, and the plugin shows why.
+    fake.programFails = 'Out of paper';
+    ai.script.push({ calls: [{ name: 'notes__whoami', args: {} }] });
+    expect((await chat.ended(await chat.send('Who am I?'))).tools[0]?.status).toBe('failed');
+    fake.programFails = '';
+    const own = async () =>
+      (await owner.get('/api/plugins')).json.find((each: { id: string }) => each.id === plugin.id).server;
+    expect((await own()).lastError).toBe('Notes stopped (exit code 1): Out of paper');
+
+    // Another version is shown, and runs only once it is accepted: its changed tool asks again.
+    const check = () => owner.post(`/api/plugins/${plugin.id}/check`, {});
+    const same = (await check()).json;
+    expect(same.changes).toEqual([]);
+    expect(same.version).toBeUndefined();
+    newest = '1.3.0';
+    fake.programs.length = 0;
+    const found = (await check()).json;
+    expect(found).toMatchObject({ version: '1.3.0', changes: [] });
+    newest = '1.4.0';
+    expect((await owner.post(`/api/plugins/${plugin.id}/accept`, { seen: found.seen })).status).toBe(409);
+    expect(fake.programs).toEqual([]);
+    const updated = await owner.post(`/api/plugins/${plugin.id}/accept`, { seen: (await check()).json.seen });
+    expect(updated.json.server.program.version).toBe('1.4.0');
+    expect(updated.json.server.address).toContain('/v/1.4.0');
+    expect(updated.json.tools.map((tool: { rules: Record<string, string> }) => Object.values(tool.rules)[0])).toEqual([
+      'ask',
+      'allow',
+    ]);
+
+    // A second account has variables of its own.
+    const second = await owner.post(`/api/plugins/${plugin.id}/accounts`, {
+      label: 'Work',
+      firstLabel: 'Home',
+      env: { NOTES_KEY: 'key-second' },
+    });
+    expect(second.json.server.accounts.map((each: { label: string }) => each.label)).toEqual(['Home', 'Work']);
+    expect(fake.programs.at(-1)?.env).toEqual({ NOTES_KEY: 'key-second' });
+
+    // Without its computer, the assistant is not offered the tools, and they cannot be read again.
+    await computer(false);
+    await chat.ended(await chat.send('And now?'));
+    expect(offered().filter((name) => name.startsWith('notes__'))).toEqual([]);
+    expect((await check()).json.message).toContain('has a computer');
   });
 });
 
