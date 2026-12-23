@@ -15,28 +15,34 @@ const MINUTE_MS = 60 * 1000;
 const MAX_BYTES = 5 * 1024 * 1024;
 
 // The entries of a catalog file that this Yana can read, each id once; null when it is no catalog of the form Yana
-// knows. An entry it cannot read is left out, so that the catalog can grow.
-export function parseCatalog(data: unknown): CatalogPlugin[] | null {
-  const file = data as { format?: unknown; plugins?: unknown } | null;
+// knows. An entry it cannot read is left out, so that the catalog can grow. `hidden` are those that Browse no longer
+// shows, while people who added them keep their version and sign-in.
+export function parseCatalog(data: unknown): { plugins: CatalogPlugin[]; hidden: CatalogPlugin[] } | null {
+  const file = data as { format?: unknown; plugins?: unknown; hidden?: unknown } | null;
   if (file?.format !== 1 || !Array.isArray(file.plugins)) return null;
-  const read = file.plugins.flatMap((entry): CatalogPlugin[] => {
+  const listed = file.plugins.length;
+  const entries: unknown[] = [...file.plugins, ...(Array.isArray(file.hidden) ? file.hidden : [])];
+  const read = entries.flatMap((entry, at): { plugin: CatalogPlugin; shown: boolean }[] => {
+    const shown = at < listed;
     const plugin = CatalogPluginSchema.safeParse(entry).data;
     if (!plugin) return [];
-    if (!('server' in plugin)) return [plugin];
+    if (!('server' in plugin)) return [{ plugin, shown }];
     // As a server that was added keeps its address, to find one by the other.
     const address = serverAddress(plugin.server.address)?.href;
-    return address ? [{ ...plugin, server: { address } }] : [];
+    return address ? [{ plugin: { ...plugin, server: { address } }, shown }] : [];
   });
   const blocked = parseBlocked(data);
-  const plugins = read.filter(
-    (plugin, n) =>
-      read.findIndex((each) => each.id === plugin.id) === n &&
+  const kept = read.filter(
+    ({ plugin }, n) =>
+      read.findIndex((each) => each.plugin.id === plugin.id) === n &&
       !blockedReason(
         blocked,
         'server' in plugin ? { server: plugin.server.address } : { source: plugin.github.address },
       ),
   );
-  return read.length > 0 ? plugins : null;
+  if (read.length === 0) return null;
+  const pick = (shown: boolean) => kept.filter((each) => each.shown === shown).map((each) => each.plugin);
+  return { plugins: pick(true), hidden: pick(false) };
 }
 
 // The catalog of plugins that Yana Cloud publishes, downloaded at first start and then once a day, kept in the database
@@ -46,7 +52,7 @@ export function parseCatalog(data: unknown): CatalogPlugin[] | null {
 export class PluginCatalogService implements OnApplicationShutdown {
   private readonly logger = new Logger('PluginCatalog');
   private off = false;
-  private plugins: CatalogPlugin[] | null = null;
+  private file: ReturnType<typeof parseCatalog> = null;
   private blocked: Blocked[] = [];
   private fetchedAt = 0;
   private triedAt = 0;
@@ -64,9 +70,9 @@ export class PluginCatalogService implements OnApplicationShutdown {
   async start(fetchImpl: typeof fetch = fetch): Promise<void> {
     this.fetchImpl = fetchImpl;
     const [row] = await this.db.select().from(pluginCatalog).where(eq(pluginCatalog.id, 1));
-    this.plugins = row ? parseCatalog(row.data) : null;
+    this.file = row ? parseCatalog(row.data) : null;
     this.blocked = parseBlocked(row?.data);
-    if (row && this.plugins) this.fetchedAt = row.fetchedAt.getTime();
+    if (row && this.file) this.fetchedAt = row.fetchedAt.getTime();
     this.off = ((await this.settings.get()).plugins as { off?: boolean } | null)?.off === true;
     const tick = () => {
       if (!this.off && Date.now() - this.fetchedAt >= DAY_MS) void this.refresh();
@@ -91,13 +97,17 @@ export class PluginCatalogService implements OnApplicationShutdown {
   // What Browse shows. Without a copy the download is tried now, at most once a minute.
   async read(): Promise<PluginCatalog> {
     if (this.off) return { plugins: null, off: true };
-    if (!this.plugins && (this.running || Date.now() - this.triedAt >= MINUTE_MS)) await this.refresh();
-    return { plugins: this.plugins };
+    if (!this.file && (this.running || Date.now() - this.triedAt >= MINUTE_MS)) await this.refresh();
+    return { plugins: this.file?.plugins ?? null };
+  }
+
+  private all(): CatalogPlugin[] {
+    return this.file ? [...this.file.plugins, ...this.file.hidden] : [];
   }
 
   // How the catalog says that people sign in to the server at an address; undefined for one it does not have.
   signIn(address: string) {
-    const found = this.plugins?.find((plugin) => 'server' in plugin && plugin.server.address === address);
+    const found = this.all().find((plugin) => 'server' in plugin && plugin.server.address === address);
     return found && 'server' in found ? found.signIn : undefined;
   }
 
@@ -105,7 +115,7 @@ export class PluginCatalogService implements OnApplicationShutdown {
   package(source: string): { commit: string; folder: string } | undefined {
     const found = this.off
       ? undefined
-      : this.plugins?.find((plugin) => 'github' in plugin && plugin.github.address === source);
+      : this.all().find((plugin) => 'github' in plugin && plugin.github.address === source);
     return found && 'github' in found ? found.github : undefined;
   }
 
@@ -131,14 +141,14 @@ export class PluginCatalogService implements OnApplicationShutdown {
       const text = await response.text();
       if (text.length > MAX_BYTES) throw new Error('the file is too large');
       const data: unknown = JSON.parse(text);
-      const plugins = parseCatalog(data);
-      if (!plugins) throw new Error('the file holds no plugin that this Yana can read');
+      const file = parseCatalog(data);
+      if (!file) throw new Error('the file holds no plugin that this Yana can read');
       const fetchedAt = new Date();
       await this.db
         .insert(pluginCatalog)
         .values({ id: 1, data, fetchedAt })
         .onConflictDoUpdate({ target: pluginCatalog.id, set: { data, fetchedAt } });
-      this.plugins = plugins;
+      this.file = file;
       this.blocked = parseBlocked(data);
       this.fetchedAt = fetchedAt.getTime();
     } catch (error) {
