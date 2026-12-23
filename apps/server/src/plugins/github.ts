@@ -359,7 +359,7 @@ async function readPlugin(
       );
     skills.push({ name, description: body.description, instructions: body.instructions, files });
   }
-  if (skills.length === 0 && !servers.some((server) => server.address))
+  if (skills.length === 0 && !servers.some((server) => server.address || server.program))
     throw new GitHubProblem(
       problems[0] ??
         (servers.length > 0

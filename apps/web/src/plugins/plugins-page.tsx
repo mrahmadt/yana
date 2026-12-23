@@ -14,7 +14,7 @@ import { isOf, matches, updateReady, useCatalog } from './catalog';
 import { AddEntryDialog } from './catalog-page';
 import { usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
-import { connectedTo } from './package-servers';
+import { ConnectDialog, connectedTo } from './package-servers';
 import { PluginIcon, TierBadge, useHolds } from './parts';
 import { ProgramDialog } from './program-dialog';
 import { ServerDialog } from './server-dialog';
@@ -142,8 +142,9 @@ export function PluginsPage() {
         />
       )}
       {named && (
-        <ServerDialog
-          named={named}
+        <ConnectDialog
+          server={named}
+          spaceId={space.id}
           onClose={() => setNamed(null)}
           onAdded={(plugin) => navigate(`${base}/${plugin.id}`)}
         />
