@@ -79,6 +79,45 @@ export type PackageServer = {
   problem?: 'local' | 'incomplete' | 'address';
 };
 
+// A plugin's program: a package of npm (`npx`) or PyPI (`uvx`) at one version, which runs on an assistant's computer; the
+// command of it to run, when that is not its main one; and its arguments.
+export const PluginProgramSchema = z.object({
+  runner: z.enum(['npx', 'uvx']),
+  package: z
+    .string()
+    .max(150)
+    .regex(/^(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*(\[[a-z0-9,._-]+\])?$/i),
+  version: z
+    .string()
+    .max(60)
+    .regex(/^\d[A-Za-z0-9.+!-]*$/),
+  bin: z
+    .string()
+    .regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/)
+    .optional(),
+  args: z.array(z.string().max(1_000)).max(50),
+});
+export type PluginProgram = z.output<typeof PluginProgramSchema>;
+// What its page tells to run or to put in a settings file, as pasted.
+export const ProgramReadSchema = z.object({ text: z.string().trim().min(1).max(10_000) });
+// The program that a text names, at the version it says or else the newest; its page; and its variables, with the values
+// that the text gives.
+export type ProgramRead = { program: PluginProgram; page: string; variables: { name: string; value: string }[] };
+const ProgramEnvSchema = z
+  .record(
+    z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,99}$/, 'Use letters, digits and _ in a variable’s name'),
+    z.string().max(4_000),
+  )
+  .refine((env) => JSON.stringify(env).length <= 8_000, { message: 'The values are too long together' });
+// To try or add it: its variables, and the assistant whose computer tries it, which then uses it.
+export const ProgramAddSchema = z.object({
+  program: PluginProgramSchema,
+  env: ProgramEnvSchema,
+  assistantId: z.uuid(),
+});
+export type ProgramAddInput = z.output<typeof ProgramAddSchema>;
+export type ProgramPreview = { name: string; tools: PluginToolView[]; more: boolean };
+
 export type PluginView = {
   id: string;
   kind: 'own' | 'github' | 'server';
@@ -99,7 +138,17 @@ export type PluginView = {
     // Its accounts, oldest first: the label the person typed (empty while it is the only one) and whether a key is
     // saved.
     // `signIn`: the person signed in to it rather than giving a key; `needsSignIn`: its sign-in expired.
-    accounts: { id: string; label: string; hasKey: boolean; signIn: boolean; needsSignIn: boolean }[];
+    // `variables`: the names of a program's variables that have a value.
+    accounts: {
+      id: string;
+      label: string;
+      hasKey: boolean;
+      signIn: boolean;
+      needsSignIn: boolean;
+      variables?: string[];
+    }[];
+    // A program on the assistant's computer rather than a server on the internet; `address` is then its page.
+    program?: PluginProgram;
     serverName: string;
     lastError: string | null;
     lastErrorAt: string | null;
@@ -216,6 +265,8 @@ export const SERVER_TOOLS_FOUND_MAX = 200;
 export type ServerCheck = {
   changes: { name: string; change: 'new' | 'changed' | 'gone'; description: string; leftOut: string | null }[];
   seen: string;
+  // A program's other version, which Accept takes; its tools are read then.
+  version?: string;
 };
 export const ServerAcceptSchema = z.object({ seen: z.string().regex(/^[0-9a-f]{64}$/) });
 
@@ -237,6 +288,8 @@ export const AccountAddSchema = z.object({
   label: AccountLabelSchema,
   header: KeyHeaderSchema.optional(),
   signIn: z.uuid().optional(),
+  // A program's variables.
+  env: ProgramEnvSchema.optional(),
   firstLabel: AccountLabelSchema.optional(),
 });
 export type AccountAddInput = z.output<typeof AccountAddSchema>;
