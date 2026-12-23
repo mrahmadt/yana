@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { type BrowserAnswer, type BrowserStep, pageBrowser, type SavedPdf } from './browser';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
+import { type Proof, proveRestricted } from './restricted';
 import { fillFocused } from './secret';
 
 // A failure the main server shows to people: `code` says which.
 export class ComputerError extends Error {
   constructor(
-    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy' | 'asleep' | 'lost',
+    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy' | 'asleep' | 'lost' | 'network',
     message: string,
   ) {
     super(message);
@@ -29,6 +30,16 @@ export type RunSpec = {
   job?: boolean;
   timeZone: string;
   env?: Record<string, string>;
+};
+// A plugin's program: an npm (`npx`) or PyPI (`uvx`) package at an exact version, the command of it to run when that is
+// not its main one, and its arguments. `env` (its keys) goes into its environment only.
+export type ProgramSpec = {
+  runner: 'npx' | 'uvx';
+  package: string;
+  bin?: string;
+  args: string[];
+  env: Record<string, string>;
+  timeZone: string;
 };
 // What it did: its exit code, its output (stdout and stderr together; the middle of a long one left out, with
 // `outputBytes` saying how long it was), the folder it ended in (null when it left with `exit`), and what ended it: itself,
@@ -73,6 +84,15 @@ type Inspect = {
 };
 type Summary = { Id: string; State: string; Labels: Record<string, string> };
 
+const PROOF_FAILED: Record<Exclude<Proof, 'restricted'>, string> = {
+  reached:
+    'Computers do not start: the rule that keeps them off this server’s private network does not work. On the server, in Yana’s folder, run: sudo ./scripts/restrict-computers.sh on',
+  'no-internet':
+    'Computers do not start: their network does not reach the internet, so the rule that keeps them off the private network could not be checked.',
+  'no-listener':
+    'Computers do not start: the rule that keeps them off this server’s private network could not be checked.',
+};
+
 const missing = (error: unknown) => error instanceof DockerError && error.status === 404;
 const ignoreMissing = (error: unknown) => {
   if (!missing(error)) throw error;
@@ -83,8 +103,20 @@ export function computers(
   installation: string,
   wait = (ms: number) => sleep(ms),
   // `httpSecrets`: for tests, a page on the computer itself (127.0.0.1) may take a vault value without HTTPS.
-  options: { httpSecrets?: boolean } = {},
+  // `restricted`: no computer starts until it is proven that the server's rules keep computers off its private network;
+  // `prove`: the proof, for tests.
+  options: { httpSecrets?: boolean; restricted?: boolean; prove?: () => Promise<Proof> } = {},
 ) {
+  const prove = options.prove ?? (() => proveRestricted(docker, installation));
+  // Only a success is remembered, for an hour: the rules may be taken away later, as by a reload of the firewall.
+  let provenUntil = options.restricted ? 0 : Number.POSITIVE_INFINITY;
+  async function needProof() {
+    if (Date.now() < provenUntil) return;
+    const proof = await prove();
+    if (proof !== 'restricted') throw new ComputerError('network', PROOF_FAILED[proof]);
+    provenUntil = Date.now() + 3_600_000;
+  }
+
   const ours = (labels: Record<string, string> | null | undefined) => labels?.[LABEL.installation] === installation;
 
   async function inspect(assistantId: string): Promise<Inspect | null> {
@@ -225,6 +257,7 @@ export function computers(
       const [{ memoryGb: total }, used] = await Promise.all([machine(), memoryInUse(assistantId)]);
       if (used + spec.memoryGb > total - RESERVED_GB)
         throw new ComputerError('no-room', 'There is no room on the server for another computer now');
+      await needProof();
       const limits = {
         Memory: Math.round(spec.memoryGb * GIB),
         // The same as the memory: no swap on top of it.
@@ -510,6 +543,20 @@ export function computers(
     return docker.tunnel(computerName(assistantId), ['node', '/usr/local/lib/yana/pipe.js', '5900']);
   }
 
+  // Starts a plugin's program: a byte stream to its stdin and from its stdout. It ends with the stream.
+  async function program(assistantId: string, spec: ProgramSpec) {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const command =
+      spec.runner === 'npx'
+        ? ['npx', '-y', ...(spec.bin ? ['--package', spec.package, '--', spec.bin] : ['--', spec.package])]
+        : ['uvx', '--from', spec.package.replace('@', '=='), spec.bin ?? spec.package.replace(/[[@].*$/, '')];
+    return docker.tunnel(
+      computerName(assistantId),
+      ['node', '/usr/local/lib/yana/program.js', ...command, ...spec.args],
+      { env: [...Object.entries(spec.env).map(([key, value]) => `${key}=${value}`), ...userEnv(spec.timeZone)] },
+    );
+  }
+
   // The screen's two passwords, new at each start: control, and watch only.
   async function screenPasswords(assistantId: string): Promise<{ control: string; watch: string }> {
     if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
@@ -536,6 +583,7 @@ export function computers(
     run,
     file,
     screen,
+    program,
     jobs,
     screenAct,
     screenPasswords,

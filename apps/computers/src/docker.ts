@@ -23,7 +23,7 @@ export type Docker = {
   ): Promise<{ code: number; output: string }>;
   // Starts a command in a running container and gives its stdin and stdout as one stream of bytes (stderr dropped);
   // the command ends when the stream is destroyed.
-  tunnel(container: string, cmd: string[], options?: { user?: string }): Promise<Duplex>;
+  tunnel(container: string, cmd: string[], options?: { user?: string; env?: string[] }): Promise<Duplex>;
   // Runs a command with `input` on its stdin and returns its stdout (stderr dropped); fails after `timeoutMs`.
   pipe(
     container: string,
@@ -91,6 +91,7 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
     const created = await call<{ Id: string }>('POST', `/containers/${container}/exec`, {
       Cmd: cmd,
       User: options.user ?? 'yana',
+      ...(options.env && { Env: options.env }),
       AttachStdin: true,
       AttachStdout: true,
       AttachStderr: true,

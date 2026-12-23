@@ -60,7 +60,6 @@
     "shape": "Shape",
     "kitesIn": "Kites in {{shape}}",
     "useAutomatic": "Use automatic kite",
-    "automatic": "Automatic kite",
     "name": "{{shape}}, {{colour}}",
     "shapes": {
       "diamond": "Diamond",
@@ -77,6 +76,39 @@
       "sky": "Sky",
       "rose": "Rose",
       "cloud": "Cloud"
+    }
+  },
+  "look": {
+    "title": "Look",
+    "moreKites": "More kites",
+    "chooseKite": "Choose a kite",
+    "addPhoto": "Add a photo",
+    "changePhoto": "Change photo",
+    "photoHint": "Choosing a kite takes the photo away.",
+    "personality": "Personality",
+    "none": "None",
+    "noneText": "No set personality. It still keeps a warm, honest tone.",
+    "personalities": {
+      "warm": {
+        "name": "Warm",
+        "example": "“Two bills to keep track of this week: internet on Tuesday and electricity on Friday. You’ve got this.”"
+      },
+      "calm": {
+        "name": "Calm",
+        "example": "“Two bills are due this week: internet on Tuesday and electricity on Friday.”"
+      },
+      "playful": {
+        "name": "Playful",
+        "example": "“Two bills in the lineup: internet on Tuesday, electricity on Friday. Want to tackle the first one?”"
+      },
+      "direct": {
+        "name": "Direct",
+        "example": "“Pay internet by Tuesday and electricity by Friday.”"
+      },
+      "thoughtful": {
+        "name": "Thoughtful",
+        "example": "“Let’s start with the internet bill on Tuesday. After that, the next one is electricity on Friday.”"
+      }
     }
   },
   "photo": {
@@ -905,31 +937,37 @@
       "create": "Create assistant",
       "noAi": "Writing help needs an AI connection. You can still create your assistant now and connect an AI later.",
       "instructions": "What should this assistant help you with?",
-      "instructionsHint": "For example, planning your week and writing emails. You can change these instructions later.",
-      "startFrom": "Or start from one of these",
+      "instructionsHint": "You can change this later.",
+      "startFrom": "Pick a start, or write your own below",
       "starters": {
         "week": {
           "label": "Plan my week",
+          "about": "Dates, reminders and priorities",
           "text": "Help me plan my week: keep track of what is coming up, suggest when to do things and remind me before they are due."
         },
         "inbox": {
           "label": "Handle my inbox",
+          "about": "Sort, draft and follow up",
           "text": "Help me keep my email under control: sort what matters, draft replies for me to check and remind me about anything I still need to answer."
         },
         "study": {
           "label": "Help me study",
+          "about": "Explain, quiz and keep on track",
           "text": "Help me study: explain things simply, quiz me on what I am learning and keep me on track for my exams."
         },
         "family": {
           "label": "Run family life",
+          "about": "School, shopping, who is where",
           "text": "Help me run family life: school dates, appointments, shopping lists and who needs to be where."
         },
         "bills": {
           "label": "Keep on top of bills",
+          "about": "Due dates and payments",
           "text": "Help me keep on top of bills and spending, and remind me before payments are due."
         },
         "trips": {
           "label": "Plan trips",
+          "about": "Compare options, keep the details",
           "text": "Help me plan trips: find options, compare prices and keep all the details in one place."
         }
       },
@@ -939,50 +977,10 @@
       "thisAssistant": "this assistant",
       "edit": "Edit",
       "writing": "Writing…",
-      "aboutLater": "Written by the AI when you leave the answer above.",
+      "aboutLater": "The AI writes this for you.",
       "aboutHint": "Your other assistants read this to choose who helps.",
       "about": "About",
-      "identity": "Personality and look",
-      "optional": "Optional",
-      "personality": "Personality",
-      "none": "None",
-      "changePersonality": "Change personality",
-      "kite": "Kite",
-      "changeKite": "Change kite",
-      "chooseKite": "Choose kite",
-      "photo": "Photo",
-      "photoShown": "Shown instead of the kite",
-      "noPhoto": "None: the kite shows",
-      "changePhoto": "Change photo",
-      "addPhoto": "Add a photo",
-      "kiteLater": "A kite will be chosen when you create your assistant.",
       "photoTitle": "Assistant photo",
-      "kiteTitle": "Choose a kite",
-      "personalityTitle": "Choose a personality",
-      "personalityIntro": "How would it tell you about this week’s bills?",
-      "noPersonality": "No set personality. It still keeps a warm, honest tone.",
-      "personalities": {
-        "warm": {
-          "about": "Warm and encouraging",
-          "example": "“Two bills to keep track of this week: internet on Tuesday and electricity on Friday. You’ve got this.”"
-        },
-        "calm": {
-          "about": "Calm and precise",
-          "example": "“Two bills are due this week: internet on Tuesday and electricity on Friday.”"
-        },
-        "playful": {
-          "about": "Playful and curious",
-          "example": "“Two bills in the lineup: internet on Tuesday, electricity on Friday. Want to tackle the first one?”"
-        },
-        "direct": {
-          "about": "Straight to the point",
-          "example": "“Pay internet by Tuesday and electricity by Friday.”"
-        },
-        "thoughtful": {
-          "about": "Thoughtful and patient",
-          "example": "“Let’s start with the internet bill on Tuesday. After that, the next one is electricity on Friday.”"
-        }
-      },
       "help": {
         "failed": "Couldn’t write a draft just now. Try again.",
         "rewrote_one": "I rewrote your words. One quick thing to check.",
@@ -1008,7 +1006,12 @@
         "rewritten": "Rewritten from your words. Change anything you like.",
         "write": "Help me write this",
         "improve": "Help me improve this"
-      }
+      },
+      "putBack": "Your own text was replaced.",
+      "putBackAction": "Put it back",
+      "nameMissing": "Give your assistant a name.",
+      "preview": "Your new assistant",
+      "createNamed": "Create {{name}}"
     },
     "memory": {
       "loading": "Loading memory settings…",
@@ -1416,11 +1419,15 @@
       "purpose": "What is it for? (optional)",
       "purposeHint": "A few lines that every assistant in the group reads.",
       "purposePlaceholder": "Plan our week in Istanbul in March. Keep the whole trip under 8,000 SAR.",
-      "assistants": "Assistants",
+      "assistants": "Who is in it?",
       "assistantsHint": "Choose {{min}} to {{max}}.",
       "create": "Create group",
       "tooFew": "A group needs at least two assistants, and this space has one.",
-      "newAssistant": "Make another assistant"
+      "newAssistant": "Make another assistant",
+      "you": "You",
+      "unnamed": "Your group",
+      "chooseMore": "Choose at least {{min}} assistants.",
+      "needsName": "Give the group a name."
     },
     "edit": {
       "action": "Edit group",
@@ -1493,7 +1500,6 @@
     "pages": {
       "assistant": {
         "profile": "Profile",
-        "instructions": "Instructions",
         "model": "Model and effort",
         "memory": "Memory",
         "openWork": "Open work",
@@ -1717,6 +1723,20 @@
       "sleep": "Sleep after this many minutes without use",
       "sleepHint": "Between 5 and 60. Sleeping computers keep their files and wake in a few seconds.",
       "sleepBad": "Enter a whole number from 5 to 60.",
+      "network": {
+        "title": "Network",
+        "restricted": "Computers reach the internet only. This server and its private network are blocked for them.",
+        "open": "Computers reach the internet, this server and its private network.",
+        "reasons": {
+          "chosen": "This was chosen on the server.",
+          "rootless": "They cannot be kept off it: Docker runs without root on this server.",
+          "desktop": "They cannot be kept off it with Docker Desktop.",
+          "nftables": "They cannot be kept off it: Docker uses nftables on this server.",
+          "system": "They cannot be kept off it: this server has no iptables or no systemd.",
+          "failed": "The block could not be set during the installation."
+        },
+        "change": "To change this, run on the server, in Yana’s folder:"
+      },
       "machines": {
         "title": "Machines",
         "text": "Other servers that run computers for this one can be added once computers are built."
@@ -1729,12 +1749,6 @@
     "profile": {
       "photoOf": "Photo of {{name}}",
       "name": "Name",
-      "personality": "Personality",
-      "none": "None",
-      "changePersonality": "Change personality",
-      "kite": "Kite",
-      "kiteWithPhoto": "{{kite}} · shown when there is no photo",
-      "changeKite": "Change kite",
       "voice": "Voice",
       "defaultVoice": "Default — {{name}}",
       "standardVoice": "Standard voice",
@@ -1750,7 +1764,6 @@
       "deleteTitle": "Delete this assistant",
       "deleteText": "Its chat, memory, routines, files, instructions and About are deleted, and its computer with everything in its home folder. Saved replies stay in the space.",
       "deleteLabel": "Delete {{name}}",
-      "chooseKite": "Choose a kite",
       "confirmTitle": "Delete {{name}}?",
       "confirmBody": "Its chat, memory, routines, files, instructions and About are deleted, and its computer with everything in its home folder. Saved replies stay in the space. This cannot be undone.",
       "confirmDelete": "Delete assistant"
@@ -1768,34 +1781,40 @@
       "loading": "Loading models…",
       "failed": "Couldn’t load the models.",
       "noConnections": "No AI connection is set up yet. The admin adds one in This server › AI and voice.",
-      "assistantTitle": "Assistant model",
-      "label": "Model",
       "assistantHint": "Writes {{name}}’s chat replies and runs tasks for you.",
       "defaultNamed": "Default — {{name}}",
       "default": "Default",
       "followsDefault": "Follows the default model.",
-      "backgroundTitle": "Background model",
       "backgroundHint": "For background work such as chat summaries.",
-      "effortTitle": "Effort",
-      "effortLevel": "Effort level",
-      "highest": "This server allows up to {{level}}."
+      "highest": "This server allows up to {{level}}.",
+      "intro": "More thinking gives better answers, but takes longer and can cost more.",
+      "levelTitle": "How much {{name}} thinks",
+      "serverDefault": "Server default",
+      "follows": "{{name}} follows the server’s default.",
+      "own": "Chosen for {{name}} only.",
+      "useDefault": "Use the server’s default",
+      "assistantModel": "AI model",
+      "backgroundModel": "Background model",
+      "more": "More settings",
+      "assistantEffort": "Reasoning effort of the AI model",
+      "backgroundEffort": "Reasoning effort of the background model"
     },
     "chatSearch": {
-      "title": "Chat search",
       "off": {
         "title": "Off",
-        "text": "The assistant can’t search earlier messages in this chat."
+        "text": "{{name}} can’t look up older messages in this chat."
       },
       "keyword": {
-        "title": "Keyword search (default)",
-        "text": "Finds words and phrases in messages the assistant can no longer see."
+        "title": "By keyword",
+        "text": "{{name}} finds words and phrases from older messages in this chat."
       },
       "semantic": {
-        "title": "Semantic search",
-        "text": "Finds related ideas as well as keywords. Sends older messages and search terms to the embedding model, which may cost extra."
+        "title": "By meaning",
+        "text": "{{name}} also finds related ideas. Older messages and search terms go to the embedding model, which can cost extra."
       },
-      "unavailable": "Semantic search needs an embedding model. The admin can set one up in This server › Memory.",
-      "fallback": "Using keyword search until the admin sets up an embedding model in This server › Memory."
+      "unavailable": "Search by meaning needs an embedding model. The admin can set one up in This server › Memory.",
+      "fallback": "Using keyword search until the admin sets up an embedding model in This server › Memory.",
+      "label": "Search in earlier chat"
     },
     "computer": {
       "title": "Computer",
@@ -1952,8 +1971,7 @@
     "optionsFor": "Options for {{name}}",
     "gettingReady": "Getting ready…",
     "newAssistant": "New assistant",
-    "newAssistantIntro": "A new assistant in {{space}}. Your main assistant can hand it work that fits what it does.",
-    "createAssistant": "Create assistant"
+    "newAssistantIntro": "Pick a start, then make it yours. You can change everything later."
   },
   "files": {
     "title": "{{name}}’s files",
