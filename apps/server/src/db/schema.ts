@@ -2,6 +2,7 @@ import type {
   HookFilter,
   LocalMinute,
   MessageQuote,
+  NotificationKind,
   PackageServer,
   PayLimit,
   PluginProgram,
@@ -58,6 +59,8 @@ export const user = pgTable('user', {
   photo: text('photo'),
   // About you: what every assistant of the person reads.
   aboutYou: text('about_you').notNull().default(''),
+  // The notifications the person turned off; everything else notifies.
+  notificationsOff: jsonb('notifications_off').$type<NotificationKind[]>().notNull().default(sql`'[]'::jsonb`),
   // When their assistants ask before they act.
   approvalMode: text('approval_mode', { enum: ['ask', 'never'] })
     .notNull()

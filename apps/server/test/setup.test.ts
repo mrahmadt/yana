@@ -429,6 +429,14 @@ describe('people and spaces', () => {
     expect((await user.put('/api/me/profile', { ...profile, photo: 'https://example.com/me.png' })).status).toBe(400);
     expect((await user.put('/api/me/profile', { ...profile, photo: null })).status).toBe(204);
     expect((await user.get('/api/me')).json.user.photo).toBeNull();
+
+    // Notifications: all on at first; what the person turns off is kept, and an unknown kind is refused.
+    expect((await user.get('/api/me')).json.user.notificationsOff).toEqual([]);
+    expect((await user.put('/api/me/notifications', { off: ['replied', 'replied', 'waiting'] })).status).toBe(204);
+    expect((await user.get('/api/me')).json.user.notificationsOff).toEqual(['replied', 'waiting']);
+    expect((await user.put('/api/me/notifications', { off: ['email'] })).status).toBe(400);
+    expect((await user.put('/api/me/notifications', { off: [] })).status).toBe(204);
+    expect((await user.get('/api/me')).json.user.notificationsOff).toEqual([]);
     const work = await user.post('/api/spaces', { name: 'Work', assistantName: 'Nora' });
     expect(work.json.name).toBe('Work');
     const listed = (await user.get(`/api/spaces/${work.json.id}/assistants`)).json;
