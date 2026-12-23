@@ -103,7 +103,12 @@ let other: ReturnType<Yana['browser']>;
 
 beforeAll(async () => {
   fake = await startFakeComputers();
-  yana = await startYana({ COMPUTERS_URL: fake.url, COMPUTERS_SECRET: SECRET });
+  yana = await startYana({
+    COMPUTERS_URL: fake.url,
+    COMPUTERS_SECRET: SECRET,
+    COMPUTERS_NETWORK: 'open',
+    COMPUTERS_NETWORK_REASON: 'rootless',
+  });
   owner = yana.browser();
   const link = await createSetupLink(yana.db.db, PUBLIC_URL);
   const token = new URL(link ?? '').searchParams.get('token') ?? '';
@@ -144,6 +149,7 @@ describe('computers', () => {
   it('starts, shows its state, stops, and keeps others out', async () => {
     const { main } = await space('Home');
     const path = `/api/assistants/${main}/computer`;
+    expect((await owner.get('/api/settings/computers')).json.network).toEqual({ mode: 'open', reason: 'rootless' });
     expect((await owner.get(`/api/assistants/${main}`)).json.computer).toBe(true);
     expect((await owner.get(path)).json).toMatchObject({ enabled: true, state: 'none', problem: null, off: null });
     expect((await owner.get(path)).json.sizes).toEqual({

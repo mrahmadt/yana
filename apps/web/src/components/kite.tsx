@@ -24,8 +24,7 @@ const url = (kite: string) => IMAGES[`../../../../brand/assistants/svg/${kite}.s
 const shapeName = (shape: string) => i18n.t(`kite.shapes.${shape as KiteShape}`);
 const colourName = (colour: string) => i18n.t(`kite.colours.${colour as KiteColour}`);
 
-export function kiteName(kite: string | null): string {
-  if (!kite) return i18n.t('kite.automatic');
+export function kiteName(kite: string): string {
   const [shape = '', colour = ''] = kite.split('-');
   return i18n.t('kite.name', { shape: shapeName(shape), colour: colourName(colour) });
 }
