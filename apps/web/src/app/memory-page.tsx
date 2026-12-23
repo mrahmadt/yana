@@ -1,7 +1,7 @@
 import type { AssistantView, MemoryFact, MemoryView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, SlidersHorizontal } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
@@ -90,6 +90,18 @@ function Notes({ assistantId, name, notes, reload }: NotesProps) {
   const [busy, setBusy] = useState<'add' | 'edit' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const list = notesOf(notes.notes);
+  // After an edit, the keyboard goes on from that row's menu.
+  const rows = useRef<HTMLUListElement>(null);
+  const left = useRef<number | null>(null);
+  useEffect(() => {
+    if (editing || left.current === null) return;
+    rows.current?.children[left.current]?.querySelector('button')?.focus();
+    left.current = null;
+  }, [editing]);
+  const stopEditing = () => {
+    left.current = editing?.at ?? null;
+    setEditing(null);
+  };
   const full = notes.used / notes.max;
 
   // Saves the notes as `edit` makes them. The assistant can save a note of its own meanwhile: then the change is made
@@ -129,9 +141,9 @@ function Notes({ assistantId, name, notes, reload }: NotesProps) {
   };
   const change = async (event: FormEvent) => {
     event.preventDefault();
-    if (!editing) return;
+    if (!editing || busy) return;
     const next = oneLine(editing.text);
-    if (next && (await save('edit', (text) => changeNote(text, editing.note, next)))) setEditing(null);
+    if (next && (await save('edit', (text) => changeNote(text, editing.note, next)))) stopEditing();
   };
 
   if (asText)
@@ -164,7 +176,7 @@ function Notes({ assistantId, name, notes, reload }: NotesProps) {
       {list.length === 0 ? (
         <p className="supporting">{t('memory.notesPlaceholder', { name })}</p>
       ) : (
-        <ul className="card list note-list">
+        <ul ref={rows} className="card list note-list">
           {list.map((note, at) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: two notes can say the same.
             <li key={at}>
@@ -181,14 +193,19 @@ function Notes({ assistantId, name, notes, reload }: NotesProps) {
                     readOnly={busy !== null}
                     onChange={(event) => setEditing({ ...editing, text: event.target.value })}
                     onKeyDown={(event) => {
-                      if (event.key === 'Escape') setEditing(null);
+                      if (event.key === 'Escape') stopEditing();
+                      // A note is one line, so Enter saves it.
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        event.currentTarget.form?.requestSubmit();
+                      }
                     }}
                   />
                   <div className="row">
                     <Button type="submit" variant="primary" busy={busy === 'edit'} disabled={!editing.text.trim()}>
                       {t('common.save')}
                     </Button>
-                    <Button variant="quiet" onClick={() => setEditing(null)}>
+                    <Button variant="quiet" onClick={stopEditing}>
                       {t('common.cancel')}
                     </Button>
                   </div>

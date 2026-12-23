@@ -4366,6 +4366,11 @@ button.file-card:hover {
     gap: var(--space-12);
   }
 
+  /* A menu is wider than a tile here: in the first column it opens toward the second. */
+  .file-tile:nth-child(odd) .menu {
+    inset-inline: 0 auto;
+  }
+
   .files-content,
   .plugins-page {
     padding-inline: var(--gutter-compact);
@@ -5538,10 +5543,6 @@ a.file-card:hover {
 .routine-status-sign {
   flex: none;
   margin-block-start: var(--space-4);
-}
-
-.routine-status.ok {
-  color: var(--color-success);
 }
 
 .routine-status.warning {
@@ -6722,6 +6723,7 @@ a.file-card:hover {
 
 .note-list > li {
   flex-wrap: nowrap;
+  padding-block: var(--space-4);
 }
 
 .note-text {
