@@ -52,7 +52,8 @@ export const outsideCall = (name: string) =>
   name === 'file_read' ||
   name === 'files_find' ||
   name === 'vault_request' ||
-  name.startsWith('computer_') ||
+  // computer_offer reads nothing: it only shows the person a button.
+  (name.startsWith('computer_') && name !== 'computer_offer') ||
   // A server's tool (`<slug>__<tool>`, or one called through `server_tool_use`): what it gives back comes from outside.
   name.includes('__') ||
   name === 'server_tool_use';
