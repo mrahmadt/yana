@@ -14,8 +14,10 @@ describe('a vault form', () => {
   });
 
   it('opens More options for a saved value or a problem, and only then', () => {
-    const more = (startOpen: boolean, problem: boolean) =>
-      renderToStaticMarkup(createElement(MoreOptions, { what: 'Note', startOpen, problem, children: 'fields' }));
+    const more = (startOpen: boolean, problem: boolean) => {
+      const props = { what: 'Note', startOpen, problem, children: 'fields' };
+      return renderToStaticMarkup(createElement(MoreOptions, props));
+    };
     expect(more(false, false)).toContain('aria-expanded="false"');
     expect(more(true, false)).toContain('aria-expanded="true"');
     expect(more(false, true)).toContain('aria-expanded="true"');
