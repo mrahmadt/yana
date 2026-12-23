@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { parseCatalog } from './catalog';
+import type { Config } from '../config';
+import type { Db } from '../db';
+import type { SettingsStore } from '../settings/settings-store';
+import { PluginCatalogService, parseCatalog } from './catalog';
 
 const listing = {
   id: 'pages',
@@ -15,7 +18,7 @@ const github = { address: 'https://github.com/acme/tools/tree/main/work', commit
 
 describe('the plugin catalog', () => {
   it('reads servers and packages, and leaves out what it does not know, so that the catalog can grow', () => {
-    const plugins = parseCatalog({
+    const file = parseCatalog({
       format: 1,
       later: true,
       plugins: [
@@ -27,7 +30,10 @@ describe('the plugin catalog', () => {
         { ...server, name: 'A second with its id' },
         null,
       ],
+      hidden: [{ ...listing, id: 'old', github: { ...github, folder: 'old' }, holds: { skills: 1, servers: 0 } }, null],
     });
+    const plugins = file?.plugins;
+    expect(file?.hidden.map((plugin) => plugin.id)).toEqual(['old']);
     expect(plugins?.map((plugin) => plugin.id)).toEqual(['pages', 'work']);
     expect(plugins?.[0]).toMatchObject({ name: 'Pages', server: { address: 'https://mcp.acme.example/' } });
     expect(plugins?.[0]).not.toHaveProperty('stars');
@@ -36,5 +42,23 @@ describe('the plugin catalog', () => {
   it('refuses a file of another form, or with nothing it can read', () => {
     for (const data of [null, [], 'x', { format: 2, plugins: [server] }, { format: 1 }, { format: 1, plugins: [{}] }])
       expect(parseCatalog(data)).toBeNull();
+  });
+
+  it('hides a plugin from Browse, but still knows its version and sign-in', async () => {
+    const data = {
+      format: 1,
+      plugins: [],
+      hidden: [server, { ...listing, id: 'work', github, holds: { skills: 2, servers: 1 } }],
+    };
+    const db = {
+      select: () => ({ from: () => ({ where: async () => [{ data, fetchedAt: new Date() }] }) }),
+    } as unknown as Db;
+    const settings = { get: async () => ({ plugins: null }) } as unknown as SettingsStore;
+    const catalog = new PluginCatalogService(db, {} as Config, settings);
+    await catalog.start();
+    catalog.onApplicationShutdown();
+    expect(await catalog.read()).toEqual({ plugins: [] });
+    expect(catalog.signIn('https://mcp.acme.example/')).toEqual({ kind: 'self' });
+    expect(catalog.package(github.address)).toMatchObject({ commit: github.commit });
   });
 });
