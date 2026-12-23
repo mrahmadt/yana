@@ -134,7 +134,7 @@ function Recent({ payments, path, spaceId }: { payments: VaultPayment[]; path: s
     one.amount !== null && one.currency ? formatMoney(one.amount, one.currency) : one.shown;
   return (
     <div className="stack-8">
-      <h3>{t('vault.payments.recent')}</h3>
+      <h3 className="label">{t('vault.payments.recent')}</h3>
       {payments.length === 0 ? (
         <p className="supporting">{t('vault.payments.empty')}</p>
       ) : (
@@ -264,7 +264,10 @@ function LimitForm({
               {...props}
               className="select"
               value={currency}
-              onChange={(event) => setCurrency(event.target.value as PayLimit['currency'] | '')}
+              onChange={(event) => {
+                setCurrency(event.target.value as PayLimit['currency'] | '');
+                setProblems({});
+              }}
             >
               <option value="">{t('vault.payments.form.choose')}</option>
               {PAY_CURRENCIES.map((code) => (
@@ -284,7 +287,10 @@ function LimitForm({
                 className="input"
                 inputMode="decimal"
                 value={total}
-                onChange={(event) => setTotal(event.target.value)}
+                onChange={(event) => {
+                  setTotal(event.target.value);
+                  setProblems({});
+                }}
               />
             )}
           </Field>
@@ -313,7 +319,10 @@ function LimitForm({
               className="input"
               inputMode="decimal"
               value={each}
-              onChange={(event) => setEach(event.target.value)}
+              onChange={(event) => {
+                setEach(event.target.value);
+                setProblems({});
+              }}
             />
           )}
         </Field>
