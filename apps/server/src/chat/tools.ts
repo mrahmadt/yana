@@ -4,6 +4,7 @@ import type {
   MessageFile,
   PayAsk,
   QuestionAnswer,
+  ServerQuestion,
   ToolCall,
   VaultKeyAsk,
   VaultLoginAsk,
@@ -53,6 +54,16 @@ export type ToolOutcome = {
   asks?: ServerAsks;
 };
 
+// What a card asks: a tool's own approval, or a server's question.
+export type AskedCall = NonNullable<ReturnType<NonNullable<RunTool['approval']>>> & { question?: ServerQuestion };
+
+// A card for what only the person can give: a code, a key, a login, an answer, a step on the computer.
+export const onlyPerson = (ask: AskedCall) =>
+  Boolean(ask.question || ask.keyAsk || ask.loginAsk || ask.codeAsk || ask.needsYou || ask.cardAsk?.cvc);
+
+// The action in full, for Auto's safety check.
+export const wholeOf = (ask: AskedCall) => ask.whole ?? [ask.action, ask.detail].filter(Boolean).join('. ');
+
 // A tool of a reply, as the chat runs it. `pending` is the line the page shows while it runs.
 export type RunTool = {
   description: string;
@@ -82,6 +93,8 @@ export type RunTool = {
     again?: true;
     // A use of a vault item that "Always allow" can cover, with `again` as above; in `call.always` as `allowKey` gives it.
     vault?: { itemId: string; use: VaultUse };
+    // The action in full for Auto's safety check, when `detail` may be cut or leave something out.
+    whole?: string;
     // Told when the call runs without a card because the person chose Never ask.
     unasked?: () => void;
     // The tool the card is about when another tool calls it (`server_tool_use`): "Always allow" and an earlier Deny

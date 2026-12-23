@@ -124,6 +124,10 @@ export type ToolCall = {
     again?: true;
     // The same on a card for an item of the vault: what Always allow would cover.
     vaultUse?: VaultUse;
+    // Auto's safety check did not let it run, so the person decides.
+    unsure?: true;
+    // A routine's card: when the run stops waiting. A message in the chat is no answer to it.
+    until?: string;
     // A server asks the person during a call: a form or a page to open (`POST /api/approvals/:id/question`).
     question?: ServerQuestion;
   };
@@ -218,6 +222,15 @@ export const SnoozeSchema = z.strictObject({ choice: z.enum(SNOOZE_CHOICES) });
 export type SnoozeChoice = (typeof SNOOZE_CHOICES)[number];
 
 export type RoutineMessage =
+  | {
+      // A routine's run asks the person before it acts: the message holds that one call, with its card. Like a failure,
+      // the model is not given it.
+      kind: 'asks';
+      routineId: string;
+      runId: string;
+      name: string | null;
+      timeZone: string;
+    }
   | {
       kind: 'reminder';
       dueAt: string;
@@ -546,6 +559,8 @@ function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
   // A reminder changes only by Snooze, which raises its revision.
   if (current.routine?.kind === 'reminder' && next.routine?.kind === 'reminder')
     return (next.routine.revision ?? 0) > (current.routine.revision ?? 0) ? next : current;
+  // A routine's card only moves on: it waits, is answered, and its call ends.
+  if (current.routine?.kind === 'asks') return { ...current, tools: mergeTools(current.tools, next.tools) };
   // An ended reply only gains calls afterwards, as when memory learns from it: the copy with more is the later one.
   // Keep going is only ever taken away within a try: the copy without it is the later one.
   if (current.status !== 'streaming' && next.status !== 'streaming') {
@@ -617,8 +632,9 @@ export type AssistantActivity = 'ready' | 'working' | 'couldnt-finish' | 'paused
 // The same with Needs you, which wins over Working: a call of the streaming reply waits for the person's approval.
 export type AssistantState = AssistantActivity | 'needs-you';
 
-export function stateOf(newest: ReplyMark | null): AssistantState {
-  return newest?.status === 'streaming' && newest.needsYou ? 'needs-you' : activityOf(newest);
+// `routineAsks`: a routine of the assistant waits for the person's answer.
+export function stateOf(newest: ReplyMark | null, routineAsks = false): AssistantState {
+  return routineAsks || (newest?.status === 'streaming' && newest.needsYou) ? 'needs-you' : activityOf(newest);
 }
 
 // Whether a reply waits for the person's approval, from its calls (a page builds its mark from the reply it hears of).

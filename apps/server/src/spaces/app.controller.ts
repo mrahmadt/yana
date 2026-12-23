@@ -55,7 +55,7 @@ import { ChatSnapshot } from '../chat/events';
 import { lastMessages } from '../chat/last-message';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
-import { assistants, chats, files, messages, openWork, routines, spaces, user } from '../db/schema';
+import { approvals, assistants, chats, files, messages, openWork, routines, spaces, user } from '../db/schema';
 import { DescribeService } from '../files/describe';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
@@ -404,14 +404,16 @@ export class AppController {
       .from(assistants)
       .where(eq(assistants.spaceId, space.id))
       .orderBy(asc(assistants.createdAt));
-    const [activity, problems] = await Promise.all([
+    const [activity, asking, problems] = await Promise.all([
       this.activity(rows.map((row) => row.id)),
+      this.routineAsks(rows.map((row) => row.id)),
       this.computers.problems(rows.map((row) => row.id)),
     ]);
     // The main assistant heads the list.
     const views = rows.map((row) => ({
       ...assistantView(row, space.mainAssistantId, activity.get(row.id)),
       ...(problems.has(row.id) && { computerProblem: true as const }),
+      ...(asking.has(row.id) && { routineAsks: true as const }),
       ...(row.computer && this.computers.on && { computerOn: true as const }),
     }));
     return [...views.filter((item) => item.isMain), ...views.filter((item) => !item.isMain)];
@@ -520,6 +522,24 @@ export class AppController {
     });
     await this.manual.abortDeleted();
     this.computers.removeSoon();
+  }
+
+  // The assistants with a routine whose card waits for the person.
+  private async routineAsks(assistantIds: string[]): Promise<Set<string | null>> {
+    if (assistantIds.length === 0) return new Set();
+    const rows = await this.db
+      .selectDistinct({ id: chats.assistantId })
+      .from(approvals)
+      .innerJoin(messages, eq(messages.id, approvals.messageId))
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(
+        and(
+          eq(approvals.state, 'waiting'),
+          inArray(chats.assistantId, assistantIds),
+          sql`${messages.routine}->>'kind' = 'asks'`,
+        ),
+      );
+    return new Set(rows.map((row) => row.id));
   }
 
   // The chat of each assistant, its newest reply and what the person has seen there.

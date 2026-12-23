@@ -97,6 +97,7 @@ function App() {
             <Route path="details" element={<SpaceDetailsRoute />} />
             <Route path="about-you" element={<SpaceAboutYouPage />} />
             <Route path="vault" element={<VaultRoute />} />
+            <Route path="vault/payments" element={<VaultRoute payments />} />
             <Route path="vault/:itemId" element={<VaultRoute />} />
             <Route path="usage" element={<SpaceUsagePage />} />
           </Route>

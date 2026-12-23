@@ -7,6 +7,7 @@ import { ApiError, api, errorText } from '../api';
 import { NO_FILL } from '../app/vault-parts';
 import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
+import { AskEnd, AskFacts, AskShell } from './ask-shell';
 
 // A card on which the assistant asks the person for an API key. The key is typed here and goes straight to the vault;
 // the chat and the assistant get only the saved key's id. A saved key of the same site can be given instead.
@@ -80,119 +81,107 @@ export function KeyAskCard({
 
   return (
     <li className="tool-line approval">
-      <section className="approval-card" aria-labelledby={`${ids}-title`}>
-        <form className="stack-8" onSubmit={submit} noValidate autoComplete="off">
-          <div className="approval-head">
-            <KeyRound size={18} className="approval-icon" aria-hidden="true" />
-            <div className="approval-text">
-              <p className="approval-title" id={`${ids}-title`}>
-                <Trans
-                  i18nKey="chat.keyAsk.title"
-                  values={{ name, service: ask.title }}
-                  components={{ name: <bdi />, service: <bdi /> }}
-                />
-              </p>
-              <p className="supporting" dir="auto">
-                {ask.reason}
-              </p>
-              <p className="supporting">
-                <Trans
-                  i18nKey="chat.keyAsk.goesTo"
-                  values={{ host, sent }}
-                  components={{ host: <bdi className="vault-mono" dir="ltr" /> }}
-                />
-              </p>
-            </div>
-          </div>
-          {ask.fits.length > 0 && (
-            <fieldset className="plain-fieldset stack-8">
-              <legend className="label">{t('chat.keyAsk.which')}</legend>
-              {ask.fits.map((fit) => (
-                <label key={fit.id} className="check">
-                  <input
-                    type="radio"
-                    name={`${ids}-choice`}
-                    checked={choice === fit.id}
-                    onChange={() => setChoice(fit.id)}
-                  />
-                  <bdi>{t('chat.keyAsk.useSaved', { title: fit.title })}</bdi>
-                </label>
-              ))}
-              <label className="check">
+      <AskShell
+        id={`${ids}-title`}
+        icon={KeyRound}
+        title={<Trans i18nKey="chat.keyAsk.title" values={{ service: ask.title }} components={{ service: <bdi /> }} />}
+        from={<Trans i18nKey="chat.approval.from" values={{ name }} components={{ name: <bdi /> }} />}
+        onSubmit={submit}
+      >
+        <AskFacts
+          facts={[
+            { name: t('chat.cardAsk.why'), value: <span dir="auto">{ask.reason}</span> },
+            {
+              name: t('chat.keyAsk.sentTo'),
+              value: (
+                <>
+                  <bdi className="vault-mono" dir="ltr">
+                    {host}
+                  </bdi>
+                  <br />
+                  <span className="supporting">{sent}</span>
+                </>
+              ),
+            },
+          ]}
+        />
+        {ask.fits.length > 0 && (
+          <fieldset className="choice-cards">
+            <legend className="label ask-legend">{t('chat.keyAsk.which')}</legend>
+            {ask.fits.map((fit) => (
+              <label key={fit.id} className="choice-card">
                 <input
                   type="radio"
                   name={`${ids}-choice`}
-                  checked={choice === 'new'}
-                  onChange={() => setChoice('new')}
+                  checked={choice === fit.id}
+                  onChange={() => setChoice(fit.id)}
                 />
-                {t('chat.keyAsk.addNew')}
+                <bdi>{t('chat.keyAsk.useSaved', { title: fit.title })}</bdi>
               </label>
-            </fieldset>
-          )}
-          {choice === 'new' && (
-            <>
-              <div className="field">
-                <label className="label" htmlFor={`${ids}-name`}>
-                  {t('vault.form.title')}
-                </label>
+            ))}
+            <label className="choice-card">
+              <input type="radio" name={`${ids}-choice`} checked={choice === 'new'} onChange={() => setChoice('new')} />
+              {t('chat.keyAsk.addNew')}
+            </label>
+          </fieldset>
+        )}
+        {choice === 'new' && (
+          <>
+            <div className="field">
+              <label className="label" htmlFor={`${ids}-name`}>
+                {t('vault.form.title')}
+              </label>
+              <input
+                id={`${ids}-name`}
+                className="input"
+                dir="auto"
+                {...NO_FILL}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label className="label" htmlFor={`${ids}-key`}>
+                {t('vault.form.key')}
+              </label>
+              <div className="vault-secret-input">
                 <input
-                  id={`${ids}-name`}
-                  className="input"
-                  dir="auto"
+                  id={`${ids}-key`}
+                  className="input vault-mono"
+                  type={peek ? 'text' : 'password'}
+                  dir="ltr"
+                  spellCheck={false}
                   {...NO_FILL}
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
+                  value={key}
+                  aria-describedby={`${ids}-key-hint`}
+                  onChange={(event) => setKey(event.target.value)}
                 />
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={peek ? t('vault.form.hide') : t('vault.form.peek')}
+                  title={peek ? t('vault.form.hide') : t('vault.form.peek')}
+                  aria-pressed={peek}
+                  onClick={() => setPeek(!peek)}
+                >
+                  {peek ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                </button>
               </div>
-              <div className="field">
-                <label className="label" htmlFor={`${ids}-key`}>
-                  {t('vault.form.key')}
-                </label>
-                <div className="vault-secret-input">
-                  <input
-                    id={`${ids}-key`}
-                    className="input vault-mono"
-                    type={peek ? 'text' : 'password'}
-                    dir="ltr"
-                    spellCheck={false}
-                    {...NO_FILL}
-                    value={key}
-                    aria-describedby={`${ids}-key-hint`}
-                    onChange={(event) => setKey(event.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={peek ? t('vault.form.hide') : t('vault.form.peek')}
-                    title={peek ? t('vault.form.hide') : t('vault.form.peek')}
-                    aria-pressed={peek}
-                    onClick={() => setPeek(!peek)}
-                  >
-                    {peek ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
-                  </button>
-                </div>
-                <p id={`${ids}-key-hint`} className="supporting">
-                  {t('chat.keyAsk.keyHint', { name })}
-                </p>
-              </div>
-            </>
-          )}
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
-          )}
-          <p className="supporting">{t('chat.approval.messageCounts')}</p>
-          <div className="approval-actions">
-            <Button type="submit" variant="primary" busy={busy === 'save'} disabled={busy !== null}>
-              {choice === 'new' ? t('chat.keyAsk.save') : t('chat.keyAsk.use')}
-            </Button>
-            <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void notNow()}>
-              {t('chat.keyAsk.notNow')}
-            </Button>
-          </div>
-        </form>
-      </section>
+              <p id={`${ids}-key-hint`} className="supporting">
+                {t('chat.keyAsk.keyHint', { name })}
+              </p>
+            </div>
+          </>
+        )}
+        <AskEnd error={error} notes={[t('chat.codeAsk.messageCounts')]}>
+          <Button type="submit" variant="primary" busy={busy === 'save'} disabled={busy !== null}>
+            {choice === 'new' ? t('chat.keyAsk.save') : t('chat.keyAsk.use')}
+          </Button>
+          <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void notNow()}>
+            {t('chat.keyAsk.notNow')}
+          </Button>
+        </AskEnd>
+      </AskShell>
     </li>
   );
 }

@@ -273,7 +273,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
         {assistants.isPending && <Loading shape="rows" label={t('sidebar.loadingAssistants')} />}
         {assistants.data?.map((assistant) => {
           const to = `${base}/a/${assistant.id}`;
-          const activity = stateOf(assistant.newest);
+          const activity = stateOf(assistant.newest, assistant.routineAsks);
           // The chat that is open says it has been seen as soon as it is.
           const unread = pathname !== to && isUnread(assistant.newest, assistant.read, assistant.routineSeq);
           const text = rowText(assistant.last, activity);

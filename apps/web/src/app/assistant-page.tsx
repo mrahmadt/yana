@@ -125,7 +125,7 @@ function AssistantFrame({
     return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
   const view = listed ?? assistant.data;
   const words =
-    activityWords(stateOf(view.newest)) ??
+    activityWords(stateOf(view.newest, view.routineAsks)) ??
     (view.isMain ? t('pages.yourMain') : view.about.trim().split('\n')[0]?.trim() || null);
   // The page's own title is the h1 of the other tabs.
   const Name = inChat ? 'h1' : 'p';

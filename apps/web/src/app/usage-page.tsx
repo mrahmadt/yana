@@ -165,7 +165,7 @@ function Summary({ data }: { data: Report }) {
       : series.bars.length - Math.max(began, 0);
   return (
     <section className="card usage-summary">
-      <div className="usage-total">
+      <div className="usage-top">
         <div>
           <span className="supporting">
             {t(!priced ? 'usage.tokens' : total.unpriced > 0 ? 'usage.partialCost' : 'usage.cost')}

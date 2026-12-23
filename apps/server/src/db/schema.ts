@@ -62,7 +62,7 @@ export const user = pgTable('user', {
   // The notifications the person turned off; everything else notifies.
   notificationsOff: jsonb('notifications_off').$type<NotificationKind[]>().notNull().default(sql`'[]'::jsonb`),
   // When their assistants ask before they act.
-  approvalMode: text('approval_mode', { enum: ['ask', 'never'] })
+  approvalMode: text('approval_mode', { enum: ['ask', 'auto', 'never'] })
     .notNull()
     .default('ask'),
 });
@@ -807,6 +807,7 @@ export const aiUsage = pgTable(
         'embed',
         'draft',
         'about-you',
+        'judge',
         'describe',
         'ask',
         'select',
@@ -1053,8 +1054,8 @@ export const approvals = pgTable(
       .notNull()
       .default('waiting'),
     // Who answered: the person, Stop, a new message, the assistant's deletion, or no one by the deadline. `never`: the
-    // person's Never ask let it run without a card.
-    how: text('how', { enum: ['person', 'stop', 'message', 'deleted', 'expired', 'never'] }),
+    // person's Never ask let it run without a card; `auto`: Auto's safety check did.
+    how: text('how', { enum: ['person', 'stop', 'message', 'deleted', 'expired', 'never', 'auto'] }),
     // A plugin tool's card: the tool it asks for, and whether the person chose "Always allow" (which set its rule).
     pluginToolId: uuid('plugin_tool_id'),
     pluginAccountId: uuid('plugin_account_id'),
