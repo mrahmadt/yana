@@ -2,11 +2,12 @@ import type { CatalogSignIn, PackageServer, PluginView, ServerPreview } from '@a
 import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { errorText } from '../api';
+import { MoreOptions } from '../components/more-options';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { OutLink } from '../i18n/links';
 import { usePluginActions } from './data';
-import { ToolList } from './parts';
+import { AddStep, AddTitle, PluginIcon, ToolSummary } from './parts';
 import { SignInPanel } from './sign-in';
 
 // Adds a remote MCP server by its address, with one header for a key when it needs one, or a sign-in when it asks for
@@ -32,6 +33,8 @@ export function ServerDialog({
   // A finished sign-in, once the server asked for one.
   const [signIn, setSignIn] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
+  // Each try that finds the key half given opens its fields.
+  const [halfKey, setHalfKey] = useState<{ key?: true }>({});
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   // The header a package names is no key by itself: without a value the server is asked as it is.
@@ -45,8 +48,14 @@ export function ServerDialog({
   };
   const needsSignIn = Boolean(preview?.signIn) && !signIn;
 
+  // Read, and signed in to when it asks: the second step says what it brings.
+  const found = preview && !preview.signIn ? preview : null;
+  // Nothing was filled in on the first step.
+  const only = how !== undefined && how.kind !== 'key';
+
   const submit = async () => {
     setChecked(true);
+    setHalfKey(keyed && (!headerName.trim() || !headerValue.trim()) ? { key: true } : {});
     if (!address.trim() || (keyed && (!headerName.trim() || !headerValue.trim()))) return;
     setBusy(true);
     setFailed(null);
@@ -74,11 +83,46 @@ export function ServerDialog({
     void submit();
   }, []);
 
+  const keyField = (
+    <Field
+      label={t('plugins.server.headerValue')}
+      error={keyMissing && !headerValue.trim() ? t('plugins.skill.required') : null}
+    >
+      {(props) => (
+        <input
+          {...props}
+          className="input"
+          dir="ltr"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={4000}
+          disabled={busy}
+          value={headerValue}
+          onChange={(event) => {
+            setHeaderValue(event.target.value);
+            changed();
+          }}
+        />
+      )}
+    </Field>
+  );
+
   return (
     <Dialog
       open
       busy={busy}
-      title={named ? t('plugins.package.connectLabel', { name: named.name }) : t('plugins.server.title')}
+      title={
+        found ? (
+          <AddTitle name={found.name} />
+        ) : named ? (
+          t('plugins.package.connectLabel', { name: named.name })
+        ) : (
+          t('plugins.server.title')
+        )
+      }
+      intro={found && <bdi dir="ltr">{found.address}</bdi>}
+      icon={found && <PluginIcon plugin={{ id: found.name, name: found.name }} />}
       onClose={onClose}
     >
       <form
@@ -88,124 +132,121 @@ export function ServerDialog({
           void submit();
         }}
       >
-        <Field
-          label={t('plugins.server.address')}
-          hint={named ? undefined : t('plugins.server.addressHint')}
-          error={checked && !address.trim() ? t('plugins.skill.required') : null}
-        >
-          {(props) => (
-            <input
-              {...props}
-              className="input"
-              dir="ltr"
-              inputMode="url"
-              spellCheck={false}
-              autoCapitalize="none"
-              maxLength={500}
-              disabled={busy}
-              readOnly={named !== undefined}
-              value={address}
-              onChange={(event) => {
-                setAddress(event.target.value);
-                changed();
-              }}
-            />
-          )}
-        </Field>
-        {how?.kind === 'key' && !preview && <Help url={how.url} i18nKey="plugins.catalog.keyHelp" />}
-        {!preview?.signIn && !signIn && (!how || how.kind === 'key') && (
+        {!found && (
           <>
-            {how?.kind !== 'key' && (
-              <Field
-                label={t('plugins.server.headerName')}
-                hint={t('plugins.server.headerHint')}
-                error={keyMissing && !headerName.trim() ? t('plugins.skill.required') : null}
-              >
-                {(props) => (
-                  <input
-                    {...props}
-                    className="input"
-                    dir="ltr"
-                    spellCheck={false}
-                    autoCapitalize="none"
-                    maxLength={100}
-                    disabled={busy}
-                    value={headerName}
-                    onChange={(event) => {
-                      setHeaderName(event.target.value);
-                      changed();
-                    }}
-                  />
-                )}
-              </Field>
-            )}
             <Field
-              label={t('plugins.server.headerValue')}
-              error={keyMissing && !headerValue.trim() ? t('plugins.skill.required') : null}
+              label={t('plugins.server.address')}
+              hint={named ? undefined : t('plugins.server.addressHint')}
+              error={checked && !address.trim() ? t('plugins.skill.required') : null}
             >
               {(props) => (
                 <input
                   {...props}
                   className="input"
                   dir="ltr"
-                  type="password"
-                  autoComplete="off"
+                  inputMode="url"
                   spellCheck={false}
-                  maxLength={4000}
+                  autoCapitalize="none"
+                  maxLength={500}
                   disabled={busy}
-                  value={headerValue}
+                  readOnly={named !== undefined}
+                  value={address}
                   onChange={(event) => {
-                    setHeaderValue(event.target.value);
+                    setAddress(event.target.value);
                     changed();
                   }}
                 />
               )}
             </Field>
+            {how?.kind === 'key' && (
+              <>
+                <Help url={how.url} i18nKey="plugins.catalog.keyHelp" />
+                {keyField}
+              </>
+            )}
+            {!preview?.signIn && !signIn && !how && (
+              <MoreOptions
+                title={t('plugins.server.needsKey')}
+                what={t('plugins.server.needsKeyWhat')}
+                startOpen={named?.header !== undefined || headerName.trim() !== '' || headerValue !== ''}
+                problems={halfKey}
+                fields={['key']}
+              >
+                <Field
+                  label={t('plugins.server.headerName')}
+                  hint={t('plugins.server.headerHint')}
+                  error={keyMissing && !headerName.trim() ? t('plugins.skill.required') : null}
+                >
+                  {(props) => (
+                    <input
+                      {...props}
+                      className="input"
+                      dir="ltr"
+                      spellCheck={false}
+                      autoCapitalize="none"
+                      maxLength={100}
+                      disabled={busy}
+                      value={headerName}
+                      onChange={(event) => {
+                        setHeaderName(event.target.value);
+                        changed();
+                      }}
+                    />
+                  )}
+                </Field>
+                {keyField}
+              </MoreOptions>
+            )}
+            {how?.kind === 'app' && needsSignIn && <Help url={how.url} i18nKey="plugins.catalog.appHelp" />}
+            {preview?.signIn && !signIn && (
+              <SignInPanel
+                address={preview.address}
+                selfRegister={preview.signIn.selfRegister}
+                onSignedIn={(finished) => {
+                  // Its tools are read now, with the sign-in.
+                  setSignIn(finished);
+                  setBusy(true);
+                  actions
+                    .previewServer({ address: address.trim(), signIn: finished })
+                    .then(setPreview, (error) => {
+                      setSignIn(null);
+                      setFailed(errorText(error));
+                    })
+                    .finally(() => setBusy(false));
+                }}
+              />
+            )}
           </>
         )}
-        {how?.kind === 'app' && needsSignIn && <Help url={how.url} i18nKey="plugins.catalog.appHelp" />}
-        {preview?.signIn && !signIn && (
-          <SignInPanel
-            address={preview.address}
-            selfRegister={preview.signIn.selfRegister}
-            onSignedIn={(finished) => {
-              // Its tools are read now, with the sign-in.
-              setSignIn(finished);
-              setBusy(true);
-              actions
-                .previewServer({ address: address.trim(), signIn: finished })
-                .then(setPreview, (error) => {
-                  setSignIn(null);
-                  setFailed(errorText(error));
-                })
-                .finally(() => setBusy(false));
-            }}
-          />
-        )}
-        {preview && !preview.signIn && (
-          <section className="stack-8">
-            <h3>
-              <bdi>{preview.name}</bdi>
-            </h3>
-            <ToolList tools={preview.tools} />
-            {preview.more && <p className="supporting">{t('plugins.server.more', { count: preview.tools.length })}</p>}
+        {found && (
+          <AddStep>
+            <ToolSummary tools={found.tools} />
+            {found.more && <p className="supporting">{t('plugins.server.more', { count: found.tools.length })}</p>}
             <Notice>
               <p>{t(how ? 'plugins.catalog.asks' : 'plugins.server.notReviewed')}</p>
             </Notice>
-          </section>
+          </AddStep>
         )}
         {failed && (
           <Notice tone="error">
             <p>{failed}</p>
           </Notice>
         )}
-        <div className="row spread">
-          <Button variant="quiet" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
+        <div className="row spread vault-foot">
+          <Button
+            variant="quiet"
+            onClick={() => {
+              if (!found || only) return onClose();
+              setPreview(null);
+              setFailed(null);
+            }}
+            disabled={busy}
+          >
+            {t(found && !only ? 'plugins.program.back' : 'common.cancel')}
           </Button>
           {!needsSignIn && (
             <Button variant="primary" type="submit" busy={busy}>
-              {t(preview ? 'plugins.github.add' : 'plugins.github.read')}
+              {found ? t('plugins.tools.add', { name: found.name }) : t('plugins.github.read')}
             </Button>
           )}
         </div>

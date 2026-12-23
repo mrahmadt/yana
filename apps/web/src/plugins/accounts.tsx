@@ -1,5 +1,5 @@
 import { ACCOUNT_LABEL_MAX, type PluginView } from '@app/contracts';
-import { KeyRound, LogIn, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CircleAlert, KeyRound, LogIn, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
@@ -26,13 +26,21 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
   return (
     <section className="stack">
       <h2>{t('plugins.accounts.title')}</h2>
-      <p className="supporting">{t('plugins.accounts.text')}</p>
-      <ul className="list">
+      <ul className="card list account-list">
         {accounts.map((account) => (
           <li key={account.id}>
-            <span className="stack-4 grow">
-              <span dir="auto">{account.label || t('plugins.accounts.unlabelled')}</span>
-              <span className="supporting">
+            <span className="icon-tile" data-tone={account.needsSignIn ? 'warning' : undefined}>
+              {account.needsSignIn ? (
+                <CircleAlert size={18} aria-hidden="true" />
+              ) : (
+                <KeyRound size={18} aria-hidden="true" />
+              )}
+            </span>
+            <span className="tight grow">
+              <span className="label" dir="auto">
+                {account.label || t('plugins.accounts.unlabelled')}
+              </span>
+              <span className={`supporting${account.needsSignIn ? ' account-warning' : ''}`}>
                 {account.variables
                   ? account.variables.length > 0
                     ? t('plugins.program.saved', { names: account.variables.join(t('sidebar.listSeparator')) })
@@ -93,13 +101,14 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
             />
           </li>
         ))}
+        <li className="account-add">
+          <button type="button" onClick={() => setAdding(true)}>
+            <Plus size={18} aria-hidden="true" />
+            {t('plugins.accounts.add')}
+          </button>
+        </li>
       </ul>
-      <div className="row">
-        <Button onClick={() => setAdding(true)}>
-          <Plus size={16} aria-hidden="true" />
-          {t('plugins.accounts.add')}
-        </Button>
-      </div>
+      <p className="supporting">{t('plugins.accounts.text')}</p>
       {adding && <AccountDialog plugin={plugin} onClose={() => setAdding(false)} />}
       {renaming && <AccountDialog plugin={plugin} account={renaming} onClose={() => setRenaming(null)} />}
       {rekeying && <KeyDialog plugin={plugin} account={rekeying} onClose={() => setRekeying(null)} />}

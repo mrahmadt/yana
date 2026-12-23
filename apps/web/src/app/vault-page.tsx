@@ -44,6 +44,7 @@ import { ApiError, api, errorText } from '../api';
 import { FilterChips } from '../components/filter-chips';
 import { AssistantMark, AssistantStack } from '../components/kite';
 import { Loading } from '../components/loading';
+import { MoreOptions } from '../components/more-options';
 import { ConfirmDialog, Dialog, Disclosure, MenuButton, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { Button, Notice } from '../components/ui';
@@ -61,7 +62,6 @@ import {
   Detail,
   KIND_ICON,
   KindTile,
-  MoreOptions,
   NO_FILL,
   SecretDetail,
   showProblems,

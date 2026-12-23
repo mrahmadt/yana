@@ -1,5 +1,11 @@
-import { type PluginView, SERVER_TOOLS_FOUND_MAX, SERVER_TOOLS_PER_REPLY, type ServerCheck } from '@app/contracts';
-import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
+import {
+  type AssistantView,
+  type PluginView,
+  SERVER_TOOLS_FOUND_MAX,
+  SERVER_TOOLS_PER_REPLY,
+  type ServerCheck,
+} from '@app/contracts';
+import { ArrowLeft, Check, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
@@ -7,6 +13,7 @@ import { errorText } from '../api';
 import { ModeNote } from '../app/approvals-page';
 import { useAssistants } from '../app/data';
 import type { ShellContext } from '../app/shell';
+import { AssistantMark } from '../components/kite';
 import { Disclosure, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { Button, Notice, Switch } from '../components/ui';
@@ -18,7 +25,7 @@ import { CatalogPage } from './catalog-page';
 import { usePluginActions, usePlugins } from './data';
 import { PackageServers } from './package-servers';
 import { PackageUpdate } from './package-update';
-import { PluginIcon, TierBadge, ToolList } from './parts';
+import { PluginIcon, TierBadge, ToolRules } from './parts';
 import { RemoveDialog } from './plugins-page';
 import { ProgramFacts } from './program-dialog';
 import { SkillDialog } from './skill-dialog';
@@ -85,7 +92,14 @@ function OwnPage({
           </>
         }
         title={<bdi>{plugin.name}</bdi>}
-        intro={<TierBadge tier={entry?.tier ?? (plugin.server?.program ? 'program' : plugin.kind)} />}
+        intro={
+          <span className="row">
+            <TierBadge tier={entry?.tier ?? (plugin.server?.program ? 'program' : plugin.kind)} />
+            {plugin.server && !plugin.server.program && (
+              <bdi dir="ltr">{URL.parse(plugin.server.address)?.host ?? plugin.server.address}</bdi>
+            )}
+          </span>
+        }
         action={
           <div className="row">
             {editable && (
@@ -112,6 +126,19 @@ function OwnPage({
         <Notice tone="error">
           <p>{t('plugins.blocked.text')}</p>
           <p dir="auto">{plugin.blocked}</p>
+        </Notice>
+      )}
+      {plugin.server?.lastError && (
+        <Notice tone="warning">
+          <p dir="auto">
+            {t('plugins.server.lastError', {
+              when: formatDate(plugin.server.lastErrorAt ?? plugin.updatedAt, {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }),
+            })}{' '}
+            {plugin.server.lastError}
+          </p>
         </Notice>
       )}
       {plugin.kind === 'github' && !plugin.blocked && <PackageUpdate key={plugin.id} plugin={plugin} />}
@@ -173,20 +200,69 @@ export function Assistants({ plugin, spaceId, spaceName }: { plugin: PluginView;
           <p>{errorText(assistants.error)}</p>
         </Notice>
       )}
-      <div className="stack-8">
+      <div className="use-chips">
         {assistants.data?.map((assistant) => (
-          <UseSwitch
-            key={assistant.id}
-            plugin={plugin}
-            assistantId={assistant.id}
-            label={assistant.name}
-            description={
-              plugin.server?.program && !assistant.computerOn ? t('plugins.program.needsComputer') : undefined
-            }
-          />
+          <UseChip key={assistant.id} plugin={plugin} assistant={assistant} />
         ))}
       </div>
     </section>
+  );
+}
+
+// Whether an assistant uses a plugin: the position asked for, shown until the server has answered and the list is read
+// again.
+function useAssign(plugin: PluginView, assistantId: string) {
+  const actions = usePluginActions();
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  return {
+    on: asked ?? plugin.assistants.includes(assistantId),
+    busy: asked !== null,
+    failed,
+    change: async (on: boolean) => {
+      setAsked(on);
+      setFailed(null);
+      try {
+        await actions.assign(plugin.id, assistantId, on);
+      } catch (error) {
+        setFailed(errorText(error));
+      } finally {
+        setAsked(null);
+      }
+    },
+  };
+}
+
+// An assistant's face, pressed to let it use the plugin or not.
+function UseChip({ plugin, assistant }: { plugin: PluginView; assistant: AssistantView }) {
+  const { t } = useTranslation();
+  const use = useAssign(plugin, assistant.id);
+  return (
+    <div className="stack-4">
+      <button
+        type="button"
+        className="use-chip"
+        aria-pressed={use.on}
+        aria-busy={use.busy}
+        onClick={() => {
+          if (!use.busy) void use.change(!use.on);
+        }}
+      >
+        <AssistantMark assistant={assistant} size="small" />
+        <span className="tight">
+          <bdi>{assistant.name}</bdi>
+          {plugin.server?.program && !assistant.computerOn && (
+            <span className="supporting">{t('plugins.program.needsComputer')}</span>
+          )}
+        </span>
+        {use.on && <Check size={16} aria-hidden="true" />}
+      </button>
+      {use.failed && (
+        <p className="field-error" role="alert">
+          {use.failed}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -202,32 +278,19 @@ export function UseSwitch({
   label: string;
   description?: string;
 }) {
-  const actions = usePluginActions();
-  // The position asked for, shown until the server has answered and the list is read again.
-  const [asked, setAsked] = useState<boolean | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const use = useAssign(plugin, assistantId);
   return (
     <div className="stack-8">
       <Switch
         label={label}
         description={description}
-        checked={asked ?? plugin.assistants.includes(assistantId)}
-        busy={asked !== null}
-        onChange={async (on) => {
-          setAsked(on);
-          setFailed(null);
-          try {
-            await actions.assign(plugin.id, assistantId, on);
-          } catch (error) {
-            setFailed(errorText(error));
-          } finally {
-            setAsked(null);
-          }
-        }}
+        checked={use.on}
+        busy={use.busy}
+        onChange={(on) => void use.change(on)}
       />
-      {failed && (
+      {use.failed && (
         <p className="field-error" role="alert">
-          {failed}
+          {use.failed}
         </p>
       )}
     </div>
@@ -266,42 +329,55 @@ function GitHubAbout({ plugin }: { plugin: PluginView }) {
   );
 }
 
-// A server: its tools with their rules, its changes, the last error a call met, its address and whether it is sent a
-// key.
+// A server: its accounts, its tools with their rules, its changes and its address.
 function ServerAbout({ plugin }: { plugin: PluginView }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
   const { me } = useOutletContext<ShellContext>();
+  const [chosen, setChosen] = useState('');
   const server = plugin.server;
   if (!server) return null;
+  // The account whose rules are shown.
+  const account = server.accounts.find((one) => one.id === chosen) ?? server.accounts[0];
   return (
     <>
+      <Accounts plugin={plugin} />
       <section className="stack">
-        <h2>{t('plugins.server.tools')}</h2>
-        <p className="supporting">
-          {t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY, max: SERVER_TOOLS_FOUND_MAX })}
-        </p>
+        <div className="tool-rules-head">
+          <h2>{t('plugins.server.tools')}</h2>
+          {server.accounts.length > 1 && (
+            <fieldset className="plain-fieldset">
+              <legend className="visually-hidden">{t('plugins.tools.account')}</legend>
+              <div className="segmented">
+                {server.accounts.map((one) => (
+                  <label key={one.id} className="segment">
+                    <input
+                      type="radio"
+                      className="visually-hidden"
+                      name={`account-${plugin.id}`}
+                      checked={one === account}
+                      onChange={() => setChosen(one.id)}
+                    />
+                    <bdi>{one.label || t('plugins.accounts.unlabelled')}</bdi>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+        </div>
         <ModeNote mode={me.user.approvalMode} />
-        <ToolList
+        <ToolRules
           tools={plugin.tools ?? []}
-          accounts={server.accounts}
+          account={account}
           onRule={async (tool, accountId, rule) => {
             if (tool.id) await actions.setRule(plugin.id, tool.id, accountId, rule);
           }}
         />
+        <p className="supporting">
+          {t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY, max: SERVER_TOOLS_FOUND_MAX })}
+        </p>
       </section>
-      <Accounts plugin={plugin} />
       {!plugin.blocked && <CheckAgain plugin={plugin} />}
-      {server.lastError && (
-        <Notice tone="warning">
-          <p dir="auto">
-            {t('plugins.server.lastError', {
-              when: formatDate(server.lastErrorAt ?? plugin.updatedAt, { dateStyle: 'medium', timeStyle: 'short' }),
-            })}{' '}
-            {server.lastError}
-          </p>
-        </Notice>
-      )}
       <section className="stack-8">
         <h2>{t('plugins.about.title')}</h2>
         <dl className="plugin-facts">

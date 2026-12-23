@@ -38,12 +38,16 @@ const STARTERS = [
 
 type Saved = FirstAssistant & { id: string };
 
-export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
-  const { t } = useTranslation();
-  const saved = useQuery({
+export const useFirstAssistant = (enabled = true) =>
+  useQuery({
     queryKey: ['setup', 'assistant'],
     queryFn: () => api<{ assistant: Saved | null }>('GET', '/api/setup/assistant'),
+    enabled,
   });
+
+export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
+  const { t } = useTranslation();
+  const saved = useFirstAssistant();
   const defaults = useQuery({
     queryKey: ['ai', 'defaults'],
     queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 export function Dialog({
   open,
   title,
+  intro,
   icon,
   onClose,
   busy,
@@ -15,6 +16,8 @@ export function Dialog({
 }: {
   open: boolean;
   title: ReactNode;
+  // One short line under the title.
+  intro?: ReactNode;
   // Before the title: what the dialog is about, such as the kind of a vault item.
   icon?: ReactNode;
   onClose: () => void;
@@ -46,7 +49,10 @@ export function Dialog({
         <div className="stack">
           <div className="dialog-header">
             {icon}
-            <h2 id={titleId}>{title}</h2>
+            <div className="dialog-words">
+              <h2 id={titleId}>{title}</h2>
+              {intro && <p className="supporting">{intro}</p>}
+            </div>
             {actions}
             <button
               type="button"
@@ -192,17 +198,27 @@ export function Disclosure({
 // `expanded` it only shows more, and goes away once it has.
 export function TextToggle({
   label,
+  name,
   expanded,
   controls,
   onClick,
 }: {
   label: string;
+  // The label for a screen reader, where several stand in one list: "Show more about search".
+  name?: string;
   expanded?: boolean;
   controls?: string;
   onClick: () => void;
 }) {
   return (
-    <button type="button" className="text-toggle" aria-expanded={expanded} aria-controls={controls} onClick={onClick}>
+    <button
+      type="button"
+      className="text-toggle"
+      aria-label={name}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      onClick={onClick}
+    >
       {label}
       {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
     </button>
