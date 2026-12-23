@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
+  CircleAlert,
   CircleUser,
   Cpu,
   DatabaseBackup,
@@ -39,7 +40,7 @@ import { api } from '../api';
 import { AssistantMark } from '../components/kite';
 import { MenuButton } from '../components/overlay';
 import { i18n } from '../i18n';
-import { lastSpace, settingsReturn, useAssistants } from './data';
+import { lastSpace, settingsReturn, useAssistants, useBackupsAttention } from './data';
 import { AccountMenu, PersonMark, SpaceMark } from './sidebar';
 
 export type SettingsGroup = 'assistant' | 'space' | 'account' | 'server';
@@ -85,7 +86,13 @@ export const SERVER_PAGES: Page[] = [
 // What a group's settings apply to, in the interface's language.
 export const groupCaption = (group: SettingsGroup) => i18n.t(`settings.captions.${group}`);
 
-function Pages({ base, pages, label }: { base: string; pages: Page[]; label: string }) {
+function AttentionMark() {
+  const { t } = useTranslation();
+  return <CircleAlert size={16} className="nav-alert" role="img" aria-label={t('settings.backups.attention')} />;
+}
+
+// `alert`: the page that needs attention.
+function Pages({ base, pages, label, alert }: { base: string; pages: Page[]; label: string; alert?: string }) {
   const { t } = useTranslation();
   return (
     <ul className="list-plain tight" aria-label={label}>
@@ -93,7 +100,8 @@ function Pages({ base, pages, label }: { base: string; pages: Page[]; label: str
         <li key={page.path}>
           <NavLink to={`${base}/${page.path}`} className="nav-row settings-row">
             <page.icon className="settings-icon" size={16} aria-hidden="true" />
-            {t(page.label)}
+            <span className="grow">{t(page.label)}</span>
+            {page.path === alert && <AttentionMark />}
           </NavLink>
         </li>
       ))}
@@ -106,6 +114,7 @@ function Group({
   group,
   mark,
   name,
+  alert = false,
   open,
   onToggle,
   children,
@@ -113,6 +122,7 @@ function Group({
   group: SettingsGroup;
   mark: ReactNode;
   name: string;
+  alert?: boolean;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -127,6 +137,7 @@ function Group({
           <span className="label nav-name">{name}</span>
           <span className="settings-contents nav-name">{t(`settings.contents.${group}`)}</span>
         </span>
+        {alert && <AttentionMark />}
         {open ? (
           <ChevronDown className="settings-icon" size={16} aria-hidden="true" />
         ) : (
@@ -175,6 +186,7 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const attention = useBackupsAttention(me.user.role === 'admin');
   const back = settingsReturn.get() ?? (space ? `/s/${space.id}` : '/');
   // The assistant whose settings are open; else the one the settings were opened from, when it is in this space; else
   // the space's first assistant. None when the space has no assistants.
@@ -288,8 +300,14 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
               </span>
             }
             name={t('settings.groups.server')}
+            alert={attention}
           >
-            <Pages base="/settings/server" pages={SERVER_PAGES} label={t('settings.groups.server')} />
+            <Pages
+              base="/settings/server"
+              pages={SERVER_PAGES}
+              label={t('settings.groups.server')}
+              alert={attention ? 'backups' : undefined}
+            />
           </Group>
         )}
       </nav>

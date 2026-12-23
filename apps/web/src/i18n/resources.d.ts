@@ -1905,6 +1905,8 @@ export default interface Resources {
       "backTo": "Back to {{name}}",
       "backups": {
         "again": "Try again",
+        "attention": "Backups need attention",
+        "automatic": "Automatic",
         "computers": "Include assistants’ computers",
         "computersHint": "The files on each computer and in each space’s shared folder. Programs installed with sudo are not included.",
         "delete": {
@@ -1956,13 +1958,15 @@ export default interface Resources {
         "loading": "Loading backups…",
         "madeBy": "Made by {{name}}",
         "more": "More actions for the backup: {{time}}",
+        "next": "Next automatic backup: {{time}}.",
+        "nextOff": "Automatic backups are off.",
         "none": "No backup yet",
         "noneGood": "There is no good backup yet.",
         "noneText": "Choose Back up now to make the first one.",
-        "notYet": "Not here yet: automatic backups, and restoring one computer alone.",
+        "notYet": "Not here yet: restoring one computer alone.",
         "now": "Back up now",
         "off": "Backups are off",
-        "offText": "A backup holds the chats, files, settings, saved keys and the files on assistants’ computers. Each backup is locked with a recovery key, which you save when you turn backups on.",
+        "offText": "A backup holds the chats, files, settings, saved keys and the files on assistants’ computers. Each backup is locked with a recovery key, which you save when you turn backups on. Yana then makes one every day at 03:00. You can change this.",
         "others_one": "{{count}} other backup is in this folder. It is incomplete or belongs to another recovery key, so Yana does not list or delete it.",
         "others_other": "{{count}} other backups are in this folder. They are incomplete or belong to another recovery key, so Yana does not list or delete them.",
         "restore": {
@@ -1990,6 +1994,19 @@ export default interface Resources {
           "startedBy": "Started by {{name}}: {{time}}. You can leave this page.",
           "stop": "Stop"
         },
+        "schedule": {
+          "day": "Daily",
+          "month": "Monthly",
+          "monthDay": "Day of the month",
+          "monthDayBad": "Enter a day from 1 to 28.",
+          "off": "Off",
+          "time": "Time",
+          "timeBad": "Enter a time.",
+          "title": "Automatic backups",
+          "week": "Weekly",
+          "weekday": "Day",
+          "zone": "In the server’s time zone, {{zone}}."
+        },
         "skipped": {
           "after": "Everything else is safe in this backup. The last good copy of these stays in an older backup, if there is one. Choose Back up now to try again.",
           "home": "{{name}}’s computer",
@@ -1998,6 +2015,7 @@ export default interface Resources {
           "title": "The last backup is not complete ({{time}})"
         },
         "today": "Today, {{time}}",
+        "tomorrow": "Tomorrow, {{time}}",
         "turnOn": "Turn on backups",
         "where": "Where backups are kept",
         "yesterday": "Yesterday, {{time}}"
