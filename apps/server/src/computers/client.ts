@@ -211,6 +211,9 @@ export function computerClient(url: string, secret: string) {
         undefined,
         request.tool === 'act',
       ),
+    // Closes a Chrome that nothing has used for a while; not while it downloads.
+    closeBrowser: (assistantId: string) =>
+      call<{ closed: boolean; downloading: boolean }>('POST', `/computers/${assistantId}/browser-close`, {}, 40_000),
     screenPasswords: (assistantId: string) =>
       call<{ control: string; watch: string }>('GET', `/computers/${assistantId}/screen-passwords`),
     // A byte stream to the computer's VNC server, for the person's screen view.
