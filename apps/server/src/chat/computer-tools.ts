@@ -625,6 +625,7 @@ export function computerTools(options: {
   // `asked`: the one the person's card showed; only that one is ever pressed, and once.
   let pending: ToolOutcome['payment'];
   let asked: ToolOutcome['payment'];
+  let askedPerson = true;
   let cardOn: string | undefined;
   const seeActed = (outcome: ToolOutcome) => {
     seePage(outcome);
@@ -1166,10 +1167,14 @@ export function computerTools(options: {
       const button = clean(options.hide(payment.button)) || 'Enter';
       const total = payment.total && clean(payment.total.shown);
       asked = pending;
+      askedPerson = true;
       return {
         action: total ? `pay ${total} on ${host}` : `pay on ${host}`,
         payAsk: { host, button, total, reason: clean(options.hide(parsed.data.reason)) },
         as: `browser_pay:${host}`,
+        unasked: () => {
+          askedPerson = false;
+        },
       };
     },
     completed: seeActed,
@@ -1228,7 +1233,7 @@ export function computerTools(options: {
                   ...pageOutput(answer),
                 },
                 status: 'failed',
-                summary: `Didn’t pay on ${host}: the page changed after you allowed it`,
+                summary: `Didn’t pay on ${host}: the page changed${askedPerson ? ' after you allowed it' : ''}`,
                 payment: { payment: answer.payment, step },
               };
             if (pressed)
@@ -1238,7 +1243,7 @@ export function computerTools(options: {
                   ...pageOutput(answer),
                 },
                 status: 'done',
-                summary: `Pressed ${quote(payment.button)} on ${host} · ${amount}allowed by you${lineEnd(answer)}`,
+                summary: `Pressed ${quote(payment.button)} on ${host} · ${amount}${askedPerson ? 'allowed by you' : 'within your spending limit'}${lineEnd(answer)}`,
               };
             return {
               output: {

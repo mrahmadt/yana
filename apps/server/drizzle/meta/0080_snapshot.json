@@ -1,5 +1,5 @@
 {
-  "id": "86e70e93-9823-4fc6-a4fd-edcc6c8d1898",
+  "id": "9d6df873-0b3e-48b1-baac-d8993068e776",
   "prevId": "9759c18c-bed4-456d-b9b7-0c5e5622d3d6",
   "version": "7",
   "dialect": "postgresql",
@@ -6197,12 +6197,12 @@
           "notNull": true,
           "default": "''"
         },
-        "notifications_off": {
-          "name": "notifications_off",
-          "type": "jsonb",
+        "approval_mode": {
+          "name": "approval_mode",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'[]'::jsonb"
+          "default": "'ask'"
         }
       },
       "indexes": {},

@@ -16,6 +16,7 @@ const profile = (id: string, mfaRequired = false): Me => ({
     photo: null,
     twoFactorEnabled: false,
     notificationsOff: [],
+    approvalMode: 'ask',
   },
   spaces: [],
   serverName: 'Home',

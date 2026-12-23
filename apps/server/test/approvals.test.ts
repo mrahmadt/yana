@@ -280,6 +280,29 @@ describe('approvals', () => {
     expect(again.json.message).toBe('This request was already answered.');
   });
 
+  it('runs without a card under Never ask, and asks again once it is turned back', async () => {
+    const chat = await newChat();
+    const mode = (next: string) => admin.put('/api/me/approvals', { mode: next });
+    expect((await admin.get('/api/me/approvals')).json).toEqual({ mode: 'ask', always: [] });
+    expect((await mode('sometimes')).status).toBe(400);
+    expect((await mode('never')).status).toBe(204);
+    expect((await admin.get('/api/me')).json.user.approvalMode).toBe('never');
+    ai.script.push({ calls: [PRACTICE] }, { text: 'I ran it.' });
+    const id = await chat.say('Try an approval');
+    const ended = await chat.ended(id);
+    expect(ended.tools).toEqual([expect.objectContaining({ status: 'done', summary: 'Ran the practice action' })]);
+    expect(ended.tools[0]).not.toHaveProperty('approval');
+    expect(await practiceSteps(id)).toBe(1);
+    const kept = await yana.db.pool.query('select state, how from approvals where message_id = $1', [id]);
+    expect(kept.rows).toEqual([{ state: 'allowed', how: 'never' }]);
+
+    expect((await mode('ask')).status).toBe(204);
+    ai.script.push({ calls: [PRACTICE] }, { text: 'Not run.' });
+    const again = await chat.say('Once more');
+    expect((await answer((await chat.card(again)).approval.id, 'deny')).status).toBe(204);
+    await chat.ended(again);
+  });
+
   it('never runs a denied call, tells the model, and refuses the same tool for the rest of the reply', async () => {
     const chat = await newChat();
     ai.script.push({ calls: [PRACTICE] }, { calls: [PRACTICE] }, { text: 'I did not do it. What instead?' });

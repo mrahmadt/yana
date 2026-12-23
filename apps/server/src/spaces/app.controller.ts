@@ -224,6 +224,7 @@ export class AppController {
         photo: row.photo,
         twoFactorEnabled: row.twoFactorEnabled === true,
         notificationsOff: row.notificationsOff,
+        approvalMode: row.approvalMode,
       },
       serverName: settings.name,
       serverTimeZone: settings.timeZone,

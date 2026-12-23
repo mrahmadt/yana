@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ApprovalMode } from './approvals';
 import type { LastMessage, ReadMark, ReplyMark } from './chat';
 import { type ModelRef, ModelRefSchema, type ReasoningEffort } from './models';
 
@@ -350,6 +351,7 @@ export type Me = {
     twoFactorEnabled: boolean;
     // The notifications the person turned off.
     notificationsOff: NotificationKind[];
+    approvalMode: ApprovalMode;
   };
   serverName: string;
   serverTimeZone: string;
@@ -604,6 +606,7 @@ export type AboutYouHelpInput = z.output<typeof AboutYouHelpSchema>;
 export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 'draft'; content: string };
 
 // The assistant chat
+export * from './approvals';
 export * from './backups';
 export * from './chat';
 export * from './files';

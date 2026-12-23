@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { createBrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ActivityPage } from './app/activity-page';
+import { ApprovalsPage } from './app/approvals-page';
 import { AssistantChatPage, AssistantPage, MovedTab } from './app/assistant-page';
 import { AssistantComputerPage, AssistantModelPage, AssistantProfilePage } from './app/assistant-settings';
 import { BackupsPage } from './app/backups-page';
@@ -52,7 +53,6 @@ if (!root) throw new Error('No root element');
 
 function App() {
   const { t } = useTranslation();
-  const account = t('settings.groups.account');
   const server = t('settings.groups.server');
   return (
     <Routes>
@@ -106,17 +106,7 @@ function App() {
             <Route path="two-step" element={<Navigate to="../security" replace />} />
             <Route path="about-you" element={<AboutYouPage />} />
             <Route path="places" element={<PlacesPage />} />
-            <Route
-              path="approvals"
-              element={
-                <LaterPage
-                  group="account"
-                  groupName={account}
-                  title={t('later.approvals.title')}
-                  text={t('later.approvals.text')}
-                />
-              }
-            />
+            <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
           </Route>
           <Route path="server">
