@@ -44,7 +44,9 @@ type SkillRows = (OwnPluginInput['skills'][number] & { files?: Record<string, st
 
 export type Clash = { skill: string; plugin: string };
 export type PluginResult = { plugin: PluginView } | { error: 'full' } | { error: 'clash'; clash: Clash };
-export type AccountResult = { plugin: PluginView } | { error: 'gone' | 'full' | 'firstLabel' | 'taken' | 'last' };
+export type AccountResult =
+  | { plugin: PluginView }
+  | { error: 'gone' | 'full' | 'firstLabel' | 'taken' | 'last' | 'signedIn' };
 
 // The accounts a server may have.
 const ACCOUNTS_MAX = 20;
@@ -147,7 +149,9 @@ export class PluginsService {
                 hasKey: headers !== null,
                 signIn,
                 needsSignIn,
-                ...(server.program && { variables: headers ? Object.keys(this.box.openJson<Headers>(headers)) : [] }),
+                ...(server.program
+                  ? { variables: headers ? Object.keys(this.box.openJson<Headers>(headers)) : [] }
+                  : headers && { keyHeader: Object.keys(this.box.openJson<Headers>(headers))[0] }),
               })),
             ...(server.program && { program: server.program }),
             serverName: server.serverName,
@@ -636,6 +640,42 @@ export class PluginsService {
       if (accounts.some((account) => account.id !== accountId && account.label.toLowerCase() === label.toLowerCase()))
         return { error: 'taken' as const };
       await tx.update(pluginAccounts).set({ label }).where(eq(pluginAccounts.id, accountId));
+      await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
+      return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
+    });
+  }
+
+  // Gives an account another key (a program's account: other variables). Its label and rules stay. One that is signed
+  // in is signed in again instead.
+  async changeKey(
+    userId: string,
+    pluginId: string,
+    accountId: string,
+    headers: Headers | null,
+  ): Promise<AccountResult> {
+    return this.db.transaction(async (tx) => {
+      const accounts = await this.accountsLocked(tx, userId, pluginId);
+      if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
+      const changed = await tx
+        .update(pluginAccounts)
+        .set({ headers: headers ? this.box.sealJson(headers) : null })
+        .where(and(eq(pluginAccounts.id, accountId), isNull(pluginAccounts.signIn)))
+        .returning({ id: pluginAccounts.id });
+      if (changed.length === 0) return { error: 'signedIn' as const };
+      // The last problem was about the old key: of this account, or of the only one.
+      const [named] = await tx.select({ name: plugins.name }).from(plugins).where(eq(plugins.id, pluginId));
+      const label = accounts.find((account) => account.id === accountId)?.label;
+      await tx
+        .update(pluginServers)
+        .set({ lastError: null, lastErrorAt: null })
+        .where(
+          and(
+            eq(pluginServers.pluginId, pluginId),
+            accounts.length > 1
+              ? sql`starts_with(${pluginServers.lastError}, ${`${named?.name} (${label})`})`
+              : undefined,
+          ),
+        );
       await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
       return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
     });

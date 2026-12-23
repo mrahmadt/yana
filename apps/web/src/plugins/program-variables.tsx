@@ -17,17 +17,20 @@ const SECRET = /key|token|secret|pass|pwd|auth|credential/i;
 export function ProgramVariables({
   variables,
   busy,
+  required = false,
   onChange,
 }: {
   variables: Variable[];
   busy: boolean;
+  // Marks a variable that the program names and that has no value.
+  required?: boolean;
   onChange: (variables: Variable[]) => void;
 }) {
   const { t } = useTranslation();
   const set = (n: number, change: Partial<Variable>) =>
     onChange(variables.map((each, m) => (m === n ? { ...each, ...change } : each)));
   const value = (each: Variable, n: number, label: string) => (
-    <Field label={label}>
+    <Field label={label} error={required && !each.own && !each.value.trim() ? t('plugins.skill.required') : null}>
       {(props) => (
         <input
           {...props}

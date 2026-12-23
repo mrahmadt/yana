@@ -1,5 +1,6 @@
 import type {
   AccountAddInput,
+  AccountKeyInput,
   GitHubAddInput,
   GitHubAddressInput,
   GitHubList,
@@ -57,6 +58,8 @@ export function usePluginActions() {
       after(api<PluginView>('POST', `/api/plugins/${id}/accounts`, input)),
     renameAccount: (id: string, accountId: string, label: string) =>
       after(api<PluginView>('PUT', `/api/plugins/${id}/accounts/${accountId}`, { label })),
+    changeKey: (id: string, accountId: string, input: AccountKeyInput) =>
+      after(api<PluginView>('PUT', `/api/plugins/${id}/accounts/${accountId}/key`, input)),
     signInAgain: (id: string, accountId: string, signIn: string) =>
       after(api<PluginView>('PUT', `/api/plugins/${id}/accounts/${accountId}/sign-in`, { signIn })),
     removeAccount: (id: string, accountId: string) =>
