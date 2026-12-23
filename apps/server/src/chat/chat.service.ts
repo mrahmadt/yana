@@ -120,7 +120,14 @@ import { PluginsService } from '../plugins/plugins.service';
 import type { ServerAsks } from '../plugins/questions';
 import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
 import { copySkillFiles } from '../plugins/skill-copy';
-import { loadSkillTool, type SkillList, skillsBlock, skillsThatFit } from '../plugins/skills';
+import {
+  computerOfferTool,
+  loadSkillTool,
+  type NoComputer,
+  type SkillList,
+  skillsBlock,
+  skillsThatFit,
+} from '../plugins/skills';
 import { kindOf } from '../quiet-errors';
 import { RoutinesService } from '../routines/routines.service';
 import { pattern } from '../routines/schedule';
@@ -308,6 +315,9 @@ type Run = {
     vault?: boolean;
     // The assistant's computer (computer_run): with Computer on, a server with computers, and the same window.
     computer?: boolean;
+    // Why the reply has no computer (missing with one, and on a reply begun on a build without it). `off`: the person
+    // turned it off, and the reply can offer to turn it on (computer_offer).
+    noComputer?: NoComputer;
     // The person's saved places (places_list, place_save…): with the same window (missing on a reply begun without it).
     places?: boolean;
     // The open items as the reply read them when it started, saved so that a recovered reply sends the same instructions.
@@ -540,6 +550,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.aboutYou && { aboutYou: outcome.aboutYou }),
   ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
+  ...(outcome.computerOffer && { computerOffer: outcome.computerOffer }),
   ...(outcome.computerNote && { computerNote: outcome.computerNote }),
   ...(outcome.screenPicture && { screenPicture: outcome.screenPicture }),
   ...(outcome.pluginView && { pluginView: outcome.pluginView }),
@@ -3870,7 +3881,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       tools: await this.ai.toolImages(run.model.ref),
     };
     const pdfRoute = await this.ai.takesPdf(run.model.ref);
-    const computer = !group && assistant.computer && this.computers.on && run.model.window >= OPEN_WORK_MIN_WINDOW;
+    const noComputer: NoComputer | undefined = group
+      ? 'group'
+      : !this.computers.on
+        ? 'server'
+        : run.model.window < OPEN_WORK_MIN_WINDOW
+          ? 'window'
+          : assistant.computer
+            ? undefined
+            : 'off';
+    const computer = !noComputer;
     // A follow-up answers a background ask's notice, with no message of the person's: it asks no one, also not by an
     // earlier "@Name", and its reminders count from the notice.
     const followUp = !before.some((row) => row.role === 'user' && row.seq > answered);
@@ -3896,6 +3916,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       aboutYou: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
       vault: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
       computer,
+      ...(noComputer && { noComputer }),
       places: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
@@ -4052,6 +4073,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             copy: (name, version, files, signal, show) =>
               copySkillFiles(this.computers, assistant.id, name, version, files, signal, show),
           }),
+          ...(run.choices.noComputer && { noComputer: run.choices.noComputer }),
           maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
           room: () => pageRoom,
           used: (text) => {
@@ -4099,6 +4121,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           replyId: run.id,
           computer: Boolean(run.choices.computer),
         }))),
+      ...(run.choices.noComputer === 'off' && { computer_offer: computerOfferTool() }),
       ...(run.choices.computer &&
         computerTools({
           ...(run.choices.vault && {
@@ -4234,6 +4257,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         writeFiles: withTools && Boolean(run.choices?.writeFiles) && (group ? 'group' : true),
         computer:
           withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
+        computerOffer: withTools && run.choices?.noComputer === 'off',
         routines: withTools && Boolean(run.choices?.reminderAt),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         ...(team &&

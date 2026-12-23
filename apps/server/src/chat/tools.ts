@@ -23,6 +23,7 @@ export type ToolOutcome = {
   aboutYou?: ToolCall['aboutYou'];
   computer?: ToolCall['computer'];
   computerFile?: ToolCall['computerFile'];
+  computerOffer?: true;
   computerNote?: ToolCall['computerNote'];
   screenPicture?: ToolCall['screenPicture'];
   pluginView?: ToolCall['pluginView'];

@@ -1346,6 +1346,11 @@
       "noteHint": "only you can see it",
       "placeholder": "[saved in the vault as “{{title}}”]"
     },
+    "computerOffer": {
+      "off": "{{name}} needs its computer for this, and it is turned off.",
+      "turnOn": "Turn on computer",
+      "on": "{{name}}’s computer is on. Ask again, and it can use it."
+    },
     "computerRebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
     "computerUpdated": "The computer was updated: programs installed with sudo are gone.",
     "screenToggle": "Screen",
