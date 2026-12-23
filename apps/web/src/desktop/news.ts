@@ -1,10 +1,11 @@
 import { type ReplyMark, stateOf } from '@app/contracts';
 import { i18n } from '../i18n';
 
-// System notifications in Yana Desktop: a reply finished, an assistant needs the person, or it could not finish. Only
-// while the person is not looking at Yana, and only in Yana Desktop, which gives its pages `window.yanaShell`.
+// System notifications in Yana Desktop: a reply finished, an assistant needs the person, it could not finish, or
+// (`waiting`) it goes on only when the person writes. Only while the person is not looking at Yana, and only in Yana
+// Desktop, which gives its pages `window.yanaShell`.
 
-export type News = 'replied' | 'needs-you' | 'couldnt-finish';
+export type News = 'replied' | 'needs-you' | 'couldnt-finish' | 'waiting';
 
 export type ShellNote = { title: string; body: string; tag: string; silent: boolean };
 
@@ -16,8 +17,8 @@ declare global {
   }
 }
 
-// What changed between two marks of an assistant's newest reply that is worth a notification.
-export function newsOf(before: ReplyMark | null, after: ReplyMark | null): News | null {
+// What changed between two marks of a reply that is worth a notification.
+export function newsOf(before: ReplyMark | null, after: ReplyMark | null): Exclude<News, 'waiting'> | null {
   if (!after) return null;
   const sameReply = before?.id === after.id && before.attempt === after.attempt;
   if (sameReply && before.status === 'streaming' && after.status === 'complete') return 'replied';
@@ -50,38 +51,44 @@ export function preview(text: string, length = 140): string {
 }
 
 export type Teller = {
-  assistantId: string;
+  assistantId: string | null;
   spaceId: string | null;
   name: string | null;
+  // The group whose chat it happened in; `name` null when the page does not know it.
+  group?: { id: string; name: string | null };
   news: News;
   text?: string;
 };
 
+function title({ name, group, news }: Teller): string {
+  const who = name ?? i18n.t('desktop.news.someone');
+  if (news === 'waiting') return i18n.t('desktop.news.waiting', { name: who });
+  const key = ({ replied: 'replied', 'needs-you': 'needsYou', 'couldnt-finish': 'couldntFinish' } as const)[news];
+  if (!group) return i18n.t(`desktop.news.${key}`, { name: who });
+  if (group.name === null) return i18n.t(`desktop.news.${key}InSomeGroup`, { name: who });
+  return i18n.t(`desktop.news.${key}InGroup`, { name: who, group: group.name });
+}
+
+function body({ news, text }: Teller): string {
+  if (news === 'replied') return preview(text ?? '');
+  if (news === 'needs-you') return i18n.t('desktop.news.needsYouText');
+  return i18n.t(news === 'waiting' ? 'desktop.news.waitingText' : 'desktop.news.couldntFinishText');
+}
+
 // Shows the notification when Yana Desktop is around and the person is elsewhere. Yana Desktop shows it itself: a
 // page of a server at a plain http address (most servers at home) may not use the browser's notifications. A click
-// brings Yana forward, and the page opens the assistant's chat.
-export function tellNews({ assistantId, spaceId, name, news, text }: Teller): void {
+// brings Yana forward, and the page opens the chat, the assistant's or the group's.
+export function tellNews(teller: Teller): void {
   const shell = typeof window === 'undefined' ? undefined : window.yanaShell;
   if (!shell || document.hasFocus()) return;
-  const who = name ?? i18n.t('desktop.news.someone');
-  const title =
-    news === 'replied'
-      ? i18n.t('desktop.news.replied', { name: who })
-      : news === 'needs-you'
-        ? i18n.t('desktop.news.needsYou', { name: who })
-        : i18n.t('desktop.news.couldntFinish', { name: who });
-  const body =
-    news === 'replied'
-      ? preview(text ?? '')
-      : news === 'needs-you'
-        ? i18n.t('desktop.news.needsYouText')
-        : i18n.t('desktop.news.couldntFinishText');
-  // One notification per assistant: a newer one replaces the older.
+  const { assistantId, spaceId, group, news } = teller;
+  // One notification per chat: a newer one replaces the older.
+  const tag = group ? `yana-group-${group.id}` : `yana-${assistantId}`;
   shell
-    .notify({ title, body, tag: `yana-${assistantId}`, silent: news === 'replied' })
+    .notify({ title: title(teller), body: body(teller), tag, silent: news === 'replied' })
     .then((clicked) => {
       if (!clicked || !spaceId) return;
-      window.history.pushState(null, '', `/s/${spaceId}/a/${assistantId}`);
+      window.history.pushState(null, '', `/s/${spaceId}/${group ? `g/${group.id}` : `a/${assistantId}`}`);
       window.dispatchEvent(new PopStateEvent('popstate'));
     })
     // A notification that could not be shown is not worth an error on the page.

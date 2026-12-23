@@ -44,6 +44,30 @@ describe('tellNews', () => {
     expect(pushState).not.toHaveBeenCalled();
   });
 
+  it('names the group, keeps one notification for each, and opens its chat', async () => {
+    const { notes, pushState } = stage(false, true);
+    const group = { id: 'g1', name: 'Trip planning' };
+    tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', group, news: 'replied', text: 'Done.' });
+    tellNews({ assistantId: 'a2', spaceId: 's1', name: 'Travel', group, news: 'needs-you' });
+    tellNews({ assistantId: null, spaceId: 's1', name: null, group: { id: 'g1', name: null }, news: 'couldnt-finish' });
+    await flush();
+    expect(notes).toMatchObject([
+      { title: 'Nora replied in Trip planning', body: 'Done.', tag: 'yana-group-g1', silent: true },
+      { title: 'Travel needs you in Trip planning', tag: 'yana-group-g1', silent: false },
+      { title: 'Your assistant couldn’t finish in a group', tag: 'yana-group-g1', silent: false },
+    ]);
+    expect(pushState).toHaveBeenCalledWith(null, '', '/s/s1/g/g1');
+  });
+
+  it('says that an assistant waits after its background jobs, and opens its chat', async () => {
+    const { notes, pushState } = stage(false, true);
+    tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'waiting' });
+    await flush();
+    const body = 'A background job ended. Write to continue.';
+    expect(notes).toEqual([{ title: 'Nora is waiting for you', body, tag: 'yana-a1', silent: false }]);
+    expect(pushState).toHaveBeenCalledWith(null, '', '/s/s1/a/a1');
+  });
+
   it('tells nothing while Yana is in front, or outside Yana Desktop', () => {
     const { notes } = stage(true, false);
     tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'replied', text: 'x' });
