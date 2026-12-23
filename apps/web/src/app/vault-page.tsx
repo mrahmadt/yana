@@ -16,8 +16,9 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Bot,
   ChevronDown,
-  Contact,
+  Copy,
   CopyPlus,
   CreditCard,
   Eye,
@@ -25,12 +26,9 @@ import {
   FileUp,
   Hand,
   KeyRound,
-  LogIn,
   Pencil,
   Plus,
   Search,
-  SquareTerminal,
-  StickyNote,
   Trash2,
   Users,
   UserX,
@@ -39,25 +37,38 @@ import {
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
+import { Link, Navigate, NavLink, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { FilterChips } from '../components/filter-chips';
 import { AssistantMark, AssistantStack } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, MenuButton, RowMenu } from '../components/overlay';
-import { Button, Field, Notice } from '../components/ui';
-import { formatDate } from '../i18n/format';
-import { NeverAskNote } from './approvals-page';
+import { PageHead } from '../components/page-head';
+import { Button, Notice } from '../components/ui';
+import { formatDate, formatNumber } from '../i18n/format';
+import { ModeNote } from './approvals-page';
 import { useAssistants } from './data';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
-import { CardDetails, CardForm, ContactDetails, ContactForm, countryName } from './vault-card';
+import { CardDetails, CardForm, ContactDetails, ContactForm, countryName, Foot, Note, TextField } from './vault-card';
 import { CopyDialog, ExpiresField, type Mark, useExpiryMark } from './vault-copy';
 import { ImportDialog } from './vault-import';
-import { LoginDetails, LoginForm } from './vault-login';
+import { bare, LoginDetails, LoginForm } from './vault-login';
 import { NoteDetails, NoteForm, VariableDetails, VariableForm, variableTaken } from './vault-note';
-import { Detail, NO_FILL, SecretDetail, Unlocked } from './vault-parts';
-import { Payments } from './vault-payments';
+import {
+  Detail,
+  KIND_ICON,
+  KindTile,
+  MoreOptions,
+  NO_FILL,
+  SecretDetail,
+  showProblems,
+  siteName,
+  Unlocked,
+  useName,
+  VaultPromise,
+} from './vault-parts';
+import { Payments, usePayments } from './vault-payments';
 
 type Flash =
   | { notice: 'saved' | 'removed'; title: string }
@@ -88,15 +99,26 @@ const copiedFlash = (copy: VaultItem, space: SpaceView): Flash => ({
   to: `/settings/space/${space.id}/vault/${copy.id}`,
 });
 
-export function VaultRoute() {
+// `payments`: its second tab.
+export function VaultRoute({ payments = false }: { payments?: boolean }) {
   const { me } = useOutletContext<ShellContext>();
   const { spaceId, itemId } = useParams();
   const space = me.spaces.find((item) => item.id === spaceId);
   if (!space) return <Navigate to="/" replace />;
-  return <VaultPage key={space.id} spaceId={space.id} spaceName={space.name} itemId={itemId} />;
+  return <VaultPage key={space.id} spaceId={space.id} spaceName={space.name} itemId={itemId} payments={payments} />;
 }
 
-function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName: string; itemId?: string }) {
+function VaultPage({
+  spaceId,
+  spaceName,
+  itemId,
+  payments,
+}: {
+  spaceId: string;
+  spaceName: string;
+  itemId?: string;
+  payments: boolean;
+}) {
   const { t } = useTranslation();
   const path = `/api/spaces/${spaceId}/vault`;
   const base = `/settings/space/${spaceId}/vault`;
@@ -193,21 +215,34 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
     <>
       {page(
         <>
+          <VaultTabs base={base} spaceId={spaceId} items={items.length} />
           {full && (
             <Notice tone="warning">
               <p>{t('vault.full', { count: limit })}</p>
             </Notice>
           )}
           {flash && <FlashNotice flash={flash} />}
-          {items.length === 0 ? (
-            <Empty onAdd={setEditing} onImport={() => setImporting(true)} />
+          {payments ? (
+            <Payments spaceId={spaceId} assistants={assistants} />
           ) : (
-            <List items={items} assistants={assistants} base={base} path={path} spaceId={spaceId} onEdit={setEditing} />
+            <>
+              {items.length === 0 ? (
+                <Empty onAdd={setEditing} onImport={() => setImporting(true)} />
+              ) : (
+                <List
+                  items={items}
+                  assistants={assistants}
+                  base={base}
+                  path={path}
+                  spaceId={spaceId}
+                  onEdit={setEditing}
+                />
+              )}
+              <Protects />
+            </>
           )}
-          <Payments spaceId={spaceId} />
-          <Protects />
         </>,
-        items.length > 0 && !full && (
+        (items.length > 0 || payments) && !full && (
           <MenuButton
             label={t('vault.add')}
             className="button primary"
@@ -270,6 +305,26 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
         />
       )}
     </>
+  );
+}
+
+function VaultTabs({ base, spaceId, items }: { base: string; spaceId: string; items: number }) {
+  const { t } = useTranslation();
+  const payments = usePayments(spaceId).data?.payments.length;
+  const tabs = [
+    { to: base, label: t('vault.items'), Icon: KeyRound, count: items },
+    { to: `${base}/payments`, label: t('vault.payments.title'), Icon: CreditCard, count: payments },
+  ];
+  return (
+    <nav className="page-tabs vault-tabs" aria-label={t('vault.title')}>
+      {tabs.map(({ to, label, Icon, count }) => (
+        <NavLink key={to} to={to} end className="page-tab">
+          <Icon size={16} aria-hidden="true" />
+          {label}
+          {Boolean(count) && <span className="page-tab-count">{formatNumber(count ?? 0)}</span>}
+        </NavLink>
+      ))}
+    </nav>
   );
 }
 
@@ -338,14 +393,6 @@ const matches = (item: VaultItem, query: string) =>
 // The kinds that can be added so far, in the order of the list and the Add menu.
 const KINDS = ['login', 'apiKey', 'card', 'contact', 'variable', 'note'] as const;
 type AddableKind = (typeof KINDS)[number];
-const KIND_ICON = {
-  login: LogIn,
-  apiKey: KeyRound,
-  card: CreditCard,
-  contact: Contact,
-  variable: SquareTerminal,
-  note: StickyNote,
-} as const;
 
 // The second line of a row in the list.
 function RowDetail({ item }: { item: VaultItem }) {
@@ -443,13 +490,10 @@ function List({
       ) : (
         <ul className="card list vault-list">
           {shown.map((item) => {
-            const Icon = KIND_ICON[item.kind];
             return (
               <li key={item.id}>
                 <Link className="vault-row" to={`${base}/${item.id}`}>
-                  <span className="vault-icon" data-kind={item.kind}>
-                    <Icon size={18} aria-hidden="true" />
-                  </span>
+                  <KindTile kind={item.kind} />
                   <span className="vault-row-text">
                     <span className="label">
                       <bdi>{item.title}</bdi>
@@ -459,7 +503,7 @@ function List({
                         <RowDetail item={item} />
                       </bdi>
                     </span>
-                    <Marks item={item} assistants={assistants} />
+                    <Marks item={item} />
                   </span>
                   <MayUse item={item} assistants={assistants} />
                 </Link>
@@ -518,8 +562,8 @@ function KeyDetails({ item, path }: { item: ApiKeyItem; path: string }) {
         : t('vault.sent.basic', { name: item.basicUser ?? '' });
   return (
     <>
-      <Detail label={t('vault.fields.address')} mono copy={item.address}>
-        {item.address}
+      <Detail label={t('vault.fields.address')} copy={item.address}>
+        {bare(item.address)}
       </Detail>
       <SecretDetail
         label={t('vault.fields.key')}
@@ -568,44 +612,71 @@ function ItemPage({
   const [access, setAccess] = useState(false);
   const [copying, setCopying] = useState(false);
   const back = (
-    <div className="row">
-      <Link className="icon-button" to={base} aria-label={t('vault.back')} title={t('vault.back')}>
-        <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
-      </Link>
-      <span className="supporting">{t('vault.title')}</span>
-    </div>
+    <Link className="icon-button" to={base} aria-label={t('vault.back')} title={t('vault.back')}>
+      <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
+    </Link>
   );
   if (!item)
     return (
       <div className="page stack-24 vault-page">
-        {back}
+        <PageHead back={back} title={t('vault.title')} />
         <p>{t('vault.missing')}</p>
       </div>
     );
-  const KindIcon = KIND_ICON[item.kind];
   return (
     <div className="page stack-24 vault-page">
-      {back}
       <div className="stack-8">
-        <span className="scope">
-          <KindIcon size={14} aria-hidden="true" />
-          {t(`vault.kinds.${item.kind}.one`)} · {spaceName}
-        </span>
-        <div className="row spread">
-          <h1 dir="auto">{item.title}</h1>
-          <Button onClick={onEdit}>
-            <Pencil size={16} aria-hidden="true" />
-            {t('vault.edit')}
-          </Button>
-        </div>
-        {item.note && <p dir="auto">{item.note}</p>}
-        <Marks item={item} assistants={assistants} all />
+        <PageHead
+          back={
+            <>
+              {back}
+              <KindTile kind={item.kind} />
+            </>
+          }
+          title={<bdi>{item.title}</bdi>}
+          intro={
+            <>
+              {t(`vault.kinds.${item.kind}.one`)}
+              {item.note && (
+                <>
+                  {' · '}
+                  <bdi>{item.note}</bdi>
+                </>
+              )}
+            </>
+          }
+          action={
+            <div className="row">
+              <Button onClick={onEdit}>
+                <Pencil size={16} aria-hidden="true" />
+                <span className="vault-edit-word">{t('vault.edit')}</span>
+              </Button>
+              <RowMenu
+                label={t('vault.more', { title: item.title })}
+                items={[
+                  {
+                    label: t('vault.copy.action'),
+                    icon: <CopyPlus size={16} aria-hidden="true" />,
+                    onSelect: () => setCopying(true),
+                  },
+                  {
+                    label: t('vault.remove'),
+                    icon: <Trash2 size={16} aria-hidden="true" />,
+                    danger: true,
+                    onSelect: () => setRemoving(true),
+                  },
+                ]}
+              />
+            </div>
+          }
+        />
+        <Marks item={item} all />
       </div>
       {flash && flash.notice !== 'removed' && <FlashNotice flash={flash} />}
       <section className="stack-8">
-        <h2>{t('vault.details')}</h2>
+        <h2 className="visually-hidden">{t('vault.details')}</h2>
         {item.kind !== 'contact' && <Unlocked />}
-        <dl className="vault-fields">
+        <dl className="card vault-fields">
           {item.kind === 'apiKey' ? (
             <KeyDetails item={item} path={path} />
           ) : item.kind === 'card' ? (
@@ -622,15 +693,15 @@ function ItemPage({
         </dl>
       </section>
       <section className="stack-8">
-        <div className="row spread">
-          <h2>{t('vault.access.title')}</h2>
-          {item.kind !== 'note' && <Button onClick={() => setAccess(true)}>{t('vault.access.change')}</Button>}
-        </div>
+        <h2>{t('vault.access.title')}</h2>
         {item.kind === 'note' ? (
-          <p>{t('vault.note.forYou')}</p>
+          <div className="card vault-who">
+            <EyeOff size={18} aria-hidden="true" />
+            <p>{t('vault.note.forYou')}</p>
+          </div>
         ) : (
           <>
-            <Who item={item} assistants={assistants} spaceName={spaceName} />
+            <Who item={item} assistants={assistants} onChange={() => setAccess(true)} />
             <AlwaysAllowed item={item} assistants={assistants} path={path} spaceId={spaceId} />
           </>
         )}
@@ -646,16 +717,6 @@ function ItemPage({
           onClose={() => setAccess(false)}
         />
       )}
-      <footer className="delete-row">
-        <Button variant="tonal" onClick={() => setCopying(true)}>
-          <CopyPlus size={16} aria-hidden="true" />
-          {t('vault.copy.action')}
-        </Button>
-        <Button variant="danger-outline" onClick={() => setRemoving(true)}>
-          <Trash2 size={16} aria-hidden="true" />
-          {t('vault.remove')}
-        </Button>
-      </footer>
       <Remove
         item={removing ? item : null}
         path={path}
@@ -733,7 +794,6 @@ function Remove({
 }
 
 type Draft = {
-  title: string;
   note: string;
   address: string;
   key: string;
@@ -765,7 +825,6 @@ function KeyForm({
   const ids = useId();
   const [expires, setExpires] = useState(item?.expires ?? '');
   const [draft, setDraft] = useState<Draft>({
-    title: item?.title ?? '',
     note: item?.note ?? '',
     address: item?.address ?? '',
     key: '',
@@ -776,6 +835,7 @@ function KeyForm({
     toCommands: Boolean(item?.commandVar),
     commandVar: item?.commandVar ?? '',
   });
+  const name = useName(item, siteName(draft.address));
   const [problems, setProblems] = useState<VaultProblems>({});
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -786,7 +846,7 @@ function KeyForm({
   const save = async (event: FormEvent) => {
     event.preventDefault();
     const body: ApiKeyInput = {
-      title: draft.title,
+      title: name.saved,
       note: draft.note,
       address: draft.address,
       ...(draft.key ? { key: draft.key } : {}),
@@ -797,14 +857,13 @@ function KeyForm({
       commandVar: draft.toCommands ? draft.commandVar.trim() : null,
     };
     const found = apiKeyProblems(ApiKeyInputSchema.parse(body), item !== null);
+    // The name comes from the address: one problem, not two.
+    if (found.address) delete found.title;
     if (!found.commandVar && body.commandVar && variableTaken(items, body.commandVar, item?.id))
       found.commandVar = 'variableTaken';
-    setProblems(found);
     setFailed(null);
-    if (Object.keys(found).length) {
-      document.getElementById(`${ids}-${Object.keys(found)[0]}`)?.focus();
-      return;
-    }
+    if (Object.keys(found).length) return showProblems(event.currentTarget, () => setProblems(found));
+    setProblems(found);
     setBusy(true);
     try {
       const saved = item
@@ -836,30 +895,12 @@ function KeyForm({
     <Dialog
       open
       busy={busy}
+      icon={<KindTile kind="apiKey" />}
       title={item ? t('vault.form.editTitle', { title: item.title }) : t('vault.form.addTitle')}
       onClose={onClose}
     >
       <form className="stack vault-form" onSubmit={save} noValidate autoComplete="off">
         {failed && <Notice tone="error">{failed}</Notice>}
-        <div className="field">
-          <label className="label" htmlFor={id('title')}>
-            {t('vault.form.title')}
-          </label>
-          <input
-            id={id('title')}
-            className="input"
-            dir="auto"
-            {...NO_FILL}
-            value={draft.title}
-            aria-invalid={problems.title ? true : undefined}
-            aria-describedby={described('title')}
-            onChange={(event) => set({ title: event.target.value })}
-          />
-          <p id={`${id('title')}-hint`} className="supporting">
-            {t('vault.form.titleHint')}
-          </p>
-          {fieldError('title')}
-        </div>
         <div className="field">
           <label className="label" htmlFor={id('address')}>
             {t('vault.form.address')}
@@ -915,178 +956,175 @@ function KeyForm({
           </p>
           {fieldError('key')}
         </div>
-        <fieldset className="plain-fieldset stack-8">
-          <legend className="label">{t('vault.form.sentAs')}</legend>
-          {(['bearer', 'header', 'basic'] as const).map((way) => (
-            <label key={way} className="choice">
-              <input
-                type="radio"
-                name={id('sent')}
-                value={way}
-                checked={draft.sentAs === way}
-                onChange={() => set({ sentAs: way })}
-              />
-              <span className="tight">
-                <span className="label">{t(`vault.form.${way}`)}</span>
-                <span className="supporting">{t(`vault.form.${way}Hint`)}</span>
-              </span>
-            </label>
-          ))}
-          {draft.sentAs === 'header' && (
-            <div className="field">
-              <label className="label" htmlFor={id('headerName')}>
-                {t('vault.form.headerName')}
-              </label>
-              <input
-                id={id('headerName')}
-                className="input vault-mono"
-                dir="ltr"
-                {...NO_FILL}
-                placeholder={t('vault.form.headerNamePlaceholder')}
-                value={draft.headerName}
-                aria-invalid={problems.headerName ? true : undefined}
-                aria-describedby={described('headerName', false)}
-                onChange={(event) => set({ headerName: event.target.value })}
-              />
-              {fieldError('headerName')}
-            </div>
+        <TextField
+          id={id('title')}
+          label={t('vault.form.title')}
+          hint={t('vault.form.titleHint')}
+          problem={problem('title')}
+          value={name.shown}
+          onChange={name.set}
+          input={{ placeholder: name.saved || t('vault.form.titleFrom') }}
+        />
+        <MoreOptions
+          what={t('vault.form.moreWhat')}
+          startOpen={Boolean(
+            item && (item.sentAs !== 'bearer' || item.headers.length || item.commandVar || item.note || item.expires),
           )}
-          {draft.sentAs === 'basic' && (
-            <div className="field">
-              <label className="label" htmlFor={id('basicUser')}>
-                {t('vault.form.basicUser')}
+          problems={problems}
+          fields={['headerName', 'basicUser', 'headers', 'commandVar']}
+        >
+          <fieldset className="plain-fieldset stack-8">
+            <legend className="label">{t('vault.form.sentAs')}</legend>
+            {(['bearer', 'header', 'basic'] as const).map((way) => (
+              <label key={way} className="choice">
+                <input
+                  type="radio"
+                  name={id('sent')}
+                  value={way}
+                  checked={draft.sentAs === way}
+                  onChange={() => set({ sentAs: way })}
+                />
+                <span className="tight">
+                  <span className="label">{t(`vault.form.${way}`)}</span>
+                  <span className="supporting">{t(`vault.form.${way}Hint`)}</span>
+                </span>
               </label>
-              <input
-                id={id('basicUser')}
-                className="input"
-                dir="ltr"
-                {...NO_FILL}
-                value={draft.basicUser}
-                aria-invalid={problems.basicUser ? true : undefined}
-                aria-describedby={described('basicUser', false)}
-                onChange={(event) => set({ basicUser: event.target.value })}
-              />
-              {fieldError('basicUser')}
-            </div>
-          )}
-        </fieldset>
-        <fieldset className="plain-fieldset stack-8">
-          <legend className="label">
-            {t('vault.form.headers')} <span className="supporting">{t('vault.form.optional')}</span>
-          </legend>
-          <p id={`${id('headers')}-hint`} className="supporting">
-            {t('vault.form.headersHint')}
-          </p>
-          {draft.headers.map(([name, value], n) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their place.
-            <div key={n} className="vault-pair">
-              <input
-                className="input vault-mono"
-                dir="ltr"
-                {...NO_FILL}
-                aria-label={t('vault.form.headerNameN', { n: n + 1 })}
-                placeholder={t('vault.form.name')}
-                value={name}
-                aria-invalid={problems.headers ? true : undefined}
-                onChange={(event) =>
-                  set({ headers: draft.headers.map((row, k) => (k === n ? [event.target.value, row[1]] : row)) })
-                }
-              />
-              <input
-                className="input vault-mono"
-                dir="ltr"
-                {...NO_FILL}
-                aria-label={t('vault.form.headerValueN', { n: n + 1 })}
-                placeholder={t('vault.form.value')}
-                value={value}
-                aria-invalid={problems.headers ? true : undefined}
-                onChange={(event) =>
-                  set({ headers: draft.headers.map((row, k) => (k === n ? [row[0], event.target.value] : row)) })
-                }
-              />
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t('vault.form.removeHeader', { n: n + 1 })}
-                title={t('vault.form.removeHeader', { n: n + 1 })}
-                onClick={() => set({ headers: draft.headers.filter((_, k) => k !== n) })}
+            ))}
+            {draft.sentAs === 'header' && (
+              <div className="field">
+                <label className="label" htmlFor={id('headerName')}>
+                  {t('vault.form.headerName')}
+                </label>
+                <input
+                  id={id('headerName')}
+                  className="input vault-mono"
+                  dir="ltr"
+                  {...NO_FILL}
+                  placeholder={t('vault.form.headerNamePlaceholder')}
+                  value={draft.headerName}
+                  aria-invalid={problems.headerName ? true : undefined}
+                  aria-describedby={described('headerName', false)}
+                  onChange={(event) => set({ headerName: event.target.value })}
+                />
+                {fieldError('headerName')}
+              </div>
+            )}
+            {draft.sentAs === 'basic' && (
+              <div className="field">
+                <label className="label" htmlFor={id('basicUser')}>
+                  {t('vault.form.basicUser')}
+                </label>
+                <input
+                  id={id('basicUser')}
+                  className="input"
+                  dir="ltr"
+                  {...NO_FILL}
+                  value={draft.basicUser}
+                  aria-invalid={problems.basicUser ? true : undefined}
+                  aria-describedby={described('basicUser', false)}
+                  onChange={(event) => set({ basicUser: event.target.value })}
+                />
+                {fieldError('basicUser')}
+              </div>
+            )}
+          </fieldset>
+          <fieldset className="plain-fieldset stack-8">
+            <legend className="label">{t('vault.form.headers')}</legend>
+            <p id={`${id('headers')}-hint`} className="supporting">
+              {t('vault.form.headersHint')}
+            </p>
+            {draft.headers.map(([name, value], n) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their place.
+              <div key={n} className="vault-pair">
+                <input
+                  className="input vault-mono"
+                  dir="ltr"
+                  {...NO_FILL}
+                  aria-label={t('vault.form.headerNameN', { n: n + 1 })}
+                  placeholder={t('vault.form.name')}
+                  value={name}
+                  aria-invalid={problems.headers ? true : undefined}
+                  onChange={(event) =>
+                    set({ headers: draft.headers.map((row, k) => (k === n ? [event.target.value, row[1]] : row)) })
+                  }
+                />
+                <input
+                  className="input vault-mono"
+                  dir="ltr"
+                  {...NO_FILL}
+                  aria-label={t('vault.form.headerValueN', { n: n + 1 })}
+                  placeholder={t('vault.form.value')}
+                  value={value}
+                  aria-invalid={problems.headers ? true : undefined}
+                  onChange={(event) =>
+                    set({ headers: draft.headers.map((row, k) => (k === n ? [row[0], event.target.value] : row)) })
+                  }
+                />
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={t('vault.form.removeHeader', { n: n + 1 })}
+                  title={t('vault.form.removeHeader', { n: n + 1 })}
+                  onClick={() => set({ headers: draft.headers.filter((_, k) => k !== n) })}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+            {fieldError('headers')}
+            <div>
+              <Button
+                variant="tonal"
+                disabled={draft.headers.length >= VAULT_HEADERS}
+                onClick={() => set({ headers: [...draft.headers, ['', '']] })}
               >
-                <X size={18} aria-hidden="true" />
-              </button>
+                <Plus size={16} aria-hidden="true" />
+                {t('vault.form.addHeader')}
+              </Button>
             </div>
-          ))}
-          {fieldError('headers')}
-          <div>
-            <Button
-              variant="tonal"
-              disabled={draft.headers.length >= VAULT_HEADERS}
-              onClick={() => set({ headers: [...draft.headers, ['', '']] })}
-            >
-              <Plus size={16} aria-hidden="true" />
-              {t('vault.form.addHeader')}
-            </Button>
-          </div>
-        </fieldset>
-        <Field label={t('vault.form.note')} hint={t('vault.form.noteHint')}>
-          {(props) => (
-            <textarea
-              {...props}
-              {...NO_FILL}
-              className="textarea"
-              rows={2}
-              dir="auto"
-              maxLength={1000}
-              value={draft.note}
-              onChange={(event) => set({ note: event.target.value })}
-            />
-          )}
-        </Field>
-        <ExpiresField value={expires} onChange={setExpires} />
-        <fieldset className="plain-fieldset stack-8">
-          <legend className="label">{t('vault.variable.onComputer')}</legend>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={draft.toCommands}
-              onChange={(event) => set({ toCommands: event.target.checked })}
-            />
-            {t('vault.variable.keyToCommands')}
-          </label>
-          {draft.toCommands ? (
-            <div className="field">
-              <label className="label" htmlFor={id('commandVar')}>
-                {t('vault.variable.name')}
-              </label>
+          </fieldset>
+          <fieldset className="plain-fieldset stack-8">
+            <legend className="label">{t('vault.variable.onComputer')}</legend>
+            <label className="check">
               <input
-                id={id('commandVar')}
-                className="input vault-mono"
-                dir="ltr"
-                autoCapitalize="characters"
-                spellCheck={false}
-                {...NO_FILL}
-                placeholder={t('vault.variable.keyPlaceholder')}
-                value={draft.commandVar}
-                aria-invalid={problems.commandVar ? true : undefined}
-                aria-describedby={described('commandVar')}
-                onChange={(event) => set({ commandVar: event.target.value })}
+                type="checkbox"
+                checked={draft.toCommands}
+                onChange={(event) => set({ toCommands: event.target.checked })}
               />
-              <p id={`${id('commandVar')}-hint`} className="supporting">
-                {t('vault.variable.keyOnHint')}
-              </p>
-              {fieldError('commandVar')}
-            </div>
-          ) : (
-            <p className="supporting">{t('vault.variable.keyOff')}</p>
-          )}
-        </fieldset>
-        <div className="row spread vault-foot">
-          <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
-          </button>
-          <Button type="submit" variant="primary" busy={busy}>
-            {t('common.save')}
-          </Button>
-        </div>
+              {t('vault.variable.keyToCommands')}
+            </label>
+            {draft.toCommands ? (
+              <div className="field">
+                <label className="label" htmlFor={id('commandVar')}>
+                  {t('vault.variable.name')}
+                </label>
+                <input
+                  id={id('commandVar')}
+                  className="input vault-mono"
+                  dir="ltr"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  {...NO_FILL}
+                  placeholder={t('vault.variable.keyPlaceholder')}
+                  value={draft.commandVar}
+                  aria-invalid={problems.commandVar ? true : undefined}
+                  aria-describedby={described('commandVar')}
+                  onChange={(event) => set({ commandVar: event.target.value })}
+                />
+                <p id={`${id('commandVar')}-hint`} className="supporting">
+                  {t('vault.variable.keyOnHint')}
+                </p>
+                {fieldError('commandVar')}
+              </div>
+            ) : (
+              <p className="supporting">{t('vault.variable.keyOff')}</p>
+            )}
+          </fieldset>
+          <Note value={draft.note} onChange={(note) => set({ note })} />
+          <ExpiresField value={expires} onChange={setExpires} />
+        </MoreOptions>
+        <VaultPromise>{t(draft.toCommands ? 'vault.form.promiseCommands' : 'vault.form.promise')}</VaultPromise>
+        <Foot busy={busy} onClose={onClose} />
       </form>
     </Dialog>
   );
@@ -1119,25 +1157,13 @@ function MayUse({ item, assistants }: { item: VaultItem; assistants: AssistantVi
   );
 }
 
-// Who may use the item (`all`, on its page; a row in the list shows them) and whether they ask, in words, when it is not the default.
-function Marks({ item, assistants, all = false }: { item: VaultItem; assistants: AssistantView[]; all?: boolean }) {
+// When the item ends (`all`, on its page: also a later date), and in the list whether it asks; its page says that in words.
+function Marks({ item, all = false }: { item: VaultItem; all?: boolean }) {
   const { t } = useTranslation();
-  const names = useNames();
-  const { kept, allowed } = split(item, assistants);
   const expiry = useExpiryMark(item, all);
   const marks: Mark[] = expiry ? [expiry] : [];
-  if (all && kept.length && !allowed.length)
-    marks.push({ key: 'none', icon: <UserX size={14} aria-hidden="true" />, words: t('vault.marks.none') });
-  else if (all && kept.length)
-    marks.push({
-      key: 'who',
-      icon: <Users size={14} aria-hidden="true" />,
-      words:
-        allowed.length === 1
-          ? t('vault.marks.only', { name: allowed[0]?.name ?? '' })
-          : t('vault.marks.notFor', { names: names(kept) }),
-    });
-  if (item.ask) marks.push({ key: 'ask', icon: <Hand size={14} aria-hidden="true" />, words: t('vault.marks.ask') });
+  if (item.ask && !all)
+    marks.push({ key: 'ask', icon: <Hand size={14} aria-hidden="true" />, words: t('vault.marks.ask') });
   if (!marks.length) return null;
   return (
     <span className="vault-marks">
@@ -1151,42 +1177,54 @@ function Marks({ item, assistants, all = false }: { item: VaultItem; assistants:
   );
 }
 
-function Who({ item, assistants, spaceName }: { item: VaultItem; assistants: AssistantView[]; spaceName: string }) {
+// Who may use the item and whether they ask, in one line.
+function Who({ item, assistants, onChange }: { item: VaultItem; assistants: AssistantView[]; onChange: () => void }) {
   const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
   const names = useNames();
   const { kept, allowed } = split(item, assistants);
+  const nobody = kept.length > 0 && !allowed.length;
+  const asks = item.ask || item.kind === 'card' ? 'ask' : item.kind === 'apiKey' ? 'key' : 'free';
+  // Never ask and Auto overrule the item, but not a card: it asks unless Never ask has a spending limit.
+  const how =
+    asks === 'free' || item.kind === 'card' || me.user.approvalMode === 'ask'
+      ? asks
+      : me.user.approvalMode === 'auto'
+        ? asks === 'key'
+          ? 'autoKey'
+          : 'auto'
+        : 'free';
+  const trusted = item.always.some(
+    (one) => how === 'ask' || ((how === 'key' || how === 'autoKey') && one.use === 'change'),
+  );
+  const more = [
+    t('vault.access.later'),
+    ...(how === 'key' || how === 'autoKey' ? [t('vault.access.freeKey')] : []),
+    ...(trusted ? [t('vault.access.askExcept')] : []),
+  ];
   return (
     <>
-      <ul className="vault-who">
-        {assistants.map((assistant) => {
-          const off = item.except.includes(assistant.id);
-          return (
-            <li key={assistant.id} className={`vault-who-item${off ? ' off' : ''}`}>
-              <AssistantMark assistant={assistant} size="small" />
-              <span className="label">
-                <bdi>{assistant.name}</bdi>
-              </span>
-              <span className="supporting">{off ? t('vault.access.mayNot') : t('vault.access.may')}</span>
-            </li>
-          );
-        })}
-      </ul>
-      <p>
-        {!kept.length
-          ? t('vault.access.all', { space: spaceName })
-          : allowed.length
-            ? t('vault.access.allExcept', { names: names(kept) })
-            : t('vault.access.none')}
-      </p>
-      <p>
-        {!item.ask && item.kind !== 'card'
-          ? t(item.kind === 'apiKey' ? 'vault.access.freeKey' : 'vault.access.freeText')
-          : t(item.always.some((one) => one.use !== 'change') ? 'vault.access.askExcept' : 'vault.access.askText')}
-      </p>
-      {(item.ask || item.kind === 'apiKey' || item.kind === 'card') && (
-        <NeverAskNote mode={me.user.approvalMode} card={item.kind === 'card'} />
-      )}
+      <div className="card vault-who">
+        {allowed.length > 0 ? <AssistantStack assistants={allowed} /> : <UserX size={18} aria-hidden="true" />}
+        <div className="stack-4">
+          <p className="label">
+            {nobody
+              ? t('vault.access.none')
+              : kept.length
+                ? t(`vault.access.except.${how}`, { names: names(kept) })
+                : t(`vault.access.all.${how}`)}
+          </p>
+          {(nobody ? [] : more).map((line) => (
+            <p key={line} className="supporting">
+              {line}
+            </p>
+          ))}
+        </div>
+        <Button aria-label={t('vault.access.changeWho')} onClick={onChange}>
+          {t('vault.access.change')}
+        </Button>
+      </div>
+      {!nobody && asks !== 'free' && <ModeNote mode={me.user.approvalMode} card={item.kind === 'card'} />}
     </>
   );
 }
@@ -1226,7 +1264,7 @@ function AlwaysAllowed({
     }
   };
   return (
-    <div className="stack-8 vault-always">
+    <div className="card stack-8 vault-always">
       <h3 className="label">{t('vault.always.title')}</h3>
       {failed && <Notice tone="error">{failed}</Notice>}
       <ul className="list">
@@ -1398,6 +1436,21 @@ const REPLACED = {
   note: 'vault.history.textReplaced',
 } as const;
 
+const HISTORY_ICON: Partial<Record<VaultEvent['what'], typeof Plus>> = {
+  added: Plus,
+  imported: FileUp,
+  copiedFrom: CopyPlus,
+  copiedTo: CopyPlus,
+  shown: Eye,
+  copied: Copy,
+  access: Users,
+  used: Bot,
+};
+function HistoryIcon({ what }: { what: VaultEvent['what'] }) {
+  const Icon = HISTORY_ICON[what] ?? Pencil;
+  return <Icon size={16} className="vault-history-icon" aria-hidden="true" />;
+}
+
 function History({ item, path }: { item: VaultItem; path: string }) {
   const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
@@ -1418,10 +1471,11 @@ function History({ item, path }: { item: VaultItem; path: string }) {
       ) : history.data.length === 0 ? (
         <p className="supporting">{t('vault.history.none')}</p>
       ) : (
-        <ul className="list vault-history">
+        <ul className="card list vault-history">
           {history.data.map((event) => (
             <li key={event.id}>
-              <span>
+              <HistoryIcon what={event.what} />
+              <span className="grow">
                 {event.what === 'shown' || event.what === 'copied'
                   ? t(`vault.history.field.${event.what}`, {
                       field:

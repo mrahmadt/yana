@@ -1,7 +1,23 @@
-import type { VaultItem, VaultUnlock, VaultValue } from '@app/contracts';
+import type { VaultItem, VaultProblems, VaultUnlock, VaultValue } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Eye, EyeOff, Lock, LockOpen } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Contact,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  LockOpen,
+  LogIn,
+  SquareTerminal,
+  StickyNote,
+} from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
@@ -19,16 +35,109 @@ export const NO_FILL = {
   'data-form-type': 'other',
 } as const;
 
+export const KIND_ICON = {
+  login: LogIn,
+  apiKey: KeyRound,
+  card: CreditCard,
+  contact: Contact,
+  variable: SquareTerminal,
+  note: StickyNote,
+} as const;
+
+export function KindTile({ kind }: { kind: VaultItem['kind'] }) {
+  const Icon = KIND_ICON[kind];
+  return (
+    <span className="vault-icon" data-kind={kind}>
+      <Icon size={18} aria-hidden="true" />
+    </span>
+  );
+}
+
+// An item's name: as typed, and until then the one that its other fields suggest, such as a login's website.
+export function useName(item: { title: string } | null, suggested: string) {
+  const [typed, setTyped] = useState(item?.title ?? null);
+  return { shown: typed ?? suggested, saved: typed?.trim() || suggested, set: setTyped };
+}
+export const siteName = (address: string) => URL.parse(address)?.hostname.replace(/^www\./, '') ?? '';
+
+const NONE: VaultProblems = {};
+
+// The fields that most items do without. Open from the start when one of them has a value, and when one has a problem.
+export function MoreOptions({
+  what,
+  startOpen,
+  problems = NONE,
+  fields = [],
+  children,
+}: {
+  what: string;
+  startOpen: boolean;
+  // The problems that the last Save found, and which fields are in here: each Save that finds one of them opens it.
+  problems?: VaultProblems;
+  fields?: (keyof VaultProblems)[];
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(startOpen);
+  const [seen, setSeen] = useState<VaultProblems>();
+  const id = useId();
+  if (seen !== problems) {
+    setSeen(problems);
+    if (fields.some((field) => problems[field])) setOpen(true);
+  }
+  return (
+    <div className="vault-more">
+      <button
+        type="button"
+        className="vault-more-toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="tight">
+          <span className="label">{t('vault.form.more')}</span>
+          <span className="supporting">{what}</span>
+        </span>
+        {open ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+      </button>
+      <div id={id} hidden={!open} className="stack vault-more-fields">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// What the assistants can do with the item and what they never see.
+export function VaultPromise({ open = false, children }: { open?: boolean; children: ReactNode }) {
+  const Icon = open ? Eye : Lock;
+  return (
+    <p className="supporting vault-promise">
+      <Icon size={16} aria-hidden="true" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+// Shows the problems at once, so that the first field with one, as they stand in the form, can take the focus even
+// under More options.
+export function showProblems(form: EventTarget, show: () => void) {
+  flushSync(show);
+  (form as HTMLElement).querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+}
+
 // A value in the open; `copy` adds a Copy button, which needs no Confirm it's you.
 export function Detail({
   label,
   mono,
   copy,
+  link,
   children,
 }: {
   label: string;
   mono?: boolean;
   copy?: string;
+  // A website, opened in a new tab.
+  link?: string;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -40,23 +149,37 @@ export function Detail({
         <span className={`vault-value${mono ? ' vault-mono' : ''}`} dir="auto">
           {children}
         </span>
-        {copy !== undefined && (
+        {(copy !== undefined || link) && (
           <span className="vault-actions">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t('vault.copyValue', { what: label })}
-              title={t('vault.copyValue', { what: label })}
-              onClick={async () =>
-                setSaid(
-                  (await copyText(copy))
-                    ? { tone: 'success', text: t('vault.copied', { label }) }
-                    : { tone: 'error', text: t('vault.copyFailed') },
-                )
-              }
-            >
-              <Copy size={18} aria-hidden="true" />
-            </button>
+            {link && (
+              <a
+                className="icon-button"
+                href={link}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t('vault.openSite', { what: label })}
+                title={t('vault.openSite', { what: label })}
+              >
+                <ExternalLink size={18} aria-hidden="true" />
+              </a>
+            )}
+            {copy !== undefined && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t('vault.copyValue', { what: label })}
+                title={t('vault.copyValue', { what: label })}
+                onClick={async () =>
+                  setSaid(
+                    (await copyText(copy))
+                      ? { tone: 'success', text: t('vault.copied', { label }) }
+                      : { tone: 'error', text: t('vault.copyFailed') },
+                  )
+                }
+              >
+                <Copy size={18} aria-hidden="true" />
+              </button>
+            )}
           </span>
         )}
       </dd>

@@ -34,30 +34,39 @@ export default interface Resources {
       "anyway": {
         "blocked": "Plugin tools you blocked stay blocked. A plugin’s own view in the chat still asks.",
         "person": "A card still appears when an assistant needs something only you can give, such as a code, a password or help on its computer.",
-        "routines": "Routines can’t make changes with vault keys, or use vault items that ask each time.",
-        "title": "With either choice"
+        "routines": "A routine waits for your answer until its next time, 24 hours at most, and then goes on without the action. Routines never pay.",
+        "title": "With any choice"
       },
+      "check": "Checked by {{model}}, with one small AI call for each action.",
+      "checkGone": "The model for the safety check is no longer available, so your assistants ask you every time.",
       "confirm": {
         "no": "Keep asking me",
         "paying": "In a space with a spending limit, they can also pay with your saved cards, up to that limit.",
         "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
+        "routines": "This counts for routines too, also when you are away and when another service starts them.",
         "title": "Turn on Never ask?",
         "what": "Your assistants will use plugins, sign in, make changes and delete things without asking you first.",
         "yes": "Turn on Never ask"
       },
-      "intro": "Choose when your assistants ask you before they act. It counts for all your assistants, in every space.",
+      "intro": "Choose when your assistants ask you before they act. It counts for all your assistants and their routines, in every space.",
       "loadFailed": "Couldn’t load your approvals. Check your connection and try again.",
       "modes": {
         "ask": {
           "name": "Ask",
           "text": "A card in the chat asks you first, except for what you always allowed."
         },
+        "auto": {
+          "name": "Auto",
+          "text": "A safety check compares each action with what you wrote, in the chat or in the routine. If you clearly asked for it, it runs; if not, a card asks you. Payments and backup codes always ask."
+        },
         "never": {
           "name": "Never ask",
           "text": "Assistants act without asking. They pay only within a space’s spending limit; without one, they ask."
         }
       },
+      "noCheck": "Not available: this server has no model for the safety check. The admin can choose one under This server, AI.",
       "note": "Never ask is on, so your assistants don’t ask now.",
+      "noteAuto": "Auto is on, so a safety check decides when your assistants ask.",
       "noteCard": "Never ask is on: with a spending limit in this space, your assistants fill it in without asking.",
       "noteLink": "Approvals",
       "title": "Approvals",
@@ -221,8 +230,12 @@ export default interface Resources {
         "always": "Always allow",
         "alwaysText": "Always allow lets the assistant use this tool without asking, whatever it sends, except after it has read outside material in a reply. You can change this in Plugins.",
         "deny": "Deny",
+        "from": "<name>{{name}}</name> asks",
         "messageCounts": "Sending a message counts as Deny.",
-        "title": "<name>{{name}}</name> wants to {{action}}",
+        "sends": "What it would send",
+        "title": "<action>{{action}}</action>?",
+        "unsure": "The safety check wasn’t sure that you asked for this, so you decide.",
+        "until": "The routine waits until {{at}}, then goes on without this. You can write in the chat meanwhile.",
         "vault": {
           "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault.",
           "contact": "Always allow lets {{name}} read this contact without asking. You can change this on the item’s page in the vault.",
@@ -247,7 +260,8 @@ export default interface Resources {
         "after": "This does not pay yet: {{name}} asks you again before the press that pays.",
         "cvc": "Security code",
         "hint": "It is not saved with this card. It is typed into {{host}} once and not kept.",
-        "says": "{{name}} says: “{{reason}}”"
+        "reason": "{{name}} says",
+        "why": "Why"
       },
       "chatWith": "Chat with {{name}}",
       "code": "Code",
@@ -260,7 +274,7 @@ export default interface Resources {
         "missing": "Type the code.",
         "notNow": "Not now",
         "onScreen": "Type the code on {{host}}.",
-        "title": "<name>{{name}}</name> needs the code for <host>{{host}}</host>"
+        "title": "What is the code for <host>{{host}}</host>?"
       },
       "commandDetails": "Details",
       "commandNotRun": "It did not run",
@@ -422,11 +436,11 @@ export default interface Resources {
       "keepGoing": "Keep going",
       "keyAsk": {
         "addNew": "Add a new key",
-        "goesTo": "Sent only to <host>{{host}}</host> · {{sent}}",
         "keyHint": "It goes straight into your vault. {{name}} never sees it, and it is not kept in the chat.",
         "notNow": "Not now",
         "save": "Save to the vault",
-        "title": "<name>{{name}}</name> asks for a key for <service>{{service}}</service>",
+        "sentTo": "Sent only to",
+        "title": "Give a key for <service>{{service}}</service>?",
         "use": "Use this key",
         "useSaved": "Use {{title}}, saved in your vault",
         "which": "Which key?"
@@ -436,7 +450,7 @@ export default interface Resources {
         "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
         "kept": "Your vault has {{title}} for this site, but {{name}} may not use it.",
         "open": "Change it in the vault",
-        "title": "<name>{{name}}</name> needs your login for <host>{{host}}</host>",
+        "title": "Give your login for <host>{{host}}</host>?",
         "use": "Use {{title}}"
       },
       "mention": {
@@ -459,11 +473,13 @@ export default interface Resources {
       "opening": "Opening {{name}}…",
       "payAsk": {
         "allow": "Allow this payment",
-        "button": "Button",
+        "button": "Presses",
+        "from": "<name>{{name}}</name> asks · <host>{{host}}</host>",
         "noTotal": "Yana could not read a total on this page. Check it on the computer’s screen before you allow this.",
+        "pay": "Pay {{total}}",
         "read": "Yana read the total and the button from the page. It cannot check that they are true.",
-        "title": "<name>{{name}}</name> wants to pay on <host>{{host}}</host>",
-        "total": "Total on the page"
+        "title": "Pay <total>{{total}}</total>?",
+        "titleNoTotal": "Pay on <host>{{host}}</host>?"
       },
       "question": {
         "choose": "Choose…",
@@ -1300,6 +1316,7 @@ export default interface Resources {
     },
     "routines": {
       "add": "Add routine",
+      "asks": "Routine",
       "autoPaused": "Paused after three failed runs. Resume when you’re ready.",
       "calls_one": "{{amount}} AI call",
       "calls_other": "{{amount}} AI calls",
@@ -1511,9 +1528,14 @@ export default interface Resources {
         "every": "Send a message after every run.",
         "expires": "Sending another message dismisses this proposal.",
         "hint": "{{name}} will use AI for each run. Usage charges may apply.",
-        "ifResumed": "Next times if resumed",
         "manual": "Run manually only",
+        "messages": "Messages",
+        "model": "Model",
+        "next": "Next: {{when}}",
+        "nextIfResumed": "Next if resumed: {{when}}",
+        "paused": "Paused",
         "saved": "Routine saved",
+        "task": "Task",
         "webhook": "Runs when its address receives a request. Set up its key or secret on the Routines page."
       },
       "queuedAt": "Requested by you on {{at}}",
@@ -1528,6 +1550,7 @@ export default interface Resources {
       "retried": "Tried again after a problem with the AI service.",
       "retryAt": "Waiting for the AI service. Trying again at {{at}}.",
       "row": {
+        "asks": "Waiting for your answer in the chat",
         "autoPaused": "Paused after 3 failed runs",
         "failed": "Failed {{at}}",
         "manualOnly": "Only when you start it",
@@ -1556,6 +1579,7 @@ export default interface Resources {
         "late": "Due {{at}}; started late",
         "minutes": "{{amount}} min",
         "nextTry": "Next try at {{at}}.",
+        "nowAsks": "Waiting for you",
         "nowRunning": "Running",
         "nowWaiting": "Waiting for the AI service",
         "quiet": "Nothing to report",
@@ -2741,6 +2765,7 @@ export default interface Resources {
         "describe": "File descriptions",
         "draft": "Assistant drafts",
         "embed": "Indexing and searching memories and chats",
+        "judge": "Safety checks",
         "learn": "Learning from chats",
         "memory-save": "Saving notes",
         "reply": "Replies",
@@ -2787,25 +2812,35 @@ export default interface Resources {
     },
     "vault": {
       "access": {
-        "all": "All assistants in {{space}}, also ones you add later.",
-        "allExcept": "All except {{names}}. Assistants you add later may use it too.",
+        "all": {
+          "ask": "All assistants, asking you each time",
+          "auto": "All assistants, after a safety check",
+          "autoKey": "All assistants, with a safety check before a change",
+          "free": "All assistants, without asking you",
+          "key": "All assistants, asking you before a change"
+        },
         "allHint": "Also ones you add later.",
         "allOption": "All assistants",
         "ask": "Ask me each time",
-        "askExcept": "They ask you on a card in the chat before each use, except where you chose Always allow.",
+        "askExcept": "They don’t ask where you chose Always allow.",
         "askHint": "A card in the chat asks you before each use.",
-        "askText": "They ask you on a card in the chat before each use.",
         "assistantsIn": "Assistants in {{space}}",
         "change": "Change",
+        "changeWho": "Change who may use it",
+        "except": {
+          "ask": "All except {{names}}, asking you each time",
+          "auto": "All except {{names}}, after a safety check",
+          "autoKey": "All except {{names}}, with a safety check before a change",
+          "free": "All except {{names}}, without asking you",
+          "key": "All except {{names}}, asking you before a change"
+        },
         "exceptHint": "Assistants you add later may use it.",
         "exceptOption": "All except the ones I choose",
         "free": "Use it freely",
         "freeHint": "They don’t ask you first.",
-        "freeKey": "They read with it without asking you. Before a change they ask, except where you chose Always allow.",
-        "freeText": "They use it without asking you.",
+        "freeKey": "They read with it without asking you.",
         "keepFrom": "Keep it from",
-        "may": "May use it",
-        "mayNot": "May not use it",
+        "later": "Also assistants you add later.",
         "none": "No assistant. It stays in the vault for you.",
         "title": "Who may use it",
         "when": "When they use it"
@@ -2840,16 +2875,18 @@ export default interface Resources {
         "expiry": "Expires",
         "expiryPlaceholder": "MM/YY",
         "masked": "•••• {{hint}}",
+        "more": "Billing contact, note",
         "name": "Name on card",
         "noContact": "None",
         "number": "Card number",
         "numberKeep": "New card number (optional)",
         "numberKeepHint": "Leave it empty to keep the saved number, which ends in {{hint}}.",
         "numberPlaceholder": "1234 5678 9012 3456",
+        "promise": "An assistant fills it in when you allow it. It never sees the number.",
         "removeCvc": "Remove the saved security code",
         "theCvc": "the security code",
         "theNumber": "the card number",
-        "titleHint": "A name you’ll know it by, such as “Visa, personal”."
+        "titleHint": "Such as “Visa, personal”."
       },
       "clearSearch": "Clear the search",
       "contact": {
@@ -2858,14 +2895,17 @@ export default interface Resources {
         "city": "City",
         "country": "Country or region",
         "email": "Email",
+        "more": "Apartment or building, note, end date",
         "name": "Full name",
         "noCountry": "Not set",
         "phone": "Phone",
         "postal": "Postal code",
+        "promise": "Not secret: your assistants read it to fill in forms.",
         "region": "State or province",
         "street": "Street address",
         "street2": "Apartment, suite or building",
-        "titleHint": "A name you’ll know it by, such as “Home” or “Office”."
+        "titleFrom": "Filled in from the full name",
+        "titleHint": "Such as “Home” or “Office”."
       },
       "copied": "{{label}} copied.",
       "copy": {
@@ -2927,15 +2967,20 @@ export default interface Resources {
         "keyHint": "Paste it from the service’s settings page. It is sealed as soon as you save.",
         "keyKeep": "New key (optional)",
         "keyKeepHint": "Leave it empty to keep the saved key, which ends in {{hint}}.",
+        "more": "More options",
+        "moreWhat": "How the key is sent, fixed headers, commands, note, end date",
         "name": "Name",
         "note": "When to use it (optional)",
         "noteHint": "Your assistants read this to choose the right one.",
         "optional": "(optional)",
         "peek": "Show what you typed",
+        "promise": "Your assistants can use the key. They never see it.",
+        "promiseCommands": "Your assistants can use the key. Commands on their computer can read it.",
         "removeHeader": "Remove header {{n}}",
         "sentAs": "How the service wants it",
-        "title": "Title",
-        "titleHint": "A name you’ll know it by, such as “Notion, work”.",
+        "title": "Name in the vault",
+        "titleFrom": "Filled in from the address",
+        "titleHint": "Such as “Notion, work”.",
         "value": "Value"
       },
       "full": "This vault is full: {{count}} items. Remove an item before you add another.",
@@ -3008,6 +3053,7 @@ export default interface Resources {
         "who": "Every assistant in {{space}} may use them. Change that on each item."
       },
       "intro": "Locked away for {{name}}. Assistants can use an item without seeing its secret.",
+      "items": "Items",
       "keyDetail": "{{address}} · ••••{{hint}}",
       "kind": "Show",
       "kinds": {
@@ -3061,16 +3107,18 @@ export default interface Resources {
         "codeMasked": "••• •••",
         "fieldLabelN": "Field {{n}} label",
         "fieldValueN": "Field {{n}} value",
-        "fields": "More fields",
+        "fields": "Extra fields",
         "fieldsHint": "Anything else the site asks for, such as a membership number or a PIN.",
         "hideValue": "Hide this value",
         "keepValue": "Saved: leave empty to keep it",
         "label": "Label",
         "masked": "••••••••••",
+        "more": "Other addresses, extra fields, two-step sign-in, note, end date",
         "otherAddressN": "Other address {{n}}",
         "password": "Password",
         "passwordKeep": "New password (optional)",
         "passwordKeepHint": "Leave it empty to keep the saved password.",
+        "promise": "Your assistants can sign in with it. They never see the password.",
         "qr": "Read it from a QR picture",
         "qrNone": "No authenticator key found in this picture. Try a sharper picture of the QR code, or type the key.",
         "qrRead": "Authenticator key read from the picture.",
@@ -3081,6 +3129,7 @@ export default interface Resources {
         "theBackup": "the backup codes",
         "theCode": "the authenticator code",
         "thePassword": "the password",
+        "titleFrom": "Filled in from the website",
         "titleHint": "Such as “Amazon” or “Bank”.",
         "totp": "Authenticator key",
         "totpHint": "The setup key the site shows with its QR code, or the QR code itself. Yana then makes the codes.",
@@ -3095,8 +3144,6 @@ export default interface Resources {
       "marks": {
         "ask": "Asks each time",
         "none": "No assistant",
-        "notFor": "Not for {{names}}",
-        "only": "Only {{name}}",
         "onlyYou": "Only you"
       },
       "masked": "••••••••{{hint}}",
@@ -3108,19 +3155,21 @@ export default interface Resources {
         "addTitle": "Add a secure note",
         "forYou": "Only you can see a secure note. No assistant sees it or uses it.",
         "masked": "Hidden until you show it",
+        "more": "End date",
         "text": "Text",
         "textHint": "Hidden in the vault until you show it.",
         "textKeep": "New text (optional)",
         "textKeepHint": "Leave it empty to keep the saved text. Show it on the note’s page to see it.",
         "theText": "the text",
-        "titleHint": "A name you’ll know it by, such as “Home Wi-Fi”."
+        "titleHint": "Such as “Home Wi-Fi”."
       },
+      "openSite": "Open {{what}} in a new tab",
       "payments": {
         "by": "{{name}} · {{at}}",
-        "change": "Change",
+        "change": "Change limit",
         "deleted": "A deleted assistant",
-        "each": "Up to {{amount}} for one purchase.",
-        "eachTitle": "Up to {{amount}} for one purchase",
+        "each": "At most {{amount}} for one purchase.",
+        "eachTitle": "At most {{amount}} for one purchase",
         "empty": "No payments yet. Each press that pays is listed here.",
         "form": {
           "amountMissing": "Enter at least one amount.",
@@ -3147,21 +3196,20 @@ export default interface Resources {
         "more": "More actions for the payment on {{site}}",
         "none": "No spending limit",
         "noneHint": "Set one to refuse a payment over an amount before it reaches you.",
-        "recent": "Recent payments",
+        "of": "<used>{{used}}</used> <total>of {{total}}</total>",
+        "ofPlain": "{{used}} of {{total}}",
         "remove": "Remove",
         "removeBody": "Do this when it did not go through. It leaves this list and no longer counts for your limit. It does not cancel or refund anything.",
         "removeTitle": "Remove this payment?",
         "resets": "Starts again on {{date}}.",
         "set": "Set a limit",
-        "showAll": "Show all {{count}}",
-        "showLess": "Show fewer",
+        "spent": {
+          "day": "Spent today",
+          "month": "Spent in {{month}}",
+          "week": "Spent this week"
+        },
         "title": "Payments",
-        "unknown": "Total not read",
-        "used": {
-          "day": "{{used}} of {{total}} used today",
-          "month": "{{used}} of {{total}} used this month",
-          "week": "{{used}} of {{total}} used this week"
-        }
+        "unknown": "Total not read"
       },
       "problems": {
         "addressHasExtras": "Use the address without a user name, a password, ? or #.",
@@ -3175,7 +3223,7 @@ export default interface Resources {
         "cvcNotValid": "The security code has 3 or 4 digits.",
         "emailNotValid": "This isn’t an email address.",
         "expiryNotValid": "Enter the expiry date as MM/YY, such as 08/28.",
-        "fieldsNotValid": "Check the more fields: each needs a label, used once, and a value.",
+        "fieldsNotValid": "Check the extra fields: each needs a label, used once, and a value.",
         "headerNameMissing": "Enter the name of the header.",
         "headerNameNotAllowed": "This header can’t carry a key.",
         "headerNameNotValid": "This isn’t a header name. Use letters, digits and -.",
@@ -3189,7 +3237,7 @@ export default interface Resources {
         "passwordMissing": "Enter the password.",
         "phoneNotValid": "This isn’t a phone number.",
         "textMissing": "Write the text.",
-        "titleMissing": "Give it a title.",
+        "titleMissing": "Give it a name.",
         "totpNotValid": "This isn’t an authenticator key. It has the letters A–Z and the digits 2–7, usually 16 or 32 of them.",
         "valueMissing": "Enter the value.",
         "variableMissing": "Enter the variable name.",
@@ -3200,7 +3248,7 @@ export default interface Resources {
       "protects": {
         "erased": "Removing an item erases its value at once.",
         "limits": "It is not a perfect wall: whoever controls the server machine can read its database, and a service can misuse a key you give it.",
-        "names": "Assistants see titles and notes, never values. A key is sent only to its own https address.",
+        "names": "Assistants see names and notes, never values. A key is sent only to its own https address.",
         "private": "Only you can see this vault. Nobody else on this server can, the admin included.",
         "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
         "title": "What the vault protects",
@@ -3218,7 +3266,7 @@ export default interface Resources {
       "removed": "{{title}} removed.",
       "saved": "{{title}} saved.",
       "search": "Search",
-      "searchHint": "Title, address, user name or note",
+      "searchHint": "Name, address, user name or note",
       "sent": {
         "basic": "As Basic sign-in, user name {{name}}",
         "bearer": "As a bearer token (Authorization: Bearer …)",
@@ -3246,6 +3294,7 @@ export default interface Resources {
         "keyOnHint": "Commands can read the key itself. Turn this on only for keys that commands need.",
         "keyPlaceholder": "NOTION_TOKEN",
         "keyToCommands": "Also give it to commands as a variable",
+        "more": "Note, end date",
         "name": "Variable name",
         "nameHint": "Capital letters, digits and _, starting with a letter. Commands read it as $NAME.",
         "namePlaceholder": "GITHUB_TOKEN",

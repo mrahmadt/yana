@@ -17,6 +17,7 @@ import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { UsageService } from '../settings/usage.service';
 import { DB } from '../tokens';
+import { askingRuns } from './asks';
 import { runView } from './run-view';
 
 const STATUSES: Record<string, RoutineRun['status'][]> = {
@@ -83,9 +84,13 @@ export class RoutineActivityController {
       const ids = page.filter((row) => row.assistantId === assistantId).map((row) => row.run.id);
       for (const [id, totals] of await this.usage.byRun(assistantId, ids)) if (id) usage.set(id, totals);
     }
+    const asking = await askingRuns(
+      this.db,
+      page.map((row) => row.run.id),
+    );
     return {
       runs: page.map((row) => ({
-        ...runView(row.run, usage.get(row.run.id)),
+        ...runView(row.run, usage.get(row.run.id), asking.has(row.run.id)),
         routineId: row.run.routineId,
         kind: row.kind,
         name: row.name,

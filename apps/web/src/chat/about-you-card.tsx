@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { api, errorText } from '../api';
 import { Button } from '../components/ui';
 import { Approvals } from './approval-card';
+import { AskEnd, AskShell } from './ask-shell';
 
 // Answers a card: the reply as it is now, or the line to show on the card (409: already answered, the line to change is
 // gone, too long, a code; 404: gone).
@@ -75,20 +76,11 @@ export function AboutYouCard({
   };
   return (
     <li className="tool-line approval">
-      <section className="approval-card" aria-labelledby={titleId}>
-        <div className="approval-head">
-          {change ? (
-            <UserRoundPen size={18} className="approval-icon" aria-hidden="true" />
-          ) : (
-            <UserRoundPlus size={18} className="approval-icon" aria-hidden="true" />
-          )}
-          <div className="approval-text">
-            <p className="approval-title" id={titleId}>
-              {t(change ? 'chat.aboutYou.changeTitle' : 'chat.aboutYou.addTitle')}
-            </p>
-            <span className="supporting">{t('chat.aboutYou.everyone')}</span>
-          </div>
-        </div>
+      <AskShell
+        id={titleId}
+        icon={change ? UserRoundPen : UserRoundPlus}
+        title={t(change ? 'chat.aboutYou.changeTitle' : 'chat.aboutYou.addTitle')}
+      >
         {change && (
           <div className="tight">
             <span className="label">{t('chat.aboutYou.now')}</span>
@@ -103,21 +95,18 @@ export function AboutYouCard({
             {card.content}
           </p>
         </div>
-        <p className="supporting">{t(change ? 'chat.aboutYou.waitsChange' : 'chat.aboutYou.waitsAdd')}</p>
-        {error && (
-          <p role="alert" className="field-error">
-            {error}
-          </p>
-        )}
-        <div className="approval-actions">
+        <AskEnd
+          error={error}
+          notes={[t('chat.aboutYou.everyone'), t(change ? 'chat.aboutYou.waitsChange' : 'chat.aboutYou.waitsAdd')]}
+        >
           <Button variant="primary" busy={busy === 'add'} disabled={!!busy} onClick={() => void answer('add')}>
             {t(change ? 'chat.aboutYou.change' : 'chat.aboutYou.add')}
           </Button>
           <Button busy={busy === 'dismiss'} disabled={!!busy} onClick={() => void answer('dismiss')}>
             {t('chat.aboutYou.dismiss')}
           </Button>
-        </div>
-      </section>
+        </AskEnd>
+      </AskShell>
     </li>
   );
 }

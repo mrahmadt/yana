@@ -5,6 +5,8 @@ services:
   postgres:
     image: pgvector/pgvector:0.8.7-pg18-trixie
     restart: unless-stopped
+    # PostgreSQL would take a health check that Docker cut off for a crash of its own, and end every connection.
+    init: true
     environment:
       POSTGRES_USER: yana
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}

@@ -8,6 +8,7 @@ import { ApiError, api, errorText } from '../api';
 import { Peek, TextField } from '../app/vault-card';
 import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
+import { AskEnd, AskFacts, AskShell } from './ask-shell';
 
 // A card on which the assistant asks the person for a site's login. It goes straight to the vault; the chat and the
 // assistant get only the saved login's id. A login of the site that the assistant may not use is named, with its page:
@@ -68,74 +69,60 @@ export function LoginAskCard({
 
   return (
     <li className="tool-line approval">
-      <section className="approval-card" aria-labelledby={`${ids}-title`}>
-        <form className="stack-8" onSubmit={submit} noValidate autoComplete="off">
-          <div className="approval-head">
-            <KeyRound size={18} className="approval-icon" aria-hidden="true" />
-            <div className="approval-text">
-              <p className="approval-title" id={`${ids}-title`}>
-                <Trans
-                  i18nKey="chat.loginAsk.title"
-                  values={{ name, host }}
-                  components={{ name: <bdi />, host: <bdi dir="ltr" /> }}
-                />
-              </p>
-              <p className="supporting" dir="auto">
-                {ask.reason}
-              </p>
-              {ask.kept.map((one) => (
-                <div key={one.id} className="stack-8">
-                  <p>
-                    {t(one.expired ? 'chat.loginAsk.expired' : 'chat.loginAsk.kept', { name, title: one.title })}{' '}
-                    <Link to={`/settings/space/${ask.spaceId}/vault/${one.id}`}>{t('chat.loginAsk.open')}</Link>
-                  </p>
-                  <div>
-                    <Button
-                      busy={busy === one.id}
-                      disabled={busy !== null}
-                      onClick={() => void send(one.id, { use: one.id })}
-                    >
-                      {t('chat.loginAsk.use', { title: one.title })}
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-          <TextField
-            id={`${ids}-username`}
-            label={t('vault.login.username')}
-            problem={null}
-            value={username}
-            onChange={setUsername}
-            input={{ dir: 'ltr', autoCapitalize: 'off', spellCheck: false }}
-          />
-          <TextField
-            id={`${ids}-password`}
-            label={t('vault.login.password')}
-            hint={t('chat.loginAsk.hint', { name })}
-            problem={null}
-            value={password}
-            onChange={setPassword}
-            input={{ type: peek ? 'text' : 'password', dir: 'ltr', spellCheck: false, className: 'input vault-mono' }}
-            after={<Peek peek={peek} onToggle={() => setPeek(!peek)} />}
-          />
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
-          )}
-          <p className="supporting">{t('chat.codeAsk.messageCounts')}</p>
-          <div className="approval-actions">
-            <Button type="submit" variant="primary" busy={busy === 'save'} disabled={busy !== null}>
-              {t('chat.keyAsk.save')}
-            </Button>
-            <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void notNow()}>
-              {t('chat.keyAsk.notNow')}
-            </Button>
-          </div>
-        </form>
-      </section>
+      <AskShell
+        id={`${ids}-title`}
+        icon={KeyRound}
+        title={<Trans i18nKey="chat.loginAsk.title" values={{ host }} components={{ host: <bdi dir="ltr" /> }} />}
+        from={<Trans i18nKey="chat.approval.from" values={{ name }} components={{ name: <bdi /> }} />}
+        onSubmit={submit}
+      >
+        <AskFacts facts={[{ name: t('chat.cardAsk.why'), value: <span dir="auto">{ask.reason}</span> }]} />
+        {ask.kept.length > 0 && (
+          <ul className="ask-kept">
+            {ask.kept.map((one) => (
+              <li key={one.id}>
+                <p className="grow">
+                  {t(one.expired ? 'chat.loginAsk.expired' : 'chat.loginAsk.kept', { name, title: one.title })}{' '}
+                  <Link to={`/settings/space/${ask.spaceId}/vault/${one.id}`}>{t('chat.loginAsk.open')}</Link>
+                </p>
+                <Button
+                  busy={busy === one.id}
+                  disabled={busy !== null}
+                  onClick={() => void send(one.id, { use: one.id })}
+                >
+                  {t('chat.loginAsk.use', { title: one.title })}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <TextField
+          id={`${ids}-username`}
+          label={t('vault.login.username')}
+          problem={null}
+          value={username}
+          onChange={setUsername}
+          input={{ dir: 'ltr', autoCapitalize: 'off', spellCheck: false }}
+        />
+        <TextField
+          id={`${ids}-password`}
+          label={t('vault.login.password')}
+          hint={t('chat.loginAsk.hint', { name })}
+          problem={null}
+          value={password}
+          onChange={setPassword}
+          input={{ type: peek ? 'text' : 'password', dir: 'ltr', spellCheck: false, className: 'input vault-mono' }}
+          after={<Peek peek={peek} onToggle={() => setPeek(!peek)} />}
+        />
+        <AskEnd error={error} notes={[t('chat.codeAsk.messageCounts')]}>
+          <Button type="submit" variant="primary" busy={busy === 'save'} disabled={busy !== null}>
+            {t('chat.keyAsk.save')}
+          </Button>
+          <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void notNow()}>
+            {t('chat.keyAsk.notNow')}
+          </Button>
+        </AskEnd>
+      </AskShell>
     </li>
   );
 }

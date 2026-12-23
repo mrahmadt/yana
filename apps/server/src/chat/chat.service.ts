@@ -97,6 +97,7 @@ import {
   pluginToolRules,
   pluginTools,
   pluginViews,
+  routineRuns,
   type StoredRecall,
   savedReplies,
   screenPictures,
@@ -211,6 +212,7 @@ import {
 } from './instructions';
 import { messageView } from './message-view';
 import { practiceTools } from './practice-tool';
+import { allowsAction, CHECK_MESSAGES } from './safety-check';
 import { chosenIn, SELECTOR_HISTORY, selectorRequest } from './selector';
 import {
   multiplierOf,
@@ -223,7 +225,18 @@ import {
   windowFor,
 } from './size';
 import { type SummaryJob, SummaryService } from './summary';
-import { addSource, modelTools, pendingLine, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from './tools';
+import {
+  type AskedCall,
+  addSource,
+  modelTools,
+  onlyPerson,
+  pendingLine,
+  type RunTool,
+  type ToolOutcome,
+  toolFailed,
+  toolsTextOf,
+  wholeOf,
+} from './tools';
 import { AllowedAddresses, addressesIn } from './web-addresses';
 import { searchLine, webTools } from './web-tools';
 
@@ -616,8 +629,6 @@ const decisionOf = (row: { state: string; how: string | null; always?: boolean }
         : row?.how === 'stop' || row?.how === 'deleted'
           ? 'stopped'
           : 'expired';
-// What a card asks: a tool's own approval, or a server's question.
-type AskedCall = NonNullable<ReturnType<NonNullable<RunTool['approval']>>> & { question?: ServerQuestion };
 const ALREADY_ANSWERED = 'This request was already answered.';
 const NO_LONGER_WAITING = 'This reply is no longer waiting.';
 
@@ -3170,8 +3181,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     };
     if (run.deniedTools.has(ask.as ?? name)) return denied('earlier');
     const seq = run.approvalSeq++;
-    const opened = await savedOnce(`approval:${seq}`, () => this.openApproval(run, seq, call.id, name, ask));
-    // The person chose Never ask: it runs, and only its row says that nobody was asked.
+    const opened = await savedOnce(`approval:${seq}`, async () =>
+      this.openApproval(run, seq, call.id, name, ask, await this.checked(run, ask)),
+    );
+    // The person's mode lets it run (Never ask, or Auto's check), and only its row says that nobody was asked.
     if (opened === 'unasked') {
       ask.unasked?.();
       runs();
@@ -3196,6 +3209,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...((ask.pluginToolId || ask.vault) && !ask.again && { always: true as const }),
       ...(ask.vault && { vaultUse: ask.vault.use }),
       ...(ask.again && { again: true as const }),
+      ...(opened.unsure && { unsure: true as const }),
     };
     // The card: waiting, or answered with how it was decided (also when a recovered reply draws it again).
     const show = (row: { state: string; how: string | null; always: boolean } | undefined) => {
@@ -3248,7 +3262,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await this.checkpoint(run);
       return { allowed: true };
     }
-    const how = !after?.how || after.how === 'never' ? 'expired' : after.how;
+    const how = !after?.how || after.how === 'never' || after.how === 'auto' ? 'expired' : after.how;
     // Stop, the deletion and the deadline end the reply after this step: no other call of it runs.
     if (how !== 'person' && how !== 'message') run.stopNow = true;
     const result = denied(how);
@@ -3380,6 +3394,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       call.callId,
       name,
       { action: `ask you a question for ${question.server}`, question },
+      null,
       Math.min(HELD_QUESTION_MS, this.config.APPROVAL_WAIT_MS ?? HELD_QUESTION_MS),
     );
     if (typeof opened === 'string') return { action: 'cancel' };
@@ -3400,10 +3415,56 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return row?.answer ? this.plugins.openAnswer(row.answer) : { action: 'cancel' };
   }
 
-  // Whether the person's Never ask lets a call run without its card. A card for what only the person can give (a code, a
-  // key, a login, an answer, a step on the computer) is always shown; paying, only within the space's spending limit.
-  private async runsUnasked(db: Pick<Db, 'select'>, chatId: string, ask: AskedCall): Promise<boolean> {
-    if (ask.question || ask.keyAsk || ask.loginAsk || ask.codeAsk || ask.needsYou || ask.cardAsk?.cvc) return false;
+  // Auto's safety check of a call, before its card: null when it is not checked (another mode, or a card that Auto always
+  // shows), else whether it may run. Any failure is a no, and the person decides.
+  private async checked(run: Run, ask: AskedCall): Promise<boolean | null> {
+    if (onlyPerson(ask) || ask.cardAsk || ask.payAsk || ask.as === 'fill_code:backup') return null;
+    const [chat] = await this.db
+      .select({ mode: user.approvalMode, userId: user.id, assistantId: chats.assistantId })
+      .from(chats)
+      .innerJoin(user, eq(user.id, chats.userId))
+      .where(eq(chats.id, run.chatId));
+    if (chat?.mode !== 'auto') return null;
+    try {
+      const words = await this.db
+        .select({ text: messages.text })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.chatId, run.chatId),
+            eq(messages.role, 'user'),
+            isNull(messages.routine),
+            ne(messages.text, ''),
+            sql`${messages.delivery} is distinct from 'waiting'`,
+          ),
+        )
+        .orderBy(desc(messages.seq))
+        .limit(CHECK_MESSAGES);
+      return await allowsAction(
+        this.ai,
+        words
+          .map((row) => row.text)
+          .filter((text) => !looksLikeSecret(text))
+          .reverse(),
+        wholeOf(ask),
+        { kind: 'judge', userId: chat.userId, assistantId: chat.assistantId, chatId: run.chatId, messageId: run.id },
+      );
+    } catch (error) {
+      this.logger.warn(`The safety check of an action failed: ${kindOf(error)}`);
+      return false;
+    }
+  }
+
+  // Whether the person's mode, as it is now, lets a call run without its card, and which: Never ask, or Auto when its
+  // check said yes (`checked`). A card for what only the person can give is always shown; paying runs only under Never
+  // ask, and within the space's spending limit.
+  private async runsUnasked(
+    db: Pick<Db, 'select'>,
+    chatId: string,
+    ask: AskedCall,
+    checked: boolean | null,
+  ): Promise<'never' | 'auto' | null> {
+    if (onlyPerson(ask)) return null;
     const [person] = await db
       .select({
         mode: user.approvalMode,
@@ -3414,9 +3475,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(chats)
       .innerJoin(user, eq(user.id, chats.userId))
       .where(eq(chats.id, chatId));
-    if (person?.mode !== 'never') return false;
-    if (ask.payAsk) return person.limit && ask.payAsk.total !== null;
-    return ask.cardAsk ? person.limit : true;
+    if (person?.mode === 'auto') return checked ? 'auto' : null;
+    if (person?.mode !== 'never') return null;
+    const pays = ask.payAsk || ask.cardAsk;
+    return pays && !(person.limit && ask.payAsk?.total !== null) ? null : 'never';
   }
 
   // The request's row, once for the reply's workflow (a recovered reply finds its own), under the chat's lock as Send
@@ -3429,8 +3491,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     callId: string,
     tool: string,
     ask: AskedCall,
+    checked: boolean | null = null,
     waitMs = this.config.APPROVAL_WAIT_MS ?? APPROVAL_WAIT_MS,
-  ): Promise<{ id: string; expiresAt: number } | 'message' | 'ended' | 'unasked'> {
+  ): Promise<{ id: string; expiresAt: number; unsure?: true } | 'message' | 'ended' | 'unasked'> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
       const [live] = await tx
@@ -3438,14 +3501,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .from(messages)
         .where(and(this.mine(run), eq(messages.workflowId, run.workflowId)));
       if (!live) return 'ended';
-      const unasked = await this.runsUnasked(tx, run.chatId, ask);
-      const [waiting] = unasked
-        ? []
-        : await tx
-            .select({ id: messages.id })
-            .from(messages)
-            .where(and(eq(messages.chatId, run.chatId), eq(messages.delivery, 'waiting'), gt(messages.seq, run.seq)))
-            .limit(1);
+      const unasked = await this.runsUnasked(tx, run.chatId, ask, checked);
+      // Auto's check has not seen a message that waits, which may take the action back.
+      const [waiting] =
+        unasked === 'never'
+          ? []
+          : await tx
+              .select({ id: messages.id })
+              .from(messages)
+              .where(and(eq(messages.chatId, run.chatId), eq(messages.delivery, 'waiting'), gt(messages.seq, run.seq)))
+              .limit(1);
       if (waiting) return 'message';
       await tx
         .insert(approvals)
@@ -3464,7 +3529,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           vaultUse: ask.vault?.use ?? null,
           question: ask.question ?? null,
           expiresAt: new Date(Date.now() + waitMs),
-          ...(unasked && { state: 'allowed' as const, how: 'never' as const, decidedAt: new Date() }),
+          ...(unasked && { state: 'allowed' as const, how: unasked, decidedAt: new Date() }),
         })
         .onConflictDoNothing();
       if (unasked) return 'unasked';
@@ -3473,7 +3538,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .from(approvals)
         .where(and(eq(approvals.workflowId, run.workflowId), eq(approvals.seq, seq)));
       if (!row) throw new Error('The request for approval was not saved');
-      return { id: row.id, expiresAt: row.expiresAt.getTime() };
+      return { id: row.id, expiresAt: row.expiresAt.getTime(), ...(checked === false && { unsure: true as const }) };
     });
   }
 
@@ -3587,8 +3652,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         client,
         sql`${approvals.id} = ${approvalId} and ${approvals.expiresAt} > now() and exists (
           select 1 from ${messages} m join ${chats} c on c.id = m.chat_id
-          where m.id = ${approvals.messageId} and m.status = 'streaming' and m.workflow_id = ${approvals.workflowId}
-            and c.user_id = ${userId})`,
+          where m.id = ${approvals.messageId} and c.user_id = ${userId}
+            and ((m.status = 'streaming' and m.workflow_id = ${approvals.workflowId})
+              or (m.routine->>'kind' = 'asks' and exists (
+                select 1 from ${routineRuns} r where r.id = (m.routine->>'runId')::uuid and r.status = 'running'))))`,
         decision === 'deny' ? 'denied' : 'allowed',
         'person',
         always,

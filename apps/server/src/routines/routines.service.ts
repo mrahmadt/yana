@@ -43,6 +43,7 @@ import { parseBody } from '../http';
 import { looksLikeSecret } from '../memory/secret-like';
 import { itemIdOf, shortId } from '../open-work/open-work.service';
 import { DB } from '../tokens';
+import { askingRuns } from './asks';
 import { dueInstant, localMinute } from './clock';
 import { dropWaiting } from './delivery';
 import { intervalStart, pattern, schedule } from './schedule';
@@ -403,6 +404,10 @@ export class RoutinesService {
         ),
       )
       .where(and(mine(owner), eq(routines.kind, 'work'), timed, id ? eq(routines.id, id) : undefined));
+    const asking = await askingRuns(
+      db,
+      tasks.flatMap(({ runId, lastStatus }) => (runId && lastStatus === 'running' ? [runId] : [])),
+    );
     return tasks.map(({ task, runId, retryAt, runFailure, lastStatus, lastFired, lastFinished }) => {
       const { id, name, message, onlyWhenNeeded, endAfterReport, occurrenceId } = task;
       const when = timing(task);
@@ -415,6 +420,7 @@ export class RoutinesService {
         occurrenceId,
         kind: 'work',
         running: lastStatus === 'running' ? runId : null,
+        ...(runId && asking.has(runId) && { asks: true as const }),
         retryAt: retryAt?.toISOString() ?? null,
         waitingFor: lastStatus === 'running' && retryAt ? runFailure : null,
         failures: task.failures,

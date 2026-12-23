@@ -43,6 +43,7 @@ import { SignInService } from './plugins/sign-in';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { RoutineActivityController } from './routines/activity.controller';
+import { RoutineAsks } from './routines/asks';
 import { RoutineHooks } from './routines/hooks';
 import { RoutinesController } from './routines/routines.controller';
 import { RoutinesService } from './routines/routines.service';
@@ -138,6 +139,7 @@ export class AppModule {
         ReminderSnooze,
         RoutinesService,
         ManualRuns,
+        RoutineAsks,
         RoutineWork,
         AskWork,
         BackgroundAsks,
