@@ -223,7 +223,7 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
       <Notice tone="warning">
         <p className="label">{t('settings.backups.skipped.title', { time: backupTime(last.createdAt) })}</p>
         <p>{t('settings.backups.skipped.text')}</p>
-        <ul>
+        <ul className="list-plain">
           {last.skipped.map(({ kind, name }, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: two may have the same name
             <li key={index}>{t(`settings.backups.skipped.${kind}`, { name })}</li>

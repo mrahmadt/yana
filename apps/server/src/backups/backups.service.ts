@@ -23,8 +23,9 @@ import { type Manifest, PARTIAL, readManifest, writeBackup } from './write';
 const KEY = 'backups.key';
 const DEFAULT_KEEP = 7;
 const ID = /^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$/;
-// The least room for a backup, and how much more than the last one a new one may need.
-const LEAST_FREE = 1024 ** 3;
+// The least room for a backup, for one with computers, and how much more than the last one a new one may need.
+const LEAST_FREE = 100 * 1024 ** 2;
+const LEAST_FREE_COMPUTERS = 1024 ** 3;
 const GROWTH = 1.2;
 const WATCH_MS = 5_000;
 
@@ -261,14 +262,16 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     const folder = await this.folder();
     if (!folder.ready) throw new Failure('folder', `Yana cannot write in the backup folder ${folder.path}`);
     const last = (await this.read(keyId)).own[0]?.bytes ?? 0;
-    const need = Math.max(LEAST_FREE, last * GROWTH);
+    const computers = Boolean(this.config.COMPUTERS_SECRET) && (await this.stored()).computers;
+    const least = computers ? LEAST_FREE_COMPUTERS : LEAST_FREE;
+    const need = Math.max(least, last * GROWTH);
     if (folder.freeBytes !== null && folder.freeBytes < need)
       throw new Failure('space', `The backup folder has ${folder.freeBytes} bytes free, and about ${need} are needed`);
 
     // How much a backup will need is not known: computers may have grown. The disk may also hold the database.
     const watch = setInterval(async () => {
       const { freeBytes } = await this.folder();
-      if (freeBytes !== null && freeBytes < LEAST_FREE)
+      if (freeBytes !== null && freeBytes < least)
         running.stop.abort(new Failure('space', `The backup folder has only ${freeBytes} bytes free`));
     }, WATCH_MS);
     try {
@@ -276,7 +279,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
         by: running.by,
         startedAt: running.startedAt,
         signal,
-        computers: (await this.stored()).computers ? 'some' : undefined,
+        computers: computers ? 'some' : undefined,
         onPart: (part, folder) => {
           running.part = part;
           running.folder = folder ?? null;
