@@ -18,6 +18,8 @@ export const LABEL = {
   assistant: 'yana.assistant',
   space: 'yana.space',
   spec: 'yana.spec',
+  // A container that copies a volume for a backup; it is no computer.
+  helper: 'yana.helper',
 } as const;
 
 export const computerName = (assistantId: string) => `yana-computer-${assistantId}`;
