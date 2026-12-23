@@ -346,12 +346,13 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     await service.ensure(b, spec);
     await service.run(b, {
       runId: randomUUID(),
-      command: '(setsid xterm -T Mine >/dev/null 2>&1 &); sleep 2',
+      command: '(setsid xterm >/dev/null 2>&1 &); sleep 2',
       cwd: '/home/yana',
       timeoutSeconds: 30,
       timeZone: 'UTC',
     });
-    expect(await service.screenAct(b, { actions: [] })).toMatchObject({ ok: true, title: 'Mine' });
+    const own = await service.screenAct(b, { actions: [] });
+    expect(own).toMatchObject({ ok: true, title: expect.stringContaining('yana@') });
     expect((await api.exec(computerName(b), ['pgrep', '-c', '-x', 'chrome|chromium'])).output.trim()).toBe('0');
   });
 
