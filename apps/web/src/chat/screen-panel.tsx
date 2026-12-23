@@ -33,6 +33,7 @@ export function ScreenPanel({
   const rfb = useRef<RFB | null>(null);
   // Each connect gets a number; an older one that finishes late is ended.
   const attempt = useRef(0);
+  const clipboardBox = useRef<HTMLDivElement>(null);
   const copiedBox = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<Mode>('watch');
   const [status, setStatus] = useState<Status>('connecting');
@@ -103,6 +104,11 @@ export function ScreenPanel({
       setClipboard(false);
     };
   }, [open, connect, disconnect, needsYou]);
+
+  // Opened below the screen, it may be out of view.
+  useEffect(() => {
+    if (clipboard) clipboardBox.current?.scrollIntoView({ block: 'nearest' });
+  }, [clipboard]);
 
   // I'm done: the screen is handed back, then the assistant is told.
   const [finishing, setFinishing] = useState(false);
@@ -182,7 +188,7 @@ export function ScreenPanel({
         </div>
       </div>
       {control && clipboard && (
-        <div className="screen-clipboard stack-8" ref={(box) => box?.scrollIntoView({ block: 'nearest' })}>
+        <div className="screen-clipboard stack-8" ref={clipboardBox}>
           <label className="field">
             <span className="label">{t('screen.pasteLabel')}</span>
             <textarea
