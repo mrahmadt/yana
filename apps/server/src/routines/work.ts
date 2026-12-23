@@ -18,10 +18,13 @@ import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { looksLikeSecret } from '../memory/secret-like';
 import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
+import { PluginsService } from '../plugins/plugins.service';
+import { ProgramsService } from '../plugins/programs.service';
+import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
 import { kindOf } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { CONFIG, DB } from '../tokens';
-import { VaultTools } from '../vault/tools';
+import { hidden, VaultTools } from '../vault/tools';
 import { notAllowed, RoutineAsks } from './asks';
 import { githubEvent, githubShort } from './signatures';
 
@@ -71,7 +74,42 @@ export class RoutineWork {
     @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
     @Inject(VaultTools) private readonly vault: VaultTools,
     @Inject(RoutineAsks) private readonly asks: RoutineAsks,
+    @Inject(PluginsService) private readonly plugins: PluginsService,
+    @Inject(ProgramsService) private readonly programs: ProgramsService,
   ) {}
+
+  // The tools of the assistant's plugins, as a reply offers them. A server cannot ask the person questions here, and no
+  // view is kept.
+  private async serverTools(
+    { userId, assistantId }: Task,
+    choices: ServerChoice[],
+    room: { maxChars: () => number; used: (text: string) => void },
+  ) {
+    const secrets = choices.length ? await this.plugins.serverSecrets(assistantId) : [];
+    const hide = (text: string) => hidden(text, secrets);
+    const { tools, close } = serverRunTools({
+      choices,
+      definitions: await this.plugins.toolDefinitions(choices.map((each) => each.toolId)),
+      account: (pluginId, accountId) => this.plugins.accountFor(userId, assistantId, pluginId, accountId),
+      program: ({ program, access }, name, options) => {
+        if (!program) throw new Error('Not a program');
+        return this.programs.connect(assistantId, program, access.headers, name, options);
+      },
+      noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
+      allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
+      secrets,
+      ...room,
+    });
+    return { tools, close, hide };
+  }
+
+  // The plugins' tools that a run offers: none when their definitions would take more than a quarter of the room.
+  private async serverChoices(task: Task, room: number): Promise<ServerChoice[]> {
+    const choices = chooseServerTools(await this.plugins.serverTools(task.assistantId));
+    if (!choices.length) return [];
+    const { tools } = await this.serverTools(task, choices, { maxChars: () => 0, used: () => {} });
+    return cost(toolsTextOf(tools)) > room / 4 ? [] : choices;
+  }
 
   private async input(
     task: Task,
@@ -233,6 +271,7 @@ export class RoutineWork {
       vault,
       vaultAllows: vault ? await this.vault.allows(assistant.id) : [],
       outside: deliveries.length > 0,
+      servers: asks && vault ? await this.serverChoices(task, roomOf(window, maxOutput)) : [],
       spaceId: assistant.spaceId,
       assistantName: assistant.name,
       content,
@@ -293,7 +332,14 @@ export class RoutineWork {
       if (addresses.find(source.url)) addSource(sources, source);
     };
     let pageRoom = 0;
-    const hide = await this.vault.hider(input.spaceId);
+    const vaultHide = await this.vault.hider(input.spaceId);
+    const servers = await this.serverTools(task, input.servers ?? [], {
+      maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+      used: (text) => {
+        pageRoom = Math.max(0, pageRoom - rawTokens(text) * 4);
+      },
+    });
+    const hide = (text: string) => servers.hide(vaultHide(text));
     const offered = {
       ...webTools({
         settings: input.engine ? settings : null,
@@ -319,6 +365,7 @@ export class RoutineWork {
           },
           allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
         }))),
+      ...servers.tools,
     };
     const description = toolsTextOf(offered);
     // Earlier reports are optional on every model call. Let the oldest yield to a new tool result.
@@ -406,6 +453,8 @@ export class RoutineWork {
     } catch (error) {
       if (error instanceof AiError) throw providerFailure(error, started);
       throw error;
+    } finally {
+      await servers.close();
     }
     if (!text.trim()) throw new WorkFailure('check');
     const quiet = task.onlyWhenNeeded && text.trim() === QUIET;

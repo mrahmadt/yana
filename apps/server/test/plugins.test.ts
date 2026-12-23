@@ -870,6 +870,54 @@ describe('rules of server tools', () => {
     expect(toolsOf()).toContain(read);
   });
 
+  it('works in a routine by the same rules: asks, Always allow, outside material, Block', async () => {
+    notes.notes.length = 0;
+    const { plugin, assistantId, add, read } = await serverAssistant();
+    await setRule(plugin, 'read_notes', 'allow');
+    const path = `/api/assistants/${assistantId}/routines`;
+    const made = await admin.post(path, { kind: 'work', name: 'Notes', message: 'Read my notes and add one.' });
+    const runs = `${path}/${made.json.id}/runs`;
+    const start = async () => expect((await admin.post(runs)).status).toBe(201);
+    const ended = () =>
+      vi.waitFor(async () => expect((await admin.get(runs)).json[0]).toMatchObject({ status: 'complete' }), {
+        timeout: 15_000,
+        interval: 100,
+      });
+    ai.script.push(
+      { calls: [{ name: add, args: { text: 'a' } }] },
+      { calls: [{ name: read, args: {} }] },
+      { calls: [{ name: add, args: { text: 'b' } }] },
+      { text: 'Added.' },
+    );
+    await start();
+    const first = await waitingCard(assistantId);
+    expect(first.approval).toMatchObject({ always: true, detail: '{"text":"a"}' });
+    expect(notes.notes).toEqual([]);
+    await admin.post(`/api/approvals/${first.approval.id}`, { decision: 'always' });
+    // The answers of the server are outside material, so the allowed tool asks again.
+    await vi.waitFor(async () => expect((await waitingCard(assistantId)).approval).toMatchObject({ again: true }), {
+      timeout: 15_000,
+    });
+    expect(notes.notes).toEqual(['a']);
+    await admin.post(`/api/approvals/${(await waitingCard(assistantId)).approval.id}`, { decision: 'allow' });
+    await ended();
+    expect(notes.notes).toEqual(['a', 'b']);
+
+    ai.script.push({ calls: [{ name: add, args: { text: 'c' } }] }, { text: 'Added.' });
+    const cards = (await cardsOf(assistantId)).length;
+    await start();
+    await vi.waitFor(() => expect(notes.notes).toEqual(['a', 'b', 'c']), { timeout: 15_000 });
+    await ended();
+    expect((await cardsOf(assistantId)).length).toBe(cards);
+
+    await setRule(plugin, 'add_note', 'block');
+    ai.script.push({ text: 'Nothing.' });
+    await start();
+    await ended();
+    expect(toolsOf()).not.toContain(add);
+    expect(toolsOf()).toContain(read);
+  });
+
   it('checks the server again, and accepts its changes: new and changed tools ask again', async () => {
     const { plugin } = await serverAssistant();
     await setRule(plugin, 'add_note', 'allow');
