@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { type BrowserAnswer, type BrowserStep, pageBrowser, type SavedPdf } from './browser';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
+import { type Proof, proveRestricted } from './restricted';
 import { fillFocused } from './secret';
 
 // A failure the main server shows to people: `code` says which.
 export class ComputerError extends Error {
   constructor(
-    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy' | 'asleep' | 'lost',
+    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy' | 'asleep' | 'lost' | 'network',
     message: string,
   ) {
     super(message);
@@ -83,6 +84,15 @@ type Inspect = {
 };
 type Summary = { Id: string; State: string; Labels: Record<string, string> };
 
+const PROOF_FAILED: Record<Exclude<Proof, 'restricted'>, string> = {
+  reached:
+    'Computers do not start: the rule that keeps them off this server’s private network does not work. On the server, in Yana’s folder, run: sudo ./scripts/restrict-computers.sh on',
+  'no-internet':
+    'Computers do not start: their network does not reach the internet, so the rule that keeps them off the private network could not be checked.',
+  'no-listener':
+    'Computers do not start: the rule that keeps them off this server’s private network could not be checked.',
+};
+
 const missing = (error: unknown) => error instanceof DockerError && error.status === 404;
 const ignoreMissing = (error: unknown) => {
   if (!missing(error)) throw error;
@@ -93,8 +103,20 @@ export function computers(
   installation: string,
   wait = (ms: number) => sleep(ms),
   // `httpSecrets`: for tests, a page on the computer itself (127.0.0.1) may take a vault value without HTTPS.
-  options: { httpSecrets?: boolean } = {},
+  // `restricted`: no computer starts until it is proven that the server's rules keep computers off its private network;
+  // `prove`: the proof, for tests.
+  options: { httpSecrets?: boolean; restricted?: boolean; prove?: () => Promise<Proof> } = {},
 ) {
+  const prove = options.prove ?? (() => proveRestricted(docker, installation));
+  // Only a success is remembered, for an hour: the rules may be taken away later, as by a reload of the firewall.
+  let provenUntil = options.restricted ? 0 : Number.POSITIVE_INFINITY;
+  async function needProof() {
+    if (Date.now() < provenUntil) return;
+    const proof = await prove();
+    if (proof !== 'restricted') throw new ComputerError('network', PROOF_FAILED[proof]);
+    provenUntil = Date.now() + 3_600_000;
+  }
+
   const ours = (labels: Record<string, string> | null | undefined) => labels?.[LABEL.installation] === installation;
 
   async function inspect(assistantId: string): Promise<Inspect | null> {
@@ -235,6 +257,7 @@ export function computers(
       const [{ memoryGb: total }, used] = await Promise.all([machine(), memoryInUse(assistantId)]);
       if (used + spec.memoryGb > total - RESERVED_GB)
         throw new ComputerError('no-room', 'There is no room on the server for another computer now');
+      await needProof();
       const limits = {
         Memory: Math.round(spec.memoryGb * GIB),
         // The same as the memory: no swap on top of it.
@@ -411,10 +434,25 @@ export function computers(
     }
   }
 
+  // Chrome is not started with the computer: whoever looks at a screen with no window in front finds Chrome there,
+  // started now (and given a moment to draw). With a window in front (a program the assistant opened, or Chrome
+  // itself) nothing is started, so that Chrome does not cover it. A failure is left to the call that follows.
+  async function browserUp(assistantId: string): Promise<void> {
+    try {
+      const answer = await docker.exec(
+        computerName(assistantId),
+        ['sh', '-c', 'xdotool getactivewindow getwindowname >/dev/null 2>&1 || exec yana-page front'],
+        { user: 'yana', env: ['DISPLAY=:1'], timeoutMs: 30_000 },
+      );
+      if (JSON.parse(answer.output).started) await wait(1500);
+    } catch {}
+  }
+
   // The assistant's mouse and keyboard (yana-screen in the image), as yana: its actions done in order, then a picture of
   // the screen. The program's answer: `ok` with `picture` (PNG, base64), `width`, `height` and `title`, or `ok: false`.
   async function screenAct(assistantId: string, request: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    await browserUp(assistantId);
     const answer = await docker.exec(computerName(assistantId), ['yana-screen', JSON.stringify(request)], {
       user: 'yana',
       env: userEnv('UTC'),
@@ -500,6 +538,8 @@ export function computers(
   // The person's view of the screen: a byte stream to the computer's VNC server.
   async function screen(assistantId: string) {
     if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    // Not waited for: the view opens at once, and Chrome shows a moment later.
+    void browserUp(assistantId);
     return docker.tunnel(computerName(assistantId), ['node', '/usr/local/lib/yana/pipe.js', '5900']);
   }
 

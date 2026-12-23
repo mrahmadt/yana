@@ -5,6 +5,7 @@ import { type Computers, computers } from './computers';
 import { type Docker, DockerError } from './docker';
 import { handler, parseProgram } from './main';
 import { computerName, homeVolume, LABEL } from './names';
+import type { Proof } from './restricted';
 
 const GIB = 1024 ** 3;
 const ME = 'yana-aaaaaaaaaaaa';
@@ -120,6 +121,23 @@ describe('ensure', () => {
     expect(await service.ensure(A, { ...spec, memoryGb: 2, timeZone: 'Asia/Riyadh' })).toBe('started');
     expect(fake.boxes.get(computerName(A))?.Memory).toBe(2 * GIB);
     expect(fake.calls).toContain(`POST /containers/${computerName(A)}/update`);
+  });
+
+  it('starts no computer on a restricted server until the rule is proven, once', async () => {
+    const fake = fakeDocker();
+    const proofs: Proof[] = ['reached', 'no-internet', 'restricted'];
+    let asked = 0;
+    const service = computers(fake.docker, ME, async () => {}, {
+      restricted: true,
+      prove: async () => proofs[asked++] ?? 'reached',
+    });
+    await expect(service.ensure(A, spec)).rejects.toMatchObject({ code: 'network' });
+    await expect(service.ensure(A, spec)).rejects.toThrow('does not reach the internet');
+    expect(fake.boxes.size).toBe(0);
+    expect(await service.ensure(A, spec)).toBe('made');
+    await service.stop(A);
+    expect(await service.ensure(A, spec)).toBe('started');
+    expect(asked).toBe(3);
   });
 
   it('makes a stopped computer again from a newer image, keeping its home', async () => {

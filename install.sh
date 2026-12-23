@@ -97,6 +97,38 @@ if ! grep -qE '^COMPUTERS_SECRET=.+' .env; then
   fi
 fi
 
+# What assistants' computers reach. Asked once; later: sudo ./scripts/restrict-computers.sh on (or off).
+restrict=./scripts/restrict-computers.sh
+restrict_computers() {
+  if ! sudo "$restrict" on quiet; then
+    "$restrict" open failed
+    say "The block could not be set, so computers reach your private network. Try again later:  sudo $restrict on"
+  fi
+}
+if grep -qE '^COMPUTERS_SECRET=.+' .env; then
+  if grep -q '^COMPUTERS_NETWORK=restricted' .env; then
+    # A newer version of the rules.
+    if ! cmp -s "$restrict" /usr/local/sbin/yana-restrict-computers; then
+      say "Updating the rules that keep computers off your private network. This needs sudo."
+      sudo "$restrict" on quiet || say "The rules could not be updated. Try again later:  sudo $restrict on"
+    fi
+  elif ! grep -q '^COMPUTERS_NETWORK=' .env; then
+    reason="$("$restrict" check)"
+    if [ -n "$reason" ]; then
+      "$restrict" open "$reason"
+      say "Assistants' computers can reach your private network: this server cannot block it (see Settings, Computers)."
+    else
+      say ""
+      say "Assistants' computers can be kept off this server and its private network (your router, file servers and smart"
+      say "home). They still reach the internet. This adds firewall rules and needs sudo."
+      case "$(ask "Keep them off the private network?" "yes")" in
+      [Nn]*) "$restrict" open chosen ;;
+      *) restrict_computers ;;
+      esac
+    fi
+  fi
+fi
+
 port="$(grep -E '^YANA_PORT=' .env | cut -d= -f2)"
 port="${port:-3000}"
 

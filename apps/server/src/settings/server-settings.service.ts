@@ -25,9 +25,11 @@ import {
 import { SEARCH_ENGINES, type SearchSettings, SearchSettingsSchema, testSearch } from '@app/search';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { AiService } from '../ai/ai.service';
+import type { Config } from '../config';
 import { PluginCatalogService } from '../plugins/catalog';
 import { checkGitHubKey } from '../plugins/github';
 import { SetupService } from '../setup/setup.service';
+import { CONFIG } from '../tokens';
 import { GITHUB_KEY, SettingsStore } from './settings-store';
 
 const searchKey = (engine: string) => `search.key.${engine}`;
@@ -42,6 +44,7 @@ export class ServerSettingsService {
     @Inject(AiService) private readonly ai: AiService,
     @Inject(SetupService) private readonly setup: SetupService,
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   async memory(): Promise<MemorySettings | null> {
@@ -100,6 +103,9 @@ export class ServerSettingsService {
       custom: custom ? { cpus: custom.cpus, memoryGb: custom.memoryGb } : null,
       sleepAfterMinutes,
       machine: machineLimits(),
+      network: this.config.COMPUTERS_SECRET
+        ? { mode: this.config.COMPUTERS_NETWORK, reason: this.config.COMPUTERS_NETWORK_REASON }
+        : null,
     };
   }
 

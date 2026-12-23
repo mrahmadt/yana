@@ -26,7 +26,6 @@ import {
   NotebookPen,
   RadioTower,
   RefreshCw,
-  ScrollText,
   Server,
   ShieldCheck,
   SquareUser,
@@ -49,7 +48,6 @@ type Page = { path: string; label: ParseKeysWithoutVariables; icon: LucideIcon }
 
 export const ASSISTANT_PAGES: Page[] = [
   { path: 'profile', label: 'settings.pages.assistant.profile', icon: SquareUser },
-  { path: 'instructions', label: 'settings.pages.assistant.instructions', icon: ScrollText },
   { path: 'model', label: 'settings.pages.assistant.model', icon: Cpu },
   { path: 'computer', label: 'settings.pages.assistant.computer', icon: Monitor },
   { path: 'plugins', label: 'settings.pages.assistant.plugins', icon: Blocks },

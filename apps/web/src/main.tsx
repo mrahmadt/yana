@@ -6,12 +6,7 @@ import { createBrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ActivityPage } from './app/activity-page';
 import { AssistantChatPage, AssistantPage, MovedTab } from './app/assistant-page';
-import {
-  AssistantComputerPage,
-  AssistantInstructionsPage,
-  AssistantModelPage,
-  AssistantProfilePage,
-} from './app/assistant-settings';
+import { AssistantComputerPage, AssistantModelPage, AssistantProfilePage } from './app/assistant-settings';
 import { FilesPage } from './app/files-page';
 import { GroupPage, NewGroupPage } from './app/groups';
 import { MemoryPage } from './app/memory-page';
@@ -88,7 +83,7 @@ function App() {
           <Route path="assistant/:assistantId">
             <Route index element={<Navigate to="profile" replace />} />
             <Route path="profile" element={<AssistantProfilePage />} />
-            <Route path="instructions" element={<AssistantInstructionsPage />} />
+            <Route path="instructions" element={<Navigate to="../profile" replace />} />
             <Route path="model" element={<AssistantModelPage />} />
             <Route path="computer" element={<AssistantComputerPage />} />
             <Route path="plugins" element={<AssistantPluginsPage />} />

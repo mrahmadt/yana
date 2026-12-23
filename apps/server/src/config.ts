@@ -1,3 +1,4 @@
+import { COMPUTER_NETWORK_REASONS } from '@app/contracts';
 import { z } from 'zod';
 
 const ConfigSchema = z.object({
@@ -52,6 +53,10 @@ const ConfigSchema = z.object({
   // The computer service (assistants' computers). No secret: computers are off on this server.
   COMPUTERS_URL: z.url().default('http://computers:4000'),
   COMPUTERS_SECRET: z.string().default(''),
+  // 'restricted': scripts/restrict-computers.sh keeps computers off the server and its private network. It writes both
+  // of these; the reason says why the network is open.
+  COMPUTERS_NETWORK: z.enum(['open', 'restricted']).catch('open'),
+  COMPUTERS_NETWORK_REASON: z.enum(COMPUTER_NETWORK_REASONS).nullable().catch(null),
   // 'on' offers a practice action that does nothing but ask for approval, for trying approvals. Any other value, or
   // none, keeps it off.
   APPROVAL_PRACTICE: z

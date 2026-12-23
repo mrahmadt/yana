@@ -532,7 +532,13 @@ export const ComputerSettingsSchema = z.object({
   sleepAfterMinutes: z.number().int().min(5).max(60),
 });
 export type ComputerSettings = z.output<typeof ComputerSettingsSchema>;
+// Why computers reach the server's private network: chosen, or the server cannot keep them off it (Docker without root,
+// Docker Desktop, Docker with nftables, no iptables or systemd), or setting the rules failed.
+export const COMPUTER_NETWORK_REASONS = ['chosen', 'rootless', 'desktop', 'nftables', 'system', 'failed'] as const;
+export type ComputerNetworkReason = (typeof COMPUTER_NETWORK_REASONS)[number];
 export type ComputerSettingsView = ComputerSettings & {
+  // What computers reach; set on the server only (scripts/restrict-computers.sh). Null: computers are off here.
+  network: { mode: 'open' | 'restricted'; reason: ComputerNetworkReason | null } | null;
   // What this server has, so that a size that does not fit can be refused.
   machine: { cpus: number; memoryGb: number };
 };

@@ -4264,6 +4264,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         computer:
           withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
         computerOffer: withTools && run.choices?.noComputer === 'off',
+        computerRestricted: this.computers.restricted,
         routines: withTools && Boolean(run.choices?.reminderAt),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         ...(team &&
