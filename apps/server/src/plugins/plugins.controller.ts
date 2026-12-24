@@ -117,11 +117,10 @@ function accountAnswer(result: AccountResult): PluginView {
 }
 
 // A tool as a preview shows it.
-const toolView = ({ name, description, readOnly, leftOut, callers }: ServerTool) => ({
+const toolView = ({ name, description, readOnly, callers }: ServerTool) => ({
   name,
   description,
   readOnly,
-  leftOut,
   ...(callers === 'views' && { onlyViews: true as const }),
 });
 

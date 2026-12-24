@@ -103,7 +103,6 @@ export class PluginsService {
         name: pluginTools.name,
         description: pluginTools.description,
         readOnly: pluginTools.readOnly,
-        leftOut: pluginTools.leftOut,
         callers: pluginTools.callers,
       })
       .from(pluginTools)
@@ -160,12 +159,11 @@ export class PluginsService {
           },
           tools: tools
             .filter((tool) => tool.pluginId === row.id)
-            .map(({ id, name, description, readOnly, leftOut, callers }) => ({
+            .map(({ id, name, description, readOnly, callers }) => ({
               id,
               name,
               description,
               readOnly,
-              leftOut,
               ...(callers === 'views' && { onlyViews: true as const }),
               rules: Object.fromEntries(
                 accounts
@@ -259,7 +257,6 @@ export class PluginsService {
             schema: tool.schema,
             readOnly: tool.readOnly,
             hash: tool.hash,
-            leftOut: tool.leftOut,
             view: tool.view,
             callers: tool.callers,
           })),
@@ -268,7 +265,7 @@ export class PluginsService {
     });
   }
 
-  // The server tools an assistant may be offered, by plugin slug then tool name: only the usable ones, each with the
+  // The server tools an assistant may be offered, by plugin slug then tool name, each with the
   // server's accounts it is not blocked on (oldest first) and its rule there. A tool blocked on every account is left
   // out, and so is a program's when the assistant has no computer.
   async serverTools(assistantId: string, db: Pick<Db, 'select'> = this.db) {
@@ -292,7 +289,6 @@ export class PluginsService {
         and(
           eq(assistantPlugins.assistantId, assistantId),
           or(isNull(pluginServers.program), this.computers.on ? eq(assistants.computer, true) : sql`false`),
-          sql`${pluginTools.leftOut} is null`,
           ne(pluginTools.callers, 'views'),
         ),
       )
@@ -427,14 +423,7 @@ export class PluginsService {
         pluginToolRules,
         and(eq(pluginToolRules.toolId, pluginTools.id), eq(pluginToolRules.accountId, pluginAccounts.id)),
       )
-      .where(
-        and(
-          eq(pluginViews.id, id),
-          eq(plugins.userId, userId),
-          ne(pluginTools.callers, 'assistant'),
-          sql`${pluginTools.leftOut} is null`,
-        ),
-      );
+      .where(and(eq(pluginViews.id, id), eq(plugins.userId, userId), ne(pluginTools.callers, 'assistant')));
     return row ? { ...row, rule: row.rule ?? ('ask' as const) } : null;
   }
 
@@ -702,7 +691,6 @@ export class PluginsService {
         hash: pluginTools.hash,
         readOnly: pluginTools.readOnly,
         view: pluginTools.view,
-        leftOut: pluginTools.leftOut,
         callers: pluginTools.callers,
       })
       .from(pluginTools)
@@ -731,7 +719,6 @@ export class PluginsService {
           hash: pluginTools.hash,
           readOnly: pluginTools.readOnly,
           view: pluginTools.view,
-          leftOut: pluginTools.leftOut,
           callers: pluginTools.callers,
         })
         .from(pluginTools)
@@ -741,13 +728,12 @@ export class PluginsService {
       for (const tool of read.tools) {
         const before = saved.find((each) => each.name === tool.name);
         const same = before?.hash === tool.hash && before.readOnly === tool.readOnly && before.callers === tool.callers;
-        if (same && before.view === tool.view && before.leftOut === tool.leftOut) continue;
+        if (same && before.view === tool.view) continue;
         const values = {
           description: tool.description,
           schema: tool.schema,
           readOnly: tool.readOnly,
           hash: tool.hash,
-          leftOut: tool.leftOut,
           view: tool.view,
           callers: tool.callers,
         };
