@@ -64,6 +64,14 @@ export function pageScript({ key, platform, version }: { key: string; platform: 
     var link = event.target instanceof Element && event.target.closest('a[href]');
     if (link && download(link)) event.preventDefault();
   }, true);
+  // Another site opens in the phone's browser. The app refuses it in this view too, but on Android the view asks the
+  // app and goes ahead when the answer takes more than a moment.
+  document.addEventListener('click', function (event) {
+    var link = event.target instanceof Element && event.target.closest('a[href]');
+    if (!link || event.defaultPrevented || link.origin === location.origin || link.protocol === 'blob:') return;
+    event.preventDefault();
+    send('open', link.href);
+  });
   var click = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {
     if (this.isConnected || !download(this)) click.call(this);
