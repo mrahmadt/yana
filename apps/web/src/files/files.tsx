@@ -1,4 +1,4 @@
-import { FILE_MAX_BYTES, type FileKind, type FileText as FileTextView, type FileView } from '@app/contracts';
+import { FILE_MAX_BYTES, type FileKind, type FileText as FileTextView, type FileView, isOffice } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import {
   CircleAlert,
@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Loader2,
   MessageCircle,
+  Presentation,
   Sheet,
   X,
 } from 'lucide-react';
@@ -110,15 +111,17 @@ export function FileThumb({
 
 export function FileIcon({ kind, size = 18 }: { kind: FileKind; size?: number }) {
   const Icon =
-    kind === 'csv'
+    kind === 'csv' || kind === 'excel'
       ? Sheet
-      : kind === 'code'
-        ? Code
-        : kind === 'image'
-          ? ImageIcon
-          : kind === 'pdf'
-            ? FileType
-            : FileText;
+      : kind === 'powerpoint'
+        ? Presentation
+        : kind === 'code'
+          ? Code
+          : kind === 'image'
+            ? ImageIcon
+            : kind === 'pdf'
+              ? FileType
+              : FileText;
   return <Icon size={size} className="file-icon" aria-hidden="true" />;
 }
 
@@ -267,7 +270,7 @@ const pageOf = (text: string) => PAGE_HEAD + text.replace(/<a\b(?=[^>]*\bhref\s*
 const isPage = (file: FileTextView) => file.kind === 'code' && /\.html?$/i.test(file.name) && !file.truncated;
 
 // A file's text, shown as its kind reads best: Markdown formatted, CSV as a table, an HTML page as the page, the rest
-// as it is.
+// as it is. An Office file's is the text taken from it.
 export function FileBody({ file }: { file: FileTextView }) {
   const { t } = useTranslation();
   let body: ReactNode;
@@ -324,12 +327,13 @@ export function FileBody({ file }: { file: FileTextView }) {
   } else
     body = (
       // Code reads left to right; plain text reads as its own words do.
-      <pre className="file-text" dir={file.kind === 'text' ? 'auto' : 'ltr'}>
+      <pre className="file-text" dir={file.kind === 'text' || isOffice(file.kind) ? 'auto' : 'ltr'}>
         {file.text}
       </pre>
     );
   return (
     <>
+      {isOffice(file.kind) && <p className="supporting">{t('files.officeText')}</p>}
       {body}
       {file.truncated && <p className="supporting">{t('files.truncated')}</p>}
     </>
