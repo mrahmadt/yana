@@ -49,7 +49,7 @@ export function placeStart(
 ): string {
   const place = name === undefined ? 'a saved place' : `their place “${name}”`;
   if (manual)
-    return `The person started this run by hand. It normally starts when their phone ${event === 'arrive' ? 'arrives at' : 'leaves'} ${place}: do not take it that they are there or have just left.`;
+    return `The person started this run by hand. It normally starts when their phone ${event === 'arrive' ? 'arrives at' : 'leaves'} ${place}: do not assume that they are there or have just left.`;
   return `Started because the person's phone ${event === 'arrive' ? 'arrived at' : 'left'} ${place}${at ? ` at ${stampOf(at, zone)}` : ''}.`;
 }
 
