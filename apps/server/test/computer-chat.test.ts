@@ -938,7 +938,15 @@ describe('typing a one-time code', () => {
     const done = await chat.ended(reply);
     expect(done.tools[1]?.summary).toBe('Typed your code on forge.example · Clicked “Sign in”');
     expect(fake.browsers.at(-1)?.steps).toEqual([
-      { kind: 'secret', ref: 'e1', value: '735164', sites: ['https://forge.example'], hidden: true, code: true },
+      {
+        kind: 'secret',
+        ref: 'e1',
+        value: '735164',
+        sites: ['https://forge.example'],
+        hidden: true,
+        code: true,
+        inFrames: true,
+      },
       verify,
     ]);
     expect(await saved('735164')).toBe(false);

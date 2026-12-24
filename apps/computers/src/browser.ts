@@ -153,7 +153,7 @@ export function secretRefusal(
     case 'https':
       return 'This page is not on HTTPS, so nothing was typed from the vault.';
     case 'page':
-      return `The page is on ${result.host || 'another site'} now, and the person allowed ${fill.document ? 'this' : 'the card'} for ${hosts}, so nothing was typed. Read the page, and ask again if it is the right one.`;
+      return `The page is on ${result.host || 'another site'} now, and the person allowed ${fill.document ? 'this' : fill.code ? 'the code' : 'the card'} for ${hosts}, so nothing was typed. Read the page, and ask again if it is the right one.`;
     case 'site':
       if (fill.card)
         return `This box belongs to ${result.host || 'another site'}, which is neither the page’s site nor a payment company Yana knows, so nothing was typed. Do not type it another way: call computer_needs_you.`;
@@ -1150,7 +1150,7 @@ export function pageBrowser(page: Page) {
           if (!page.secret) throw new Settled(NO_SECRETS);
           await batch([['focus', `@${step.ref}`]]);
           uncertain = true;
-          const { value, sites, hidden, code, card, document } = step;
+          const { value, sites, hidden, code, inFrames, card, document } = step;
           const date = document?.date;
           if (hidden) page.typed?.set(plainText(value), Date.now());
           // A day, month or year alone is an everyday number: only the box itself hides it.
@@ -1160,6 +1160,7 @@ export function pageBrowser(page: Page) {
             sites,
             hidden,
             ...(code && { code }),
+            ...(inFrames && { inFrames }),
             ...(card && { card }),
             ...(document && { document }),
           });

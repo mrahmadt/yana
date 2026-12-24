@@ -812,6 +812,24 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       expect(refused).toMatchObject({ ok: false, completed: 0, uncertain: false });
       expect(refused.error).toContain(said);
     }
+
+    // A bank's check in a frame of another site: only a code that the person typed for this page goes there.
+    await run(
+      `echo '<label>Bank code <input></label><button onclick="out.textContent = String(document.querySelector(\`input\`).value.length)">Confirm</button><p id=out></p>' > ~/code/bank.html
+echo '<title>Shop</title><iframe src="http://localhost:8773/bank.html" title=Bank></iframe>' > ~/code/shop.html`,
+    );
+    const shop = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8773/shop.html' });
+    const bank = {
+      ...code('Slots', '604218'),
+      ref: /"Bank code"[^\n]*ref=(e\d+)/.exec(shop.page ?? '')?.[1] ?? 'no box',
+    };
+    expect((await service.browser(a, { tool: 'act', steps: [bank] })).error).toContain('nothing was typed');
+    const other = { ...bank, inFrames: true, sites: ['http://127.0.0.1:8774'] };
+    expect((await service.browser(a, { tool: 'act', steps: [other] })).error).toContain('nothing was typed');
+    expect(await service.browser(a, { tool: 'act', steps: [{ ...bank, inFrames: true }] })).toMatchObject({
+      ok: true,
+      completed: 1,
+    });
   });
 
   it('types a card into boxes, dropdowns and a payment frame, as each asks for it, and shows none of it', async () => {
