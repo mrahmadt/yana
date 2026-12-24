@@ -228,6 +228,7 @@ import {
   rawTokens,
   roomOf,
   summaryBudget,
+  UNCALIBRATED,
   windowFor,
 } from './size';
 import { type SummaryJob, SummaryService } from './summary';
@@ -4887,7 +4888,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     conversation.push(...going);
     // The page reads together may take half of what is left once the conversation is in, in characters at this count.
     const leftAfter = left + TOOL_ROOM - conversation.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
-    pageRoom = Math.max(400, Math.floor(leftAfter / 2 / multiplier) * 4);
+    const forPages = Math.max(400, Math.floor(leftAfter / 2 / multiplier) * 4);
+    pageRoom = forPages;
     const last = conversation.at(-1);
     if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
     // Yana's own count of the text sent, before any multiplier, for the usage row and the next multiplier; the pictures
@@ -4962,6 +4964,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         room: replay ? Number.POSITIVE_INFINITY : room - cost(toolsText),
         size: cost,
         shorter: instructions(true, ''),
+        // A chat's first reply counts double only until the provider's count of its first call. Not after a refusal
+        // (`window` is smaller then), nor with a PDF as itself, whose cost is a rough one.
+        ...(multiplier === UNCALIBRATED &&
+          !replay &&
+          window >= run.model.window &&
+          sentDocuments === 0 && {
+            counted: (input: number) => {
+              const real = multiplierOf({ estimate: raw, input: input - sentPictures });
+              if (real >= multiplier) return null;
+              // The page reads too may take half of what is really left.
+              pageRoom += Math.max(0, Math.floor((room - raw * real - sentPictures) / 2 / real) * 4 - forPages);
+              const size = (text: string) => Math.ceil(rawTokens(text) * real);
+              return { room: room - size(toolsText), size };
+            },
+          }),
       },
       estimate: raw,
       pictures: sentPictures,
