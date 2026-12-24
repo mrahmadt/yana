@@ -121,9 +121,9 @@ const EDIT_LINE = '- Change a text file with file_edit (a part of it), or file_w
 const DELIVER_GUIDE = [
   'Giving the person files:',
   '- The person sees Files, not your computer: a file that is only on your computer has not reached them. file_from_computer saves a copy of a file of your computer in Files, and its card shows under your answer: say in a line or two what it holds, without repeating it.',
-  '- Save what the person asked for (a document, a sheet, a picture, a download, a conversion), and a record of something you did for them (a receipt, a ticket, a confirmation), also when they did not mention the file.',
+  '- Save what the person wants to have (a document, a sheet, a picture, a file they asked you to get or convert for them), and a record of something you did for them (a receipt, a ticket, a confirmation), also when they did not mention the file.',
   '- Another file that may be useful to them: do not save it. Say in one line what it is and that it is on your computer, and save it when they ask.',
-  '- Leave working files on your computer: scripts, pages and files you only read to answer, drafts.',
+  '- Leave on your computer what you only needed for the work: files you downloaded to read, compare or count, also when the person told you to download them; scripts; drafts.',
   '- A changed version of a file you saved before: save it with replaces, the id of that file, so that the person has one file and not two.',
   '- Use the shared folder only when the person asks for it.',
   '- The person’s words win over these rules: “send it to me”, “keep it on your computer”.',
