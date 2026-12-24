@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
+import { pipeline } from 'node:stream/promises';
 import type { BrowserStep } from './browser';
 import {
   ComputerError,
@@ -26,6 +27,7 @@ const STATUS = {
   gone: 404,
   'office-kind': 422,
   'office-broken': 422,
+  file: 422,
   lost: 502,
   image: 503,
   network: 503,
@@ -197,6 +199,14 @@ export function handler(service: Computers, secret: string, folders?: Volumes, r
         if (length === undefined) return send({ status: 411 });
         if (Number(length) > MAX_OFFICE_BYTES) return send({ status: 413 });
         return send({ status: 200, body: await reader.read(request, dropped.signal) });
+      }
+      if (root === 'computers' && isId(kind) && id?.startsWith('content?') && !action && request.method === 'GET') {
+        const path = new URL(request.url ?? '/', 'http://x').searchParams.get('path') ?? '';
+        if (!path.startsWith('/') || path.length > 4096 || path.includes('\0')) return send({ status: 400 });
+        const { size, content } = await service.take(kind, path);
+        // With its length, so that one that breaks off, or changes meanwhile, never looks whole.
+        response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size });
+        return await pipeline(content, response);
       }
       let text = '';
       for await (const part of request) {

@@ -411,7 +411,9 @@ export function instructionsFor(input: {
     input.web ? webGuide(input.addressRule !== false) : '',
     input.vault ? (input.work ? (input.asks ? VAULT_WORK_ASKS_GUIDE : VAULT_WORK_GUIDE) : VAULT_GUIDE) : '',
     input.files ? (input.files === 'group' ? GROUP_FILES_GUIDE : FILES_GUIDE) : '',
-    input.writeFiles ? fileWriteGuide(input.writeFiles === 'group', Boolean(input.files), input.pictures) : '',
+    input.writeFiles
+      ? fileWriteGuide(input.writeFiles === 'group', Boolean(input.files), input.pictures, Boolean(input.computer))
+      : '',
     input.pictures ? picturesGuide(!input.work) : '',
     input.videos ? VIDEOS_GUIDE : '',
     input.computer ? computerGuide(input.computer === 'screen', input.vault, input.computerRestricted) : '',

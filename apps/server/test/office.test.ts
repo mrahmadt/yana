@@ -237,7 +237,7 @@ describe('an Office file', () => {
     await say(chat, { text: 'How much is the rent?', files: [json.id] });
     expect(lastAsked()).toContain('Rent\\t450');
     const { messages } = (await owner.get(`/api/assistants/${assistant}/chat`)).json as { messages: ChatMessage[] };
-    expect(messages.at(-2)?.files).toEqual([{ id: json.id, name: 'march.xlsx', kind: 'excel' }]);
+    expect(messages.at(-2)?.files).toEqual([{ id: json.id, name: 'march.xlsx', kind: 'excel', version: 1 }]);
   });
 
   it('is not changed by the assistant', async () => {

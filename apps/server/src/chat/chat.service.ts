@@ -523,6 +523,9 @@ const UNEXPECTED = 'Something went wrong while this reply was being written.';
 const CUT_SHORT = 'Stopped before it finished.';
 const tooLong = (model: string) =>
   `This chat is too long for ${model}. Try again, or choose a model with a larger context window.`;
+// The same once the reply has worked: what it did is there, and trying it again would end the same way.
+const taskTooLong = (model: string) =>
+  `This task got too long for ${model}. What it did so far is kept. Ask for a smaller part of it, or choose a model with a larger context window.`;
 const fileTooLong = (name: string, model: string) =>
   `${name} is too long for ${model} to read at once. Attach a shorter part of it, or choose a model with a larger context window.`;
 // What the instructions, the tools and the reply's first steps take, at most, before a file is counted.
@@ -821,18 +824,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .where(and(eq(messages.chatId, chat.id), eq(messages.id, activeId), eq(messages.status, 'streaming')))
         : [];
     const cards = await this.files.cards(rows.filter((row) => row.role === 'user').map((row) => row.id));
-    // A file that a reply read or handed back, and that was deleted since: its card says so.
+    // A file that a reply read or handed back, and that was deleted or changed since: its card says so.
     const tools = (active ? [...rows, active] : rows).flatMap((row) => row.tools as ToolCall[]);
     const named = tools.flatMap((call) => (call.file?.id ? [call.file.id] : []));
-    const existing = await this.files.existing(named);
+    const asNow = await this.files.asNow(named);
     const undone = assistantId ? await this.routines.undone(userId, assistantId, tools) : new Set<string>();
     const decided = await this.suggestions.decisions(userId, tools);
     const marked = (tools: ToolCall[]) =>
       withDecisions(tools, decided).map((call) =>
         call.reminder?.receiptId && undone.has(call.reminder.receiptId)
           ? { ...call, reminder: { ...call.reminder, undone: true } }
-          : call.file?.id && !existing.has(call.file.id)
-            ? { ...call, file: { ...call.file, id: null } }
+          : call.file?.id
+            ? { ...call, file: asNow(call.file) }
             : call,
       );
     // Whether the chat's model sees pictures, for the notice above the message box (the first page only).
@@ -899,13 +902,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         fileId: row.id,
         name: shownName(row),
         kind: row.kind,
+        version: row.version,
         end: plan[position]?.end ?? null,
         included: plan[position]?.included ?? true,
         form: plan[position]?.form ?? null,
       }));
     const card =
       attached.length > 0
-        ? attached.map((row) => ({ id: row.id, name: shownName(row), kind: row.kind as MessageFile['kind'] }))
+        ? attached.map((row) => ({
+            id: row.id,
+            name: shownName(row),
+            kind: row.kind as MessageFile['kind'],
+            version: row.version,
+          }))
         : undefined;
     await this.settleOrphan(chat);
     const run = this.register(chat, randomUUID(), model);
@@ -2908,7 +2917,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         if (error.limit) await this.ai.learnLimit(run.model.ref, error.limit);
         // An ask with "@Name" ran before the request and is not asked again: the smaller one goes with it.
         if (run.text !== '' || run.tools.some((call) => call.id !== DIRECT_CALL) || run.toolStarted)
-          throw new AiError('context', tooLong(run.model.ref.model));
+          throw new AiError(
+            'context',
+            run.tools.length > 0 ? taskTooLong(run.model.ref.model) : tooLong(run.model.ref.model),
+          );
         // A window whose room is at most three quarters of what was refused, and within a limit the provider named.
         const smaller = Math.min(
           error.limit ?? Number.POSITIVE_INFINITY,
@@ -4236,6 +4248,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // What all of the reply's page reads may fill together, in characters; each read takes at most a quarter of what is
     // still free, so that many reads still leave room for the answer.
     let pageRoom = 32_000;
+    const writer = { assistantId: assistant.id, replyId: run.id };
     // The space's vault values, taken out of whatever a tool gives the model.
     const vaultHide = await this.vault.hider(space.id);
     // And the keys of the servers this assistant uses, with what the person types for a server during the reply.
@@ -4409,6 +4422,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           }),
           computers: this.computers,
           assistantId: assistant.id,
+          ...(run.choices.writeFiles && {
+            deliver: (name, bytes, description, replaces) =>
+              this.files.deliver(person.id, filesOf(run), name, bytes, description, writer, replaces),
+          }),
           payments: this.payments.book(space.id, assistant.id),
           jobs: {
             started: (job) =>
@@ -4445,11 +4462,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               },
             }),
         })),
-      ...(run.choices.writeFiles && fileWriteTool({ userId: person.id, owner: filesOf(run), files: this.files })),
+      ...(run.choices.writeFiles &&
+        fileWriteTool({
+          userId: person.id,
+          owner: filesOf(run),
+          writer,
+          files: this.files,
+          computer: Boolean(run.choices.computer),
+        })),
       ...(run.choices.pictures &&
         imageTool({
           userId: person.id,
           owner: filesOf(run),
+          writer,
           files: this.files,
           change: true,
           already: run.tools.filter((call) => call.name === 'generate_image' && call.status === 'done').length,
@@ -4480,6 +4505,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         fileTools({
           userId: person.id,
           owner: filesOf(run),
+          writer,
           files: this.files,
           images: run.images,
           // A PDF as itself counts as its pages do, and fits when that leaves the page reads' room (in tokens).

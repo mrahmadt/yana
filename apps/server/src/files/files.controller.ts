@@ -1,5 +1,13 @@
 import { createReadStream } from 'node:fs';
-import { type DescribingView, type FileNotice, type FileText, FileUpdateSchema, type FileView } from '@app/contracts';
+import {
+  type DescribingView,
+  type FileNotice,
+  FileRestoreSchema,
+  type FileText,
+  FileUpdateSchema,
+  type FileVersions,
+  type FileView,
+} from '@app/contracts';
 import {
   BadRequestException,
   Body,
@@ -53,6 +61,12 @@ function sent(request: AuthedRequest): { name: string; bytes: Buffer } {
   }
 }
 
+// The version of the file that an address asks for (`?version=`); none for the present one.
+const versionIn = (request: AuthedRequest): number | undefined => {
+  const version = (request.query as Record<string, unknown> | undefined)?.version;
+  return typeof version === 'string' && /^\d{1,9}$/.test(version) ? Number(version) : undefined;
+};
+
 // The signed-in person's files of their assistants, and of their groups.
 @Controller('api')
 @UseGuards(SignedInGuard)
@@ -104,7 +118,7 @@ export class FilesController {
 
   @Get('files/:id/content')
   async content(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Res() reply: FastifyReply) {
-    const { row, bytes } = await this.files.original(userId(request), id);
+    const { row, bytes } = await this.files.original(userId(request), id, versionIn(request));
     return reply
       .header('content-type', row.mediaType)
       .header('content-disposition', disposition(shownName(row)))
@@ -127,7 +141,7 @@ export class FilesController {
   // A PDF to open in the browser's own viewer: inline, its real type, in no other page's frame.
   @Get('files/:id/view')
   async view(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Res() reply: FastifyReply) {
-    const { row, bytes } = await this.files.pdf(userId(request), id);
+    const { row, bytes } = await this.files.pdf(userId(request), id, versionIn(request));
     return reply
       .header('content-type', 'application/pdf')
       .header('content-disposition', disposition(shownName(row)).replace(/^attachment/, 'inline'))
@@ -140,7 +154,7 @@ export class FilesController {
   // A video to play: inline, whole or the one part that a player asks for (Safari plays nothing without parts).
   @Get('files/:id/play')
   async play(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Res() reply: FastifyReply) {
-    const { path, size } = await this.files.video(userId(request), id);
+    const { path, size } = await this.files.video(userId(request), id, versionIn(request));
     const part = partOf(request.headers.range, size);
     reply
       .header('content-type', 'video/mp4')
@@ -157,7 +171,7 @@ export class FilesController {
   }
 
   private async sendCopy(request: AuthedRequest, id: string, which: 'sized' | 'thumbnail', reply: FastifyReply) {
-    const { bytes, type } = await this.files.copy(userId(request), id, which);
+    const { bytes, type } = await this.files.copy(userId(request), id, which, versionIn(request));
     return reply
       .header('content-type', type)
       .header('x-content-type-options', 'nosniff')
@@ -167,7 +181,22 @@ export class FilesController {
 
   @Get('files/:id/text')
   text(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileText> {
-    return this.files.preview(userId(request), id);
+    return this.files.preview(userId(request), id, versionIn(request));
+  }
+
+  @Get('files/:id/versions')
+  versions(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileVersions> {
+    return this.files.versions(userId(request), id);
+  }
+
+  @Post('files/:id/restore')
+  @HttpCode(200)
+  restore(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<FileVersions> {
+    return this.files.restore(userId(request), id, parseBody(FileRestoreSchema, body).version);
   }
 
   @Patch('files/:id')

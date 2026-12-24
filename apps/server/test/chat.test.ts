@@ -4448,7 +4448,7 @@ describe('long chats', () => {
     const before = ai.requests.length;
     const { ended } = await say('Remember that I like long chats');
     ai.refuseAfterTool = null;
-    expect(ended).toMatchObject({ status: 'failed', error: expect.stringContaining('This chat is too long') });
+    expect(ended).toMatchObject({ status: 'failed', error: expect.stringContaining('This task got too long') });
     expect(ended.tools[0]).toMatchObject({ name: 'remember', status: 'done' });
     // The call with the tool, then the refused one; nothing more.
     expect(ai.requests.length - before).toBe(2);
@@ -6031,7 +6031,7 @@ describe('files', () => {
   it('carries an attached file in its place while it is in view, then leaves a line with its name', async () => {
     const file = (await upload('car-policy.txt', POLICY)).json;
     const first = await say('When does my car insurance end?', [file.id]);
-    expect(first.sent.message.files).toEqual([{ id: file.id, name: 'car-policy.txt', kind: 'text' }]);
+    expect(first.sent.message.files).toEqual([{ id: file.id, name: 'car-policy.txt', kind: 'text', version: 1 }]);
     const turn = asked().at(-1) ?? '';
     expect(turn).toContain('<file name="car-policy.txt">');
     expect(turn).toContain('14 March 2027');
@@ -6043,7 +6043,7 @@ describe('files', () => {
     // The card is in the chat.
     const view = await messagesOf(admin, assistant);
     expect(view.find((message) => message.id === first.sent.message.id)?.files).toEqual([
-      { id: file.id, name: 'car-policy.txt', kind: 'text' },
+      { id: file.id, name: 'car-policy.txt', kind: 'text', version: 1 },
     ]);
     // Through follow-up ten it stays; at the eleventh it leaves, for good, and its line stays.
     for (let index = 2; index <= 10; index += 1) await say(`Follow-up ${index}`);
@@ -6072,7 +6072,7 @@ describe('files', () => {
     await say('And now?');
     expect(asked().join('\n')).toContain('lease.txt. It has since been deleted.');
     const card = (await messagesOf(admin, assistant)).find((message) => message.id === again.sent.message.id);
-    expect(card?.files).toEqual([{ id: null, name: 'lease.txt', kind: 'text' }]);
+    expect(card?.files).toEqual([{ id: null, name: 'lease.txt', kind: 'text', version: 1 }]);
   });
 
   it('sends a file without words, and refuses one that does not fit the model before saving the message', async () => {
@@ -6227,7 +6227,7 @@ describe('files', () => {
     expect((await admin.request('DELETE', `/api/files/${long.id}`)).status).toBe(204);
     const view = await messagesOf(admin, assistant);
     const card = view.find((message) => message.id === shared.ended.id)?.tools[0];
-    expect(card?.file).toEqual({ id: null, name: 'handbook.txt', kind: 'text' });
+    expect(card?.file).toEqual({ id: null, name: 'handbook.txt', kind: 'text', version: 1 });
     await say('Anything else?');
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('Line 0.');
   });

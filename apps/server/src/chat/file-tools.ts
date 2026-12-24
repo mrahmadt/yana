@@ -1,7 +1,15 @@
-import { FileUpdateSchema, isOffice } from '@app/contracts';
+import { FileUpdateSchema, type FileView, isOffice, type MessageFile } from '@app/contracts';
 import { z } from 'zod';
 import type { files } from '../db/schema';
-import { type FileOwner, type FilesService, NOT_REWRITTEN, searchWords, shownName } from '../files/files.service';
+import {
+  type FileOwner,
+  type FilesService,
+  fileView,
+  NOT_REWRITTEN,
+  searchWords,
+  shownName,
+  type Writer,
+} from '../files/files.service';
 import { describeSecret } from '../files/secrets';
 import { cutAt, PDF_PAGES_READ } from './attachments';
 import type { RunTool, ToolOutcome } from './tools';
@@ -112,26 +120,51 @@ const NOT_WRITTEN =
   /\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|png|jpe?g|gif|webp|bmp|svgz|heic|zip|gz|tar|7z|rar|exe|dmg|mp3|mp4|mov|wav)$/i;
 const TEXT_ONLY =
   'Only text files can be written: Markdown (.md), HTML (.html), CSV (.csv), plain text and the like. Write it as one of these, and tell the person when they asked for another kind.';
+const TEXT_ONLY_HERE =
+  'file_write writes only text files. Make this kind of file on your computer, then save it with file_from_computer.';
+// The card of a file that a tool gives.
+export const cardOf = ({ id, name, kind, version }: FileView): MessageFile => ({ id, name, kind, version });
+// Told with every change, so that the model does not say that what was there is lost.
+const BEFORE_KEPT = 'The version before is kept: the person can view or restore it in Files.';
+export const beforeKept = (file: FileView) => (file.changed ? { note: BEFORE_KEPT } : {});
 export const errorOf = (error: unknown) =>
   error instanceof Error && 'getStatus' in error ? error.message : 'The file could not be saved. Try once more.';
 
+const EDIT_LINE = '- Change a text file with file_edit (a part of it), or file_write with its id (all of it).';
+const DELIVER_GUIDE = [
+  'Giving the person files:',
+  '- The person sees Files, not your computer: a file that is only on your computer has not reached them. file_from_computer saves a copy of a file of your computer in Files, and its card shows under your answer: say in a line or two what it holds, without repeating it.',
+  '- Save what the person wants to have (a document, a sheet, a picture, a file they asked you to get or convert for them), and a record of something you did for them (a receipt, a ticket, a confirmation), also when they did not mention the file.',
+  '- Another file that may be useful to them: do not save it. Say in one line what it is and that it is on your computer, and save it when they ask.',
+  '- Leave on your computer what you only needed for the work: files you downloaded to read, compare or count, also when the person told you to download them; scripts; drafts.',
+  '- A changed version of a file you saved before: save it with replaces, the id of that file, so that the person has one file and not two.',
+  '- Use the shared folder only when the person asks for it.',
+  '- The person’s words win over these rules: “send it to me”, “keep it on your computer”.',
+  '- Make Word, Excel, PDF and other files with the programs of your computer. A text file (Markdown, HTML, CSV) you can also save straight to Files with file_write. When the person asks for a kind of file, give that kind.',
+].join('\n');
+
 // What the guide says when a reply can write files. `group`: they go to the group's files; `edit`: file_edit is
 // offered too; `pictures`: generate_image is.
-export const fileWriteGuide = (group: boolean, edit: boolean, pictures = false) =>
-  [
-    'Writing files:',
-    `- When the person asks for a file, a report or a long document to keep, save it with file_write as Markdown, HTML or CSV. It goes to ${group ? "this group's files" : 'your Files'} and its card shows under your answer: say in a line or two what it holds, without repeating it.`,
-    `- Word, Excel${pictures ? ' and PDF' : ', PDF and picture'} files cannot be made: say so, and offer Markdown or HTML.`,
-    edit ? '- Change a text file with file_edit (a part of it), or file_write with its id (all of it).' : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+// `computer`: the assistant can save files from its computer (file_from_computer).
+export const fileWriteGuide = (group: boolean, edit: boolean, pictures = false, computer = false) =>
+  computer
+    ? `${DELIVER_GUIDE}${edit ? `\n${EDIT_LINE}` : ''}`
+    : [
+        'Writing files:',
+        `- When the person asks for a file, a report or a long document to keep, save it with file_write as Markdown, HTML or CSV. It goes to ${group ? "this group's files" : 'your Files'} and its card shows under your answer: say in a line or two what it holds, without repeating it.`,
+        `- Word, Excel${pictures ? ' and PDF' : ', PDF and picture'} files cannot be made: say so, and offer Markdown or HTML.`,
+        edit ? EDIT_LINE : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
 
 // The tool that writes a text file for the person: a new one, or the whole content of one that exists.
 export function fileWriteTool(options: {
   userId: string;
   owner: FileOwner;
+  writer: Writer;
   files: FilesService;
+  computer?: boolean;
 }): Record<string, RunTool> {
   return {
     file_write: {
@@ -150,16 +183,28 @@ export function fileWriteTool(options: {
           if (input.id) {
             const row = await options.files.row(options.userId, input.id, options.owner).catch(() => null);
             if (!row) return failed(NOT_IN_FILES);
-            const after = await options.files.rewrite(options.userId, row.id, options.owner, input.content);
+            const after = await options.files.rewrite(
+              options.userId,
+              row.id,
+              options.owner,
+              input.content,
+              options.writer,
+            );
             return {
-              output: { id: after.id, name: after.name, chars: input.content.length, replaced: true },
+              output: {
+                id: after.id,
+                name: after.name,
+                chars: input.content.length,
+                replaced: true,
+                ...beforeKept(after),
+              },
               status: 'done',
               summary: `Rewrote ${after.name}`,
-              file: { id: after.id, name: after.name, kind: after.kind },
+              file: cardOf(after),
             };
           }
           if (!input.name || !input.description) return failed('A new file needs a name and a description.');
-          if (NOT_WRITTEN.test(input.name)) return failed(TEXT_ONLY);
+          if (NOT_WRITTEN.test(input.name)) return failed(options.computer ? TEXT_ONLY_HERE : TEXT_ONLY);
           if (describeSecret(input.description)) return failed(SECRET_DESCRIPTION);
           const saved = await options.files.write(
             options.userId,
@@ -168,12 +213,13 @@ export function fileWriteTool(options: {
             /\.[^./\\]+$/.test(input.name) ? input.name : `${input.name}.md`,
             input.content,
             input.description.replace(/\s+/g, ' '),
+            options.writer,
           );
           return {
             output: { id: saved.id, name: saved.name, chars: input.content.length },
             status: 'done',
             summary: `Wrote ${saved.name}`,
-            file: { id: saved.id, name: saved.name, kind: saved.kind },
+            file: cardOf(saved),
           };
         } catch (error) {
           return failed(errorOf(error));
@@ -218,6 +264,7 @@ export function fileTools(options: {
   userId: string;
   // Whose files: the assistant's own, or in a group's chat the group's.
   owner: FileOwner;
+  writer: Writer;
   files: FilesService;
   images: { sees: boolean; tools: boolean };
   pdf?: { tool: boolean; cost: (pages: string[]) => number; fits: (tokens: number) => boolean };
@@ -233,7 +280,7 @@ export function fileTools(options: {
 }): Record<string, RunTool> {
   const { files } = options;
   const own = (id: string) => files.row(options.userId, id, options.owner).catch(() => null);
-  const card = (row: FileRow) => ({ id: row.id, name: shownName(row), kind: row.kind as never });
+  const card = (row: FileRow) => cardOf(fileView(row));
   // A PDF: as itself (no pages, short or asked for whole, where the route takes it and it fits), or its pages' text,
   // with pictures of the pages that have none (or of all, `look`) where the model sees them. Null: read it as text.
   const readPdf = async (
@@ -448,7 +495,7 @@ export function fileTools(options: {
           },
           status: 'done',
           summary: summary || `Left ${after.name} as it was`,
-          file: { id: after.id, name: after.name, kind: after.kind },
+          file: cardOf(after),
         };
       },
     },
@@ -479,12 +526,14 @@ export function fileTools(options: {
             row.id,
             options.owner,
             text.split(input.find).join(input.replace),
+            options.writer,
+            true,
           );
           return {
-            output: { id: after.id, name: after.name, replaced: count },
+            output: { id: after.id, name: after.name, replaced: count, ...beforeKept(after) },
             status: 'done',
             summary: `Changed ${after.name}`,
-            file: { id: after.id, name: after.name, kind: after.kind },
+            file: cardOf(after),
           };
         } catch (error) {
           return failed(errorOf(error));
