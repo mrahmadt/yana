@@ -30,6 +30,8 @@ import { CONFIG, DB } from '../tokens';
 const IDLE = sql`now() - interval '60 days'`;
 // A push waits this long, so that a reply the person is reading on any of their screens does not also ring their phone.
 const SETTLE_MS = 4_000;
+// A reminder rings also when it was seen, but only as it comes: not for a change to it later.
+const REMINDER_FRESH_MS = 60_000;
 // When the relay does not answer, or Apple or Google is busy.
 const RETRY_MS = [5_000, 30_000];
 
@@ -145,11 +147,12 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     this.badges.delete(id);
   }
 
-  // What the message is news of now, or null when the person has seen it, or answered it, meanwhile.
+  // What the message is news of now, or null when the person has seen it, or answered it, meanwhile. A reminder stays
+  // news once seen: its chat may be open on a computer that nobody sits at.
   async news(
     userId: string,
     messageId: string,
-  ): Promise<(PhoneNews & { chatId: string; assistantId: string | null }) | null> {
+  ): Promise<(PhoneNews & { chatId: string; assistantId: string | null; createdAt: Date }) | null> {
     const [row] = await this.db
       .select({
         message: messages,
@@ -167,7 +170,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     const message = { ...row.message, tools: row.message.tools as ToolCall[] };
     const read = { seq: chat.readSeq, attempt: chat.readAttempt, routineSeq: chat.readRoutineSeq };
     const kind = message.routine
-      ? message.seq > chat.readRoutineSeq || message.routine.kind === 'asks'
+      ? message.seq > chat.readRoutineSeq || message.routine.kind !== 'job'
         ? newsOfRoutine(message.routine, message.tools)
         : null
       : needsYouOf(message)
@@ -187,6 +190,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       path: `/s/${place.spaceId}/${group ? 'g' : 'a'}/${place.id}`,
       chatId: chat.id,
       assistantId: assistant?.id ?? null,
+      createdAt: message.createdAt,
     };
   }
 
@@ -235,6 +239,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       const [person] = await this.db.select({ off: user.notificationsOff }).from(user).where(eq(user.id, userId));
       const news = await this.news(userId, messageId);
       if (!news || person?.off.includes(news.kind)) return;
+      if (news.kind === 'reminder' && Date.now() - news.createdAt.getTime() > REMINDER_FRESH_MS) return;
       const badge = await this.unread(userId);
       for (const phone of reachable) {
         this.badges.set(phone.id, badge);
