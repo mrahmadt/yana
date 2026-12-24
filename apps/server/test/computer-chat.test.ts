@@ -320,7 +320,7 @@ beforeAll(async () => {
     provider: 'openai-compatible',
     baseUrl: `${ai.url}/v1`,
   });
-  // The window of a usual model: at the 32,000 of an unknown one, long tasks here run out of room.
+  // The window of a usual model: at the 32,000 of an unknown one, long tasks run out of room (one test has it).
   const models = JSON.stringify([{ id: 'test-model', name: 'Test Model', contextWindow: 128_000 }]);
   await yana.db.pool.query('update ai_connections set models = $2::jsonb where id = $1', [connection.json.id, models]);
   await owner.put('/api/ai/defaults', {
@@ -430,6 +430,29 @@ describe('computer_run', () => {
       computerFile: { path: '/home/yana/notes.md', preview: 'hello' },
     });
   });
+
+  it('says in clear words that a task got too long for a small model, and answers the next message', async () => {
+    const window = (tokens: number) =>
+      yana.db.pool.query(`update ai_connections set models = jsonb_set(models, '{0,contextWindow}', $1::jsonb)`, [
+        String(tokens),
+      ]);
+    await window(32_000);
+    const chat = await newChat('Tala');
+    for (let n = 0; n < 20; n += 1)
+      ai.script.push({
+        calls: [{ name: 'computer_write', args: { path: `p${n}.md`, content: `${'word '.repeat(1200)}${n}` } }],
+      });
+    const reply = await chat.ended(await chat.send('Write a long book.'), 60_000);
+    ai.script.length = 0;
+    expect(reply.tools[0]).toMatchObject({ status: 'done' });
+    expect(reply).toMatchObject({
+      status: 'failed',
+      error:
+        'This task got too long for test-model. What it did so far is kept. Ask for a smaller part of it, or choose a model with a larger context window.',
+    });
+    expect((await chat.ended(await chat.send('And now?'))).status).toBe('complete');
+    await window(128_000);
+  }, 90_000);
 
   it('is not offered with Computer off', async () => {
     const chat = await newChat('Eli');

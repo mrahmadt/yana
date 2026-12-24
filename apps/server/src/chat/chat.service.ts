@@ -516,6 +516,9 @@ const UNEXPECTED = 'Something went wrong while this reply was being written.';
 const CUT_SHORT = 'Stopped before it finished.';
 const tooLong = (model: string) =>
   `This chat is too long for ${model}. Try again, or choose a model with a larger context window.`;
+// The same once the reply has worked: what it did is there, and trying it again would end the same way.
+const taskTooLong = (model: string) =>
+  `This task got too long for ${model}. What it did so far is kept. Ask for a smaller part of it, or choose a model with a larger context window.`;
 const fileTooLong = (name: string, model: string) =>
   `${name} is too long for ${model} to read at once. Attach a shorter part of it, or choose a model with a larger context window.`;
 // What the instructions, the tools and the reply's first steps take, at most, before a file is counted.
@@ -2802,7 +2805,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         if (error.limit) await this.ai.learnLimit(run.model.ref, error.limit);
         // An ask with "@Name" ran before the request and is not asked again: the smaller one goes with it.
         if (run.text !== '' || run.tools.some((call) => call.id !== DIRECT_CALL) || run.toolStarted)
-          throw new AiError('context', tooLong(run.model.ref.model));
+          throw new AiError(
+            'context',
+            run.tools.length > 0 ? taskTooLong(run.model.ref.model) : tooLong(run.model.ref.model),
+          );
         // A window whose room is at most three quarters of what was refused, and within a limit the provider named.
         const smaller = Math.min(
           error.limit ?? Number.POSITIVE_INFINITY,
@@ -4415,8 +4421,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                     createdAt: new Date(),
                   },
                 });
-              // It has read what the person restored, if they did.
-              await tx.update(files).set({ lastUsedAt: new Date(), restoreUntold: false }).where(eq(files.id, row.id));
+              await tx.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, row.id));
             });
             await this.files.refreshUnused(run.userId, filesOf(run));
           },

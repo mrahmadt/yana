@@ -125,7 +125,8 @@ const TEXT_ONLY_HERE =
 // The card of a file that a tool gives.
 export const cardOf = ({ id, name, kind, version }: FileView): MessageFile => ({ id, name, kind, version });
 // Told with every change, so that the model does not say that what was there is lost.
-export const BEFORE_KEPT = 'The version before is kept: the person can view or restore it in Files.';
+const BEFORE_KEPT = 'The version before is kept: the person can view or restore it in Files.';
+export const beforeKept = (file: FileView) => (file.changed ? { note: BEFORE_KEPT } : {});
 export const errorOf = (error: unknown) =>
   error instanceof Error && 'getStatus' in error ? error.message : 'The file could not be saved. Try once more.';
 
@@ -195,7 +196,7 @@ export function fileWriteTool(options: {
                 name: after.name,
                 chars: input.content.length,
                 replaced: true,
-                note: BEFORE_KEPT,
+                ...beforeKept(after),
               },
               status: 'done',
               summary: `Rewrote ${after.name}`,
@@ -523,7 +524,7 @@ export function fileTools(options: {
             true,
           );
           return {
-            output: { id: after.id, name: after.name, replaced: count, note: BEFORE_KEPT },
+            output: { id: after.id, name: after.name, replaced: count, ...beforeKept(after) },
             status: 'done',
             summary: `Changed ${after.name}`,
             file: cardOf(after),

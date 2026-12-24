@@ -361,13 +361,11 @@ describe('the versions of a file', () => {
     expect(await text(id)).toBe('mine');
     await reply(write(id, 'hers again'));
     expect(await versions(id)).toMatchObject({ now: { version: 3, restoredAt: null }, kept: { version: 1 } });
-    // Read first, or changed in place: it knows what the file holds, and is not stopped.
-    await restore(id, 1);
-    await reply({ name: 'file_read', args: { id } }, write(id, 'read first'));
-    expect(await text(id)).toBe('read first');
+    // A part changed in place works on the text as it is now, and is not stopped; the next whole text still is.
     await restore(id, 1);
     await reply({ name: 'file_edit', args: { id, find: 'mine', replace: 'ours' } });
     expect([await text(id), await text(id, 1)]).toEqual(['ours', 'mine']);
+    expect((await reply(write(id, 'from memory'))).tools[0]).toMatchObject({ status: 'failed' });
     expect(onDisk(id)).toHaveLength(2);
   });
 
