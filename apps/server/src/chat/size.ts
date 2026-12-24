@@ -4,6 +4,10 @@
 // Measured on 16 December 2026, full first requests: Anthropic counts up to 1.69 times bytes ÷ 4, OpenAI as little as
 // 0.68. Before a chat has a provider's count, the estimate is taken this many times.
 export const UNCALIBRATED = 2;
+// Taken instead when no count is known and the careful one leaves no room: the provider then says whether it fits, and
+// the calls after the first go by its count, also when it is higher. Refused here, a small model would never be asked,
+// and no count would ever come.
+export const HOPEFUL = 1;
 // A chat's own multiplier, from its newest reply on the same model, stays within these.
 const LOWEST = 0.6;
 const HIGHEST = 3;
@@ -32,8 +36,12 @@ export function multiplierOf(pair: { estimate: number | null; input: number | nu
 export const pagesOf = (room: number, estimate: number, multiplier: number) =>
   Math.max(400, Math.floor((room - estimate * multiplier) / 2 / multiplier) * 4);
 
+// The multiplier that a task starts with, given what it must send.
+export const startOf = (room: number, estimate: number, multiplier: number) =>
+  multiplier === UNCALIBRATED && estimate * multiplier > room ? HOPEFUL : multiplier;
+
 // How the later calls of a task, an ask or a routine's run, are fitted: by `multiplier` until the provider has counted
-// the first call, then by that count when it is lower. `more` is told how many characters the page reads gain by it.
+// the first call, then by that count when it is lower (any, after HOPEFUL). `more` is told how many characters the page reads gain or lose.
 export function taskFit(
   task: { room: number; tools: string; estimate: number; multiplier: number },
   more: (characters: number) => void,
@@ -46,7 +54,7 @@ export function taskFit(
     ...by(task.multiplier),
     counted: (input: number) => {
       const real = multiplierOf({ estimate: task.estimate, input });
-      if (real >= task.multiplier) return null;
+      if (real >= task.multiplier && task.multiplier !== HOPEFUL) return null;
       more(pagesOf(task.room, task.estimate, real) - pagesOf(task.room, task.estimate, task.multiplier));
       return by(real);
     },

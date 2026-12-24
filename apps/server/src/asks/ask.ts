@@ -7,7 +7,7 @@ import { AiService } from '../ai/ai.service';
 import { ChatEvents } from '../chat/events';
 import { ASK_MAX, answerToModel, dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import { messageView } from '../chat/message-view';
-import { outputShare, pagesOf, rawMessage, rawTokens, roomOf, taskFit } from '../chat/size';
+import { outputShare, pagesOf, rawMessage, rawTokens, roomOf, startOf, taskFit } from '../chat/size';
 import { modelTools, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
 import { AllowedAddresses } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
@@ -451,7 +451,6 @@ export class AskWork {
     if (!ref) throw new AskFailure('it has no AI model.');
     const { limits } = await this.settings.effectiveEffort(assistant.effortLevel);
     const { window, maxOutput } = await this.ai.windowOf(ref);
-    const multiplier = await this.ai.multiplierOn(ref);
     const now = new Date();
     const openWork =
       window >= OPEN_WORK_MIN_WINDOW
@@ -551,6 +550,7 @@ export class AskWork {
     const instructions = system(true);
     const kept: { role: 'user'; content: string }[] = [];
     let estimate = rawTokens(instructions) + rawMessage(content) + rawTokens(description);
+    const multiplier = startOf(room, estimate, await this.ai.multiplierOn(ref));
     for (const turn of history.reverse()) {
       const withTurn = estimate + rawMessage(turn.content);
       if (withTurn * multiplier > room) break;
@@ -583,7 +583,7 @@ export class AskWork {
         callIds: [],
         maxOutputTokens: outputShare(window, maxOutput),
         fit: taskFit({ room, tools: description, estimate, multiplier }, (more) => {
-          pageRoom += more;
+          pageRoom = Math.max(0, pageRoom + more);
         }),
         ...(own && { ownSearch: { tools: own, replaces: ['web_search'], requireExplicitRefusal: true } }),
         effort: {

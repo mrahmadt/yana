@@ -220,13 +220,16 @@ import { practiceTools } from './practice-tool';
 import { allowsAction, CHECK_MESSAGES } from './safety-check';
 import { chosenIn, SELECTOR_HISTORY, selectorRequest } from './selector';
 import {
+  HOPEFUL,
   multiplierOf,
   newestLines,
   outputShare,
   PER_MESSAGE,
+  pagesOf,
   rawTokens,
   roomOf,
   summaryBudget,
+  UNCALIBRATED,
   windowFor,
 } from './size';
 import { type SummaryJob, SummaryService } from './summary';
@@ -3957,14 +3960,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // A reply's request. On recovery, a request that its workflow saved is sent again as it was, also when it no longer
-  // fits a window learned smaller since: it is built without that check, and `kept` gives back the saved one.
+  // fits a window learned smaller since: it is built without that check, and `kept` gives back the saved one. One that
+  // does not fit by the careful count, on a model that never gave its own, is counted once more by HOPEFUL.
   private async rebuilt(run: Run, window: number, name: string) {
     try {
       return await this.request(run, window);
     } catch (error) {
       if (!(error instanceof AiError) || error.code !== 'context' || !run.workflowId) throw error;
-      if (!(await savedStep(this.pool, run.workflowId, name))) throw error;
-      return this.request(run, window, true);
+      if (await savedStep(this.pool, run.workflowId, name)) return this.request(run, window, true);
+      if ((await this.multiplier(run.chatId, run.model.ref)) !== UNCALIBRATED) throw error;
+      return this.request(run, window, false, true);
     }
   }
 
@@ -3984,7 +3989,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // `replay`: rebuilt for a request that its workflow saved; nothing is refused or shortened for the room.
-  private async request(run: Run, window: number, replay = false) {
+  private async request(run: Run, window: number, replay = false, hopeful = false) {
     const { assistant, space, person, zone, firstName, searchThrough } = await this.participants(
       run.chatId,
       run.assistantId,
@@ -3992,7 +3997,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // In a group's chat, a turn has the assistant's own instructions, memory, open work and skills, and the web. Its
     // routines, files, vault, computer, places, cards and asks of its team are not there.
     const group = run.groupId ? await this.groupOf(run.groupId) : null;
-    const multiplier = await this.multiplier(run.chatId, run.model.ref);
+    const multiplier = hopeful ? HOPEFUL : await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
     // A smaller window, as after a refusal, also asks for less output.
     const effective = Math.min(window, run.model.window);
@@ -4886,7 +4891,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     conversation.push(...going);
     // The page reads together may take half of what is left once the conversation is in, in characters at this count.
     const leftAfter = left + TOOL_ROOM - conversation.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
-    const forPages = Math.max(400, Math.floor(leftAfter / 2 / multiplier) * 4);
+    const forPages = pagesOf(leftAfter, 0, multiplier);
     pageRoom = forPages;
     const last = conversation.at(-1);
     if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
@@ -4969,9 +4974,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           sentDocuments === 0 && {
             counted: (input: number) => {
               const real = multiplierOf({ estimate: raw, input: input - sentPictures });
-              if (real >= multiplier) return null;
+              if (real >= multiplier && !hopeful) return null;
               // The page reads too may take half of what is really left.
-              pageRoom += Math.max(0, Math.floor((room - raw * real - sentPictures) / 2 / real) * 4 - forPages);
+              pageRoom = Math.max(0, pageRoom + pagesOf(room - sentPictures, raw, real) - forPages);
               const size = (text: string) => Math.ceil(rawTokens(text) * real);
               return { room: room - size(toolsText), size };
             },

@@ -7,6 +7,7 @@ import {
   pagesOf,
   rawTokens,
   roomOf,
+  startOf,
   taskFit,
   thresholdOf,
   UNCALIBRATED,
@@ -61,6 +62,15 @@ describe('size', () => {
     expect(gained).toBe(pagesOf(23_000, 8000, 1) - pagesOf(23_000, 8000, 2));
     expect(pagesOf(23_000, 8000, 1)).toBe(30_000);
     expect(fit.counted(17_000)).toBeNull();
+    // Started by the hopeful count: a higher one is taken too.
+    expect(startOf(23_000, 8000, UNCALIBRATED)).toBe(UNCALIBRATED);
+    expect(startOf(15_000, 8000, UNCALIBRATED)).toBe(1);
+    expect(startOf(15_000, 8000, 1.9)).toBe(1.9);
+    expect(
+      taskFit({ ...task, multiplier: 1 }, () => {})
+        .counted(12_000)
+        ?.size('a'.repeat(400)),
+    ).toBe(150);
   });
 
   it('cuts a summary to its newest lines', () => {
