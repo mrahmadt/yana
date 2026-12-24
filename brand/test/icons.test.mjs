@@ -73,7 +73,7 @@ test('sizes and opacity', () => {
     'android/ic_launcher_background.png',
   ];
   const pngSpecs = ICON_SPECS.filter((s) => s.file.endsWith('.png'));
-  assert.equal(pngSpecs.length, 13);
+  assert.equal(pngSpecs.length, 14);
   for (const spec of pngSpecs) {
     const info = pngInfo(file(spec.file));
     assert.equal(info.width, spec.size, `${spec.file} width`);
