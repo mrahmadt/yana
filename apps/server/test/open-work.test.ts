@@ -1032,7 +1032,7 @@ describe('the window', () => {
     expect(systemOf()).not.toContain('Ordinary item number');
   });
 
-  it('runs a routine on a small model by the count that the model gave before', async () => {
+  it('runs a routine on a small model also before its first count, and starts with that count afterwards', async () => {
     const chat = await newChat();
     const path = `/api/assistants/${chat.assistantId}/routines`;
     const { id } = (await admin.post(path, { kind: 'work', name: 'News', message: 'Tell me something.' })).json;
@@ -1058,9 +1058,13 @@ describe('the window', () => {
     await windowIs(Math.ceil((rows[0].estimate * 1.3) / 0.75) + 100);
     try {
       await yana.db.pool.query('update ai_usage set input = null');
-      expect(await run()).toMatchObject({ failure: 'size' });
-      await yana.db.pool.query(`update ai_usage set input = estimate where kind = 'routine' and step = 0`);
       expect(await run()).toMatchObject({ status: 'complete' });
+      await yana.db.pool.query(`update ai_usage set input = estimate * 1.2 where kind = 'routine' and step = 0`);
+      const { AiService } = await import('../src/ai/ai.service');
+      expect(await yana.app.get(AiService).multiplierOn({ connectionId, model: 'test-model' })).toBeCloseTo(1.2, 2);
+      expect(await run()).toMatchObject({ status: 'complete' });
+      await yana.db.pool.query(`update ai_usage set input = estimate * 1.6 where kind = 'routine' and step = 0`);
+      expect(await run()).toMatchObject({ failure: 'size' });
     } finally {
       await windowIs(null);
       await yana.db.pool.query('update ai_usage set input = estimate where step = 0');

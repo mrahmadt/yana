@@ -423,7 +423,7 @@ describe('asking another assistant', () => {
     expect(added[0]?.routine).toMatchObject({ kind: 'ask', fromName: 'Nora', direct: true });
   });
 
-  it('asks an assistant on a small model by the count that the model gave before', async () => {
+  it('asks an assistant on a small model also before its first count, and says when it cannot fit', async () => {
     const windowIs = (tokens: number | null) =>
       yana.db.pool.query(`update ai_connections set models = jsonb_set(models, '{0,contextWindow}', $1::jsonb)`, [
         JSON.stringify(tokens),
@@ -441,9 +441,9 @@ describe('asking another assistant', () => {
     await windowIs(Math.ceil((rows[0].estimate * 1.3) / 0.75) + 100);
     try {
       await yana.db.pool.query('update ai_usage set input = null');
-      expect(await line()).toMatchObject({ status: 'failed' });
-      await yana.db.pool.query(`update ai_usage set input = estimate where kind = 'ask' and step = 0`);
       expect(await line()).toMatchObject({ status: 'done' });
+      await yana.db.pool.query(`update ai_usage set input = estimate * 1.6 where kind = 'ask' and step = 0`);
+      expect(await line()).toMatchObject({ status: 'failed' });
     } finally {
       await windowIs(null);
       await yana.db.pool.query('update ai_usage set input = null');

@@ -6,7 +6,7 @@ import { AiService } from '../ai/ai.service';
 import { durableReply, patched, savedOnce } from '../chat/durable';
 import { imageTool } from '../chat/image-tool';
 import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
-import { outputShare, pagesOf, rawMessage, rawTokens, roomOf, taskFit, UNCALIBRATED } from '../chat/size';
+import { outputShare, pagesOf, rawMessage, rawTokens, roomOf, startOf, taskFit, UNCALIBRATED } from '../chat/size';
 import { addSource, modelTools, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
 import { AllowedAddresses, addressesIn } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
@@ -329,8 +329,6 @@ export class RoutineWork {
     signal.throwIfAborted();
     if ('failure' in input && input.failure) throw new WorkFailure(input.failure);
     const { ref, system, systemWithoutTools, room, effort, maxOutputTokens } = input;
-    // A run saved by a build before this one counted double.
-    const multiplier = input.multiplier ?? UNCALIBRATED;
     const run = { routineId: task.id, routineRunId: runId };
     if (input.nativeSearch && !own) own = await this.ai.ownSearchFor(ref, effort.callsPerTurn, true).catch(() => null);
     const addresses = new AllowedAddresses();
@@ -393,6 +391,8 @@ export class RoutineWork {
     // Earlier reports are optional on every model call. Let the oldest yield to a new tool result.
     const reports: { role: 'user'; content: string }[] = [];
     let estimate = rawTokens(system) + rawMessage(input.content) + rawTokens(description);
+    // A run saved by a build before this one has no multiplier.
+    const multiplier = startOf(room, estimate, input.multiplier ?? UNCALIBRATED);
     for (const report of input.reports ?? []) {
       const withReport = estimate + rawMessage(report);
       if (withReport * multiplier > room) break;
@@ -437,7 +437,7 @@ export class RoutineWork {
         protectProgress: true,
         maxOutputTokens,
         fit: taskFit({ room, tools: description, estimate, multiplier }, (more) => {
-          pageRoom += more;
+          pageRoom = Math.max(0, pageRoom + more);
         }),
         ...(own && { ownSearch: { tools: own, replaces: ['web_search'], requireExplicitRefusal: true } }),
         effort: {
