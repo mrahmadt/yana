@@ -7,7 +7,7 @@ import { docker } from './docker';
 import { streamUpgrade } from './main';
 import { computerName, homeVolume, installationOf, networkName, sharedVolume } from './names';
 import { proveRestricted } from './restricted';
-import type { CardDetail } from './secret';
+import type { CardDetail, DateFormat } from './secret';
 
 // Against the real Docker of this machine, with the yana-computer:local image built. Run with
 //   COMPUTERS_DOCKER_TEST=1 DOCKER_HOST=unix:///run/user/1000/docker.sock pnpm vitest run --project computers
@@ -874,6 +874,74 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       const refused = await service.browser(a, { tool: 'act', steps: [step] });
       expect(refused).toMatchObject({ ok: false, completed: 0, uncertain: false });
       expect(refused.error).toContain(said);
+    }
+  });
+
+  it('types a document into boxes, date boxes and dropdowns, and no read shows any of it', async () => {
+    await service.ensure(a, spec);
+    const run = (command: string) =>
+      service.run(a, { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 30, timeZone: 'UTC' });
+    const options = (list: string[]) => list.map((one) => `<option>${one}</option>`).join('');
+    const days = Array.from({ length: 31 }, (_, n) => String(n + 1));
+    const form = `<meta charset="utf-8"><title>Visa</title><p>Your trip</p>
+      <input id=number aria-label="Number"><input id=slash aria-label="Slash"><input id=native type=date aria-label="Native">
+      <select id=day aria-label="Day">${options(['Day', ...days])}</select>
+      <select id=month aria-label="Month">${options(['Month', 'February', 'March', 'April'])}</select>
+      <input id=year maxlength=4 aria-label="Year"><textarea id=office aria-label="Office"></textarea>
+      <input id=tight maxlength=8 aria-label="Tight"><input id=tiny maxlength=3 aria-label="Tiny">
+      <iframe src="http://localhost:8777/frame.html" title="Other"></iframe>
+      <button id=check>Check</button><p id=out></p>
+      <script>check.onclick = () => { out.textContent = [number, slash, native, day, month, year, office, tight].map((one) => btoa(one.value)).join(' '); };</script>`;
+    await run(
+      `mkdir -p ~/visa && cat > ~/visa/index.html <<'EOF'\n${form}\nEOF\necho '<input aria-label="Framed">' > ~/visa/frame.html
+(setsid python3 -m http.server 8776 -d ~/visa >/dev/null 2>&1 &); (setsid python3 -m http.server 8777 -d ~/visa >/dev/null 2>&1 &); sleep 1`,
+    );
+    const opened = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8776/' });
+    const ref = (name: string) =>
+      new RegExp(`"${name}"[^\\n]*ref=(e\\d+)`).exec(opened.page ?? '')?.[1] ?? `no ${name}`;
+    const fill = (name: string, value: string, date?: DateFormat, site = 'http://127.0.0.1:8776') => ({
+      kind: 'secret' as const,
+      ref: ref(name),
+      value,
+      sites: [site],
+      hidden: true,
+      document: { ...(date && { date }) },
+    });
+    const birth = '1990-03-17';
+    const filled = await service.browser(a, {
+      tool: 'act',
+      steps: [
+        fill('Number', 'K7741952'),
+        fill('Slash', birth, 'DD/MM/YYYY'),
+        // A page's own date box is listed by its parts, and each sets the whole day.
+        fill('Day Day', birth, 'DD'),
+        fill('Year Year', birth, 'YYYY'),
+        fill('Day', birth, 'DD'),
+        fill('Month', birth, 'MM'),
+        fill('Year', birth, 'YYYY'),
+        fill('Office', 'Jeddah Passports'),
+        fill('Tight', birth, 'DD/MM/YYYY'),
+        { kind: 'click', ref: ref('Check') },
+      ],
+    });
+    expect(filled.error).toBeUndefined();
+    const kept = ['K7741952', '17/03/1990', birth, '17', 'March', '1990', 'Jeddah Passports', '17031990'];
+    expect(filled.page).toContain(kept.map((one) => Buffer.from(one).toString('base64')).join(' '));
+    const page = String((await service.browser(a, { tool: 'read' })).page);
+    for (const text of ['K7741952', '17/03', birth, '1990', 'Jeddah', '17031990', '(selected)'])
+      expect(page).not.toContain(text);
+    expect(page).not.toMatch(/spinbutton[^\n]*\]: /);
+    for (const [step, said] of [
+      [fill('Framed', 'K7741952'), 'not to the page’s site'],
+      [fill('Number', 'K7741952', undefined, 'https://other.example'), 'the person allowed this for other.example'],
+      [fill('Day Day', 'K7741952'), 'does not take that detail'],
+      [fill('Month', '1990-11-17', 'MM'), 'no option with the saved value'],
+      [fill('Tiny', 'K7741952'), 'too short'],
+    ] as const) {
+      const refused = await service.browser(a, { tool: 'act', steps: [step] });
+      expect(refused).toMatchObject({ ok: false, completed: 0, uncertain: false });
+      expect(refused.error).toContain(said);
+      expect(refused.error).not.toContain('K7741952');
     }
   });
 

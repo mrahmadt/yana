@@ -14,6 +14,11 @@ import {
   cardExpiryDay,
   cardProblems,
   contactProblems,
+  DOCUMENT_SEALED,
+  DocumentInputSchema,
+  type DocumentItem,
+  type DocumentSealed,
+  documentProblems,
   keyAddress,
   type LoginField,
   LoginInputSchema,
@@ -62,6 +67,8 @@ const SAID: Record<VaultProblem, string> = {
   backupNotValid: 'Use at most 50 backup codes, one per line.',
   numberMissing: 'Enter the card number.',
   numberNotValid: 'This card number is not valid.',
+  documentNumberMissing: 'Enter the number of the document.',
+  dateNotPast: 'Enter a day in the past.',
   expiryNotValid: 'Enter the expiry as MM/YY.',
   cvcNotValid: 'The security code has 3 or 4 digits.',
   contactNotFound: 'Choose a contact of this vault.',
@@ -92,6 +99,9 @@ type VariableDetails = { name: string };
 type NoteDetails = Record<string, never>;
 export type SshDetails = Pick<SshItem, 'port' | 'username' | 'publicKey' | 'passphrase' | 'fingerprint'>;
 type CardDetails = Pick<CardItem, 'brand' | 'expiry' | 'name' | 'cvc' | 'contactId'>;
+export type DocumentDetails = Pick<DocumentItem, 'type' | 'country' | 'saved'>;
+// A document's sealed part.
+export type DocumentSecrets = Partial<Record<DocumentSealed, string>>;
 type ContactDetails = Omit<ContactItem, keyof VaultItemBase | 'kind'>;
 type VaultItemBase = Omit<
   ApiKeyItem,
@@ -125,6 +135,7 @@ export function view(row: Row, except: string[] = [], always: VaultItem['always'
     const details = row.details as CardDetails;
     return { ...base, kind: 'card', ...details, contactId: details.contactId ?? null, hint: row.hint };
   }
+  if (row.kind === 'document') return { ...base, kind: 'document', ...(row.details as DocumentDetails) };
   if (row.kind === 'contact') return { ...base, kind: 'contact', ...(row.details as ContactDetails) };
   if (row.kind === 'variable')
     return { ...base, kind: 'variable', name: (row.details as VariableDetails).name, hint: row.hint };
@@ -173,7 +184,15 @@ export type Prepared = {
   title: string;
   note: string;
   address: string;
-  details: KeyDetails | LoginDetails | CardDetails | ContactDetails | VariableDetails | NoteDetails | SshDetails;
+  details:
+    | KeyDetails
+    | LoginDetails
+    | CardDetails
+    | DocumentDetails
+    | ContactDetails
+    | VariableDetails
+    | NoteDetails
+    | SshDetails;
   // The name under which commands get the value, which must be the only one of its vault; null when none.
   variable: string | null;
   // Set by the kind itself (a card's, from its expiry); otherwise the body's `expires` is used.
@@ -190,6 +209,7 @@ export function prepare(
 ): Prepared {
   if (kind === 'login') return prepareLogin(body, old?.details as LoginDetails | undefined);
   if (kind === 'card') return prepareCard(body, old?.details as CardDetails | undefined);
+  if (kind === 'document') return prepareDocument(body, old?.details as DocumentDetails | undefined);
   if (kind === 'contact') return prepareContact(body);
   if (kind === 'variable') return prepareVariable(body, old !== null);
   if (kind === 'note') return prepareNote(body, old !== null);
@@ -287,6 +307,36 @@ function prepareCard(body: unknown, old: CardDetails | undefined): Prepared {
       const secrets: CardSecrets = { number: digits ?? before.number };
       const keptCvc = cvc ?? (clearCvc ? undefined : before.cvc);
       if (keptCvc) secrets.cvc = keptCvc;
+      return JSON.stringify(secrets);
+    },
+  };
+}
+
+function prepareDocument(body: unknown, old: DocumentDetails | undefined): Prepared {
+  const input = parseBody(DocumentInputSchema, body);
+  refuse(documentProblems(input, old !== undefined));
+  const clear = new Set<DocumentSealed>(input.clear);
+  // A new value wins over keeping or removing the saved one.
+  const kept = (field: DocumentSealed) => !input[field] && !clear.has(field) && old?.saved.includes(field);
+  return {
+    title: input.title,
+    note: input.note,
+    address: '',
+    details: {
+      type: input.type,
+      country: input.country,
+      saved: DOCUMENT_SEALED.filter((field) => input[field] || kept(field)),
+    },
+    variable: null,
+    hint: '',
+    replaced: Boolean(input.number),
+    value: (opened) => {
+      const before: DocumentSecrets = opened ? JSON.parse(opened) : {};
+      const secrets: DocumentSecrets = {};
+      for (const field of DOCUMENT_SEALED) {
+        const value = input[field] || (kept(field) ? before[field] : undefined);
+        if (value) secrets[field] = value;
+      }
       return JSON.stringify(secrets);
     },
   };
@@ -397,6 +447,12 @@ export function pick(
     if (!field) return { value: card.number, label: null };
     if (field === 'cvc' && card.cvc) return { value: card.cvc, label: '@cvc' };
     throw new BadRequestException('field: This card has no such field.');
+  }
+  if (row.kind === 'document') {
+    const name = DOCUMENT_SEALED.find((one) => one === (field ?? 'number'));
+    const value = name && (JSON.parse(opened) as DocumentSecrets)[name];
+    if (!value) throw new BadRequestException('field: This document has no such field.');
+    return { value, label: name === 'number' ? null : `@${name}` };
   }
   if (row.kind === 'ssh') {
     const secrets = JSON.parse(opened) as SshSecrets;

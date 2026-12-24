@@ -49,6 +49,20 @@ export type JobOp = 'state' | 'read' | 'stop' | 'remove';
 export type VolumeRef = { kind: 'home' | 'shared'; id: string };
 
 export type ScreenAction = { action: string } & Record<string, unknown>;
+export const DATE_FORMATS = [
+  'DD/MM/YYYY',
+  'MM/DD/YYYY',
+  'YYYY/MM/DD',
+  'DD-MM-YYYY',
+  'MM-DD-YYYY',
+  'YYYY-MM-DD',
+  'DD.MM.YYYY',
+  'DD MMM YYYY',
+  'DD',
+  'MM',
+  'YYYY',
+] as const;
+export type DateFormat = (typeof DATE_FORMATS)[number];
 export type CardDetail = 'number' | 'expiry' | 'month' | 'year' | 'cvc' | 'name' | 'postal_code';
 // A press that pays, as the computer service read it from the page (its pay.ts): the total in thousandths, with an ISO
 // currency when Yana knows its sign.
@@ -75,6 +89,7 @@ export type BrowserStep =
       hidden: boolean;
       code?: boolean;
       card?: CardDetail;
+      document?: { date?: DateFormat };
     };
 export type BrowserRequest =
   | { tool: 'open'; url: string }

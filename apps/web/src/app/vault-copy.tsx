@@ -1,4 +1,4 @@
-import { daysUntil, type SpaceView, VAULT_SOON_DAYS, type VaultItem } from '@app/contracts';
+import { daysUntil, type SpaceView, type VaultItem, vaultSoonDays } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, Clock } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
@@ -23,11 +23,11 @@ function useToday() {
 }
 
 // A YYYY-MM-DD day in the interface's words; the day itself, whatever the time zone.
-const dayWords = (day: string) => formatDate(`${day}T00:00:00Z`, { timeZone: 'UTC', dateStyle: 'medium' });
+export const dayWords = (day: string) => formatDate(`${day}T00:00:00Z`, { timeZone: 'UTC', dateStyle: 'medium' });
 
 export type Mark = { key: string; tone?: 'warning' | 'danger'; icon: ReactNode; words: string };
 
-// The expiry mark: in the list only when it ends within 14 days or ended; on the item's page also a later date.
+// The expiry mark: in the list only when it ends soon or ended; on the item's page also a later date.
 export function useExpiryMark(item: VaultItem, all: boolean): Mark | null {
   const { t } = useTranslation();
   const today = useToday();
@@ -41,12 +41,17 @@ export function useExpiryMark(item: VaultItem, all: boolean): Mark | null {
       icon: <CircleAlert size={14} aria-hidden="true" />,
       words: t('vault.expiry.ended', { date: dayWords(item.expires) }),
     };
-  if (days <= VAULT_SOON_DAYS)
+  if (days <= vaultSoonDays(item))
     return {
       key: 'soon',
       tone: 'warning',
       icon: clock,
-      words: days === 0 ? t('vault.expiry.today') : t('vault.expiry.inDays', { count: days }),
+      words:
+        days === 0
+          ? t('vault.expiry.today')
+          : days > 31
+            ? t('vault.expiry.on', { date: dayWords(item.expires) })
+            : t('vault.expiry.inDays', { count: days }),
     };
   return all ? { key: 'later', icon: clock, words: t('vault.expiry.on', { date: dayWords(item.expires) }) } : null;
 }
