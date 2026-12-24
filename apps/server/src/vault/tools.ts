@@ -206,6 +206,8 @@ export type LoginFill = {
   sites: string[];
   hidden: boolean;
   code?: true;
+  // The box may be in a frame of another site on the page.
+  inFrames?: true;
   card?: CardDetail;
   document?: { date?: DateFormat };
   take?: () => Promise<void>;
@@ -883,6 +885,7 @@ export class VaultTools {
           sites: [new URL(call.page).origin],
           hidden: true,
           code: true,
+          inFrames: true,
           take: clear,
         };
         return { fills: [fill] };

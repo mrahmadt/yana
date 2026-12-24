@@ -88,6 +88,7 @@ export type BrowserStep =
       sites: string[];
       hidden: boolean;
       code?: boolean;
+      inFrames?: boolean;
       card?: CardDetail;
       document?: { date?: DateFormat };
     };
