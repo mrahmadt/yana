@@ -9,6 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import { ModelCatalogService } from './ai/model-catalog';
 import { AppModule } from './app.module';
 import { type Auth, authHeaders } from './auth';
+import { compressJson } from './compress';
 import type { Config } from './config';
 import type { Db } from './db';
 import { UPLOAD_PATH } from './files/files.controller';
@@ -93,6 +94,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   });
   acceptUploads(fastify);
   await acceptHooks(fastify, () => app.get(RoutineHooks));
+  compressJson(fastify);
   await mountAuth(fastify, app.get<Auth>(AUTH), config.PUBLIC_URL);
   const webDir = config.WEB_DIR ?? join(import.meta.dirname, '../../web/dist');
   if (existsSync(join(webDir, 'index.html'))) await serveWeb(fastify, webDir);
