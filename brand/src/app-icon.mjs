@@ -19,6 +19,9 @@ const KINDS = {
   'android-foreground': { box: { small: 0.6 }, detail: 'small' },
   'android-background': { tile: { x: 0, y: 0, size: CANVAS, radius: 0 } },
   'android-monochrome': { box: { small: 0.6 }, detail: 'small', variant: 'mono-white' },
+  // Android's status bar and notifications read only the shape, 24 dp large, from a square picture. The spars stay on:
+  // without them the shape alone does not look like a kite there.
+  'android-notification': { box: { small: 0.92 }, detail: 'small', variant: 'mono-white' },
   // Browser tabs: the micro kite alone on transparency. A dark tile reads as too dark on a dark tab bar, and Safari
   // then puts a white plate behind it.
   favicon: { box: { small: 1 }, detail: 'micro' },
@@ -80,6 +83,7 @@ export const ICON_SPECS = [
   spec('android/ic_launcher_foreground.png', 'android-foreground', 432),
   spec('android/ic_launcher_background.png', 'android-background', 432),
   spec('android/ic_launcher_monochrome.png', 'android-monochrome', 432),
+  spec('android/ic_notification.png', 'android-notification', 96),
   spec('android/play-store-512.png', 'full-bleed', 512),
   spec('ios/AppIcon-1024.png', 'full-bleed', 1024),
   // Yana Desktop's icon in the menu bar (macOS, at 1× and 2×) and in the system tray (Windows and Linux).
