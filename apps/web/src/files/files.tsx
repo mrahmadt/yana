@@ -163,6 +163,36 @@ export function FileCard({
   );
 }
 
+// A picture that the assistant made, large in its reply; pressing it opens its preview, with Download. One that cannot
+// be loaded shows as its card.
+export function MadePicture({
+  file,
+  onOpen,
+}: {
+  file: { id: string | null; name: string; kind: FileKind };
+  onOpen?: () => void;
+}) {
+  const { t } = useTranslation();
+  const [failed, setFailed] = useState(false);
+  if (file.id === null || failed) return <FileCard file={file} onOpen={onOpen} />;
+  return (
+    <button
+      type="button"
+      className="made-picture"
+      aria-label={t('files.preview', { name: file.name })}
+      onClick={onOpen}
+    >
+      <img
+        className="reply-picture"
+        src={sizedAddress(file.id)}
+        alt=""
+        decoding="async"
+        onError={() => setFailed(true)}
+      />
+    </button>
+  );
+}
+
 // The files of a person's message, above its bubble, in order; several wrap.
 export function MessageFiles({
   files,

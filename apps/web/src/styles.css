@@ -4665,6 +4665,16 @@ button.file-card:hover {
   gap: var(--space-8);
 }
 
+/* A picture that the assistant made: whole, as a page's picture, and pressed to open its preview. */
+.made-picture {
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  cursor: pointer;
+}
+
 /* A file read in a reply: words that open its preview, shown as a link in the line, as a page read is. */
 .link-button {
   padding: 0;

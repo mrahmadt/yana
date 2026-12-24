@@ -198,6 +198,8 @@ export const aiConnections = pgTable('ai_connections', {
   models: jsonb('models').notNull().default(sql`'[]'::jsonb`),
   embeddingModels: jsonb('embedding_models').notNull().default(sql`'[]'::jsonb`),
   transcriptionModels: jsonb('transcription_models').notNull().default(sql`'[]'::jsonb`),
+  // Null: a connection from before pictures, whose list is read when the server starts.
+  imageModels: jsonb('image_models'),
   // The context window of each model, in tokens, beyond what the model list says (`ModelLimits` in the contracts): a
   // limit learned from a refusal for length, and a size the admin entered for a model of their own server.
   limits: jsonb('limits').notNull().default(sql`'{}'::jsonb`),
@@ -811,6 +813,7 @@ export const aiUsage = pgTable(
         'describe',
         'ask',
         'select',
+        'image',
       ],
     }).notNull(),
     connectionId: uuid('connection_id').references(() => aiConnections.id, { onDelete: 'set null' }),
