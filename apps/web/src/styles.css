@@ -3750,6 +3750,46 @@ a {
   resize: none;
 }
 
+/* While the person speaks, the message box is only the bar; what was written in it waits underneath. */
+.composer.speaking > :not(.voice-bar) {
+  display: none;
+}
+
+.voice-bar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-8);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.voice-writing,
+.voice-levels {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.voice-levels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  block-size: var(--space-24);
+  color: var(--color-ink);
+}
+
+.voice-levels i {
+  inline-size: calc(var(--space-4) * 0.75);
+  border-radius: var(--space-4);
+  background: currentColor;
+}
+
+.voice-time {
+  font-variant-numeric: tabular-nums;
+}
+
 /* A group's longer hint in the empty box keeps to one line, and ends in three dots where the box is narrow. Chromium
    draws the dots only when the box asks for them too; what is written in the box wraps as before. */
 .hint-one-line {
@@ -4343,6 +4383,28 @@ button.file-card:hover {
   background: var(--button-tonal-hover-fill);
 }
 
+.file-card-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-inline-size: 0;
+}
+
+/* Above a changed file's content: who changed it, and the other version that is kept with its buttons. */
+.file-versions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+}
+
+/* Under the description in File details. */
+form + .file-versions {
+  border-block-start: 1px solid var(--color-separator);
+  padding-block-start: var(--space-16);
+}
+
 .file-card.removed {
   background: var(--color-subtle);
   color: var(--color-ink-muted);
@@ -4673,6 +4735,14 @@ button.file-card:hover {
   border-radius: var(--radius-card);
   background: none;
   cursor: pointer;
+}
+
+/* A video that the assistant made, with its download under it. */
+.made-video {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-8);
+  max-inline-size: 100%;
 }
 
 /* A file read in a reply: words that open its preview, shown as a link in the line, as a page read is. */
@@ -5818,6 +5888,14 @@ a.file-card:hover {
 .routine-count.error {
   background: var(--color-danger-soft);
   color: var(--color-danger);
+}
+
+/* The steps to make an app for a sign-in. */
+.app-steps {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding-inline-start: var(--space-24);
 }
 
 .routine-timeline {

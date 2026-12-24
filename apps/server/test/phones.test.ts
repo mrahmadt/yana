@@ -1,10 +1,11 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatMessage, ReplyMark } from '@app/contracts';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatEvents } from '../src/chat/events';
 import { assistants, chats, messages, phones } from '../src/db/schema';
+import { ReminderSnooze } from '../src/routines/snooze';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -164,6 +165,61 @@ describe('phones', () => {
       () => expect(news().map((push) => push.message.kind)).toEqual(['needs_you', 'couldnt_finish']),
       15_000,
     );
+    await owner.put('/api/me/notifications', { off: [] });
+  }, 60_000);
+
+  it('tells a reminder once, not when it is snoozed, and again when the snooze sends it', async () => {
+    const phone = await register(owner);
+    const saved = await owner.post(`/api/assistants/${assistant}/routines`, {
+      message: 'Call **Mira**',
+      date: '2099-03-07',
+      time: '09:00',
+    });
+    expect(saved.status).toBe(201);
+    const remind = () => owner.post(`/api/assistants/${assistant}/routines/${saved.json.id}/runs`);
+    const newest = async () => {
+      const [row] = await yana.db.db.select().from(messages).orderBy(desc(messages.seq)).limit(1);
+      if (!row) throw new Error('No message');
+      return row;
+    };
+    await remind();
+    const reminder = await newest();
+    await vi.waitFor(() => expect(news()).toHaveLength(1), 15_000);
+    expect(news()[0]?.message).toMatchObject({ kind: 'reminder', id: reminder.id });
+    expect((await yana.browser().get(`/api/phone/news/${reminder.id}`, phone)).json).toEqual({
+      kind: 'reminder',
+      name: 'Nora',
+      group: null,
+      text: 'Call Mira',
+      path: `/s/${space}/a/${assistant}`,
+    });
+
+    expect((await owner.post(`/api/chats/${chat.id}/messages/${reminder.id}/snooze`, { choice: '10m' })).status).toBe(
+      200,
+    );
+    await settled();
+    expect(news()).toHaveLength(1);
+    await yana.db.db
+      .update(messages)
+      .set({ snoozeAt: new Date(Date.now() - 1_000) })
+      .where(eq(messages.id, reminder.id));
+    await yana.app.get(ReminderSnooze).sweep();
+    const again = await newest();
+    expect(again.id).not.toBe(reminder.id);
+    await settled();
+    expect(news().map((push) => push.message.ids?.message)).toEqual([reminder.id, again.id]);
+
+    // Seen at once, as in a chat open on a computer: it still rings.
+    await remind();
+    const seen = await newest();
+    await owner.post(`/api/chats/${chat.id}/read`, { messageId: seen.id, attempt: 1 });
+    await vi.waitFor(() => expect(news().at(-1)?.message.ids?.message).toBe(seen.id), 15_000);
+    expect((await yana.browser().get(`/api/phone/news/${seen.id}`, phone)).status).toBe(200);
+
+    await owner.put('/api/me/notifications', { off: ['reminder'] });
+    await remind();
+    await settled();
+    expect(news()).toHaveLength(3);
     await owner.put('/api/me/notifications', { off: [] });
   }, 60_000);
 

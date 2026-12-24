@@ -444,8 +444,8 @@ describe('servers by address', () => {
     expect(preview.status).toBe(200);
     expect(preview.json).toMatchObject({ name: 'Notes Service', more: false });
     expect(preview.json.tools).toEqual([
-      { name: 'add_note', description: 'Adds a note', readOnly: false, leftOut: null },
-      { name: 'read_notes', description: 'Reads the notes', readOnly: true, leftOut: null },
+      { name: 'add_note', description: 'Adds a note', readOnly: false },
+      { name: 'read_notes', description: 'Reads the notes', readOnly: true },
     ]);
     expect((await admin.post('/api/plugins/servers/preview', { address: 'ftp://example.com' })).status).toBe(400);
     const refused = await admin.post('/api/plugins/servers/preview', { address: 'http://10.0.0.1/mcp' });
@@ -613,8 +613,8 @@ describe('views of server tools', () => {
       })
     ).json as PluginView;
     const tool = (name: string) => plugin.tools?.find((each) => each.name === name);
-    expect(tool('board')?.leftOut).toBeNull();
-    expect(tool('move')).toMatchObject({ leftOut: null, onlyViews: true });
+    expect(tool('board')).toBeDefined();
+    expect(tool('move')).toMatchObject({ onlyViews: true });
     const account = plugin.server?.accounts[0]?.id;
     for (const name of ['board', 'broken'])
       await admin.put(`/api/plugins/${plugin.id}/tools/${tool(name)?.id}`, { rule: 'allow', accountId: account });
@@ -747,12 +747,6 @@ describe('views of server tools', () => {
     boards.down = false;
     expect((await call('list')).status).toBe(200);
     expect(await lastError()).toBeNull();
-    // A tool left out for its input is not for views either.
-    await yana.db.db.execute(
-      sql`update plugin_tools set left_out = 'x' where plugin_id = ${plugin.id} and name = 'list'`,
-    );
-    expect((await call('list')).status).toBe(404);
-    await yana.db.db.execute(sql`update plugin_tools set left_out = null where plugin_id = ${plugin.id}`);
 
     // Block refuses, also with an answer; so does a tool for the assistant only, or of no such name.
     await rule('move', 'block');
@@ -1147,7 +1141,10 @@ async function startSignInMcp(options: { register: boolean; expiresIn: number })
       return text;
     };
     if (url.pathname.startsWith('/.well-known/oauth-protected-resource'))
-      return json(200, { resource: `${base}/mcp`, authorization_servers: [base] });
+      return json(200, {
+        resource: `${base}${url.pathname.slice('/.well-known/oauth-protected-resource'.length) || '/mcp'}`,
+        authorization_servers: [base],
+      });
     if (url.pathname === '/.well-known/oauth-authorization-server')
       return json(200, {
         issuer: base,
@@ -1205,7 +1202,7 @@ async function startSignInMcp(options: { register: boolean; expiresIn: number })
     if (!state.access.has(bearer)) {
       response
         .writeHead(401, {
-          'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`,
+          'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${url.pathname}"`,
         })
         .end();
       return;
@@ -1433,6 +1430,45 @@ describe('servers with a sign-in', () => {
     const wrong = await signIn(ownOnly.url, { id: 'own-client', secret: 'nope' });
     await comeBack(wrong.back);
     expect((await admin.get(`/api/plugins/sign-in/${wrong.id}`)).json).toMatchObject({ state: 'failed' });
+  });
+
+  it('uses the person’s own app again at the same sign-in service, and nowhere else', async () => {
+    const saved = (browser: typeof admin, address: string) =>
+      browser.get(`/api/plugins/sign-in/return?${new URLSearchParams({ address })}`);
+    const first = await signIn(ownOnly.url, { id: 'own-client', secret: 'own-secret' });
+    await comeBack(first.back);
+    const added = await admin.post('/api/plugins/servers', { address: ownOnly.url, signIn: first.id });
+    expect(added.status).toBe(201);
+    const accountId = added.json.server.accounts[0].id;
+
+    // Another server of the same service: offered by name, without its secret, and signed in to without typing it.
+    const other = ownOnly.url.replace(/\/mcp$/, '/other');
+    // Not while the catalog does not know that server: any server can name this service and would get the token.
+    expect((await saved(admin, other)).json.apps).toEqual([]);
+    expect((await admin.post('/api/plugins/sign-in', { address: other, appOf: accountId })).status).toBe(400);
+    expect((await saved(admin, ownOnly.url)).json.apps).toHaveLength(1);
+    const listed = vi
+      .spyOn(yana.app.get(PluginCatalogService), 'signIn')
+      .mockReturnValue({ kind: 'app', url: 'https://example.com/apps' });
+    const offered = await saved(admin, other);
+    expect(offered.json.apps).toEqual([
+      { accountId, plugin: added.json.name, label: '', clientId: 'own-client', returnKnown: true },
+    ]);
+    expect(JSON.stringify(offered.json)).not.toContain('own-secret');
+    const started = await admin.post('/api/plugins/sign-in', { address: other, appOf: accountId });
+    expect(started.status).toBe(201);
+    const page = await fetch(started.json.link, { redirect: 'manual' });
+    await comeBack(new URL(page.headers.get('location') ?? ''));
+    expect((await admin.get(`/api/plugins/sign-in/${started.json.id}`)).json).toEqual({ state: 'done', error: null });
+
+    // A server of another service, and another person: neither offered nor taken.
+    expect((await saved(admin, open.url)).json.apps).toEqual([]);
+    const elsewhere = await admin.post('/api/plugins/sign-in', { address: open.url, appOf: accountId });
+    expect(elsewhere.status).toBe(400);
+    expect(elsewhere.json.message).toMatch(/not made for/);
+    expect((await saved(sara, other)).json.apps).toEqual([]);
+    expect((await sara.post('/api/plugins/sign-in', { address: other, appOf: accountId })).status).toBe(400);
+    listed.mockRestore();
   });
 });
 

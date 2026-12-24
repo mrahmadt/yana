@@ -50,7 +50,6 @@ export type OwnPluginInput = z.output<typeof OwnPluginSchema>;
 // `files`: the paths of the files beside the skill (from GitHub).
 export type PluginSkillView = { id: string; name: string; description: string; instructions: string; files: string[] };
 
-// A tool of a server, as the person added it. `leftOut`: why it is not offered to assistants, or null.
 // What a call of a server's tool does: asks on the card, runs without asking, or the tool is not offered.
 export const TOOL_RULES = ['ask', 'allow', 'block'] as const;
 export type ToolRule = (typeof TOOL_RULES)[number];
@@ -61,7 +60,6 @@ export type PluginToolView = {
   name: string;
   description: string;
   readOnly: boolean;
-  leftOut: string | null;
   // Only the server's own views call it, not an assistant.
   onlyViews?: true;
   id?: string;
@@ -263,12 +261,12 @@ export type ServerPreview = {
 // The server tools a reply offers directly, at most; above it, it finds and calls them through two tools, up to
 // SERVER_TOOLS_FOUND_MAX. Changing either changes the tools of a reply that runs across the upgrade: use a DBOS patch.
 export const SERVER_TOOLS_PER_REPLY = 20;
-export const SERVER_TOOLS_FOUND_MAX = 200;
+export const SERVER_TOOLS_FOUND_MAX = 2_000;
 
 // What reading a server again found, against its saved tools: new, changed and gone ones. `seen` names what was read,
 // for Accept to save exactly that.
 export type ServerCheck = {
-  changes: { name: string; change: 'new' | 'changed' | 'gone'; description: string; leftOut: string | null }[];
+  changes: { name: string; change: 'new' | 'changed' | 'gone'; description: string }[];
   seen: string;
   // A program's other version, which Accept takes; its tools are read then.
   version?: string;
@@ -310,26 +308,37 @@ export const SignInStartSchema = z.object({
   client: z
     .object({ id: z.string().trim().min(1).max(500), secret: z.string().trim().max(2_000).optional() })
     .optional(),
+  // Instead of `client`: the app that one of the person's accounts was signed in with.
+  appOf: z.uuid().optional(),
 });
 export type SignInStartInput = z.output<typeof SignInStartSchema>;
 // The page to open, and whether the person pastes the address it ends on (no public address to come back to).
 export type SignInStart = { id: string; link: string; paste: boolean };
 export type SignInStatus = { state: 'waiting' | 'done' | 'failed'; error: string | null };
-// Where services send the person back, to register in their own app.
-export type SignInReturn = { address: string; paste: boolean };
+// An app of the person's own that one of their accounts (`accountId`, of the plugin `plugin`) was signed in with, at the
+// same sign-in service. `returnKnown`: it was registered with the return address of today. Its secret stays on the server.
+export type SavedApp = { accountId: string; plugin: string; label: string; clientId: string; returnKnown: boolean };
+// Where services send the person back, to register in their own app; with a server's address, also the saved apps that
+// can sign in to it, and whether the catalog says that it needs an own app.
+export type SignInReturn = { address: string; paste: boolean; apps: SavedApp[]; needsApp: boolean };
 export const SignInPasteSchema = z.object({ address: z.string().trim().min(1).max(4_000) });
 export const SignInAgainSchema = z.object({ signIn: z.uuid() });
 
 const HttpsSchema = z.url({ protocol: /^https$/ }).max(500);
 
 // How a person connects a server of the catalog: `self`: by signing in, as Yana registers itself there; `app`: with the
-// client ID of an app they make as `url` tells; `key`: with a key they make at `url`, sent in `header` after `prefix`;
-// `none`: nothing. `link`: what the sign-in link needs besides the standard, as some services give a lasting sign-in only
+// client ID of an app they make as `url` tells, in `steps` when it has them; `key`: with a key they make at `url`, sent in `header` after `prefix`;
+// `none`: nothing. `untried`: nobody has tried the sign-in with Yana yet. `link`: what the sign-in link needs besides the standard, as some services give a lasting sign-in only
 // when asked for one.
 const LinkSchema = z.record(z.string().regex(/^[a-z_]{1,40}$/), z.string().max(200)).optional();
 const CatalogSignInSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('self'), link: LinkSchema }),
-  z.object({ kind: z.literal('app'), url: HttpsSchema, link: LinkSchema }),
+  z.object({ kind: z.literal('self'), link: LinkSchema, untried: z.boolean().optional() }),
+  z.object({
+    kind: z.literal('app'),
+    url: HttpsSchema,
+    link: LinkSchema,
+    steps: z.array(z.string().min(1).max(300)).max(8).optional(),
+  }),
   z.object({
     kind: z.literal('key'),
     url: HttpsSchema,
@@ -378,7 +387,7 @@ export type PluginViewData = {
 // A tool that a view calls, on its own server and account (`POST /api/plugins/views/:id/call`). `pressed`: the person has
 // just pressed something. `allow`: their answer on the card, when the tool asks first.
 export const ViewCallSchema = z.object({
-  tool: z.string().min(1).max(64),
+  tool: z.string().min(1).max(500),
   arguments: z.record(z.string(), z.unknown()).default({}),
   pressed: z.boolean().default(false),
   allow: z.enum(['once', 'always']).optional(),

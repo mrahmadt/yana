@@ -3,7 +3,7 @@ import { AiError, isRecord } from './errors';
 import { getModelList } from './http';
 import type { AiOptions, ListedModel } from './types';
 
-export type ModelKind = 'chat' | 'embedding' | 'transcription' | 'image';
+export type ModelKind = 'chat' | 'embedding' | 'transcription' | 'image' | 'video';
 
 export type ListRequest = {
   provider: string;
@@ -89,6 +89,9 @@ const HOSTED_TRANSCRIPTION: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
+// Google's models for a finished recording; its live ones take another route.
+const GOOGLE_TRANSCRIPTION: readonly string[] = ['gemini-transcribe-1', 'gemini-3.5-transcribe'];
+
 const TRANSCRIPTION_TYPES = ['transcription', 'transcribe', 'audio_transcription', 'speech-to-text'];
 
 // On the person's own server: a model whose type or name says that it transcribes, and that is not a live voice model.
@@ -121,6 +124,15 @@ function isImage(provider: string, item: Record<string, unknown>, id: string): b
   return takesWords && !(Number(references) > 0) && !drawing;
 }
 
+// Whether a model of OpenRouter's makes a video from words: one that edits, enlarges or lends a face a voice has no
+// length to choose, or must be given something else.
+function isVideo(item: Record<string, unknown>): boolean {
+  const { supported_durations: lengths, required_input_modalities: needs } = item;
+  return (
+    Array.isArray(lengths) && lengths.length > 0 && !(Array.isArray(needs) && needs.some((each) => each !== 'text'))
+  );
+}
+
 // OpenAI and every provider that copies its API: GET {base}/models. Together AI answers with a bare array. Context
 // windows come as OpenRouter's `context_length`, Groq's `context_window` or Mistral's `max_context_length`.
 export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKind): Promise<ListedModel[]> {
@@ -131,8 +143,9 @@ export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKin
   // Listing models also checks the key, but OpenRouter's list is open to anyone: it is asked about the key itself.
   if (kind === 'chat' && request.provider === 'openrouter')
     await getModelList(`${request.baseUrl}/key`, headers, request.label, request.options);
-  // OpenRouter keeps its image models in a list of their own.
-  const path = kind === 'image' && request.provider === 'openrouter' ? 'images/models' : 'models';
+  // OpenRouter keeps its image and its video models in lists of their own.
+  const path =
+    request.provider === 'openrouter' && (kind === 'image' || kind === 'video') ? `${kind}s/models` : 'models';
   const body = await getModelList(modelsUrl(request.baseUrl, query, path), headers, request.label, request.options);
   const items = Array.isArray(body) ? body : isRecord(body) ? body.data : undefined;
   if (!Array.isArray(items)) throw unreadable(request.label);
@@ -141,6 +154,7 @@ export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKin
     if (kind === 'chat') return canChat(item, id);
     if (kind === 'embedding') return isEmbedding(item, id);
     if (kind === 'image') return isImage(request.provider, item, id);
+    if (kind === 'video') return isVideo(item);
     return hosted ? hosted.includes(id) : isTranscription(item, id);
   };
   return items.flatMap((item) => {
@@ -194,12 +208,13 @@ export async function listGoogleModels(request: ListRequest, kind: ModelKind): P
   return items.flatMap((item) => {
     if (!isRecord(item) || typeof item.name !== 'string') return [];
     const id = item.name.replace(/^models\//, '');
-    // Gemini's one file transcription model.
-    if (kind === 'transcription') return id === 'gemini-3.5-transcribe' ? [listed(id, item.displayName, null)] : [];
+    if (kind === 'transcription') return GOOGLE_TRANSCRIPTION.includes(id) ? [listed(id, item.displayName, null)] : [];
     const methods = item.supportedGenerationMethods;
     if (id === '' || !Array.isArray(methods) || !methods.includes(method)) return [];
-    // Google's speech and picture models also generate content, but they cannot chat.
-    if (kind === 'chat' && NOT_CHAT_NAME.test(id)) return [];
+    // Google's speech, picture and video models also generate content, but they cannot chat.
+    const video = /^gemini-omni-/i.test(id);
+    if (kind === 'chat' && (video || NOT_CHAT_NAME.test(id))) return [];
+    if (kind === 'video' && !video) return [];
     if (kind === 'image' && !/(?:^|-)(?:image|nano-banana)(?=-|$)/i.test(id)) return [];
     const efforts = kind === 'chat' && item.thinking === false ? [] : undefined;
     return [listed(id, item.displayName, item.inputTokenLimit, efforts)];

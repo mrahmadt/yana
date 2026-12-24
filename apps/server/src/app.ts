@@ -5,11 +5,11 @@ import { FILE_MAX_BYTES } from '@app/contracts';
 import { PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
-import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyInstance } from 'fastify';
 import { ModelCatalogService } from './ai/model-catalog';
 import { AppModule } from './app.module';
-import type { Auth } from './auth';
+import { type Auth, authHeaders } from './auth';
+import { compressJson } from './compress';
 import type { Config } from './config';
 import type { Db } from './db';
 import { UPLOAD_PATH } from './files/files.controller';
@@ -29,13 +29,12 @@ async function mountAuth(fastify: FastifyInstance, auth: Auth, origin: string) {
     scope.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
     scope.all('/api/auth/*', async (request, reply) => {
       const { pathname, search } = new URL(request.url, origin);
-      // The admin plugin's routes (impersonation among them) are not offered to the apps.
-      if (pathname.startsWith('/api/auth/admin/'))
+      // The admin plugin's routes (impersonation among them) are not offered to the apps, and the one-time code of a
+      // phone's approval is the server's own (phones/sign-ins.controller.ts).
+      if (pathname.startsWith('/api/auth/admin/') || /^\/api\/auth\/two-factor\/(send|verify)-otp/.test(pathname))
         return reply.status(404).send({ statusCode: 404, message: 'Not found' });
       const url = new URL(pathname + search, origin);
-      const headers = fromNodeHeaders(request.headers);
-      // Rate limits are kept per client address.
-      headers.set('x-forwarded-for', request.ip);
+      const headers = authHeaders(request);
       const body = Buffer.isBuffer(request.body) && request.body.length > 0 ? request.body : undefined;
       const response = await auth.handler(new Request(url, { method: request.method, headers, body }));
       reply.status(response.status);
@@ -95,6 +94,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   });
   acceptUploads(fastify);
   await acceptHooks(fastify, () => app.get(RoutineHooks));
+  compressJson(fastify);
   await mountAuth(fastify, app.get<Auth>(AUTH), config.PUBLIC_URL);
   const webDir = config.WEB_DIR ?? join(import.meta.dirname, '../../web/dist');
   if (existsSync(join(webDir, 'index.html'))) await serveWeb(fastify, webDir);

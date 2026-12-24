@@ -45,10 +45,11 @@ export { type CopilotAttempt, type CopilotPoll, pollCopilotSignIn, startCopilotS
 export { REASONING_EFFORT_LEVELS, type ReasoningEffort } from './effort';
 export { AiError, type AiErrorCode, cleanError, pdfRefusal, pictureRefusal, toAiError } from './errors';
 export type { ModelKind } from './list-models';
-export { modelKey, PICTURE_MODELS, TRUSTED_JUDGE_MODELS } from './model-key';
+export { modelKey, PICTURE_MODELS, TRUSTED_JUDGE_MODELS, VIDEO_MODELS } from './model-key';
 export { type MadePicture, makePicture, PICTURE_SHAPES, type PictureShape } from './pictures';
 export { PROVIDERS } from './providers';
 export { listVoices, SPEECH_PROVIDERS, speak, type Voice } from './speech';
+export { transcribe } from './transcribe';
 export type {
   AiOptions,
   ChatGptCredential,
@@ -67,3 +68,12 @@ export {
   type PriceRow,
   priceUsage,
 } from './usage-price';
+export {
+  fetchVideo,
+  leaveVideo,
+  startVideo,
+  VIDEO_MAX_BYTES,
+  type VideoRequest,
+  type VideoState,
+  videoState,
+} from './videos';

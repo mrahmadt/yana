@@ -548,6 +548,23 @@ export default interface Resources {
       "summarized": "Earlier messages are summarized for {{name}}.",
       "tooSlow": "Yana took too long to answer. Check your connection.",
       "tryAgain": "Try again",
+      "video": {
+        "failed": "Couldn’t make the video: {{name}}",
+        "stopLabel": "Stop making this video"
+      },
+      "voice": {
+        "cancel": "Cancel",
+        "denied": "Yana may not use the microphone or speech recognition. Allow both in the phone’s settings.",
+        "failed": "The phone could not write it down. Try again.",
+        "finish": "Write it down",
+        "listening": "Listening",
+        "nothing": "Yana heard no words. Try again.",
+        "old": "Update the Yana app to speak your messages.",
+        "settings": "Open settings",
+        "start": "Speak your message",
+        "unavailable": "This phone’s speech service is off. Turn on dictation in the phone’s settings, or ask your admin to choose a speech-to-text model.",
+        "writing": "Writing it down…"
+      },
       "waiting": "Waiting for the current reply",
       "wholeSearch": "Full search",
       "wholeTask": "Whole task",
@@ -590,6 +607,7 @@ export default interface Resources {
         "needsYouInGroup": "{{name}} needs you in {{group}}",
         "needsYouInSomeGroup": "{{name}} needs you in a group",
         "needsYouText": "Open the chat to answer.",
+        "reminder": "Reminder from {{name}}",
         "replied": "{{name}} replied",
         "repliedInGroup": "{{name}} replied in {{group}}",
         "repliedInSomeGroup": "{{name}} replied in a group",
@@ -703,6 +721,25 @@ export default interface Resources {
       "uploading": "Uploading…",
       "useInChat": "Use in chat",
       "useNamedInChat": "Use {{name}} in chat",
+      "versions": {
+        "changed": "Changed by an assistant, {{date}}",
+        "changedBy": "Changed by {{name}}, {{date}}",
+        "deletedToo": "Its other version is deleted too.",
+        "earlier": "Earlier version",
+        "gone": "Earlier version, no longer kept",
+        "keptBefore": "The version before is kept",
+        "keptOriginal": "Your original is kept",
+        "keptUndone": "The version you undid is kept",
+        "originalRestored": "Your original, restored {{date}}",
+        "restore": "Restore",
+        "restored": "Restored {{date}}",
+        "thisBefore": "This is the version before",
+        "thisOriginal": "This is your original",
+        "thisUndone": "This is the version you undid",
+        "undone": "Version you undid",
+        "viewNow": "View the file now"
+      },
+      "videoFailed": "Yana can’t play this video here. You can still download it.",
       "view": "View",
       "writtenBy": "Written by {{name}}",
       "writtenByAssistant": "Written by an assistant"
@@ -892,18 +929,22 @@ export default interface Resources {
         "couldntFinish": "An assistant couldn’t finish",
         "location": "Share your location once?",
         "needsYou": "An assistant needs you",
+        "reminder": "You have a reminder",
         "replied": "An assistant replied",
         "repliedText": "Open the chat to read it.",
+        "signIn": "Approve a sign-in?",
         "waiting": "An assistant is waiting for you"
       },
       "openSettings": "Open Settings",
       "permissions": {
         "camera": "Yana uses the camera to scan your server’s QR code and to take photos that you send to an assistant.",
+        "faceId": "Yana uses Face ID to make sure it is you who approves a sign-in.",
         "localNetwork": "Yana connects to your Yana server on your network.",
         "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
         "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
         "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
-        "photos": "Yana saves a picture to your photos when you choose to."
+        "photos": "Yana saves a picture to your photos when you choose to.",
+        "speech": "Yana uses the phone’s speech service to write down what you dictate."
       },
       "scan": {
         "allow": "Allow the camera",
@@ -911,6 +952,28 @@ export default interface Resources {
         "refused": "Yana needs the camera to scan. You can also type the address.",
         "text": "On your computer, open Yana, then Settings › Phone app.",
         "title": "Scan the QR code"
+      },
+      "signIn": {
+        "address": "Network address: {{address}}",
+        "approve": "Approve",
+        "approvedText": "Go on where you were signing in.",
+        "approvedTitle": "Approved",
+        "device": "{{app}} on {{system}}",
+        "done": "Done",
+        "endedText": "If it was you, start again on the other device.",
+        "endedTitle": "This sign-in has ended",
+        "failed": "Your server did not answer. Try again.",
+        "notMe": "This wasn’t me",
+        "notNow": "Not now",
+        "number": "Number shown there",
+        "refusedText": "Someone may know your password. Change it in Settings › Sign-in and security.",
+        "refusedTitle": "Sign-in refused",
+        "text": "Someone entered your password on another device.",
+        "title": "Approve this sign-in?",
+        "turnOn": "Approve sign-ins on this phone",
+        "unknownDevice": "An unknown device",
+        "unlock": "Approve this sign-in",
+        "wrongNumber": "That is not the number shown there. Look again."
       },
       "unreachableText": "Check that the server is on and that this phone can reach it, then try again."
     },
@@ -1120,6 +1183,7 @@ export default interface Resources {
         "added": "Added",
         "again": "Try again",
         "appHelp": "Make your app first: <page>open the guide at <host>{{host}}</host></page>.",
+        "appSteps": "<page>Open <host>{{host}}</host></page>, then:",
         "asks": "Its tools ask you first each time, until you allow them.",
         "how": {
           "app": "You connect it with the client ID of an app that you make there, then sign in.",
@@ -1137,7 +1201,8 @@ export default interface Resources {
           "self": "Needs a sign-in"
         },
         "open": "Open",
-        "read": "Read what these skills do before you give them to an assistant: their scripts can run on the assistant’s computer."
+        "read": "Read what these skills do before you give them to an assistant: their scripts can run on the assistant’s computer.",
+        "untried": "Nobody has tried this sign-in with Yana yet, so it may not work."
       },
       "github": {
         "add": "Add",
@@ -1266,7 +1331,6 @@ export default interface Resources {
         "headerName": "Key header",
         "headerValue": "Key",
         "lastError": "Last problem, {{when}}:",
-        "leftOut": "Not offered to assistants:",
         "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
         "needsKey": "It needs a key",
         "needsKeyWhat": "Only if the server asks for one",
@@ -1280,7 +1344,7 @@ export default interface Resources {
           "block": "Block"
         },
         "ruleLabel": "What {{name}} does",
-        "rules": "An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
+        "rules": "An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all.",
         "title": "Server by address",
         "tools": "What it may do"
       },
@@ -1303,6 +1367,8 @@ export default interface Resources {
       "signIn": {
         "action": "Sign in to {{host}}",
         "againTitle": "Sign in again to {{host}}",
+        "anotherApp": "Another app",
+        "anotherAppHint": "For example for another account, when the service lets an app sign in only the account that made it.",
         "backDone": "You’re signed in",
         "backDoneAt": "You’re signed in to {{host}}",
         "backDoneText": "You can close this tab and go back to Yana.",
@@ -1327,8 +1393,12 @@ export default interface Resources {
         "pasteAction": "Finish the sign-in",
         "pasteHint": "After you allow access, the tab may end on a page that doesn’t open. This is normal. Copy its whole address from the address bar and paste it here.",
         "returnAddress": "Return address",
+        "returnChanged": "Yana’s return address has changed since you made this app. Add the new one to the app first.",
+        "savedApp": "The app you used for {{plugin}}",
+        "savedAppLabel": "The app you used for {{plugin}}, {{label}}",
         "text": "{{host}} asks you to sign in. Yana opens its page in a new tab; after you sign in there, come back here.",
-        "waiting": "Waiting for you to sign in to {{host}} in the other tab."
+        "waiting": "Waiting for you to sign in to {{host}} in the other tab.",
+        "which": "Which app"
       },
       "skill": {
         "add": "Add",
@@ -1379,7 +1449,6 @@ export default interface Resources {
         "more": "Show more",
         "moreOf": "Show more about {{name}}",
         "none": "No tools match. Try another word.",
-        "out": "Not offered to assistants",
         "reads": "Say they only read",
         "search": "Search {{count}} tools"
       },
@@ -2304,6 +2373,8 @@ export default interface Resources {
         "intro": "Yana Desktop and the phone app notify you while you are not looking at Yana. Choose what they notify you about, on every computer and phone where you use them.",
         "needsYou": "Needs you",
         "needsYouText": "An assistant waits for your answer or your approval.",
+        "reminder": "Reminders",
+        "reminderText": "A reminder arrived, at its time or at a saved place.",
         "replied": "Replies",
         "repliedText": "An assistant finished a reply.",
         "waiting": "Waiting for you",
@@ -2383,16 +2454,46 @@ export default interface Resources {
         "twoStepOn": "Two-step on"
       },
       "phone": {
+        "address": "Or type this address in the app:",
+        "allow": "Allow",
+        "allowNumber": "Number that the phone shows",
+        "allowText": "Allow it only if your own phone shows this number. It will be signed in as you.",
+        "allowTitle": "Let this phone in?",
+        "allowed": "Your phone is signed in.",
+        "approveNeeds": "Turn on two-step sign-in first. Your phone then takes the place of the code.",
+        "approveNoLock": "This phone has no screen lock. Set up Face ID, a fingerprint or a passcode in the phone’s settings first.",
+        "approveOff": "Turn off",
+        "approveOld": "Update the Yana app to approve sign-ins on this phone.",
+        "approveOn": "Turn on",
+        "approvePassword": "Password",
+        "approvePasswordHint": "To confirm it’s you.",
+        "approveSetUp": "Set up two-step sign-in",
+        "approveText": "When you sign in to Yana on a computer, approve it on this phone instead of entering a code. The code still works.",
+        "approveTitle": "Approve sign-ins",
         "changeServer": "Change server",
         "changeText": "You can come back to this server later; you may need to sign in again.",
-        "connectText": "Install the Yana app, choose Scan a QR code, and point the phone at this code. Then sign in.",
+        "connectText": "In the Yana app, choose Scan a QR code and point the phone at this code. Then allow the phone here. You don’t need your password.",
         "connectTitle": "Connect your phone",
         "intro": "Yana on your iPhone or Android phone.",
         "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
         "privacy": "Privacy Policy",
-        "qrTitle": "QR code of this server’s address",
+        "qrLoading": "Making a QR code…",
+        "qrTitle": "QR code to connect a phone",
+        "refuse": "Don’t allow",
         "server": "Server",
-        "terms": "Terms"
+        "terms": "Terms",
+        "voice": {
+          "auto": "Automatic",
+          "autoHint": "Uses the server’s model when there is one, and this phone otherwise.",
+          "device": "This phone",
+          "language": "Language you speak",
+          "languageHint": "For this phone’s own speech to text.",
+          "own": "Same as this phone",
+          "ownNamed": "Same as this phone ({{language}})",
+          "text": "Tap the microphone in the message box and speak. You can change the text before you send it.",
+          "title": "Voice typing",
+          "way": "Speech to text"
+        }
       },
       "profile": {
         "admin": "Admin of this server",
@@ -2426,7 +2527,7 @@ export default interface Resources {
         "twoStep": {
           "off": "Off",
           "on": "On",
-          "onText": "You enter a code from your authenticator app when you sign in.",
+          "onText": "You enter a code from your authenticator app when you sign in. To approve on your phone instead, open the Yana app there, then Settings › Phone app.",
           "password": "Password",
           "passwordHint": "To confirm it's you.",
           "required": "This server requires two-step sign-in, so it cannot be turned off.",
@@ -2551,7 +2652,7 @@ export default interface Resources {
           "automatic": "Automatic",
           "hint": "Makes the pictures people ask for. The provider charges for each one.",
           "label": "Pictures",
-          "none": "None of your connections can make pictures yet. OpenAI, Google and OpenRouter can.",
+          "none": "None of your connections can make pictures yet. OpenAI with an API key, Google and OpenRouter can. A ChatGPT plan can’t.",
           "off": "Off"
         },
         "remove": {
@@ -2580,12 +2681,19 @@ export default interface Resources {
           "title": "Test a model",
           "toolUse": "It can use tools, which assistants need to do work."
         },
+        "videos": {
+          "automatic": "Automatic",
+          "hint": "Makes the short videos people ask for in private chats. The provider charges for each one, several times more than for a picture.",
+          "label": "Videos",
+          "none": "None of your connections can make videos yet. Google and OpenRouter can.",
+          "off": "Off"
+        },
         "voice": {
           "automatic": "Automatic",
           "defaultVoice": "Default voice",
           "dictation": "Dictation",
-          "dictationDevice": "The phone’s or browser’s own",
-          "dictationHint": "Turns what people say into text in the chat.",
+          "dictationDevice": "The phone’s own",
+          "dictationHint": "Turns what people say into text in the Yana phone app.",
           "noSpeakers": "None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer.",
           "off": "Off",
           "readAloud": "Read aloud",
@@ -2991,15 +3099,36 @@ export default interface Resources {
       "forgot": "Ask the admin of this server to reset it.",
       "forgotAdmin": "Are you the admin? In Yana’s folder on the server, run <code>docker compose exec server yana <word>reset-password</word></code> followed by your email address.",
       "forgotTitle": "Forgot your password?",
+      "linkBrowserText": "In the Yana app on your phone, choose Scan a QR code and scan it from there.",
+      "linkBrowserTitle": "Open this code in the Yana app",
+      "linkEnded": "This QR code has ended or was already used. Scan the new one that your computer shows, or sign in with your password.",
+      "linkEndedTitle": "Scan the code again",
+      "linkNumber": "Number that your computer shows",
+      "linkPassword": "Sign in with your password",
+      "linkRefused": "The sign-in was refused on your computer.",
+      "linkScan": "Scan again",
+      "linkText": "Yana on your computer asks whether to let this phone in. Choose Allow there if it shows this number.",
+      "linkTitle": "Check your computer",
       "loading": "Getting sign-in ready…",
       "password": "Password",
+      "phoneEnded": "Your phone did not answer in time. Enter a code, or ask your phone again.",
+      "phoneNone": "Your phone cannot be asked now. Enter a code instead.",
+      "phoneNumber": "Number to enter on your phone",
+      "phoneRefused": "The sign-in was refused on your phone.",
+      "phoneText": "Open Yana on your phone and enter this number there.",
+      "phoneTitle": "Approve on your phone",
+      "phoneUse": "Ask my phone instead",
+      "phoneWaiting": "Waiting for your answer…",
       "recoveryHint": "Enter one of the recovery codes you saved. Each code works once.",
       "recoveryLabel": "Recovery code",
       "recoveryTitle": "Use a recovery code",
       "submit": "Sign in",
       "title": "Welcome back",
       "to": "Sign in to {{server}}",
+      "trust": "Don’t ask again on this computer for 30 days",
+      "trustHere": "Don’t ask again on this phone for 30 days",
       "useApp": "Use the authenticator app instead",
+      "useCode": "Use a code instead",
       "useRecovery": "Use a recovery code instead",
       "verify": "Verify"
     },
@@ -3047,7 +3176,8 @@ export default interface Resources {
         "reply": "Replies",
         "routine": "Routine runs",
         "select": "Choosing who answers in a group",
-        "summary": "Chat summaries"
+        "summary": "Chat summaries",
+        "video": "Making videos"
       },
       "lessThan": "Less than {{amount}}",
       "loadFailed": "Couldn’t load usage",

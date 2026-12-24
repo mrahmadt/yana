@@ -46,6 +46,7 @@ import {
 import { makesPictures } from './pictures';
 import { KEY_PROVIDERS, type KeyProvider } from './providers';
 import type { AiOptions, ChatGptCredential, CopilotCredential, Credential, KeyCredential, ListedModel } from './types';
+import { makesVideos } from './videos';
 
 type Subscription = ChatGptCredential | CopilotCredential;
 
@@ -98,6 +99,7 @@ export async function listModels(
   if (kind === 'embedding' && !provider.embeddings) return [];
   if (kind === 'transcription' && !hasTranscription(provider.id)) return [];
   if (kind === 'image' && !makesPictures(provider.id)) return [];
+  if (kind === 'video' && !makesVideos(provider.id)) return [];
   const request = { provider: provider.id, baseUrl, apiKey, label: labelOf(credential), options };
   switch (provider.sdk) {
     case 'anthropic':

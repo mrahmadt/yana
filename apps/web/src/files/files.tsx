@@ -1,4 +1,11 @@
-import { FILE_MAX_BYTES, type FileKind, type FileText as FileTextView, type FileView, isOffice } from '@app/contracts';
+import {
+  FILE_MAX_BYTES,
+  type FileKind,
+  type FileText as FileTextView,
+  type FileView,
+  isOffice,
+  type MessageFile,
+} from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import {
   CircleAlert,
@@ -7,6 +14,7 @@ import {
   FileText,
   FileType,
   FileX,
+  Film,
   Image as ImageIcon,
   Loader2,
   MessageCircle,
@@ -23,9 +31,14 @@ import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { i18n } from '../i18n';
 import { parseCsv, separatorOf } from './csv';
+import { FileVersionsLine, fileVersions } from './versions';
 
 // A file as a card, a chip or a preview needs it.
-export type FileRef = { id: string; name: string; kind: FileKind };
+// `version`: the content that it opens, the present one when it is left out; `was`: see `MessageFile`.
+export type FileRef = { id: string; name: string; kind: FileKind; version?: number; was?: MessageFile['was'] };
+
+// What a card opens: nothing once the file is deleted.
+export const refOf = (file: MessageFile): FileRef | null => (file.id === null ? null : { ...file, id: file.id });
 
 // The most rows of a CSV file that its preview shows.
 export const PREVIEW_ROWS = 200;
@@ -60,21 +73,26 @@ export async function uploadFile(
 // Opens a file's preview from inside a chat: a file that a reply read or shared.
 export const OpenFile = createContext<((file: FileRef) => void) | null>(null);
 
-export const downloadAddress = (id: string) => `/api/files/${id}/content`;
+// Where a file's content is: of one of its versions, or of the present one.
+const at = (id: string, what: string, version?: number) =>
+  `/api/files/${id}/${what}${version === undefined ? '' : `?version=${version}`}`;
+export const downloadAddress = (id: string, version?: number) => at(id, 'content', version);
 
 // The pictures Yana takes, as a clipboard or a picker names their type. The server decides by the content in any case.
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
-export const thumbnailAddress = (id: string) => `/api/files/${id}/thumbnail`;
-export const sizedAddress = (id: string) => `/api/files/${id}/sized`;
+export const thumbnailAddress = (id: string, version?: number) => at(id, 'thumbnail', version);
+export const sizedAddress = (id: string, version?: number) => at(id, 'sized', version);
+// A video to play: the server gives it in the parts that the player asks for.
+export const playAddress = (id: string, version?: number) => at(id, 'play', version);
 // A PDF as itself, in the browser's own viewer: it opens in a new tab, with nothing of this page going along.
-export const viewAddress = (id: string) => `/api/files/${id}/view`;
+export const viewAddress = (id: string, version?: number) => at(id, 'view', version);
 export const NEW_TAB = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
 // Opens a PDF in a new tab from where no link can be drawn, such as a menu item: through a link all the same.
-export function openView(id: string): void {
+export function openView(id: string, version?: number): void {
   const link = document.createElement('a');
-  link.href = viewAddress(id);
+  link.href = viewAddress(id, version);
   link.target = NEW_TAB.target;
   link.rel = NEW_TAB.rel;
   link.click();
@@ -86,20 +104,14 @@ export const thumbOf = (file: { id: string | null; kind: FileKind }, failed: str
 
 // A file's sign: the thumbnail of a picture or of a PDF's first page, or the icon of its kind. A PDF without a
 // thumbnail (the server has none) shows its icon.
-export function FileThumb({
-  file,
-  size = 18,
-}: {
-  file: { id: string | null; name: string; kind: FileKind };
-  size?: number;
-}) {
+export function FileThumb({ file, size = 18 }: { file: MessageFile; size?: number }) {
   // The file whose thumbnail could not be loaded.
   const [failed, setFailed] = useState<string | null>(null);
   if (thumbOf(file, failed) && file.id)
     return (
       <img
         className={file.kind === 'pdf' ? 'file-thumb file-thumb-page' : 'file-thumb'}
-        src={thumbnailAddress(file.id)}
+        src={thumbnailAddress(file.id, file.version)}
         alt={file.name}
         loading="lazy"
         decoding="async"
@@ -121,18 +133,21 @@ export function FileIcon({ kind, size = 18 }: { kind: FileKind; size?: number })
             ? ImageIcon
             : kind === 'pdf'
               ? FileType
-              : FileText;
+              : kind === 'video'
+                ? Film
+                : FileText;
   return <Icon size={size} className="file-icon" aria-hidden="true" />;
 }
 
+// What the card of a file says that has another content now.
+const CARD_WAS = {
+  earlier: 'files.versions.earlier',
+  undone: 'files.versions.undone',
+  gone: 'files.versions.gone',
+} as const;
+
 // The file of a person's message, above its bubble: its name, opening its preview. A deleted file stays as its name.
-export function FileCard({
-  file,
-  onOpen,
-}: {
-  file: { id: string | null; name: string; kind: FileKind };
-  onOpen?: () => void;
-}) {
+export function FileCard({ file, onOpen }: { file: MessageFile; onOpen?: () => void }) {
   const { t } = useTranslation();
   if (file.id === null)
     return (
@@ -143,38 +158,46 @@ export function FileCard({
         </span>
       </div>
     );
+  const was = file.was && t(CARD_WAS[file.was]);
+  const body = (
+    <>
+      <FileThumb file={file} />
+      <span className="file-card-text">
+        <bdi className="file-name">{file.name}</bdi>
+        {was && <span className="supporting">{was}</span>}
+      </span>
+    </>
+  );
+  const label = (opens: string) => (was ? `${opens} · ${was}` : opens);
   if (file.kind === 'pdf')
     return (
       <a
         className="file-card"
-        href={viewAddress(file.id)}
+        href={viewAddress(file.id, file.version)}
         {...NEW_TAB}
-        aria-label={t('files.openPdf', { name: file.name })}
+        aria-label={label(t('files.openPdf', { name: file.name }))}
       >
-        <FileThumb file={file} />
-        <bdi className="file-name">{file.name}</bdi>
+        {body}
       </a>
     );
   return (
-    <button type="button" className="file-card" aria-label={t('files.preview', { name: file.name })} onClick={onOpen}>
-      <FileThumb file={file} />
-      <bdi className="file-name">{file.name}</bdi>
+    <button
+      type="button"
+      className="file-card"
+      aria-label={label(t('files.preview', { name: file.name }))}
+      onClick={onOpen}
+    >
+      {body}
     </button>
   );
 }
 
 // A picture that the assistant made, large in its reply; pressing it opens its preview, with Download. One that cannot
-// be loaded shows as its card.
-export function MadePicture({
-  file,
-  onOpen,
-}: {
-  file: { id: string | null; name: string; kind: FileKind };
-  onOpen?: () => void;
-}) {
+// be loaded, or that was changed since, shows as its card.
+export function MadePicture({ file, onOpen }: { file: MessageFile; onOpen?: () => void }) {
   const { t } = useTranslation();
   const [failed, setFailed] = useState(false);
-  if (file.id === null || failed) return <FileCard file={file} onOpen={onOpen} />;
+  if (file.id === null || failed || file.was) return <FileCard file={file} onOpen={onOpen} />;
   return (
     <button
       type="button"
@@ -184,7 +207,7 @@ export function MadePicture({
     >
       <img
         className="reply-picture"
-        src={sizedAddress(file.id)}
+        src={sizedAddress(file.id, file.version)}
         alt=""
         decoding="async"
         onError={() => setFailed(true)}
@@ -193,14 +216,41 @@ export function MadePicture({
   );
 }
 
+// A video that the assistant made, in its message: the browser's own player, which plays only when it is pressed, and
+// Download. One that cannot be loaded shows as its card.
+export function MadeVideo({ file, onOpen }: { file: MessageFile; onOpen?: () => void }) {
+  const { t } = useTranslation();
+  const [failed, setFailed] = useState(false);
+  if (file.id === null || failed || file.was) return <FileCard file={file} onOpen={onOpen} />;
+  return (
+    <div className="made-video">
+      <Player id={file.id} version={file.version} name={file.name} onError={() => setFailed(true)} />
+      <a className="file-card" href={downloadAddress(file.id, file.version)} download={file.name}>
+        <Download size={18} className="file-icon" aria-hidden="true" />
+        <span>{t('files.downloadNamed', { name: file.name })}</span>
+      </a>
+    </div>
+  );
+}
+
+function Player({ id, version, name, onError }: { id: string; version?: number; name: string; onError: () => void }) {
+  return (
+    // biome-ignore lint/a11y/useMediaCaption: the video is made on request, and no captions come with it.
+    <video
+      className="reply-picture"
+      // The time makes Safari on an iPhone show the first picture, not an empty space.
+      src={`${playAddress(id, version)}#t=0.001`}
+      aria-label={name}
+      controls
+      playsInline
+      preload="metadata"
+      onError={onError}
+    />
+  );
+}
+
 // The files of a person's message, above its bubble, in order; several wrap.
-export function MessageFiles({
-  files,
-  onOpen,
-}: {
-  files: { id: string | null; name: string; kind: FileKind }[];
-  onOpen?: (file: FileRef) => void;
-}) {
+export function MessageFiles({ files, onOpen }: { files: MessageFile[]; onOpen?: (file: FileRef) => void }) {
   if (files.length === 0) return null;
   return (
     <div className="message-files">
@@ -209,7 +259,10 @@ export function MessageFiles({
           // biome-ignore lint/suspicious/noArrayIndexKey: a message's files do not change order.
           key={index}
           file={file}
-          onOpen={() => file.id && onOpen?.({ id: file.id, name: file.name, kind: file.kind })}
+          onOpen={() => {
+            const ref = refOf(file);
+            if (ref) onOpen?.(ref);
+          }}
         />
       ))}
     </div>
@@ -370,17 +423,17 @@ export function FileBody({ file }: { file: FileTextView }) {
   );
 }
 
-// How a preview reads a file's text: never for a picture, which has none (its /text answers 400).
+// How a preview reads a file's text: never for a picture or a video, which have none (their /text answers 400).
 export const previewText = (file: FileRef | null) => ({
-  enabled: file !== null && file.kind !== 'image',
-  queryKey: ['file-text', file?.id],
-  queryFn: () => api<FileTextView>('GET', `/api/files/${file?.id}/text`),
+  enabled: file !== null && file.kind !== 'image' && file.kind !== 'video',
+  queryKey: ['file-text', file?.id, file?.version],
+  queryFn: () => api<FileTextView>('GET', at(file?.id ?? '', 'text', file?.version)),
 });
 
-// A file's preview, in a dialog: its text, Use in chat, Download and Close.
+// A file's preview, in a dialog: its versions, once it was changed, its text, Use in chat, Download and Close.
 export function FilePreview({
-  file,
-  onClose,
+  file: opened,
+  onClose: close,
   onUse,
 }: {
   file: FileRef | null;
@@ -389,8 +442,20 @@ export function FilePreview({
   onUse?: (file: FileRef) => void;
 }) {
   const { t } = useTranslation();
+  // Another version than the one that was opened, chosen here.
+  const [chosen, setChosen] = useState<FileRef | null>(null);
+  const file = chosen && opened?.id === chosen.id ? chosen : opened;
+  const onClose = () => {
+    setChosen(null);
+    close();
+  };
+  const versions = useQuery(fileVersions(opened?.id ?? null));
+  // The other version is only looked at: what goes into the chat is the file as it is now.
+  const other = file?.version !== undefined && file.version === versions.data?.kept?.version;
   // A picture is shown from its resized copy; it has no text.
   const image = file?.kind === 'image';
+  const shownAs = file && sizedAddress(file.id, file.version);
+  const video = file?.kind === 'video';
   const [broken, setBroken] = useState<string | null>(null);
   const text = useQuery(previewText(file));
   const name = file?.name ?? '';
@@ -410,7 +475,7 @@ export function FilePreview({
         file &&
         !gone && (
           <>
-            {onUse && (
+            {onUse && !other && !video && (
               <>
                 <Button variant="tonal" className="wide-only" onClick={() => onUse(file)}>
                   <MessageCircle size={16} aria-hidden="true" />
@@ -429,7 +494,7 @@ export function FilePreview({
             )}
             <a
               className="icon-button"
-              href={downloadAddress(file.id)}
+              href={downloadAddress(file.id, file.version)}
               download={name}
               aria-label={t('files.downloadNamed', { name })}
               title={t('files.downloadNamed', { name })}
@@ -440,21 +505,29 @@ export function FilePreview({
         )
       }
     >
-      <div className={`file-preview-body ${image ? 'image' : ''}`}>
+      {file && !gone && <FileVersionsLine file={file} onView={setChosen} onRestored={setChosen} />}
+      <div className={`file-preview-body ${image || video ? 'image' : ''}`}>
         {file && image ? (
-          broken === file.id ? (
+          broken === shownAs ? (
             <Notice>{t('files.imageFailed')}</Notice>
           ) : (
             <img
               className="file-image"
-              src={sizedAddress(file.id)}
+              src={shownAs ?? undefined}
               alt={name}
               decoding="async"
-              onError={() => setBroken(file.id)}
+              onError={() => setBroken(shownAs)}
             />
           )
         ) : null}
-        {!image && text.isPending && <Loading label={t('files.opening', { name })} />}
+        {file && video ? (
+          broken === shownAs ? (
+            <Notice>{t('files.videoFailed')}</Notice>
+          ) : (
+            <Player key={shownAs} id={file.id} version={file.version} name={name} onError={() => setBroken(shownAs)} />
+          )
+        ) : null}
+        {!image && !video && text.isPending && <Loading label={t('files.opening', { name })} />}
         {gone && <Notice>{t('files.deleted')}</Notice>}
         {text.isError && !gone && <Notice tone="error">{text.error.message}</Notice>}
         {text.data && !text.isError && <FileBody file={text.data} />}

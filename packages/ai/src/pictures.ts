@@ -3,7 +3,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { generateImage, NoImageGeneratedError } from 'ai';
 import type { Usage } from './ai';
-import { AiError, isRecord, toAiError } from './errors';
+import { AiError, isRecord, REFUSED, toAiError } from './errors';
 import { KEY_PROVIDERS } from './providers';
 import type { AiOptions, Credential } from './types';
 
@@ -11,7 +11,8 @@ export const PICTURE_SHAPES = ['square', 'landscape', 'portrait'] as const;
 export type PictureShape = (typeof PICTURE_SHAPES)[number];
 
 // `usd`: what the provider said the picture cost, as a decimal number in text; null when it did not say.
-export type MadePicture = { bytes: Uint8Array; usage: Usage; usd: string | null };
+// `sourceTokens`: how much of the input was the pictures it started from; null when the provider did not say.
+export type MadePicture = { bytes: Uint8Array; usage: Usage; usd: string | null; sourceTokens: number | null };
 
 const TIMEOUT_MS = 180_000;
 const SIZES = { square: '1024x1024', landscape: '1536x1024', portrait: '1024x1536' } as const;
@@ -20,9 +21,6 @@ const RATIOS = { square: '1:1', landscape: '3:2', portrait: '2:3' } as const;
 // The providers whose image models Yana lists and calls.
 export const makesPictures = (provider: string) =>
   ['openai', 'google', 'openrouter', 'openai-compatible'].includes(provider);
-
-// A refusal for what the picture would show, in the words of OpenAI, Google and OpenRouter's hosts.
-const REFUSED = /moderation|safety|content.?policy|prohibited.?content|content.?filter|flagged/i;
 
 function refused(error: unknown): boolean {
   if (!isRecord(error)) return false;
@@ -34,11 +32,15 @@ function refused(error: unknown): boolean {
 const count = (value: unknown) =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 
-// Makes one picture from words. It is asked for once: a provider may charge for a try whose answer was lost.
+// Whether a provider refused the pictures it was given, rather than the key, the account or the pace.
+const NOT_TAKEN = [400, 404, 405, 415, 422];
+
+// Makes one picture from words, or from words and `images`, the first being the one to change: without a shape it then
+// keeps its own. It is asked for once: a provider may charge for a try whose answer was lost.
 export async function makePicture(
   credential: Credential,
   modelId: string,
-  request: { prompt: string; shape: PictureShape },
+  request: { prompt: string; shape?: PictureShape; images?: { bytes: Uint8Array; type: string }[] },
   options: AiOptions = {},
 ): Promise<MadePicture> {
   const provider = KEY_PROVIDERS.find(({ id }) => id === credential.provider);
@@ -76,22 +78,42 @@ export async function makePicture(
             apiKey: apiKey || undefined,
             fetch: provider.id === 'openrouter' ? reading : options.fetch,
           }).imageModel(modelId);
-  const shape =
-    provider.id === 'google'
-      ? { aspectRatio: RATIOS[request.shape] }
-      : provider.id === 'openrouter'
-        ? { providerOptions: { openrouter: { aspect_ratio: RATIOS[request.shape] } } }
-        : { size: SIZES[request.shape] };
+  const images = request.images ?? [];
+  const wanted = request.shape ?? (images.length ? undefined : 'square');
+  // OpenRouter takes pictures as references in the ordinary request; the others through the AI SDK's edit request.
+  const router = provider.id === 'openrouter';
+  const shape = router
+    ? {
+        providerOptions: {
+          openrouter: {
+            ...(wanted && { aspect_ratio: RATIOS[wanted] }),
+            ...(images.length && {
+              input_references: images.map(({ bytes, type }) => ({
+                type: 'image_url',
+                image_url: { url: `data:${type};base64,${Buffer.from(bytes).toString('base64')}` },
+              })),
+            }),
+          },
+        },
+      }
+    : !wanted
+      ? {}
+      : provider.id === 'google'
+        ? { aspectRatio: RATIOS[wanted] }
+        : { size: SIZES[wanted] };
   try {
-    const { image, usage } = await generateImage({
+    const { image, usage, providerMetadata } = await generateImage({
       model,
-      prompt: request.prompt,
+      prompt:
+        images.length && !router ? { text: request.prompt, images: images.map(({ bytes }) => bytes) } : request.prompt,
       ...shape,
       maxRetries: 0,
       abortSignal: AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), ...(options.signal ? [options.signal] : [])]),
     });
+    const [details] = Array.isArray(providerMetadata.openai?.images) ? providerMetadata.openai.images : [];
     return {
       bytes: image.uint8Array,
+      sourceTokens: images.length ? count(isRecord(details) ? details.imageTokens : null) : 0,
       usage: {
         input: count(usage.inputTokens) ?? count(said.prompt_tokens),
         output: count(usage.outputTokens) ?? count(said.completion_tokens),
@@ -113,6 +135,17 @@ export async function makePicture(
       );
     if (NoImageGeneratedError.isInstance(error))
       throw new AiError('provider', `${label} sent no picture. It may not allow what was asked for.`);
-    throw toAiError(error, label);
+    const failure = toAiError(error, label);
+    if (
+      images.length &&
+      NOT_TAKEN.includes(failure.status ?? 0) &&
+      failure.code !== 'auth' &&
+      failure.code !== 'rate_limited'
+    )
+      throw new AiError(
+        'unsupported',
+        `${label} did not take ${images.length === 1 ? 'the picture' : 'the pictures'} to change. The model chosen for Pictures may not change pictures, or not so many at once: the admin can choose another in the AI settings.`,
+      );
+    throw failure;
   }
 }

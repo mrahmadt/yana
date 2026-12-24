@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, request, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { brotliDecompressSync } from 'node:zlib';
 import { AiError, ownSearchTools, type ReplyPart } from '@app/ai';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread, type RoutineRun } from '@app/contracts';
 import sharp from 'sharp';
@@ -699,6 +700,43 @@ describe('chat', () => {
       expect((await admin.request('DELETE', `/api/ai/connections/${groq.json.id}`)).status).toBeLessThan(300);
       expect((await admin.post(path, { piece: 0 })).status).toBe(400);
       await yana.db.pool.query(`UPDATE messages SET text = left(text, -7) WHERE id = $1`, [reply?.id]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  it('writes down a recording with the model the admin chose, for each signed-in person', async () => {
+    const real = globalThis.fetch;
+    let sent: FormData | undefined;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith('https://api.groq.com/')) return real(input, init);
+      if (url.includes('/models'))
+        return Response.json({ data: [{ id: 'chat-test' }, { id: 'whisper-large-v3-turbo' }] });
+      sent = init?.body as FormData;
+      return Response.json({ text: ' Buy milk. ' });
+    }) as typeof fetch;
+    const base = {
+      assistantModel: { connectionId, model: 'test-model' },
+      backgroundModel: null,
+      judgeModel: null,
+      readAloud: { kind: 'automatic' },
+    };
+    const speak = (who: typeof admin) => who.upload('/api/dictation', 'speech.m4a', Buffer.from([1, 2, 3]));
+    try {
+      // Without a model the phone does it itself.
+      expect((await sara.get('/api/me')).json.dictation).toBeNull();
+      expect((await speak(sara)).status).toBe(400);
+      const groq = (await admin.post('/api/ai/connections', { provider: 'groq', apiKey: 'test-key' })).json.id;
+      const model = { connectionId: groq, model: 'whisper-large-v3-turbo' };
+      await admin.put('/api/ai/defaults', { ...base, dictation: { kind: 'model', model } });
+      expect((await sara.get('/api/me')).json.dictation).toBe('whisper-large-v3-turbo');
+      expect((await speak(sara)).json).toEqual({ text: 'Buy milk.' });
+      expect(sent?.get('model')).toBe('whisper-large-v3-turbo');
+      expect(sent?.get('file')).toMatchObject({ size: 3 });
+      expect((await speak(yana.browser())).status).toBe(401);
+      await admin.request('DELETE', `/api/ai/connections/${groq}`);
+      expect((await sara.get('/api/me')).json.dictation).toBeNull();
     } finally {
       globalThis.fetch = real;
     }
@@ -4410,7 +4448,7 @@ describe('long chats', () => {
     const before = ai.requests.length;
     const { ended } = await say('Remember that I like long chats');
     ai.refuseAfterTool = null;
-    expect(ended).toMatchObject({ status: 'failed', error: expect.stringContaining('This chat is too long') });
+    expect(ended).toMatchObject({ status: 'failed', error: expect.stringContaining('This task got too long') });
     expect(ended.tools[0]).toMatchObject({ name: 'remember', status: 'done' });
     // The call with the tool, then the refused one; nothing more.
     expect(ai.requests.length - before).toBe(2);
@@ -4718,11 +4756,25 @@ describe('summaries', () => {
     await admin.put('/api/settings/memory', { mode: 'off' });
   });
 
+  it('sends a long chat compressed to a client that takes it, with its revision', async () => {
+    await fresh();
+    await fill(5, 300);
+    const path = `/api/assistants/${assistant}/chat`;
+    const packed = await admin.raw('GET', path, undefined, { 'accept-encoding': 'gzip, br', 'chat-revision': '1' });
+    expect(packed.headers).toMatchObject({ 'content-encoding': 'br', 'chat-revision': expect.any(String) });
+    expect(JSON.parse(brotliDecompressSync(packed.body).toString())).toEqual((await admin.get(path)).json);
+  });
+
   it('shows earlier messages a page at a time', async () => {
     await fresh();
-    await fill(130, 10);
-    const view = (await admin.get(`/api/assistants/${assistant}/chat`)).json;
-    expect(view.messages).toHaveLength(200);
+    const open = async () => (await admin.get(`/api/assistants/${assistant}/chat`)).json;
+    await fill(25, 10);
+    const all = await open();
+    expect(all.messages).toHaveLength(50);
+    expect(all.hasEarlier).toBe(false);
+    await fill(30, 10, 25);
+    const view = await open();
+    expect(view.messages).toHaveLength(50);
     expect(view.hasEarlier).toBe(true);
     const earlier = (await admin.get(`/api/assistants/${assistant}/chat?before=${view.messages[0].seq}`)).json;
     expect(earlier.messages).toHaveLength(60);
@@ -5573,6 +5625,8 @@ describe('sending while the assistant works', () => {
   let hits = 0;
   let free: () => void = () => {};
   let body = 'Hotels in Paris, France: three found.';
+  // The reply reaches its page read in about half a second, and in more than one on a busy machine.
+  const READ_STARTS = { timeout: 10_000 };
   const rows = async () =>
     (
       await yana.db.pool.query(
@@ -5628,7 +5682,7 @@ describe('sending while the assistant works', () => {
     ai.calls.push({ name: 'web_fetch', args: [{ url: slowUrl }] });
     const before = hits;
     const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'Find a hotel in Paris' });
-    await vi.waitFor(() => expect(hits).toBeGreaterThan(before));
+    await vi.waitFor(() => expect(hits).toBeGreaterThan(before), READ_STARTS);
     const joining = await admin.post(`/api/chats/${chat}/messages`, { text: 'Sorry, Paris, Texas' });
     expect(joining.status).toBe(201);
     expect(joining.json).toMatchObject({ message: { text: 'Sorry, Paris, Texas', delivery: 'waiting' }, reply: null });
@@ -5686,7 +5740,7 @@ describe('sending while the assistant works', () => {
       const learnedBefore = ai.learnRequests.length;
       const start = ai.requests.length;
       const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'I am vegetarian; find a restaurant' });
-      await vi.waitFor(() => expect(hits).toBeGreaterThan(before));
+      await vi.waitFor(() => expect(hits).toBeGreaterThan(before), READ_STARTS);
       await admin.post(`/api/chats/${chat}/messages`, { text: 'Near the river, please' });
       free();
       await page.ended(first.json.reply.id);
@@ -5843,7 +5897,7 @@ describe('sending while the assistant works', () => {
       ai.calls.push({ name: 'web_fetch', args: [{ url: slowUrl }] });
       const before = hits;
       const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'THE ORIGINAL TASK' });
-      await vi.waitFor(() => expect(hits).toBeGreaterThan(before));
+      await vi.waitFor(() => expect(hits).toBeGreaterThan(before), READ_STARTS);
       await admin.post(`/api/chats/${chat}/messages`, { text: 'THE CHANGE' });
       const asked = ai.requests.length;
       free();
@@ -5979,7 +6033,7 @@ describe('files', () => {
   it('carries an attached file in its place while it is in view, then leaves a line with its name', async () => {
     const file = (await upload('car-policy.txt', POLICY)).json;
     const first = await say('When does my car insurance end?', [file.id]);
-    expect(first.sent.message.files).toEqual([{ id: file.id, name: 'car-policy.txt', kind: 'text' }]);
+    expect(first.sent.message.files).toEqual([{ id: file.id, name: 'car-policy.txt', kind: 'text', version: 1 }]);
     const turn = asked().at(-1) ?? '';
     expect(turn).toContain('<file name="car-policy.txt">');
     expect(turn).toContain('14 March 2027');
@@ -5991,7 +6045,7 @@ describe('files', () => {
     // The card is in the chat.
     const view = await messagesOf(admin, assistant);
     expect(view.find((message) => message.id === first.sent.message.id)?.files).toEqual([
-      { id: file.id, name: 'car-policy.txt', kind: 'text' },
+      { id: file.id, name: 'car-policy.txt', kind: 'text', version: 1 },
     ]);
     // Through follow-up ten it stays; at the eleventh it leaves, for good, and its line stays.
     for (let index = 2; index <= 10; index += 1) await say(`Follow-up ${index}`);
@@ -6020,7 +6074,7 @@ describe('files', () => {
     await say('And now?');
     expect(asked().join('\n')).toContain('lease.txt. It has since been deleted.');
     const card = (await messagesOf(admin, assistant)).find((message) => message.id === again.sent.message.id);
-    expect(card?.files).toEqual([{ id: null, name: 'lease.txt', kind: 'text' }]);
+    expect(card?.files).toEqual([{ id: null, name: 'lease.txt', kind: 'text', version: 1 }]);
   });
 
   it('sends a file without words, and refuses one that does not fit the model before saving the message', async () => {
@@ -6175,7 +6229,7 @@ describe('files', () => {
     expect((await admin.request('DELETE', `/api/files/${long.id}`)).status).toBe(204);
     const view = await messagesOf(admin, assistant);
     const card = view.find((message) => message.id === shared.ended.id)?.tools[0];
-    expect(card?.file).toEqual({ id: null, name: 'handbook.txt', kind: 'text' });
+    expect(card?.file).toEqual({ id: null, name: 'handbook.txt', kind: 'text', version: 1 });
     await say('Anything else?');
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('Line 0.');
   });
