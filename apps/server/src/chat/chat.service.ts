@@ -4788,6 +4788,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // The newest message's block takes at most the room left once what must be sent is in: the last facts give way
     // first. The two characters that join it to its message count too.
     const blockCost = (facts: Fact[]) => (facts.length > 0 ? cost(`\n\n${newBlock(facts)}`) : 0);
+    // Refused before the facts give way: a message keeps those saved with it.
+    if (base + cost(toolsText) + mandatory > room && !replay)
+      throw new AiError('context', messageTooLong(run.model.ref.model));
     if (!replay) candidates = recallThatFits(candidates, newBlock, room - base - cost(toolsText) - mandatory, cost);
     const entry = asked && saved.find((each) => each.id === asked.id);
     if (stored && entry) {
