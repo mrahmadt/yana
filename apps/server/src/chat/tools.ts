@@ -170,7 +170,7 @@ export function modelTools(
     running?: Set<Promise<unknown>>;
     outcomes?: Map<string, ToolOutcome & { name: string }>;
     forModelContent?: ChatTool['forModelContent'];
-    read?: (outcome: ToolOutcome) => void;
+    read?: (outcome: ToolOutcome, name: string) => void;
     // Takes the space's vault values out of a text, in what every tool gives the model.
     hide?: (text: string) => string;
   },
@@ -208,7 +208,7 @@ export function modelTools(
       completed(result) {
         if (!result || typeof result !== 'object' || !('output' in result)) return;
         tool.completed?.(result as ToolOutcome);
-        options.read?.(result as ToolOutcome);
+        options.read?.(result as ToolOutcome, name);
       },
       // This check wraps the durable step. Replaying a finished call still takes one slot.
       async approve(input, call) {

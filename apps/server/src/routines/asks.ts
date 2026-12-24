@@ -29,6 +29,8 @@ export type AskingRun = {
   zone: string;
   // Whether the run began with outside material: requests to its address.
   outside: boolean;
+  // Told when the run waits for the person's answer.
+  waits?: () => void;
 };
 
 type Opened = 'unasked' | 'ended' | { id: string; messageId: string; expiresAt: number };
@@ -116,6 +118,7 @@ export class RoutineAsks {
       if (opened === 'ended') return refusal('ended', ask.action);
       cards.set(call.id, opened.messageId);
       await this.tell(run.task.userId, opened.messageId);
+      run.waits?.();
       const answer = await waitApproval(opened.id, opened.expiresAt);
       // None by the deadline: it expires, unless someone answered at the last moment.
       if (!answer)

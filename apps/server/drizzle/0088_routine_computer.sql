@@ -1,0 +1,1 @@
+ALTER TABLE "routines" ADD COLUMN "computer" boolean DEFAULT false NOT NULL;

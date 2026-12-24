@@ -167,7 +167,7 @@ import {
   withFile,
 } from './attachments';
 import { ChatSearch, type SearchScope } from './chat-search';
-import { computerTools } from './computer-tools';
+import { computerTools, REPEATS_BY_RESULT } from './computer-tools';
 import {
   cancelReply,
   durableReply,
@@ -2850,6 +2850,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   private forget(run: Run): void {
     if (this.runs.get(run.id) === run) this.runs.delete(run.id);
+    this.computers.letGo(run.assistantId, run.workflowId);
     void run.closeServers?.();
   }
 
@@ -4960,18 +4961,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ...run.effort,
         lastLine: LAST_LINE,
         failed: toolFailed,
-        // The page or the screen may have changed between two equal calls: a look after each step is no loop.
-        repeatsByResult: [
-          'computer_run',
-          'computer_read',
-          'computer_list',
-          'computer_search',
-          'browser_open',
-          'browser_read',
-          'browser_act',
-          'screen_look',
-          'screen_act',
-        ],
+        repeatsByResult: REPEATS_BY_RESULT,
       },
       maxOutputTokens: outputShare(effective, run.model.maxOutput),
       // Each later call of the reply is fitted again with what the tools gave back.

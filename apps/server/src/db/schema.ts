@@ -402,6 +402,8 @@ export const routines = pgTable(
     model: jsonb('model'),
     // Each run gets a read-only copy of the assistant's open work.
     openWork: boolean('open_work').notNull().default(false),
+    // Started by requests to its address, it may use the assistant's computer. Others may without it.
+    computer: boolean('computer').notNull().default(false),
     // Requests refused by the hourly limit since one was last accepted.
     hookRefused: integer('hook_refused').notNull().default(0),
     hookRefusedAt: timestamp('hook_refused_at', { withTimezone: true }),
