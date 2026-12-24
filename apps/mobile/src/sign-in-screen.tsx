@@ -2,7 +2,7 @@ import type { SignInAnswered, SignInAsk } from '@app/contracts';
 import { clarity } from '@app/design/native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Notifications from 'expo-notifications';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Keyboard, TextInput, View } from 'react-native';
 import en from '../../web/src/locales/en.json';
 import { FONT, useLook } from './look';
@@ -22,13 +22,14 @@ export async function unlock(reason: string): Promise<'no-lock' | 'cancelled' | 
 // A sign-in elsewhere that waits for this phone: looked for when the app comes to the front and when its push arrives.
 export function useSignInAsk(): [SignInAsk | null, () => void] {
   const [ask, setAsk] = useState<SignInAsk | null>(null);
+  const closed = useRef<string | null>(null);
   useEffect(() => {
     const look = async () => {
       const phone = await readPhone();
       if (!phone) return;
       const answer = (await askServer(phone, 'GET', '/api/phone/sign-in')) as { ask: SignInAsk | null };
       // One that is open stays until the person closes it, so that it can say how it ended.
-      if (answer.ask) setAsk(answer.ask);
+      if (answer.ask && answer.ask.id !== closed.current) setAsk(answer.ask);
     };
     const quietly = () => void look().catch(() => {});
     quietly();
@@ -40,7 +41,11 @@ export function useSignInAsk(): [SignInAsk | null, () => void] {
       for (const listener of listeners) listener.remove();
     };
   }, []);
-  return [ask, useCallback(() => setAsk(null), [])];
+  const close = useCallback(() => {
+    closed.current = ask?.id ?? null;
+    setAsk(null);
+  }, [ask]);
+  return [ask, close];
 }
 
 // The person's own yes to a sign-in on another device: the number shown there, then Face ID, a fingerprint or the
@@ -65,7 +70,9 @@ export function SignInScreen({ ask, onDone }: { ask: SignInAsk; onDone: () => vo
     setBusy(true);
     setProblem(null);
     try {
-      if (given !== null && (await unlock(words.unlock))) return;
+      const locked = given === null ? null : await unlock(words.unlock);
+      if (locked === 'no-lock') setProblem(en.settings.phone.approveNoLock);
+      if (locked) return;
       const phone = await readPhone();
       if (!phone) return setEnd('ended');
       const { result } = (await askServer(phone, 'POST', `/api/phone/sign-in/${ask.id}`, {
@@ -137,6 +144,7 @@ export function SignInScreen({ ask, onDone }: { ask: SignInAsk; onDone: () => vo
           onPress={() => void answer(number)}
         />
         <Button label={words.notMe} disabled={busy} onPress={() => void answer(null)} />
+        <Button label={words.notNow} variant="quiet" disabled={busy} onPress={onDone} />
       </View>
     </Frame>
   );

@@ -123,8 +123,12 @@ export class PhoneLinksController {
   }
 
   @Post(':id/answer')
-  @HttpCode(204)
-  answer(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown): void {
-    this.signIns.answerLink(request.user?.id ?? '', id, parseBody(PhoneLinkAnswerSchema, body).allow);
+  @HttpCode(200)
+  answer(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): { state: SignInState } {
+    return this.signIns.answerLink(request.user?.id ?? '', id, parseBody(PhoneLinkAnswerSchema, body).allow);
   }
 }

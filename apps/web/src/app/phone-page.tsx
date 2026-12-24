@@ -4,6 +4,7 @@ import {
   type PhoneApprovalsInput,
   type PhoneLink,
   type PhoneLinkState,
+  type SignInState,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
@@ -78,8 +79,8 @@ function ConnectPhone() {
     setBusy(true);
     setError(null);
     try {
-      await api('POST', `/api/phone-links/${id}/answer`, { allow });
-      setAllowed(allow);
+      const { state } = await api<{ state: SignInState }>('POST', `/api/phone-links/${id}/answer`, { allow });
+      setAllowed(state === 'allowed');
       await client.resetQueries({ queryKey: ['phone-link'], exact: true });
     } catch (cause) {
       setError(errorText(cause));

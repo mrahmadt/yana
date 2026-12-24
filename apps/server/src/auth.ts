@@ -74,6 +74,9 @@ export function createAuth(opts: {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // Two-step sign-in starts with an authenticator app: a phone's approval only takes the place of its code.
+        if (ctx.path === '/two-factor/enable' && ctx.body?.method === 'otp')
+          throw new APIError('BAD_REQUEST', { message: 'Set up two-step sign-in with an authenticator app' });
         if (ctx.path !== '/sign-up/email') return;
         if ((await hasUsers(db)) || !(await isSetupTokenValid(db, ctx.headers?.get('x-setup-token')))) {
           throw new APIError('FORBIDDEN', {
@@ -91,8 +94,9 @@ export function createAuth(opts: {
       twoFactor({
         issuer: opts.serverName,
         otpOptions: {
+          storeOTP: 'hashed',
           sendOTP: ({ user, otp }) => {
-            Object.assign(oneTimeCode.getStore() ?? {}, { userId: user.id, otp });
+            if (user.twoFactorEnabled) Object.assign(oneTimeCode.getStore() ?? {}, { userId: user.id, otp });
           },
         },
       }),
