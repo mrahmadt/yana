@@ -293,6 +293,10 @@ export function wrongSteps(steps: unknown): string | null {
 // Letters and digits of a text, for comparing what a field kept.
 const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
 
+// Chrome lists its own date or time box by its parts, which show a text and have no value. Any of them sets the whole
+// box, so a part that shows more than its placeholder has kept it.
+const EMPTY_PART = /^(?:[-–—\s]*|mm|dd|yyyy)$/i;
+
 const timedOut = (message: string) => /time(d)? ?out|did not answer|timeout/i.test(message);
 const sizeOf = (bytes: number) =>
   bytes < 1024
@@ -1164,9 +1168,10 @@ export function pageBrowser(page: Page) {
               true,
             );
             const held = String(value?.result?.value || text?.result?.text || '');
-            if (step.text.trim() && !held) throw new NotKept(NOT_KEPT);
+            const part = node.role === 'spinbutton' && !value?.result?.value;
+            if (step.text.trim() && (part ? EMPTY_PART.test(held) : !held)) throw new NotKept(NOT_KEPT);
             // A field that formats its text (spaces, dashes) has kept it when its letters and digits are the same.
-            if (step.kind === 'fill' && step.text.trim() && letters(held) !== letters(step.text))
+            if (step.kind === 'fill' && !part && step.text.trim() && letters(held) !== letters(step.text))
               throw new Error(NOT_KEPT);
           }
           typed = step.kind !== 'click' && !select;

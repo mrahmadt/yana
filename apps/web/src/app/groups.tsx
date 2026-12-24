@@ -18,6 +18,7 @@ import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
+import { LoadProblem } from '../components/page-state';
 import { Button, Field, Notice } from '../components/ui';
 import { i18n } from '../i18n';
 import { useAssistants, useGroups } from './data';
@@ -209,7 +210,16 @@ export function GroupPage() {
   if (!space) return <FirstSpace />;
   if (groups.isPending || assistants.isPending) return <Loading shape="chat" label={t('groups.loading')} page />;
   const group = groups.data?.find((each) => each.id === groupId);
-  if (!group) return <Notice tone="error">{groups.error?.message ?? t('groups.gone')}</Notice>;
+  if (!group)
+    return (
+      <LoadProblem
+        error={groups.error}
+        gone={t('groups.gone')}
+        whole
+        busy={groups.isFetching}
+        onRetry={() => void groups.refetch()}
+      />
+    );
   return (
     <GroupChatPage
       key={`${me.user.id}:${space.id}:${group.id}`}

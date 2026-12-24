@@ -7,7 +7,7 @@ import {
   type FileView,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, Folder, FolderMinus, Loader2, Upload } from 'lucide-react';
+import { ArrowLeft, Check, Folder, FolderMinus, FolderOpen, Loader2, Upload } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -19,6 +19,7 @@ import { FilterChips } from '../components/filter-chips';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
+import { LoadProblem, PageState } from '../components/page-state';
 import { Button, Field, Notice } from '../components/ui';
 import {
   attachState,
@@ -108,7 +109,14 @@ export function FilesPage() {
   const owner = groupId ? group : assistant.data;
   if (!owner || !files.data)
     return (
-      <Notice tone="error">{(assistant.error ?? groups.error ?? files.error)?.message ?? t('common.notFound')}</Notice>
+      <LoadProblem
+        error={assistant.error ?? groups.error ?? files.error}
+        title={t('files.loadFailed')}
+        gone={t(groupId ? 'groups.gone' : 'pages.assistantGone')}
+        whole
+        busy={files.isFetching || assistant.isFetching || groups.isFetching}
+        onRetry={() => void Promise.all([files.refetch(), groupId ? groups.refetch() : assistant.refetch()])}
+      />
     );
   const name = owner.name;
   const folders = foldersOf(files.data);
@@ -222,7 +230,16 @@ export function FilesPage() {
           <FolderChips folders={folders} total={files.data.length} chosen={shownFolder} onChoose={setFolder} />
         )}
         {files.data.length === 0 ? (
-          <p className="files-empty supporting">{t('files.empty')}</p>
+          <PageState
+            icon={FolderOpen}
+            title={t('files.empty')}
+            text={groupId ? t('files.groupEmptyText') : t('files.emptyText', { name })}
+          >
+            <Button disabled={uploading} onClick={() => picker.current?.click()}>
+              <Upload size={16} aria-hidden="true" />
+              {t('files.uploadOne')}
+            </Button>
+          </PageState>
         ) : (
           <ul className="file-tiles">
             {shown.map((file) => (

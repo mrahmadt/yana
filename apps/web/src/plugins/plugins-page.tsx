@@ -9,6 +9,7 @@ import type { ShellContext } from '../app/shell';
 import { AssistantStack } from '../components/kite';
 import { ConfirmDialog, MenuButton, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
+import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { isOf, matches, updateReady, useCatalog } from './catalog';
 import { AddEntryDialog } from './catalog-page';
@@ -320,9 +321,12 @@ function Yours({ base, spaceId }: { base: string; spaceId: string }) {
   if (plugins.isPending) return null;
   if (plugins.isError)
     return (
-      <Notice tone="error">
-        <p>{errorText(plugins.error)}</p>
-      </Notice>
+      <LoadProblem
+        error={plugins.error}
+        title={t('plugins.loadFailed')}
+        busy={plugins.isFetching}
+        onRetry={() => void plugins.refetch()}
+      />
     );
   if (plugins.data.length === 0) return <p className="supporting">{t('plugins.yours.none')}</p>;
   return (
