@@ -1089,13 +1089,15 @@ describe('accounts of a server', () => {
 // A server that takes a sign-in (OAuth with PKCE), with its own authorization server on the same address. `register`:
 // it lets clients register themselves; otherwise only `own-client` with secret `own-secret` is known. `expiresIn`: the
 // access token's life in seconds (changeable). `revoke()`: every token stops working, refresh tokens too; `forget()`:
-// access tokens only. `down`: the token endpoint fails with 503.
+// access tokens only. `down`: the token endpoint fails with 503. `localOnly`: it sends people back to 127.0.0.1 only,
+// and says so when a client registers or on its page.
 async function startSignInMcp(options: { register: boolean; expiresIn: number }) {
   const state = {
     expiresIn: options.expiresIn,
     down: false,
     refreshed: 0,
     lastToken: '',
+    localOnly: null as 'register' | 'page' | null,
     clients: new Set<string>(['own-client']),
     codes: new Map<string, { challenge: string; client: string }>(),
     access: new Set<string>(),
@@ -1108,6 +1110,7 @@ async function startSignInMcp(options: { register: boolean; expiresIn: number })
       state.access.clear();
     },
   };
+  const isLocal = (address: string) => URL.parse(address)?.hostname === '127.0.0.1';
   let n = 0;
   const handler = toNodeHandler(
     createMcpHandler(() => {
@@ -1158,13 +1161,18 @@ async function startSignInMcp(options: { register: boolean; expiresIn: number })
         authorization_response_iss_parameter_supported: true,
       });
     if (url.pathname === '/register' && options.register) {
+      const asked = JSON.parse(await body());
+      if (state.localOnly === 'register' && !isLocal(asked.redirect_uris[0]))
+        return json(400, { error: 'invalid_redirect_uri' });
       const client = `client-${++n}`;
       state.clients.add(client);
-      return json(201, { ...JSON.parse(await body()), client_id: client });
+      return json(201, { ...asked, client_id: client });
     }
     if (url.pathname === '/authorize') {
       const client = url.searchParams.get('client_id') ?? '';
       if (!state.clients.has(client)) return json(400, { error: 'invalid_client' });
+      if (state.localOnly === 'page' && !isLocal(url.searchParams.get('redirect_uri') ?? ''))
+        return json(400, { error: 'invalid_redirect_uri' });
       const code = `code-${++n}`;
       state.codes.set(code, { challenge: url.searchParams.get('code_challenge') ?? '', client });
       const back = new URL(url.searchParams.get('redirect_uri') ?? '');
@@ -1380,6 +1388,34 @@ describe('servers with a sign-in', () => {
       state: 'failed',
       error: expect.stringMatching(/did not sign you in: access_denied/),
     });
+  });
+
+  it('uses the web address, and this computer with a paste where the service refuses that address', async () => {
+    const reach = (remote: object) => yana.app.get(SettingsStore).update({ remote });
+    await reach({ mode: 'custom', customUrl: 'https://yana.example.com' });
+    try {
+      const web = await signIn(open.url);
+      expect(web.paste).toBe(false);
+      expect(web.back.origin).toBe('https://yana.example.com');
+      for (const where of ['register', 'page'] as const) {
+        open.localOnly = where;
+        const { id, back, paste } = await signIn(open.url);
+        expect(paste).toBe(true);
+        expect(back.hostname).toBe('127.0.0.1');
+        expect((await admin.post(`/api/plugins/sign-in/${id}/paste`, { address: back.href })).status).toBe(204);
+        expect((await admin.get(`/api/plugins/sign-in/${id}`)).json).toEqual({ state: 'done', error: null });
+      }
+      // The person's own app keeps the return address they registered in it.
+      const own = await admin.post('/api/plugins/sign-in', {
+        address: open.url,
+        client: { id: 'own-client', secret: 'own-secret' },
+      });
+      expect(own.json.paste).toBe(false);
+      expect(new URL(own.json.link).searchParams.get('redirect_uri')).toMatch(/^https:\/\/yana\.example\.com\//);
+    } finally {
+      open.localOnly = null;
+      await reach({ mode: 'local' });
+    }
   });
 
   it('with no self-registration, signs in with the person’s own app', async () => {

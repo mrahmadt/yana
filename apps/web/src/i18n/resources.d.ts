@@ -1325,7 +1325,7 @@ export default interface Resources {
         "ownToggle": "Use your own app’s client ID",
         "paste": "Address the page ended on",
         "pasteAction": "Finish the sign-in",
-        "pasteHint": "If the tab ends on a page that can’t be reached, copy its whole address from the address bar and paste it here.",
+        "pasteHint": "After you allow access, the tab may end on a page that doesn’t open. This is normal. Copy its whole address from the address bar and paste it here.",
         "returnAddress": "Return address",
         "text": "{{host}} asks you to sign in. Yana opens its page in a new tab; after you sign in there, come back here.",
         "waiting": "Waiting for you to sign in to {{host}} in the other tab."

@@ -28,6 +28,8 @@ const SIGN_IN_MS = 10 * 60_000;
 const REFRESH_EARLY_MS = 60_000;
 // How long a request to a sign-in service may take.
 const TOKEN_MS = 15_000;
+// How long a service's sign-in page may take to say that it refuses Yana.
+const PAGE_MS = 5_000;
 
 // What a sign-in on its way keeps: the client (registered, or the person's own app), the PKCE verifier and the
 // discovery of the start, which the return is checked against.
@@ -118,26 +120,42 @@ export class SignInService {
     const base = URL.parse(url);
     if (base && (reach !== 'local' || base.protocol === 'https:'))
       return { url: `${base.origin}${SIGN_IN_RETURN}`, paste: false };
+    return this.thisComputer();
+  }
+
+  private thisComputer() {
     return { url: `http://127.0.0.1:${this.config.PORT}${SIGN_IN_RETURN}`, paste: true };
   }
 
   // Starts a sign-in: registers Yana with the service unless the person brings their own app, and gives the link to
-  // open. Throws a ServerProblem in plain words.
+  // open. Some services send people back only to addresses they know or to this computer: where one refuses this
+  // server's public address, the sign-in comes back to this computer, and the person pastes the address. Throws a
+  // ServerProblem in plain words.
   async start(
     userId: string,
     address: string,
     own?: { id: string; secret?: string },
   ): Promise<{ id: string; link: string; paste: boolean }> {
     const id = randomUUID();
-    const back = await this.returnAddress();
-    const flow: Flow = own ? { client: { client_id: own.id, ...(own.secret && { client_secret: own.secret }) } } : {};
-    const kept: { link?: string } = {};
+    let back = await this.returnAddress();
+    let begun: { flow: Flow; page: URL };
     try {
-      await auth(provider(back.url, flow, kept, id), {
-        serverUrl: address,
-        fetchFn: guardedFetch(this.loopback, TOKEN_MS),
-      });
+      const first = this.begin(id, address, back.url, own);
+      if (own || back.paste) begun = await first;
+      else {
+        const refused = await first.then(
+          ({ page }) => this.pageRefuses(page),
+          (error) => error instanceof RegistrationRejectedError,
+        );
+        const local = this.thisComputer();
+        const second = refused ? await this.begin(id, address, local.url).catch(() => null) : null;
+        if (second && !(await this.pageRefuses(second.page))) {
+          back = local;
+          begun = second;
+        } else begun = await first;
+      }
     } catch (error) {
+      if (error instanceof ServerProblem) throw error;
       if (error instanceof RegistrationRejectedError || /regist/i.test(String((error as Error)?.message)))
         throw new ServerProblem(
           'signIn',
@@ -148,6 +166,31 @@ export class SignInService {
         `${hostOf(address)} could not start the sign-in: ${String((error as Error)?.message ?? error).slice(0, 300)}`,
       );
     }
+    await this.db.delete(pluginSignIns).where(lt(pluginSignIns.expiresAt, new Date()));
+    await this.db.insert(pluginSignIns).values({
+      id,
+      userId,
+      address,
+      redirectUrl: back.url,
+      flow: this.box.sealJson(begun.flow),
+      expiresAt: new Date(Date.now() + SIGN_IN_MS),
+    });
+    return { id, link: begun.page.href, paste: back.paste };
+  }
+
+  // A sign-in that comes back to `redirectUrl`: the client it uses, and the service's page to open.
+  private async begin(
+    id: string,
+    address: string,
+    redirectUrl: string,
+    own?: { id: string; secret?: string },
+  ): Promise<{ flow: Flow; page: URL }> {
+    const flow: Flow = own ? { client: { client_id: own.id, ...(own.secret && { client_secret: own.secret }) } } : {};
+    const kept: { link?: string } = {};
+    await auth(provider(redirectUrl, flow, kept, id), {
+      serverUrl: address,
+      fetchFn: guardedFetch(this.loopback, TOKEN_MS),
+    });
     const page = kept.link ? URL.parse(kept.link) : null;
     const known = this.catalog.signIn(address);
     if (page && known && 'link' in known)
@@ -155,16 +198,22 @@ export class SignInService {
         if (!page.searchParams.has(name)) page.searchParams.set(name, value);
     if (!page || !(page.protocol === 'https:' || (this.loopback && page.protocol === 'http:')))
       throw new ServerProblem('signIn', `${hostOf(address)} did not give a sign-in page.`);
-    await this.db.delete(pluginSignIns).where(lt(pluginSignIns.expiresAt, new Date()));
-    await this.db.insert(pluginSignIns).values({
-      id,
-      userId,
-      address,
-      redirectUrl: back.url,
-      flow: this.box.sealJson(flow),
-      expiresAt: new Date(Date.now() + SIGN_IN_MS),
-    });
-    return { id, link: page.href, paste: back.paste };
+    return { flow, page };
+  }
+
+  // Whether a sign-in page answers at once that the request is wrong (400), as services do that let Yana register but
+  // do not know its return address. Any other answer, or none, is left for the person's browser.
+  private async pageRefuses(page: URL): Promise<boolean> {
+    try {
+      const answer = await guardedFetch(this.loopback, PAGE_MS)(page, {
+        redirect: 'manual',
+        headers: { accept: 'text/html' },
+      });
+      await answer.body?.cancel();
+      return answer.status === 400;
+    } catch {
+      return false;
+    }
   }
 
   // The service sent the person back to `back` (or they pasted it): exchanges the code once. `userId`: only that

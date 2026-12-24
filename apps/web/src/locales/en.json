@@ -3454,7 +3454,7 @@
       "waiting": "Waiting for you to sign in to {{host}} in the other tab.",
       "openAgain": "Open the sign-in page again",
       "paste": "Address the page ended on",
-      "pasteHint": "If the tab ends on a page that can’t be reached, copy its whole address from the address bar and paste it here.",
+      "pasteHint": "After you allow access, the tab may end on a page that doesn’t open. This is normal. Copy its whole address from the address bar and paste it here.",
       "pasteAction": "Finish the sign-in",
       "failed": "The sign-in did not finish. Try again.",
       "first": "Sign in first.",
