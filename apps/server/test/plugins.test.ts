@@ -1449,6 +1449,13 @@ describe('servers with a sign-in', () => {
 
     // Another server of the same service: offered by name, without its secret, and signed in to without typing it.
     const other = ownOnly.url.replace(/\/mcp$/, '/other');
+    // Not while the catalog does not know that server: any server can name this service and would get the token.
+    expect((await saved(admin, other)).json.apps).toEqual([]);
+    expect((await admin.post('/api/plugins/sign-in', { address: other, appOf: accountId })).status).toBe(400);
+    expect((await saved(admin, ownOnly.url)).json.apps).toHaveLength(1);
+    const listed = vi
+      .spyOn(yana.app.get(PluginCatalogService), 'signIn')
+      .mockReturnValue({ kind: 'app', url: 'https://example.com/apps' });
     const offered = await saved(admin, other);
     expect(offered.json.apps).toEqual([
       { accountId, plugin: added.json.name, label: '', clientId: 'own-client', returnKnown: true },
@@ -1467,6 +1474,7 @@ describe('servers with a sign-in', () => {
     expect(elsewhere.json.message).toMatch(/not made for/);
     expect((await saved(sara, other)).json.apps).toEqual([]);
     expect((await sara.post('/api/plugins/sign-in', { address: other, appOf: accountId })).status).toBe(400);
+    listed.mockRestore();
   });
 });
 

@@ -141,7 +141,8 @@ export class SignInService {
   }
 
   // The person's accounts that were signed in with an own app, the newest first; `first` before them, then those of the
-  // same address.
+  // same address. Any server can name a service as its own and would get the token, so an app is used again only for
+  // the same address or for a server of the catalog.
   private async ownApps(userId: string, address: string, first?: string) {
     const rows = await this.db
       .select({
@@ -157,7 +158,9 @@ export class SignInService {
       .where(and(eq(plugins.userId, userId), sql`${pluginAccounts.signIn} is not null`))
       .orderBy(desc(pluginAccounts.createdAt), pluginAccounts.id);
     const rank = (row: (typeof rows)[number]) => (row.id === first ? 0 : row.address === address ? 1 : 2);
+    const listed = this.catalog.signIn(address) !== undefined;
     return rows
+      .filter((row) => listed || row.address === address)
       .flatMap((row) => {
         const signedIn = row.signIn ? this.box.openJson<SignedIn>(row.signIn) : null;
         return signedIn?.own ? [{ ...row, signedIn }] : [];
