@@ -187,7 +187,7 @@ const SECRET_DESCRIPTION =
   'A description must not hold a password, PIN, code or key. Write one that says what the file is, without it.';
 
 const OFFICE_LINE =
-  "- The text of a Word, Excel or PowerPoint file leaves out page headers, comments and text inside pictures, gives a sheet's stored values (or the formula when none is stored), and may be cut, which it then says at its start. Say so when an answer may depend on these.";
+  "- The text of a Word, Excel or PowerPoint file leaves out page headers, comments and text inside pictures, gives a sheet's stored values (or the formula when none is stored), and may be cut, which it then says at its start or under the sheet's name. Say so when an answer may depend on these.";
 
 // What the guide says when the file tools are offered.
 export const FILES_GUIDE = [
