@@ -1,10 +1,4 @@
-import {
-  type AssistantView,
-  type PluginView,
-  SERVER_TOOLS_FOUND_MAX,
-  SERVER_TOOLS_PER_REPLY,
-  type ServerCheck,
-} from '@app/contracts';
+import { type AssistantView, type PluginView, SERVER_TOOLS_PER_REPLY, type ServerCheck } from '@app/contracts';
 import { ArrowLeft, Check, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -379,9 +373,7 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
             if (tool.id) await actions.setRule(plugin.id, tool.id, accountId, rule);
           }}
         />
-        <p className="supporting">
-          {t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY, max: SERVER_TOOLS_FOUND_MAX })}
-        </p>
+        <p className="supporting">{t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY })}</p>
       </section>
       {!plugin.blocked && <CheckAgain plugin={plugin} />}
       <section className="stack-8">
@@ -452,11 +444,6 @@ function CheckAgain({ plugin }: { plugin: PluginView }) {
                 {change.description && change.change !== 'gone' && (
                   <span className="supporting" dir="auto">
                     {change.description}
-                  </span>
-                )}
-                {change.leftOut && (
-                  <span className="supporting">
-                    {t('plugins.server.leftOut')} <span dir="auto">{change.leftOut}</span>
                   </span>
                 )}
               </span>
