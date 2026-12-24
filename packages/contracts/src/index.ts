@@ -318,6 +318,8 @@ export type ReadAloudView = {
 // The voices a person can choose for an assistant, from the server's voice connection. Empty for off and device: the
 // page lists the device's own voices.
 export type VoiceList = ReadAloudView & { voices: Voice[] };
+// A recording's words; '' when nobody speaks in it.
+export type Dictated = { text: string };
 // A short sample: `voice` null is the default voice.
 export const VoiceSampleRequestSchema = z.object({ voice: VoiceChoiceSchema.nullable() });
 
@@ -373,6 +375,8 @@ export type Me = {
   memoryMode: 'off' | 'basic' | 'advanced';
   // How replies are read aloud: not at all, by the device, or by the server's voice connection; with the default voice.
   readAloud: ReadAloudView;
+  // The name of the server's model that turns speech into text; null when the phone does it itself.
+  dictation: string | null;
   spaces: SpaceView[];
 };
 
@@ -392,9 +396,9 @@ export const ProfileSchema = z.object({
   // null removes the photo; left out, it stays as it is.
   photo: PhotoSchema.nullable().optional(),
 });
-// What Yana notifies a person about: a reply finished, an assistant needs them, it could not finish, or it goes on
-// only when they write.
-export const NOTIFICATION_KINDS = ['replied', 'needs-you', 'couldnt-finish', 'waiting'] as const;
+// What Yana notifies a person about: a reply finished, an assistant needs them, it could not finish, it goes on
+// only when they write, or a reminder arrived.
+export const NOTIFICATION_KINDS = ['replied', 'needs-you', 'couldnt-finish', 'waiting', 'reminder'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export const NotificationsSchema = z.object({
   off: z.array(z.enum(NOTIFICATION_KINDS)).max(NOTIFICATION_KINDS.length),
@@ -617,7 +621,6 @@ export const AboutYouHelpSchema = z.object({
 export type AboutYouHelpInput = z.output<typeof AboutYouHelpSchema>;
 export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 'draft'; content: string };
 
-// The assistant chat
 export * from './approvals';
 export * from './backups';
 export * from './chat';
@@ -630,6 +633,8 @@ export * from './plugins';
 export * from './questions';
 export * from './routines';
 export * from './secret-like';
+// The assistant chat
+export * from './sign-ins';
 export * from './skill-file';
 export * from './speech';
 export * from './usage';

@@ -13,7 +13,8 @@ export type PhoneInput = z.output<typeof PhoneInputSchema>;
 export type PhoneRegistered = { secret: string };
 
 // GET /api/phone/news/:id: what a push is about, by the message it names. `path`: where it is in Yana. `name`: null
-// when the assistant is deleted. `text`: the start of a finished reply; empty for the other kinds.
+// when the assistant is deleted. `text`: the start of a finished reply or of a reminder; empty for the other
+// kinds.
 export type PhoneNews = {
   kind: NotificationKind;
   name: string | null;
@@ -23,7 +24,10 @@ export type PhoneNews = {
 };
 
 // What changed between two marks of a reply that is worth a notification.
-export function newsOf(before: ReplyMark | null, after: ReplyMark | null): Exclude<NotificationKind, 'waiting'> | null {
+export function newsOf(
+  before: ReplyMark | null,
+  after: ReplyMark | null,
+): Exclude<NotificationKind, 'waiting' | 'reminder'> | null {
   if (!after) return null;
   const sameReply = before?.id === after.id && before.attempt === after.attempt;
   if (sameReply && before.status === 'streaming' && after.status === 'complete') return 'replied';

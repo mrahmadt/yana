@@ -111,6 +111,35 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       void this.push(phone, { kind: 'location', id, ids: { assistant: assistantId } });
   }
 
+  // Whether the person approves sign-ins on a phone.
+  async approves(userId: string): Promise<boolean> {
+    return (
+      (await this.db.$count(
+        phones,
+        and(eq(phones.userId, userId), eq(phones.approves, true), gt(phones.seenAt, IDLE)),
+      )) > 0
+    );
+  }
+
+  // Someone signs in with the person's password: at once, as they wait. What it is about, the phone asks here.
+  async askSignIn(userId: string, id: string): Promise<void> {
+    for (const phone of await this.reachable(userId))
+      if (phone.approves) void this.push(phone, { kind: 'sign_in', id });
+  }
+
+  async setApproves(sessionId: string, on: boolean): Promise<boolean> {
+    const set = await this.db
+      .update(phones)
+      .set({ approves: on })
+      .where(eq(phones.sessionId, sessionId))
+      .returning({ id: phones.id });
+    return set.length > 0;
+  }
+
+  async approvesHere(sessionId: string): Promise<boolean> {
+    return (await this.db.$count(phones, and(eq(phones.sessionId, sessionId), eq(phones.approves, true)))) > 0;
+  }
+
   async remove(id: string): Promise<void> {
     await this.db.delete(phones).where(eq(phones.id, id));
     this.badges.delete(id);
@@ -154,7 +183,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       kind,
       name: assistant?.name ?? null,
       group: group?.name ?? null,
-      text: kind === 'replied' ? preview(message.text) : '',
+      text: kind === 'replied' || kind === 'reminder' ? preview(message.text) : '',
       path: `/s/${place.spaceId}/${group ? 'g' : 'a'}/${place.id}`,
       chatId: chat.id,
       assistantId: assistant?.id ?? null,
@@ -302,8 +331,9 @@ const markOf = (message: ChatMessage): ReplyMark => ({
 });
 
 // As Yana Desktop: a routine's question that waits for an answer, and a background job after which the assistant goes
-// on only when the person writes.
+// on only when the person writes; and a reminder, until a snooze changes it: it is told when it is sent again.
 function newsOfRoutine(routine: RoutineMessage, tools: ChatMessage['tools']): NotificationKind | null {
   if (routine.kind === 'job') return routine.waits ? 'waiting' : null;
+  if (routine.kind === 'reminder') return routine.revision ? null : 'reminder';
   return routine.kind === 'asks' && tools[0]?.status === 'waiting' ? 'needs-you' : null;
 }

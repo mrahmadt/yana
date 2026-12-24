@@ -704,6 +704,43 @@ describe('chat', () => {
     }
   });
 
+  it('writes down a recording with the model the admin chose, for each signed-in person', async () => {
+    const real = globalThis.fetch;
+    let sent: FormData | undefined;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith('https://api.groq.com/')) return real(input, init);
+      if (url.includes('/models'))
+        return Response.json({ data: [{ id: 'chat-test' }, { id: 'whisper-large-v3-turbo' }] });
+      sent = init?.body as FormData;
+      return Response.json({ text: ' Buy milk. ' });
+    }) as typeof fetch;
+    const base = {
+      assistantModel: { connectionId, model: 'test-model' },
+      backgroundModel: null,
+      judgeModel: null,
+      readAloud: { kind: 'automatic' },
+    };
+    const speak = (who: typeof admin) => who.upload('/api/dictation', 'speech.m4a', Buffer.from([1, 2, 3]));
+    try {
+      // Without a model the phone does it itself.
+      expect((await sara.get('/api/me')).json.dictation).toBeNull();
+      expect((await speak(sara)).status).toBe(400);
+      const groq = (await admin.post('/api/ai/connections', { provider: 'groq', apiKey: 'test-key' })).json.id;
+      const model = { connectionId: groq, model: 'whisper-large-v3-turbo' };
+      await admin.put('/api/ai/defaults', { ...base, dictation: { kind: 'model', model } });
+      expect((await sara.get('/api/me')).json.dictation).toBe('whisper-large-v3-turbo');
+      expect((await speak(sara)).json).toEqual({ text: 'Buy milk.' });
+      expect(sent?.get('model')).toBe('whisper-large-v3-turbo');
+      expect(sent?.get('file')).toMatchObject({ size: 3 });
+      expect((await speak(yana.browser())).status).toBe(401);
+      await admin.request('DELETE', `/api/ai/connections/${groq}`);
+      expect((await sara.get('/api/me')).json.dictation).toBeNull();
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it('reads replies in the assistant’s voice or the default voice, from the voice connection’s own voices', async () => {
     // Groq's and xAI's voices, answered here: each call records the voice and the model it asked for.
     const wav = Buffer.from('UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==', 'base64');

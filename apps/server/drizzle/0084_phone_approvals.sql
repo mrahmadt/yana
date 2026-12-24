@@ -1,0 +1,1 @@
+ALTER TABLE "phones" ADD COLUMN "approves" boolean DEFAULT false NOT NULL;

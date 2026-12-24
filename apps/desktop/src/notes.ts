@@ -1,4 +1,4 @@
-import { Notification } from 'electron';
+import { Notification, nativeImage } from 'electron';
 import type { Note } from './rules';
 
 // The system notifications Yana shows for its server's page. Kept here, or a notification that is garbage-collected
@@ -10,7 +10,12 @@ export function showNote(note: Note, onClick: () => void): Promise<boolean> {
   if (!Notification.isSupported()) return Promise.resolve(false);
   forget(note.tag);
   return new Promise((resolve) => {
-    const notification = new Notification({ title: note.title, body: note.body, silent: note.silent });
+    const notification = new Notification({
+      title: note.title,
+      body: note.body,
+      silent: note.silent,
+      ...(note.icon && { icon: nativeImage.createFromDataURL(note.icon) }),
+    });
     const done = (clicked: boolean) => {
       if (shown.get(note.tag)?.notification === notification) shown.delete(note.tag);
       resolve(clicked);

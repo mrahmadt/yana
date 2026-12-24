@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const made: FakeNotification[] = [];
 class FakeNotification extends EventEmitter {
   closed = false;
-  constructor(readonly options: { title: string }) {
+  constructor(readonly options: { title: string; icon?: unknown }) {
     super();
     made.push(this);
   }
@@ -15,7 +15,10 @@ class FakeNotification extends EventEmitter {
     this.closed = true;
   }
 }
-vi.mock('electron', () => ({ Notification: FakeNotification }));
+vi.mock('electron', () => ({
+  Notification: FakeNotification,
+  nativeImage: { createFromDataURL: (url: string) => ({ url }) },
+}));
 
 const { closeNotes, showNote } = await import('./notes');
 const note = (tag: string, title = 'Nora replied') => ({ title, body: 'Done.', tag, silent: true });
@@ -52,6 +55,13 @@ describe('showNote', () => {
     expect(settled).toBe(false);
     made[0]?.emit('close', { reason: 'userCanceled' });
     await expect(answer).resolves.toBe(false);
+  });
+
+  it('shows the assistant’s picture when there is one', () => {
+    void showNote({ ...note('yana-a'), icon: 'data:image/png;base64,AAAA' }, () => {});
+    void showNote(note('yana-b'), () => {});
+    expect(made[0]?.options.icon).toEqual({ url: 'data:image/png;base64,AAAA' });
+    expect(made[1]?.options).not.toHaveProperty('icon');
   });
 
   it('clears every notification when Yana comes to the front', async () => {
