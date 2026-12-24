@@ -379,13 +379,16 @@ export default interface Resources {
         "yesterday": "Yesterday",
         "you": "You"
       },
+      "computerNote": {
+        "rebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
+        "restored": "Files on the computer were restored from a backup.",
+        "updated": "The computer was updated: programs installed with sudo are gone."
+      },
       "computerOffer": {
         "off": "{{name}} needs its computer for this, and it is turned off.",
         "on": "{{name}}’s computer is on. Ask again, and it can use it.",
         "turnOn": "Turn on computer"
       },
-      "computerRebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
-      "computerUpdated": "The computer was updated: programs installed with sudo are gone.",
       "copied": "Copied",
       "copyCode": "Copy code",
       "copyReply": "Copy reply",
@@ -1907,6 +1910,7 @@ export default interface Resources {
         "again": "Try again",
         "attention": "Backups need attention",
         "automatic": "Automatic",
+        "beforeRestore": "Before restore",
         "computers": "Include assistants’ computers",
         "computersHint": "The files on each computer and in each space’s shared folder. Programs installed with sudo are not included.",
         "delete": {
@@ -1914,6 +1918,7 @@ export default interface Resources {
           "text": "The backup is deleted for good: {{time}}. You can no longer restore from it.",
           "title": "Delete this backup?"
         },
+        "deletedComputer": "A deleted computer",
         "failure": {
           "failed": "Something went wrong. Choose Back up now to try again. If it happens again, see the server’s log.",
           "folder": "Yana could not write in the backup folder. Choose Back up now to try again.",
@@ -1963,7 +1968,6 @@ export default interface Resources {
         "none": "No backup yet",
         "noneGood": "There is no good backup yet.",
         "noneText": "Choose Back up now to make the first one.",
-        "notYet": "Not here yet: restoring one computer alone.",
         "now": "Back up now",
         "off": "Backups are off",
         "offText": "A backup holds the chats, files, settings, saved keys and the files on assistants’ computers. Each backup is locked with a recovery key, which you save when you turn backups on. Yana then makes one every day at 03:00. You can change this.",
@@ -1982,6 +1986,54 @@ export default interface Resources {
           "server": "The whole server",
           "text": "After a failure, or to move Yana to a new machine. It is one command on the server machine.",
           "title": "Restore"
+        },
+        "restoreOne": {
+          "action": "Restore a computer",
+          "back": "Go back to this state",
+          "backup": "{{time}} · {{size}}",
+          "backupBefore": "{{time}} · {{size}} · before restore",
+          "broken": "The restore broke off while files were changing places, so files may be missing. Restore it again.",
+          "button": "Restoring…",
+          "close": "Close",
+          "confirm": "Restore",
+          "confirmHome": "Restore {{name}}’s computer?",
+          "confirmShared": "Restore the shared folder of {{name}}?",
+          "doneHome": "{{name}}’s computer was restored to: {{time}}",
+          "doneShared": "The shared folder of {{name}} was restored to: {{time}}",
+          "failedHome": "{{name}}’s computer was not restored",
+          "failedShared": "The shared folder of {{name}} was not restored",
+          "from": "From which backup",
+          "fromThis": "Restore a computer from this backup",
+          "goBack": "Back",
+          "home": "{{name}} ({{space}}, {{owner}})",
+          "next": "Continue",
+          "none": "No backup holds a computer yet.",
+          "reason": {
+            "failed": "Something went wrong. Try again. If it happens again, see the server’s log.",
+            "folder": "Yana could not write in the backup folder, so it could not save the present files first.",
+            "interrupted": "Yana stopped or restarted meanwhile. Try again.",
+            "space": "The backup folder is full, so Yana could not save the present files first. Free some space, then try again."
+          },
+          "replaces": "The files go back to how they were at this time: {{time}}. Files made or changed since then are replaced or deleted.",
+          "running": {
+            "load": "Loading the files from the backup",
+            "save": "Saving the files as they are now",
+            "stop": "Stopping the computer",
+            "swap": "Putting the files in place"
+          },
+          "runningHome": "Restoring {{name}}’s computer",
+          "runningShared": "Restoring the shared folder of {{name}}",
+          "saved": "How it was before is in the list below as “Before restore”.",
+          "saves": "Yana first saves the files as they are now, so you can go back.",
+          "shared": "Shared folder of {{name}} ({{owner}})",
+          "sudo": "Programs installed with sudo stay as they are.",
+          "text": "Put an assistant’s computer or a space’s shared folder back as it was in a backup. The rest of Yana stays as it is.",
+          "title": "One computer",
+          "unchanged": "Its files are as they were.",
+          "usedBy": "Used by {{names}}.",
+          "which": "Which computer",
+          "worksHome": "{{name}} cannot use the computer until this is done, and work that runs on it now is ended.",
+          "worksShared": "The assistants of this space cannot use their computers until this is done, and work that runs on them now is ended."
         },
         "running": {
           "button": "Backing up…",

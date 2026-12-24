@@ -8,8 +8,10 @@ export const VOLUMES_SECRET = 'a-computers-secret-that-is-long-enough';
 export async function startFakeVolumes() {
   const volumes = new Map<string, { files: Buffer; loaded: Buffer | null }>();
   // By `kind/id`: how a copy of it goes wrong.
-  const wrong = new Map<string, 'refused' | 'breaks' | 'hangs' | 'load' | 'swap'>();
+  const wrong = new Map<string, 'refused' | 'breaks' | 'hangs' | 'load' | 'loadHangs' | 'swap'>();
   const state = { up: true };
+  // Computers that run: the space of each assistant.
+  const running = new Map<string, string>();
   const server = createServer(async (request, response) => {
     const send = (status: number, body?: unknown) => {
       response.writeHead(status, { 'content-type': 'application/json' });
@@ -18,7 +20,18 @@ export async function startFakeVolumes() {
     if (request.headers.authorization !== `Bearer ${VOLUMES_SECRET}`) return send(401);
     if (!state.up) return send(503, { error: 'docker', message: 'Docker is not running' });
     const [, root, kind, id, action] = (request.url ?? '').split('/');
-    if (root === 'computers') return send(200, []);
+    if (root === 'computers') {
+      if (kind && id === 'stop') running.delete(kind);
+      if (kind && id === 'ensure') {
+        running.set(kind, JSON.parse((await buffer(request)).toString()).spaceId);
+        return send(200, { result: 'started' });
+      }
+      if (kind) return send(200, { exists: true, running: running.has(kind) });
+      return send(
+        200,
+        [...running].map(([assistantId, spaceId]) => ({ assistantId, spaceId, running: true })),
+      );
+    }
     if (!kind)
       return send(
         200,
@@ -35,6 +48,7 @@ export async function startFakeVolumes() {
       if (fault === 'hangs') return void response.write(volume.files.subarray(0, 3));
       return void response.end(volume.files);
     }
+    if (fault === 'loadHangs' && action === 'loaded') return;
     const body = await buffer(request);
     if (fault === action || (fault === 'load' && action === 'loaded'))
       return send(502, { error: 'docker', message: 'It broke off' });
@@ -48,6 +62,7 @@ export async function startFakeVolumes() {
     volumes,
     wrong,
     state,
+    running,
     put: (name: string, text: string) => volumes.set(name, { files: Buffer.from(text), loaded: null }),
     text: (name: string) => volumes.get(name)?.files.toString(),
     config: {

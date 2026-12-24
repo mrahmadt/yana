@@ -248,7 +248,8 @@ export function computerClient(url: string, secret: string) {
       );
     },
     // Unpacks files beside the present ones; `swapVolume` puts them in place, `discardVolume` removes them.
-    loadVolume: (ref: VolumeRef, from: Readable) => done(volume('PUT', ref, 'loaded', from)),
+    loadVolume: (ref: VolumeRef, from: Readable, signal?: AbortSignal) =>
+      done(volume('PUT', ref, 'loaded', from, signal)),
     swapVolume: (ref: VolumeRef) => done(volume('POST', ref, 'swap')),
     discardVolume: (ref: VolumeRef) => done(volume('POST', ref, 'discard')),
     status: () => call<ComputerStatus>('GET', '/status', undefined, 5_000),

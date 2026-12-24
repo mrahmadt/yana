@@ -8,7 +8,7 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, DatabaseBackup, Download } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
@@ -17,7 +17,7 @@ import { ConfirmDialog, Dialog, RowMenu, TextToggle } from '../components/overla
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, PasswordInput, SegmentedChoice } from '../components/ui';
 import { i18n } from '../i18n';
-import { formatBytes, formatDate } from '../i18n/format';
+import { formatBytes, formatDate, formatList } from '../i18n/format';
 import { BACKUPS_ATTENTION } from './data';
 import { SettingsPage, useSaved } from './settings-pages';
 
@@ -180,26 +180,33 @@ function ShowKeyDialog({ onClose }: { onClose: () => void }) {
 function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => void; stopping: boolean }) {
   const { t } = useTranslation();
   const { running, failure, folder } = view;
-  const [last] = view.backups;
+  const last = view.backups.find((backup) => !backup.beforeRestore);
   if (running)
     return (
       <Notice>
         <div className="row spread">
           <div>
             <p className="label">
-              {running.folder
-                ? t(`settings.backups.running.${running.folder.kind}`, running.folder)
-                : t(`settings.backups.running.${running.part}`)}
+              {running.restore
+                ? t(`settings.backups.restoreOne.running${running.restore.kind === 'home' ? 'Home' : 'Shared'}`, {
+                    name: running.restore.name,
+                  })
+                : running.folder
+                  ? t(`settings.backups.running.${running.folder.kind}`, running.folder)
+                  : t(`settings.backups.running.${running.part}`)}
             </p>
+            {running.restore && <p>{t(`settings.backups.restoreOne.running.${running.restore.part}`)}</p>}
             <p className="supporting">
               {running.by
                 ? t('settings.backups.running.startedBy', { time: backupTime(running.startedAt), name: running.by })
                 : t('settings.backups.running.started', { time: backupTime(running.startedAt) })}
             </p>
           </div>
-          <Button onClick={onStop} busy={stopping}>
-            {t('settings.backups.running.stop')}
-          </Button>
+          {running.restore?.part !== 'swap' && (
+            <Button onClick={onStop} busy={stopping}>
+              {t('settings.backups.running.stop')}
+            </Button>
+          )}
         </div>
       </Notice>
     );
@@ -255,6 +262,170 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
       <p className="supporting">{t('settings.backups.lastText', { size: formatBytes(last.bytes) })}</p>
       <p className="supporting">{next}</p>
     </Notice>
+  );
+}
+
+// How the last restore of a computer ended, until an admin closes it.
+function Restored({ view, onClose, busy }: { view: BackupsView; onClose: () => void; busy: boolean }) {
+  const { t } = useTranslation();
+  const { restored } = view;
+  if (!restored || view.running?.restore) return null;
+  const { kind, name, state } = restored;
+  const which = kind === 'home' ? 'Home' : 'Shared';
+  return (
+    <Notice tone={state === 'done' ? 'success' : 'error'}>
+      <p className="label">
+        {state === 'done'
+          ? t(`settings.backups.restoreOne.done${which}`, { name, time: backupTime(restored.from) })
+          : t(`settings.backups.restoreOne.failed${which}`, { name })}
+      </p>
+      {state === 'broken' && <p>{t('settings.backups.restoreOne.broken')}</p>}
+      {state === 'failed' && (
+        <>
+          <p>{t(`settings.backups.restoreOne.reason.${restored.reason ?? 'failed'}`)}</p>
+          <p className="supporting">{t('settings.backups.restoreOne.unchanged')}</p>
+        </>
+      )}
+      {state !== 'failed' && restored.saved && <p className="supporting">{t('settings.backups.restoreOne.saved')}</p>}
+      {state !== 'broken' && (
+        <div>
+          <Button onClick={onClose} busy={busy}>
+            {t('settings.backups.restoreOne.close')}
+          </Button>
+        </div>
+      )}
+    </Notice>
+  );
+}
+
+// Which computer or shared folder, from which backup; then what that replaces. `from`: the backup whose menu opened it.
+function RestoreComputerDialog({
+  view,
+  from,
+  onClose,
+  onStarted,
+}: {
+  view: BackupsView;
+  from: BackupView | null;
+  onClose: () => void;
+  onStarted: () => Promise<unknown>;
+}) {
+  const { t } = useTranslation();
+  const holds = (backup: BackupView, id: string) => backup.folders.find((folder) => folder.id === id);
+  const listed = from ? [from] : view.backups;
+  const choices = [
+    ...new Map(listed.flatMap((backup) => backup.folders.map((folder) => [folder.id, folder] as const))).values(),
+  ].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  const [chosen, setChosen] = useState(choices[0]?.id ?? '');
+  const [backupId, setBackupId] = useState(from?.id ?? '');
+  const [sure, setSure] = useState(from?.beforeRestore ?? false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const target = choices.find((choice) => choice.id === chosen);
+  const backups = view.backups.filter((backup) => holds(backup, chosen));
+  // Not the state before an earlier restore, unless it is chosen. The backup of a menu is never another one.
+  const usual = backups.find((each) => !each.beforeRestore) ?? backups[0];
+  const backup = backups.find((each) => each.id === backupId) ?? (from ? undefined : usual);
+  const gone = !target || !backup;
+  useEffect(() => {
+    if (gone) onClose();
+  }, [gone, onClose]);
+  if (gone) return null;
+  const home = target.kind === 'home';
+  const restore = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api('POST', `${API}/${backup.id}/restore`, { kind: target.kind, id: target.id });
+      await onStarted();
+      onClose();
+    } catch (cause) {
+      setError(errorText(cause));
+      setBusy(false);
+    }
+  };
+  if (sure)
+    return (
+      <Dialog
+        open
+        title={t(`settings.backups.restoreOne.confirm${home ? 'Home' : 'Shared'}`, { name: target.name })}
+        onClose={onClose}
+        busy={busy}
+      >
+        <p>{t('settings.backups.restoreOne.replaces', { time: backupTime(backup.createdAt) })}</p>
+        <p>{t('settings.backups.restoreOne.saves')}</p>
+        <p>
+          {home
+            ? t('settings.backups.restoreOne.worksHome', { name: target.name })
+            : t('settings.backups.restoreOne.worksShared')}
+        </p>
+        <p className="supporting">{t('settings.backups.restoreOne.sudo')}</p>
+        {error && <Notice tone="error">{error}</Notice>}
+        <div className="row spread">
+          <Button variant="quiet" onClick={from?.beforeRestore ? onClose : () => setSure(false)} disabled={busy}>
+            {from?.beforeRestore ? t('common.cancel') : t('settings.backups.restoreOne.goBack')}
+          </Button>
+          <Button variant="danger" onClick={restore} busy={busy}>
+            {t('settings.backups.restoreOne.confirm')}
+          </Button>
+        </div>
+      </Dialog>
+    );
+  return (
+    <Dialog open title={t('settings.backups.restoreOne.action')} onClose={onClose}>
+      <Field
+        label={t('settings.backups.restoreOne.which')}
+        hint={
+          target.assistants.length > 0 &&
+          t('settings.backups.restoreOne.usedBy', { names: formatList(target.assistants) })
+        }
+      >
+        {(props) => (
+          <select {...props} className="select" value={chosen} onChange={(event) => setChosen(event.target.value)}>
+            {choices.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.kind === 'home'
+                  ? t('settings.backups.restoreOne.home', choice)
+                  : t('settings.backups.restoreOne.shared', choice)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label={t('settings.backups.restoreOne.from')}>
+        {(props) => (
+          <select
+            {...props}
+            className="select"
+            value={backup.id}
+            disabled={from !== null}
+            onChange={(event) => setBackupId(event.target.value)}
+          >
+            {backups.map((each) => (
+              <option key={each.id} value={each.id}>
+                {t(
+                  each.beforeRestore
+                    ? 'settings.backups.restoreOne.backupBefore'
+                    : 'settings.backups.restoreOne.backup',
+                  {
+                    time: backupTime(each.createdAt),
+                    size: formatBytes(holds(each, chosen)?.bytes ?? 0),
+                  },
+                )}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <div className="row spread">
+        <Button variant="quiet" onClick={onClose}>
+          {t('common.cancel')}
+        </Button>
+        <Button variant="primary" onClick={() => setSure(true)}>
+          {t('settings.backups.restoreOne.next')}
+        </Button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -422,16 +593,39 @@ function SettingsForm({ view, onSaved }: { view: BackupsView; onSaved: () => Pro
 }
 
 // The whole server is restored with a command on its machine: it must also work when Yana does not start.
-function RestoreSection({ folder, newest }: { folder: string; newest: BackupView | undefined }) {
+function RestoreSection({
+  view,
+  newest,
+  onRestore,
+}: {
+  view: BackupsView;
+  newest: BackupView | undefined;
+  onRestore: () => void;
+}) {
   const { t } = useTranslation();
   const id = useId();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<boolean | null>(null);
-  const path = `${folder.replace(/\/$/, '')}/${newest?.id ?? '2026-01-31-0300'}`;
+  const path = `${view.folder.path.replace(/\/$/, '')}/${newest?.id ?? '2026-01-31-0300'}`;
   const command = `./install.sh restore ${/^[\w./-]+$/.test(path) ? path : `"${path}"`}`;
   return (
     <section className="stack-8">
       <h2>{t('settings.backups.restore.title')}</h2>
+      {view.computers !== null && (
+        <div className="card stack-8">
+          <h3 className="label">{t('settings.backups.restoreOne.title')}</h3>
+          <p className="supporting">{t('settings.backups.restoreOne.text')}</p>
+          {view.backups.some((backup) => backup.folders.length > 0) ? (
+            <div>
+              <Button onClick={onRestore} disabled={view.running !== null}>
+                {t('settings.backups.restoreOne.action')}
+              </Button>
+            </div>
+          ) : (
+            <p className="supporting">{t('settings.backups.restoreOne.none')}</p>
+          )}
+        </div>
+      )}
       <div className="card stack-8">
         <h3 className="label">{t('settings.backups.restore.server')}</h3>
         <p className="supporting">{t('settings.backups.restore.text')}</p>
@@ -470,7 +664,9 @@ export function BackupsPage() {
   const { t } = useTranslation();
   const [dialog, setDialog] = useState<'on' | 'key' | null>(null);
   const [deleting, setDeleting] = useState<BackupView | null>(null);
-  const [busy, setBusy] = useState<'run' | 'stop' | 'delete' | null>(null);
+  const status = useRef<HTMLDivElement>(null);
+  const [restoring, setRestoring] = useState<{ from: BackupView | null } | null>(null);
+  const [busy, setBusy] = useState<'run' | 'stop' | 'delete' | 'close' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ['settings', 'backups'],
@@ -484,7 +680,7 @@ export function BackupsPage() {
   useEffect(() => {
     if (attention !== undefined) client.setQueryData(BACKUPS_ATTENTION, { attention });
   }, [client, attention]);
-  const act = async (what: 'run' | 'stop' | 'delete', method: string, path: string) => {
+  const act = async (what: 'run' | 'stop' | 'delete' | 'close', method: string, path: string) => {
     setBusy(what);
     setError(null);
     try {
@@ -524,7 +720,6 @@ export function BackupsPage() {
           <div className="stack-4">
             <h2>{t('settings.backups.off')}</h2>
             <p>{t('settings.backups.offText')}</p>
-            <p className="supporting">{t('settings.backups.notYet')}</p>
           </div>
           <div>
             <Button variant="primary" onClick={() => setDialog('on')}>
@@ -545,14 +740,18 @@ export function BackupsPage() {
           disabled={!folder.ready}
           onClick={() => void act('run', 'POST', `${API}/run`)}
         >
-          {view.running ? t('settings.backups.running.button') : t('settings.backups.now')}
+          {view.running?.restore
+            ? t('settings.backups.restoreOne.button')
+            : view.running
+              ? t('settings.backups.running.button')
+              : t('settings.backups.now')}
         </Button>
       }
     >
-      <div className="stack-8">
+      <div className="stack-8" ref={status}>
         {error && <Notice tone="error">{error}</Notice>}
+        <Restored view={view} busy={busy === 'close'} onClose={() => void act('close', 'DELETE', `${API}/restored`)} />
         <State view={view} stopping={busy === 'stop'} onStop={() => void act('stop', 'POST', `${API}/stop`)} />
-        <p className="supporting">{t('settings.backups.notYet')}</p>
       </div>
 
       <SettingsForm view={view} onSaved={() => query.refetch()} />
@@ -600,13 +799,26 @@ export function BackupsPage() {
                   <span className="vault-row-text">
                     <span className="label">{time}</span>
                     <span className="supporting">
-                      {[
-                        backup.by ? t('settings.backups.madeBy', { name: backup.by }) : t('settings.backups.automatic'),
-                        backup.computers === null
-                          ? view.computers !== null && t('settings.backups.holdsServer')
-                          : t('settings.backups.holds', { count: backup.computers }),
-                        formatBytes(backup.bytes),
-                      ]
+                      {(backup.beforeRestore
+                        ? [
+                            t('settings.backups.beforeRestore'),
+                            backup.folders[0]
+                              ? t(`settings.backups.skipped.${backup.folders[0].kind}`, {
+                                  name: backup.folders[0].name,
+                                })
+                              : t('settings.backups.deletedComputer'),
+                            formatBytes(backup.bytes),
+                          ]
+                        : [
+                            backup.by
+                              ? t('settings.backups.madeBy', { name: backup.by })
+                              : t('settings.backups.automatic'),
+                            backup.computers === null
+                              ? view.computers !== null && t('settings.backups.holdsServer')
+                              : t('settings.backups.holds', { count: backup.computers }),
+                            formatBytes(backup.bytes),
+                          ]
+                      )
                         .filter(Boolean)
                         .join(' · ')}
                     </span>
@@ -614,6 +826,18 @@ export function BackupsPage() {
                   <RowMenu
                     label={t('settings.backups.more', { time })}
                     items={[
+                      ...(view.computers !== null && backup.folders.length > 0 && !view.running
+                        ? [
+                            {
+                              label: t(
+                                backup.beforeRestore
+                                  ? 'settings.backups.restoreOne.back'
+                                  : 'settings.backups.restoreOne.fromThis',
+                              ),
+                              onSelect: () => setRestoring({ from: backup }),
+                            },
+                          ]
+                        : []),
                       { label: t('settings.backups.delete.action'), danger: true, onSelect: () => setDeleting(backup) },
                     ]}
                   />
@@ -625,7 +849,23 @@ export function BackupsPage() {
         {view.others > 0 && <p className="supporting">{t('settings.backups.others', { count: view.others })}</p>}
       </section>
 
-      <RestoreSection folder={folder.path} newest={view.backups[0]} />
+      <RestoreSection
+        view={view}
+        newest={view.backups.find((backup) => !backup.beforeRestore)}
+        onRestore={() => setRestoring({ from: null })}
+      />
+      {restoring && (
+        <RestoreComputerDialog
+          view={view}
+          from={restoring.from}
+          onClose={() => setRestoring(null)}
+          onStarted={async () => {
+            await query.refetch();
+            // The progress is at the top, the button further down.
+            status.current?.scrollIntoView({ block: 'center' });
+          }}
+        />
+      )}
 
       {dialog === 'key' && <ShowKeyDialog onClose={() => setDialog(null)} />}
       <ConfirmDialog

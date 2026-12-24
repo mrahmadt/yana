@@ -85,6 +85,10 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   // Yana a Chrome stays until it is used again or its computer sleeps.
   private readonly browserUsed = new Map<string, number>();
 
+  // Assistants and spaces whose files are being restored: their computers do not start.
+  private readonly restoring = new Set<string>();
+  private readonly starts = new Map<string, Promise<void>>();
+
   // Whether computers are kept off the server's private network.
   readonly restricted: boolean;
 
@@ -143,7 +147,18 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
 
   // Makes or wakes the assistant's computer and waits until it is ready. A start that fails for a lasting reason is
   // tried once more; then the failure is kept as the computer's problem and thrown.
-  async start(assistantId: string): Promise<void> {
+  start(assistantId: string): Promise<void> {
+    const started = this.startNow(assistantId);
+    this.starts.set(assistantId, started);
+    void started
+      .catch(() => {})
+      .then(() => {
+        if (this.starts.get(assistantId) === started) this.starts.delete(assistantId);
+      });
+    return started;
+  }
+
+  private async startNow(assistantId: string): Promise<void> {
     const client = this.need();
     const [assistant] = await this.db
       .select({
@@ -156,6 +171,11 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       .where(eq(assistants.id, assistantId));
     if (!assistant) throw new ComputerServiceError('gone', 'This assistant no longer exists');
     if (!assistant.enabled) throw new ComputerServiceError('disabled', 'Turn on the computer first');
+    if (this.restoring.has(assistantId) || this.restoring.has(assistant.spaceId))
+      throw new ComputerServiceError(
+        'restoring',
+        'Files on this computer are being restored from a backup. Try again when that is done.',
+      );
     const timeZone = await this.timeZoneOf(assistant);
     const size = await this.serverSettings.computerSize(assistant.size);
     const [was] = await this.db
@@ -207,6 +227,33 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     if (was?.state === 'problem') this.tell(assistant.userId, assistantId, false);
   }
 
+  // Stops the computers that use an assistant's home or a space's shared folder, and keeps them from starting until the
+  // returned function is called. `restored`: their next call says that files changed.
+  async block(id: string): Promise<(restored: boolean) => Promise<void>> {
+    this.restoring.add(id);
+    const release = async (restored: boolean) => {
+      this.restoring.delete(id);
+      if (restored)
+        await this.db.update(computers).set({ notice: 'restored' }).where(inArray(computers.assistantId, ids));
+    };
+    let ids: string[] = [];
+    try {
+      const affected = await this.db
+        .select({ id: assistants.id })
+        .from(assistants)
+        .where(or(eq(assistants.id, id), eq(assistants.spaceId, id)));
+      ids = affected.map((row) => row.id);
+      // A start that began before.
+      await Promise.allSettled(ids.map((each) => this.starts.get(each)));
+      for (const each of await this.need().list())
+        if (each.running && ids.includes(each.assistantId)) await this.stop(each.assistantId);
+      return release;
+    } catch (error) {
+      await release(false);
+      throw error;
+    }
+  }
+
   private async ownerOf(assistantId: string): Promise<string | null> {
     const [row] = await this.db
       .select({ userId: assistants.userId })
@@ -245,7 +292,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
 
   // What the assistant's computer calls say once: its computer was rebuilt or updated since the last call. Taken, so
   // that it is said once.
-  async takeNotice(assistantId: string): Promise<'rebuilt' | 'updated' | null> {
+  async takeNotice(assistantId: string): Promise<'rebuilt' | 'updated' | 'restored' | null> {
     const [was] = await this.db
       .select({ notice: computers.notice })
       .from(computers)
@@ -732,12 +779,13 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     this.booting = false;
     const running = new Set(listed.filter((each) => each.running).map((each) => each.assistantId));
     const wanted = await this.db
-      .select({ id: assistants.id, alwaysOn: assistants.alwaysOn, state: computers.state })
+      .select({ id: assistants.id, spaceId: assistants.spaceId, alwaysOn: assistants.alwaysOn, state: computers.state })
       .from(assistants)
       .leftJoin(computers, eq(computers.assistantId, assistants.id))
       .where(and(eq(assistants.computer, true), or(eq(assistants.alwaysOn, true), eq(computers.state, 'ready'))));
     for (const each of wanted) {
       if (running.has(each.id) || this.busy.has(each.id)) continue;
+      if (this.restoring.has(each.id) || this.restoring.has(each.spaceId)) continue;
       if (each.state === 'problem' || each.state === 'starting') continue;
       try {
         if (booting && !each.alwaysOn)

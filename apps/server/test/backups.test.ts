@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openFrom } from '../src/backups/archive';
 import { BackupsService } from '../src/backups/backups.service';
 import { keyIdOf } from '../src/backups/recovery-key';
+import { describe as describeBackup } from '../src/backups/restore';
 import { createSetupLink } from '../src/setup/links';
 import { startFakeVolumes } from './fake-volumes';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -460,5 +461,187 @@ describe('automatic backups', () => {
     const before = await newest();
     at('2030-03-17T00:00:00Z');
     expect((await check()).backups[0]?.id).toBe(before);
+  });
+});
+
+describe('restoring one computer', () => {
+  let fake: Awaited<ReturnType<typeof startFakeVolumes>>;
+  let nora: string;
+  let space: string;
+  let from: string;
+  const home = () => `home/${nora}`;
+  const shared = () => `shared/${space}`;
+  const restore = (id: string, kind = 'home') =>
+    admin.post(`${API}/${id}/restore`, { kind, id: kind === 'home' ? nora : space });
+  const restored = async (id: string, kind = 'home') => {
+    expect((await restore(id, kind)).status).toBe(204);
+    return await settled();
+  };
+  const before = (now: BackupsView) => now.backups.filter((backup) => backup.beforeRestore);
+  const start = () => admin.post(`/api/assistants/${nora}/computer/start`, {});
+  const impatient = () => {
+    // How long a change of places is tried again.
+    Object.assign(yana.app.get(BackupsService), { patienceMs: 0 });
+  };
+
+  beforeAll(async () => {
+    fake = await startFakeVolumes();
+    // The computers' part of the server reads its settings when it starts.
+    await yana.restart(async () => {
+      Object.assign(yana.config, fake.config);
+    });
+    impatient();
+    const made = (await admin.post('/api/spaces', { name: 'Garden', assistantName: 'Lina' })).json;
+    [space, nora] = [made.id, made.mainAssistantId];
+    await admin.patch(`/api/assistants/${nora}`, { computer: true });
+    fake.put(home(), 'home then');
+    fake.put(shared(), 'shared then');
+    await admin.put(API, { keep: 20, computers: true, schedule: null });
+    // Those of the clock that was set ahead would be the newest.
+    for (const { id } of (await view()).backups) await admin.request('DELETE', `${API}/${id}`);
+    from = (await backUp()).backups[0]?.id ?? '';
+  });
+  afterAll(() => {
+    Object.assign(yana.config, { COMPUTERS_SECRET: '' });
+    fake.close();
+  });
+
+  it('is for admins, and for what is in the backup and still exists', async () => {
+    expect((await person.post(`${API}/${from}/restore`, { kind: 'home', id: nora })).status).toBe(403);
+    expect((await restore('2020-01-01-0000')).status).toBe(404);
+    expect((await admin.post(`${API}/${from}/restore`, { kind: 'home', id: randomUUID() })).status).toBe(404);
+    const held = (await view()).backups[0]?.folders;
+    expect(held).toContainEqual(
+      expect.objectContaining({ kind: 'home', id: nora, name: 'Lina', space: 'Garden', owner: 'Sam' }),
+    );
+    expect(held).toContainEqual(expect.objectContaining({ kind: 'shared', id: space, assistants: ['Lina'] }));
+  });
+
+  it('puts the files back, stops the computer first, and can be undone and redone', async () => {
+    fake.put(home(), 'home now');
+    expect((await start()).status).toBe(204);
+    const now = await restored(from);
+    expect(now).toMatchObject({
+      restored: { kind: 'home', name: 'Lina', state: 'done', saved: true },
+      attention: false,
+    });
+    expect([fake.text(home()), fake.text(shared()), fake.running.size]).toEqual(['home then', 'shared then', 0]);
+    const [saved] = before(now);
+    expect(saved).toMatchObject({ by: 'Sam', folders: [{ name: 'Lina' }], skipped: [] });
+
+    const undone = await restored(saved?.id ?? '');
+    expect(fake.text(home())).toBe('home now');
+    expect(before(undone)).toHaveLength(1);
+    await restored(before(undone)[0]?.id ?? '');
+    expect(fake.text(home())).toBe('home then');
+    // The assistant is told once.
+    const { rows } = await yana.db.pool.query('select notice from computers where assistant_id = $1', [nora]);
+    expect(rows).toEqual([{ notice: 'restored' }]);
+    expect((await admin.request('DELETE', `${API}/restored`)).status).toBe(204);
+    expect((await view()).restored).toBeNull();
+  });
+
+  it('puts a shared folder back', async () => {
+    fake.put(shared(), 'shared now');
+    expect((await start()).status).toBe(204);
+    expect((await restored(from, 'shared')).restored).toMatchObject({ kind: 'shared', name: 'Garden', state: 'done' });
+    expect([fake.text(shared()), fake.running.size]).toEqual(['shared then', 0]);
+  });
+
+  it('makes the files again when there are none, with no earlier state', async () => {
+    fake.volumes.delete(shared());
+    const had = before(await view()).length;
+    const now = await restored(from, 'shared');
+    expect(now.restored).toMatchObject({ state: 'done', saved: false });
+    expect([fake.text(shared()), before(now).length]).toEqual(['shared then', had]);
+  });
+
+  it('keeps the computer off meanwhile, lets no backup start, and leaves everything as it was on Stop', async () => {
+    fake.put(home(), 'home now');
+    const had = before(await view()).map(({ id }) => id);
+    fake.wrong.set(home(), 'loadHangs');
+    expect((await restore(from)).status).toBe(204);
+    await expect.poll(async () => (await view()).running?.restore).toMatchObject({ name: 'Lina', part: 'load' });
+    const refused = await start();
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(refused.json)).toContain('being restored');
+    expect((await admin.post(`${API}/run`)).status).toBe(409);
+    expect((await restore(from)).status).toBe(409);
+    // An automatic one that is due waits: its time is not moved on.
+    const due = {
+      schedule: { every: 'day', weekday: 0, day: 1, time: '03:00' },
+      next: { date: '2026-01-01', time: '03:00' },
+    };
+    await yana.db.pool.query('update server_settings set backups = backups || $1::jsonb', [JSON.stringify(due)]);
+    await yana.app.get(BackupsService).check();
+    expect((await view()).nextAt).toBe('2026-01-01T00:00:00.000Z');
+    await admin.put(API, { keep: 20, computers: true, schedule: null });
+    expect((await admin.post(`${API}/stop`)).status).toBe(204);
+    fake.wrong.clear();
+    const now = await settled();
+    expect(now.restored).toBeNull();
+    expect(before(now).map(({ id }) => id)).toEqual(had);
+    expect(fake.text(home())).toBe('home now');
+    expect((await start()).status).toBe(204);
+  });
+
+  it('that fails before the change of places changes nothing', async () => {
+    const had = before(await view()).map(({ id }) => id);
+    fake.wrong.set(home(), 'load');
+    const now = await restored(from);
+    fake.wrong.clear();
+    expect(now.restored).toMatchObject({ state: 'failed', reason: 'failed' });
+    expect(before(now).map(({ id }) => id)).toEqual(had);
+    expect(fake.text(home())).toBe('home now');
+  });
+
+  it('that breaks in the change of places keeps the earlier state through the next try', async () => {
+    fake.wrong.set(home(), 'swap');
+    const now = await restored(from);
+    fake.wrong.clear();
+    expect(now.restored).toMatchObject({ state: 'broken', saved: true });
+    const saved = before(now).find((backup) => backup.folders[0]?.kind === 'home');
+    fake.put(home(), 'half of the files');
+    const again = await restored(from);
+    expect(again.restored).toMatchObject({ state: 'done', saved: true });
+    await restored(saved?.id ?? '');
+    expect(fake.text(home())).toBe('home now');
+  });
+
+  it('goes on after Yana ended while files changed places, and says so when it ended before', async () => {
+    const set = (state: string) =>
+      yana.db.pool.query(`update server_settings set backups = backups || $1::jsonb`, [
+        JSON.stringify({
+          restored: { kind: 'home', id: nora, from: new Date().toISOString(), state, reason: null, saved: true },
+        }),
+      ]);
+    const loaded = () => fake.volumes.set(home(), { files: Buffer.from('home now'), loaded: Buffer.from('home then') });
+    await yana.restart(async () => {
+      loaded();
+      await set('copying');
+    });
+    await expect.poll(async () => (await view()).restored).toMatchObject({ state: 'failed', reason: 'interrupted' });
+    expect(fake.volumes.get(home())?.loaded).toBeNull();
+    expect(fake.text(home())).toBe('home now');
+    await yana.restart(async () => {
+      loaded();
+      await set('swapping');
+    });
+    await expect.poll(async () => (await view()).restored).toMatchObject({ state: 'done' });
+    expect(fake.text(home())).toBe('home then');
+  });
+
+  it('is no backup for the restore of the whole server', async () => {
+    const [saved] = before(await view());
+    await expect(describeBackup(join(dir, saved?.id ?? ''))).rejects.toThrow('one computer only');
+  });
+
+  it('leaves an entry of a deleted assistant that can only be deleted', async () => {
+    const mine = before(await view()).find((backup) => backup.folders[0]?.kind === 'home');
+    await admin.request('DELETE', `/api/spaces/${space}`);
+    const now = (await view()).backups.find((backup) => backup.id === mine?.id);
+    expect(now?.folders).toEqual([]);
+    expect((await restore(mine?.id ?? '')).status).toBe(404);
+    expect((await admin.request('DELETE', `${API}/${mine?.id}`)).status).toBe(204);
   });
 });

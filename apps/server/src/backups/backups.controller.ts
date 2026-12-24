@@ -3,6 +3,7 @@ import {
   type BackupsAttention,
   type BackupsView,
   type RecoveryKey,
+  RestoreComputerSchema,
   VaultUnlockSchema,
 } from '@app/contracts';
 import {
@@ -83,6 +84,20 @@ export class BackupsController {
   @HttpCode(204)
   async stop(): Promise<void> {
     await this.backups.stop();
+  }
+
+  // Puts one computer, or one shared folder, back as it is in this backup.
+  @Post(':id/restore')
+  @HttpCode(204)
+  async restore(@Req() request: AuthedRequest, @Param('id') id: string, @Body() body: unknown): Promise<void> {
+    await this.backups.restore(request.user?.name ?? null, id, parseBody(RestoreComputerSchema, body));
+  }
+
+  // Closes the message about the last restore.
+  @Delete('restored')
+  @HttpCode(204)
+  async closeRestored(): Promise<void> {
+    await this.backups.closeRestored();
   }
 
   @Delete(':id')

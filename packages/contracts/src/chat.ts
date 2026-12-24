@@ -172,7 +172,7 @@ export type ToolCall = {
   // reply, to turn it on.
   computerOffer?: true;
   // The assistant's computer was rebuilt or updated (a new system) just before this call; shown once, above it.
-  computerNote?: 'rebuilt' | 'updated';
+  computerNote?: 'rebuilt' | 'updated' | 'restored';
   // A screen tool's picture of the screen after the call, by its id (GET /api/screen-pictures/:id).
   screenPicture?: string;
   // The view of a server's tool, by its id (GET /api/plugins/views/:id): the server's own page with what the call gave.

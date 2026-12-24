@@ -337,7 +337,10 @@ export function computerTools(options: {
   const withNotice = async (outcome: ToolOutcome): Promise<ToolOutcome> => {
     const notice = await options.computers.takeNotice(options.assistantId).catch(() => null);
     if (!notice) return outcome;
-    const said = `Your computer was ${notice} since you last used it: it has a new system. Files in your home and /shared are kept; programs installed with sudo are gone, so install them again if you need them.`;
+    const said =
+      notice === 'restored'
+        ? 'Files on your computer were restored from a backup since you last used it: what was made or changed after that backup is gone or older. Look at the files before you rely on them.'
+        : `Your computer was ${notice} since you last used it: it has a new system. Files in your home and /shared are kept; programs installed with sudo are gone, so install them again if you need them.`;
     const output = outcome.output && typeof outcome.output === 'object' ? outcome.output : { result: outcome.output };
     return { ...outcome, output: { computer: said, ...output }, computerNote: notice };
   };
