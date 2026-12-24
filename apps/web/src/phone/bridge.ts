@@ -1,4 +1,4 @@
-import type { PhoneInput, PhoneRegistered } from '@app/contracts';
+import type { Location, PhoneInput, PhoneRegistered } from '@app/contracts';
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from '../api';
 
@@ -18,7 +18,18 @@ export type PhoneCalls = {
   // What this server needs to know the phone; asks the person once whether Yana may send notifications.
   register: { args: undefined; answer: PhoneInput };
   registered: { args: PhoneRegistered; answer: null };
+  // Whether the phone notices arrivals at saved places while the app is closed; `places-allow` asks the person first.
+  'places-status': { args: undefined; answer: PlacesStatus };
+  'places-allow': { args: undefined; answer: PlacesStatus };
+  // The person's saved places changed: the phone reads them again.
+  'places-changed': { args: undefined; answer: null };
+  // Where the phone is now, after asking the person once whether Yana may know.
+  here: { args: undefined; answer: Location | { problem: 'denied' | 'failed' } };
+  // The app's page in the phone's own settings.
+  settings: { args: undefined; answer: null };
 };
+// `precise`: the exact location, without which a place of 150 m is missed.
+export type PlacesStatus = { allowed: boolean; precise: boolean };
 
 declare global {
   interface Window {
@@ -40,13 +51,27 @@ export function usePhone(): PhoneBridge | undefined {
   );
 }
 
+// The app may stay open for weeks: coming back to it counts as opening it, at most this often.
+const AGAIN_MS = 60 * 60_000;
+
 // Tells the server about this phone each time the app opens, for its notifications. Rendered once, by the app's frame,
 // once the person is let in.
 export function PhoneRegistration() {
   const phone = usePhone();
   useEffect(() => {
-    // Without it Yana works as before, only without notifications; the next start tries again.
-    if (phone) void register(phone).catch(() => {});
+    if (!phone) return;
+    let last = 0;
+    const opened = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < AGAIN_MS) return;
+      last = Date.now();
+      // Without it Yana works as before, only without notifications and arrivals; the next time tries again.
+      register(phone).catch(() => {
+        last = 0;
+      });
+    };
+    opened();
+    document.addEventListener('visibilitychange', opened);
+    return () => document.removeEventListener('visibilitychange', opened);
   }, [phone]);
   return null;
 }

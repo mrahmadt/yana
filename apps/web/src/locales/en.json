@@ -264,6 +264,21 @@
     "autoPaused": "Paused after three failed runs. Resume when you’re ready.",
     "failureTitle": "An assistant task failed",
     "failureName": "Routine failed: {{name}}",
+    "atPlace": {
+      "title": "At your places",
+      "arrive": "When you arrive",
+      "leave": "When you leave",
+      "arriveAt": "When you arrive at {{place}}",
+      "leaveAt": "When you leave {{place}}",
+      "once": "Once",
+      "every": "Every time",
+      "onlyOnce": "Only the next time",
+      "place": "Place",
+      "choose": "Choose a place",
+      "none": "You have no saved places yet.",
+      "addPlace": "Add a place",
+      "needsPhone": "Your phone notices this. It needs the Yana app, with your location always allowed."
+    },
     "failure": {
       "auth": "The AI service rejected the sign-in. Ask the admin to check the AI connection.",
       "model": "The AI model is unavailable. Check the assistant’s reply model, or the model chosen for this task in Edit routine.",
@@ -462,6 +477,8 @@
       "whenReminder": "When should it remind you?",
       "schedule": "On a schedule",
       "scheduleHint": "At a time you choose, once or repeating.",
+      "place": "At a place",
+      "placeHint": "When you arrive at or leave one of your saved places.",
       "manual": "Only when I start it",
       "manualHint": "Use Run now in your list of routines.",
       "webhook": "When a service calls it",
@@ -1752,7 +1769,9 @@
       "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
       "server": "Server",
       "changeServer": "Change server",
-      "changeText": "You can come back to this server later; you may need to sign in again."
+      "changeText": "You can come back to this server later; you may need to sign in again.",
+      "privacy": "Privacy Policy",
+      "terms": "Terms"
     },
     "space": {
       "photo": "Space photo",
@@ -3164,6 +3183,22 @@
     "delete": "Delete place",
     "confirmTitle": "Delete {{name}}?",
     "confirmBody": "Your assistants can no longer use this place. This cannot be undone.",
+    "arrivals": {
+      "title": "Arrivals and departures",
+      "on": "This phone notices when you arrive at or leave these places, also when Yana is closed.",
+      "off": "Yana can use your location to notice when you arrive at or leave these places, also when the app is closed or not in use. Your server is told only the place and the time.",
+      "notPrecise": "This phone gives Yana only an approximate location, so arrivals are missed. In the phone’s settings, turn on the precise location for Yana.",
+      "allow": "Allow location",
+      "openSettings": "Open Settings",
+      "settings": {
+        "ios": "To allow it, choose Location, then Always.",
+        "android": "To allow it, choose Permissions, Location, then Allow all the time."
+      },
+      "background": {
+        "ios": "If arrivals are still missed, turn on Background App Refresh for Yana in the phone’s settings.",
+        "android": "If arrivals are still missed, set Yana’s battery use to Unrestricted in the phone’s settings."
+      }
+    },
     "dialog": {
       "addTitle": "Add a place",
       "editTitle": "Edit place",
@@ -3669,7 +3704,16 @@
       "needsYou": "An assistant needs you",
       "couldntFinish": "An assistant couldn’t finish",
       "waiting": "An assistant is waiting for you",
+      "location": "Share your location once?",
       "repliedText": "Open the chat to read it."
+    },
+    "here": {
+      "title": "Share your location once?",
+      "text": "{{name}} asks where you are, for your request. It gets your location this one time.",
+      "share": "Share once",
+      "refuse": "Don’t share",
+      "denied": "This phone does not allow Yana to use your location. Allow it in the phone’s settings.",
+      "failed": "Your location could not be found. Try again."
     },
     "downloadFailed": "The file could not be downloaded. Try again.",
     "logo": "Yana",

@@ -130,6 +130,10 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     if (event.type === 'group-message') heardInGroup(queryClient, event.groupId, event.message);
     return;
   }
+  if (event.type === 'location') {
+    void queryClient.invalidateQueries({ queryKey: ['location-ask'] });
+    return;
+  }
   if (event.type === 'computer') {
     // The computer's Problem mark: in the lists, and on its Computer page.
     for (const [key, list] of queryClient.getQueriesData<AssistantView[]>({ queryKey: ['assistants'] })) {

@@ -498,6 +498,8 @@ export type ChatEvent =
   | { type: 'group-files'; groupId: string }
   // An assistant's computer came into Problem or out of it: the sidebar's mark follows.
   | { type: 'computer'; assistantId: string; problem: boolean }
+  // An assistant asks where the person is, or no longer does: the phone app reads the question again.
+  | { type: 'location' }
   | ChatDelta
   | ChatToolEvent
   // On opt-in, the opening ping reports the state covered by this subscription.

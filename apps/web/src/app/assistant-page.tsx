@@ -228,7 +228,10 @@ function countOf(key: unknown, data: unknown): Partial<AssistantCounts> | null {
   if (key === 'files') return { files: (data as FileView[]).length };
   if (key === 'open-work')
     return { openWork: (data as OpenWorkView).items.filter((item) => item.status === 'open').length };
-  if (key === 'routines') return { routines: (data as RoutinesView).routines.length };
+  if (key === 'routines') {
+    const { routines, atPlaces } = data as RoutinesView;
+    return { routines: routines.length + atPlaces.length };
+  }
   return null;
 }
 

@@ -3,6 +3,8 @@ import {
   type AssistantWork,
   type LocalMinute,
   type ModelRef,
+  type PlaceRoutine,
+  PlaceRoutineInputSchema,
   type Reminder,
   type ReminderDraft,
   ReminderInputSchema,
@@ -31,6 +33,7 @@ import {
   chats,
   messages,
   openWork,
+  places,
   routineChanges,
   routineEvents,
   routineRuns,
@@ -44,6 +47,7 @@ import { looksLikeSecret } from '../memory/secret-like';
 import { itemIdOf, shortId } from '../open-work/open-work.service';
 import { DB } from '../tokens';
 import { askingRuns } from './asks';
+import { atPlaces, type PlaceDraft, placeValues, placeWords } from './at-place';
 import { dueInstant, localMinute } from './clock';
 import { dropWaiting } from './delivery';
 import { intervalStart, pattern, schedule } from './schedule';
@@ -78,7 +82,7 @@ const fields = {
 };
 export const mine = ({ userId, assistantId }: RoutineOwner) =>
   and(eq(routines.userId, userId), eq(routines.assistantId, assistantId));
-// Arrive and leave routines stay out of the lists, the editor and the chat tool until the phone app can report them.
+// Those with a schedule, an address or neither; the routines that start at a saved place are in at-place.ts.
 const timed = isNull(routines.placeEvent);
 const remindersOf = (owner: RoutineOwner) => and(mine(owner), eq(routines.kind, 'reminder'), timed);
 export const missing = () => new NotFoundException('This routine no longer exists.');
@@ -339,6 +343,7 @@ export class RoutinesService {
       timeZone: clock.timeZone,
       paused: !!assistant?.paused,
       routines: [...reminders.routines, ...tasks].sort(routineOrder),
+      atPlaces: await atPlaces(this.db, owner),
     };
   }
 
@@ -601,6 +606,45 @@ export class RoutinesService {
     });
   }
 
+  // Adds, edits or switches a routine that starts at a saved place.
+  async writeAtPlace(owner: RoutineOwner, id: string | null, change: PlaceDraft | { enabled: boolean }) {
+    return this.db.transaction(async (tx) => {
+      await this.lock(tx, owner);
+      return this.atPlace(tx, owner, id, change);
+    });
+  }
+
+  private async atPlace(
+    tx: Tx,
+    owner: RoutineOwner,
+    id: string | null,
+    change: PlaceDraft | { enabled: boolean },
+  ): Promise<PlaceRoutine> {
+    // As an address, one can be paused while it runs.
+    const [row] = !id
+      ? []
+      : 'enabled' in change
+        ? await tx
+            .select()
+            .from(routines)
+            .where(and(mine(owner), eq(routines.id, id)))
+            .for('update')
+        : [await this.idle(tx, owner, id)];
+    if (id && (!row?.placeEvent || ('kind' in change && change.kind !== row.kind))) throw missing();
+    const values = await placeValues(tx, owner, row ?? null, change);
+    const saved = row?.id ?? randomUUID();
+    if (row) {
+      if (Object.keys(values).length) await tx.update(routines).set(values).where(eq(routines.id, row.id));
+    } else {
+      if ('enabled' in change) throw missing();
+      await this.room(tx, owner);
+      await tx.insert(routines).values({ ...owner, id: saved, kind: change.kind, message: change.message, ...values });
+    }
+    const [view] = await atPlaces(tx, owner, saved);
+    if (!view) throw missing();
+    return view;
+  }
+
   private async apply(
     tx: Tx,
     owner: RoutineOwner,
@@ -678,16 +722,19 @@ export class RoutinesService {
     const rows = await this.db
       .select()
       .from(routines)
-      .where(and(mine(call), eq(routines.kind, 'work'), timed))
+      .where(and(mine(call), eq(routines.kind, 'work')))
       .orderBy(routines.id);
+    const starts = new Map((await atPlaces(this.db, call)).map((one) => [one.id, one]));
     const visible = rows.filter((row) => !sensitive(row)).slice(offset);
     let budget = Math.min(3200, call.listBudget?.() ?? 3200);
     const tasks = [];
     for (const row of visible) {
       const { schedule, ...plan } = planOf(row, clock);
       const preview = row.message.length > 300 || (row.name?.length ?? 0) > 100;
+      const start = starts.get(row.id);
       const item = {
         ...plan,
+        ...(start && { starts: placeWords(start), paused: !start.enabled && !start.done, done: start.done }),
         id: row.id,
         name: row.name?.slice(0, 100),
         message: row.message.slice(0, 300),
@@ -714,8 +761,25 @@ export class RoutinesService {
     };
   }
 
+  // The saved place that a command names, with when to start.
+  private async startOf(db: Pick<Db, 'select'>, { userId }: RoutineOwner, input: RoutineCommand) {
+    if (input.date || input.time || input.minutes || input.repeat || input.webhook)
+      throw new BadRequestException('Choose a place or a time, not both.');
+    if (!input.event) throw new BadRequestException('Give event: arrive or leave.');
+    const [place] = await db
+      .select({ id: places.id, name: places.name })
+      .from(places)
+      .where(and(eq(places.userId, userId), sql`lower(${places.name}) = lower(${input.place?.trim() ?? ''})`));
+    if (!place)
+      throw new BadRequestException('No saved place has that name. Use places_list, or place_save to save it first.');
+    return { ...place, event: input.event, once: input.once ?? false };
+  }
+
   private async propose(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
     const clock = await this.clock(this.db, call);
+    if (input.id && (input.place || (await atPlaces(this.db, call, input.id)).length))
+      throw new BadRequestException('The person edits a task that starts at a place on the Routines page.');
+    const start = input.place ? await this.startOf(this.db, call, input) : null;
     const [row] = input.id
       ? await this.db
           .select()
@@ -724,7 +788,8 @@ export class RoutinesService {
       : [];
     if (input.id && (!row || sensitive(row))) throw missing();
     const previous = row ? timing(row) : null;
-    const manual = input.webhook || (row && !previous && !input.date && !input.time && !input.minutes && !input.repeat);
+    const manual =
+      start || input.webhook || (row && !previous && !input.date && !input.time && !input.minutes && !input.repeat);
     const draft = parseBody(WorkInputSchema, {
       kind: 'work',
       name: fullField(input.name, row?.name, 100),
@@ -734,7 +799,9 @@ export class RoutinesService {
       webhook: input.webhook,
       schedule: manual ? null : chatTime(input, previous, call.sentAt, clock.timeZone),
     });
-    const after = planOf(workValues(row ?? null, draft, clock), clock);
+    if (start && draft.endAfterReport)
+      throw new BadRequestException('Use once instead of endAfterReport with a place.');
+    const after = { ...planOf(workValues(row ?? null, draft, clock), clock), ...(start && { place: start }) };
     if (after.done) throw new BadRequestException('This task has ended. Choose a new date or schedule.');
     const proposal: RoutineProposal = {
       id: randomUUID(),
@@ -793,28 +860,43 @@ export class RoutinesService {
           (first && Date.parse(first) <= clock.now.getTime())
         )
           throw new ConflictException('This task or its next time has changed. Ask for a new proposal.');
-        const { schedule, name, message, onlyWhenNeeded, endAfterReport, webhook } = after;
-        const saved = await this.work(
-          tx,
-          owner,
-          row,
-          {
-            kind: 'work',
-            name,
-            message,
-            onlyWhenNeeded,
-            endAfterReport,
-            webhook,
-            version: before?.version,
-            schedule: schedule && {
-              date: schedule.date,
-              time: schedule.time,
-              repeat: schedule.repeat,
-              expectedNext: first,
-            },
-          },
-          clock,
-        );
+        const { schedule, name, message, onlyWhenNeeded, endAfterReport, webhook, place } = after;
+        const saved = place
+          ? await this.atPlace(
+              tx,
+              owner,
+              null,
+              parseBody(PlaceRoutineInputSchema, {
+                kind: 'work',
+                name,
+                message,
+                placeId: place.id,
+                event: place.event,
+                once: place.once,
+                onlyWhenNeeded,
+              }),
+            )
+          : await this.work(
+              tx,
+              owner,
+              row,
+              {
+                kind: 'work',
+                name,
+                message,
+                onlyWhenNeeded,
+                endAfterReport,
+                webhook,
+                version: before?.version,
+                schedule: schedule && {
+                  date: schedule.date,
+                  time: schedule.time,
+                  repeat: schedule.repeat,
+                  expectedNext: first,
+                },
+              },
+              clock,
+            );
         action.proposal = { ...card, decision: 'saved', routineId: saved.id };
         action.summary = `Saved assistant task ${JSON.stringify((name || message).slice(0, 100))} (id ${saved.id}).`;
       } else {
@@ -841,8 +923,10 @@ export class RoutinesService {
     if (input.action === 'list') {
       const { timeZone, routines: rows } = await this.reminders(call, await this.clock(this.db, call));
       const offset = input.offset ?? 0;
-      const visible = rows.filter((row) => !sensitive(row)).slice(offset);
-      const reminders = [];
+      const starting = (await atPlaces(this.db, call)).filter((row) => row.kind === 'reminder' && !sensitive(row));
+      const all = rows.filter((row) => !sensitive(row));
+      const visible = all.slice(offset);
+      const reminders: object[] = [];
       let budget = Math.min(3200, call.listBudget?.() ?? 3200);
       for (const { occurrenceId: _, openWorkId, openWorkTitle: _title, ...row } of visible) {
         const preview = (row.name?.length ?? 0) > 100 || row.message.length > 300;
@@ -862,13 +946,29 @@ export class RoutinesService {
         if (budget < 0 && reminders.length) break;
         reminders.push(item);
       }
+      // After the last one with a time, those that start at a place: few and short.
+      for (const row of reminders.length === visible.length ? starting.slice(Math.max(0, offset - all.length)) : []) {
+        const { id, enabled, done } = row;
+        const item = {
+          id,
+          name: row.name?.slice(0, 100),
+          message: row.message.slice(0, 300),
+          starts: placeWords(row),
+          enabled,
+          done,
+        };
+        budget -= Buffer.byteLength(JSON.stringify(item)) + 1;
+        if (budget < 0 && reminders.length) break;
+        reminders.push(item);
+      }
+      const total = all.length + starting.length;
       return {
         status: 'done',
         summary: 'Checked reminders',
         output: {
           timeZone,
           reminders,
-          ...(reminders.length < visible.length && { nextOffset: offset + reminders.length }),
+          ...(offset + reminders.length < total && { nextOffset: offset + reminders.length }),
         },
       };
     }
@@ -887,6 +987,8 @@ export class RoutinesService {
           ),
         );
       if (prior) return reported(prior, call.assistantId);
+      const [start] = input.id ? await atPlaces(tx, call, input.id) : [];
+      if (start || input.place) return this.placeReminder(tx, call, key, start ?? null, input);
       const clock = await this.clock(tx, call);
       const { timeZone } = clock;
       let before: Reminder | null = input.id ? await this.find(tx, call, input.id) : null;
@@ -968,6 +1070,59 @@ export class RoutinesService {
       if (!receipt) throw missing();
       return reported(receipt, call.assistantId);
     });
+  }
+
+  // A reminder that starts at a place, written from the chat. Its receipt offers no Undo.
+  private async placeReminder(
+    tx: Tx,
+    call: ChatWrite,
+    key: Pick<typeof routineChanges.$inferInsert, 'replyId' | 'workflowId' | 'step' | 'callId'>,
+    before: PlaceRoutine | null,
+    input: RoutineCommand,
+  ): Promise<ToolOutcome> {
+    if (before?.kind === 'work') throw missing();
+    if (input.item) throw new BadRequestException('A reminder for an open item needs a time, not a place.');
+    call.signal.throwIfAborted();
+    let saved = before;
+    if (input.action === 'delete') {
+      if (!before) throw missing();
+      await this.erase(tx, call, before.id);
+    } else if (input.action !== 'save') {
+      if (!before) throw missing();
+      saved = await this.atPlace(tx, call, before.id, { enabled: input.action === 'resume' });
+    } else {
+      const start = input.place
+        ? await this.startOf(tx, call, {
+            ...input,
+            event: input.event ?? before?.event,
+            once: input.once ?? before?.once,
+          })
+        : before?.place && { ...before.place, event: input.event ?? before.event, once: input.once ?? before.once };
+      if (!start || input.date || input.time || input.minutes || input.repeat)
+        throw new BadRequestException('Give a place for this reminder, or delete it and save one with a time.');
+      saved = await this.atPlace(
+        tx,
+        call,
+        before?.id ?? null,
+        parseBody(PlaceRoutineInputSchema, {
+          kind: 'reminder',
+          name: fullField(input.name, before?.name, 100),
+          message: fullField(input.message, before?.message, 300),
+          placeId: start.id,
+          event: start.event,
+          once: start.once,
+        }),
+      );
+    }
+    if (!saved) throw missing();
+    const did = { delete: 'Deleted reminder', pause: 'Paused reminder', resume: 'Resumed reminder' };
+    const summary = `${input.action in did ? did[input.action as keyof typeof did] : 'Reminder set'} · ${placeWords(saved)}`;
+    const [receipt] = await tx
+      .insert(routineChanges)
+      .values({ ...key, routineId: saved.id, summary })
+      .returning();
+    if (!receipt) throw missing();
+    return reported(receipt, call.assistantId);
   }
 
   async undo(owner: RoutineOwner, receiptId: string) {

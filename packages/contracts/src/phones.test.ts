@@ -1,5 +1,5 @@
-import type { ReplyMark } from './chat';
 import { describe, expect, it } from 'vitest';
+import type { ReplyMark } from './chat';
 import { newsOf, preview } from './phones';
 
 const mark = (status: ReplyMark['status'], extra: Partial<ReplyMark> = {}): ReplyMark => ({

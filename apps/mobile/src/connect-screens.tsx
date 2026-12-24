@@ -109,6 +109,20 @@ export function ConnectScreen({
         <Button label={en.mobile.connect.scan} disabled={busy} onPress={() => setScanning(true)} />
         {onCancel && <Button label={en.common.cancel} variant="quiet" disabled={busy} onPress={onCancel} />}
       </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: clarity.space[3] }}>
+        {(['privacy', 'terms'] as const).map((page) => (
+          <Words
+            key={page}
+            look="supporting"
+            tone="muted"
+            accessibilityRole="link"
+            style={{ textDecorationLine: 'underline', paddingVertical: clarity.space[1] }}
+            onPress={() => void Linking.openURL(`https://yana-assistants.com/${page}`).catch(() => {})}
+          >
+            {en.settings.phone[page]}
+          </Words>
+        ))}
+      </View>
     </Frame>
   );
 }

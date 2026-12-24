@@ -4,7 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import { shareAsync } from 'expo-sharing';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, BackHandler, Linking, Platform } from 'react-native';
+import { Alert, AppState, BackHandler, Linking, Platform } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { linkTarget } from '../../desktop/src/rules';
 import en from '../../web/src/locales/en.json';
@@ -12,6 +12,7 @@ import { useLook } from './look';
 import { readFile, readMessage } from './messages';
 import { pageScript } from './page-script';
 import { savePhone } from './phone';
+import { allowPlaces, followPlaces, here, placesStatus } from './places';
 import { pathOf, pushToken } from './push';
 
 // The web screens of the person's own server. The view stays on that server; any other link opens in the phone's
@@ -45,6 +46,14 @@ export function ServerScreen({
         `window.yanaPhone && !window.yanaPhone.back() && window.yanaPhone.call('back'); true;`,
       );
       return true;
+    });
+    return () => listener.remove();
+  }, []);
+
+  // An assistant may have saved a place meanwhile, also for a routine that starts there.
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'background') void followPlaces().catch(() => {});
     });
     return () => listener.remove();
   }, []);
@@ -89,8 +98,20 @@ export function ServerScreen({
       case 'registered': {
         const { secret } = args as { secret: string };
         await savePhone({ server, secret });
+        void followPlaces().catch(() => {});
         return null;
       }
+      case 'places-status':
+        return placesStatus();
+      case 'places-allow':
+        return allowPlaces();
+      case 'places-changed':
+        await followPlaces();
+        return null;
+      case 'here':
+        return here();
+      case 'settings':
+        return Linking.openSettings();
       case 'change-server':
         return onChangeServer();
       default:

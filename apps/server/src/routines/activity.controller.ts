@@ -55,8 +55,6 @@ export class RoutineActivityController {
     const where: (SQL | undefined)[] = [
       eq(assistants.spaceId, spaceId),
       eq(routines.userId, userId),
-      // Arrive and leave routines stay hidden until the phone app can report them.
-      isNull(routines.placeEvent),
       gt(routineRuns.firedAt, sql`now() - make_interval(days => ${days})`),
     ];
     if (status !== 'all') where.push(inArray(routineRuns.status, STATUSES[status] ?? []));

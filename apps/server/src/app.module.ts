@@ -34,6 +34,7 @@ import { OpenWorkController } from './open-work/open-work.controller';
 import { OpenWorkService } from './open-work/open-work.service';
 import { PhoneController } from './phones/phones.controller';
 import { PhonesService } from './phones/phones.service';
+import { LocationAsks } from './places/location-asks';
 import { PlaceRoutinesController, PlacesController, PlacesSettingsController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
 import { PlaceTriggers } from './places/triggers';
@@ -159,6 +160,7 @@ export class AppModule {
         OpenWorkService,
         PhonesService,
         PlacesService,
+        LocationAsks,
         PlaceTriggers,
         PluginsService,
         ProgramsService,

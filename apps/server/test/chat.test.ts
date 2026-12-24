@@ -611,6 +611,7 @@ describe('chat', () => {
           event.type === 'ping' ||
           event.type === 'notices' ||
           event.type === 'computer' ||
+          event.type === 'location' ||
           event.type === 'groups' ||
           event.type === 'group-files'
             ? []
