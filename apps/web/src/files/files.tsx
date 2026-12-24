@@ -226,7 +226,8 @@ function Player({ id, name, onError }: { id: string; name: string; onError: () =
     // biome-ignore lint/a11y/useMediaCaption: the video is made on request, and no captions come with it.
     <video
       className="reply-picture"
-      src={playAddress(id)}
+      // The time makes Safari on an iPhone show the first picture, not an empty space.
+      src={`${playAddress(id)}#t=0.001`}
       aria-label={name}
       controls
       playsInline
