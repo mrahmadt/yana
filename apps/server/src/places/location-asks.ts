@@ -26,7 +26,7 @@ export class LocationAsks {
   }
 
   // A newer question takes the place of one that waits.
-  ask(userId: string, name: string, signal: AbortSignal): Promise<Answer> {
+  ask(userId: string, { id: assistantId, name }: { id: string; name: string }, signal: AbortSignal): Promise<Answer> {
     this.asks.get(userId)?.done('no-answer');
     return new Promise((resolve) => {
       const id = randomUUID();
@@ -44,7 +44,7 @@ export class LocationAsks {
       signal.addEventListener('abort', stopped);
       if (signal.aborted) return stopped();
       this.events.publish(userId, { type: 'location' });
-      void this.phones.askLocation(userId, id).catch(() => {});
+      void this.phones.askLocation(userId, assistantId, id).catch(() => {});
     });
   }
 
@@ -60,7 +60,7 @@ const failed = (error: string, summary: string): ToolOutcome => ({ status: 'fail
 export function locationTool(
   asks: LocationAsks,
   phones: PhonesService,
-  person: { userId: string; assistantName: string },
+  person: { userId: string; assistant: { id: string; name: string } },
 ): RunTool {
   return {
     description:
@@ -73,7 +73,7 @@ export function locationTool(
           'The person does not use the Yana app on a phone. Ask where they are, or use a saved place.',
           'No phone to ask for your location.',
         );
-      const answer = await asks.ask(person.userId, person.assistantName, signal);
+      const answer = await asks.ask(person.userId, person.assistant, signal);
       signal.throwIfAborted();
       if (answer === 'refused')
         return failed('The person chose not to share it. Do not ask again for this request.', 'Location not shared.');

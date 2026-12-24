@@ -1,11 +1,12 @@
 import type { PhoneNews } from '@app/contracts';
 import Constants from 'expo-constants';
+import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import en from '../../web/src/locales/en.json';
 import { newsWords, pushWords } from './news-words';
-import { askServer, readPhone } from './phone';
+import { askServer, type Phone, readPhone } from './phone';
 
 // Yana Cloud's push relay. It turns this phone's push token into one that only works for this Yana server, so the
 // server never has the phone's own.
@@ -39,16 +40,20 @@ if (Platform.OS === 'android') {
   void Notifications.registerTaskAsync(TASK).catch(() => {});
 }
 
-// `message`: what it is news of; none for a question that only the app can show.
-type Push = { kind: string; message: string | null };
+// `message`: what it is news of; none for a question that only the app can show. `assistant`: whom it is from.
+type Push = { kind: string; message: string | null; assistant: string | null };
 
 function messageOf(data: Record<string, unknown>): Push | null {
   try {
     const body =
       typeof data.body === 'string' ? data.body : (JSON.parse(String(data.dataString)) as { body: string }).body;
-    const { kind, ids } = JSON.parse(body) as { kind?: unknown; ids?: { message?: unknown } };
+    const { kind, ids } = JSON.parse(body) as { kind?: unknown; ids?: { message?: unknown; assistant?: unknown } };
     return typeof kind === 'string' && kind !== 'badge'
-      ? { kind, message: typeof ids?.message === 'string' ? ids.message : null }
+      ? {
+          kind,
+          message: typeof ids?.message === 'string' ? ids.message : null,
+          assistant: typeof ids?.assistant === 'string' ? ids.assistant : null,
+        }
       : null;
   } catch {
     return null;
@@ -60,19 +65,37 @@ async function show(push: Push | null) {
   if (!push || !phone) return;
   // Without an answer the notification says only what kind of news there is.
   const answer = push.message === null ? Promise.reject() : askServer(phone, 'GET', `/api/phone/news/${push.message}`);
-  const news = await answer.then(
-    (answer) => answer as PhoneNews,
-    () => null,
-  );
+  const [news, image] = await Promise.all([
+    answer.then(
+      (answer) => answer as PhoneNews,
+      () => null,
+    ),
+    push.assistant === null ? null : pictureOf(phone, push.assistant),
+  ]);
   const text = news
     ? newsWords(words, news)
     : { title: words[push.kind as keyof typeof words] ?? words.someone, body: '' };
   await Notifications.scheduleNotificationAsync({
     // A newer one about the same message replaces it.
     identifier: push.message ?? push.kind,
-    content: { ...text, data: { path: news?.path } },
+    // With the assistant's picture; the small icon is always Yana's (app.config.ts).
+    content: { ...text, data: { path: news?.path }, ...(image && { image }) },
     trigger: { channelId: CHANNEL },
   });
+}
+
+// The assistant's picture as a file, which is how Android's notifications take one. None: only Yana's icon.
+async function pictureOf(phone: Phone, assistant: string): Promise<string | null> {
+  try {
+    const file = await File.downloadFileAsync(
+      `${phone.server}/api/phone/assistants/${assistant}/picture`,
+      new File(Paths.cache, `assistant-${assistant}`),
+      { headers: { authorization: `Bearer ${phone.secret}` }, idempotent: true },
+    );
+    return file.uri;
+  } catch {
+    return null;
+  }
 }
 
 // What this phone's Yana server needs to send it notifications; null when the person does not allow them, or when the

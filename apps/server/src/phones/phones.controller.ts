@@ -22,6 +22,7 @@ import {
   Post,
   Put,
   Req,
+  StreamableFile,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
@@ -78,8 +79,17 @@ export class PhoneController {
   async news(@Req() request: PhoneRequest, @Param('id', ParseUUIDPipe) id: string): Promise<PhoneNews> {
     const news = await this.phones.news(request.phone?.userId ?? '', id);
     if (!news) throw new NotFoundException('This is no longer news');
-    const { chatId: _chat, ...words } = news;
+    const { chatId: _chat, assistantId: _assistant, ...words } = news;
     return words;
+  }
+
+  // The picture on an assistant's notification.
+  @Get('assistants/:id/picture')
+  @UseGuards(PhoneGuard)
+  async picture(@Req() request: PhoneRequest, @Param('id', ParseUUIDPipe) id: string): Promise<StreamableFile> {
+    const picture = await this.phones.picture(request.phone?.userId ?? '', id);
+    if (!picture) throw new NotFoundException('This assistant is not here');
+    return new StreamableFile(picture.bytes, { type: picture.type, length: picture.bytes.length });
   }
 
   // The places the phone watches. Of a person's phones only the one with the app opened last does: another one left at

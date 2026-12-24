@@ -1,7 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   type ChatEvent,
   type ChatMessage,
+  defaultKite,
   isUnread,
   type NotificationKind,
   needsYouOf,
@@ -20,7 +23,7 @@ import type { z } from 'zod';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, chats, groups, messages, phones, user } from '../db/schema';
+import { assistants, chats, groups, messages, phones, spaces, user } from '../db/schema';
 import { CONFIG, DB } from '../tokens';
 
 // A phone on which the app was not opened for this long gets no more notifications and its secret no more answers.
@@ -103,8 +106,9 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   // An assistant asks where the person is: at once, as it waits for the answer.
-  async askLocation(userId: string, id: string): Promise<void> {
-    for (const phone of await this.reachable(userId)) void this.push(phone, { kind: 'location', id });
+  async askLocation(userId: string, assistantId: string, id: string): Promise<void> {
+    for (const phone of await this.reachable(userId))
+      void this.push(phone, { kind: 'location', id, ids: { assistant: assistantId } });
   }
 
   async remove(id: string): Promise<void> {
@@ -113,7 +117,10 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   // What the message is news of now, or null when the person has seen it, or answered it, meanwhile.
-  async news(userId: string, messageId: string): Promise<(PhoneNews & { chatId: string }) | null> {
+  async news(
+    userId: string,
+    messageId: string,
+  ): Promise<(PhoneNews & { chatId: string; assistantId: string | null }) | null> {
     const [row] = await this.db
       .select({
         message: messages,
@@ -150,7 +157,22 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       text: kind === 'replied' ? preview(message.text) : '',
       path: `/s/${place.spaceId}/${group ? 'g' : 'a'}/${place.id}`,
       chatId: chat.id,
+      assistantId: assistant?.id ?? null,
     };
+  }
+
+  // How the assistant looks, for its notifications: its photo, or its kite as the phone can draw it.
+  async picture(userId: string, assistantId: string): Promise<{ type: string; bytes: Buffer } | null> {
+    const [row] = await this.db
+      .select({ photo: assistants.photo, kite: assistants.kite })
+      .from(assistants)
+      .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
+      .where(and(eq(assistants.id, assistantId), eq(spaces.userId, userId)));
+    if (!row) return null;
+    const [, type, data] = /^data:([^;]+);base64,(.+)$/.exec(row.photo ?? '') ?? [];
+    if (type && data) return { type, bytes: Buffer.from(data, 'base64') };
+    const kites = this.config.KITES_DIR ?? join(import.meta.dirname, '../../../../brand/assistants/png/256');
+    return { type: 'image/png', bytes: await readFile(join(kites, `${row.kite ?? defaultKite(assistantId)}.png`)) };
   }
 
   private heard(userId: string, event: ChatEvent) {
@@ -192,7 +214,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
           id: messageId,
           thread: news.chatId,
           badge,
-          ids: { message: messageId },
+          ids: { message: messageId, ...(news.assistantId && { assistant: news.assistantId }) },
         });
       }
     });
