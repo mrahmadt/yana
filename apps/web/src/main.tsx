@@ -1,3 +1,4 @@
+import { PHONE_LINK_PATH } from '@app/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -36,6 +37,7 @@ import { AppShell } from './app/shell';
 import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
 import { VaultRoute } from './app/vault-page';
 import { NotFoundPage } from './components/page-state';
+import { ConnectPhonePage } from './pages/connect-phone';
 import { CrashPage } from './pages/crash';
 import { SignInPage } from './pages/sign-in';
 import { SignOutPage } from './pages/sign-out';
@@ -61,6 +63,7 @@ function App() {
       <Route path="/setup" element={<SetupPage />} />
       <Route path="/sign-in" element={<SignInPage />} />
       <Route path="/sign-out" element={<SignOutPage />} />
+      <Route path={PHONE_LINK_PATH} element={<ConnectPhonePage />} />
       <Route path="/plugin-sign-in" element={<SignInBackPage />} />
       <Route element={<AppShell />}>
         <Route index element={<SpaceHome />} />

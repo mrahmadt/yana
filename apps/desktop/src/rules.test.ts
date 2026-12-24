@@ -88,6 +88,14 @@ describe('noteOf', () => {
       silent: false,
     });
   });
+  it('takes a small PNG as the picture, and leaves out any other', () => {
+    const note = { title: 'Nora replied', body: '', tag: 't', silent: true };
+    const icon = 'data:image/png;base64,AAAA';
+    expect(noteOf({ ...note, icon })).toEqual({ ...note, icon });
+    for (const other of ['https://example.com/a.png', '/etc/a.png', 'data:image/svg+xml;base64,AAAA', 1])
+      expect(noteOf({ ...note, icon: other })).toEqual(note);
+    expect(noteOf({ ...note, icon: icon + 'A'.repeat(400_000) })).toEqual(note);
+  });
   it('refuses anything else', () => {
     expect(noteOf(null)).toBeNull();
     expect(noteOf('Nora replied')).toBeNull();

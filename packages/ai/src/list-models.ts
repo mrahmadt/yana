@@ -89,6 +89,9 @@ const HOSTED_TRANSCRIPTION: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
+// Google's models for a finished recording; its live ones take another route.
+const GOOGLE_TRANSCRIPTION: readonly string[] = ['gemini-transcribe-1', 'gemini-3.5-transcribe'];
+
 const TRANSCRIPTION_TYPES = ['transcription', 'transcribe', 'audio_transcription', 'speech-to-text'];
 
 // On the person's own server: a model whose type or name says that it transcribes, and that is not a live voice model.
@@ -205,8 +208,7 @@ export async function listGoogleModels(request: ListRequest, kind: ModelKind): P
   return items.flatMap((item) => {
     if (!isRecord(item) || typeof item.name !== 'string') return [];
     const id = item.name.replace(/^models\//, '');
-    // Gemini's one file transcription model.
-    if (kind === 'transcription') return id === 'gemini-3.5-transcribe' ? [listed(id, item.displayName, null)] : [];
+    if (kind === 'transcription') return GOOGLE_TRANSCRIPTION.includes(id) ? [listed(id, item.displayName, null)] : [];
     const methods = item.supportedGenerationMethods;
     if (id === '' || !Array.isArray(methods) || !methods.includes(method)) return [];
     // Google's speech, picture and video models also generate content, but they cannot chat.

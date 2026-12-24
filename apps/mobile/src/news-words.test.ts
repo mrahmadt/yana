@@ -10,4 +10,7 @@ it('writes a notification from what the server says', () => {
   const inGroup = { ...news, kind: 'needs-you', group: 'Family', text: '' } as const;
   expect(newsWords(words, inGroup)).toEqual({ title: 'Nora needs you in Family', body: en.desktop.news.needsYouText });
   expect(newsWords(words, { ...inGroup, name: null, kind: 'waiting' }).title).toBe('Your assistant is waiting for you');
+  const reminder = { ...news, kind: 'reminder', text: 'Buy milk' } as const;
+  expect(newsWords(words, reminder)).toEqual({ title: 'Reminder from Nora', body: 'Buy milk' });
+  expect(words.reminder).toBe('You have a reminder');
 });

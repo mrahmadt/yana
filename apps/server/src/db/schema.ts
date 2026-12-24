@@ -1263,6 +1263,8 @@ export const phones = pgTable(
     platform: text('platform', { enum: ['ios', 'android'] }).notNull(),
     relayToken: text('relay_token'),
     secretHash: text('secret_hash').notNull().unique(),
+    // Whether the person approves sign-ins elsewhere on it.
+    approves: boolean('approves').notNull().default(false),
     seenAt: timestamp('seen_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('phones_user_idx').on(table.userId)],
