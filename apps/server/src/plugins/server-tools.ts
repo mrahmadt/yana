@@ -17,7 +17,17 @@ import { z } from 'zod';
 import { cutOutput } from '../chat/cut-output';
 import { hiddenIn, pendingLine, type RunTool, type ToolOutcome } from '../chat/tools';
 import { hidden } from '../vault/tools';
-import { type Access, connect, HELD_CALL_MS, type Held, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
+import {
+  type Access,
+  connect,
+  HELD_CALL_MS,
+  type Held,
+  MCP_TIMEOUT_MS,
+  offeredName,
+  problemOf,
+  resultOf,
+  toolInput,
+} from './mcp';
 import { endedOf, programProblem } from './program';
 import { answerFor, questionOf, type ServerAsks, typedIn } from './questions';
 import { fitsView, readView, type ViewPage } from './views';
@@ -77,11 +87,12 @@ export function chooseServerTools(
   }[],
 ): ServerChoice[] {
   const chosen: ServerChoice[] = [];
+  const names = new Set<string>();
   for (const row of rows) {
     if (chosen.length >= SERVER_TOOLS_FOUND_MAX) break;
     let name = offeredName(row.slug, row.name);
-    for (let n = 2; chosen.some((each) => each.name === name); n++)
-      name = `${offeredName(row.slug, row.name).slice(0, 60)}_${n}`;
+    for (let n = 2; names.has(name); n++) name = `${offeredName(row.slug, row.name).slice(0, 60)}_${n}`;
+    names.add(name);
     chosen.push({
       name,
       toolId: row.id,
@@ -191,11 +202,11 @@ export function serverRunTools(options: {
     const several = accounts.length > 1 || choice.several === true;
     const key = accountArgument(definition?.schema);
     const labels = accounts.map((account) => account.label);
-    let input: z.ZodType = z.object({});
-    try {
-      if (definition)
-        input = z.fromJSONSchema((several ? withAccount(definition.schema, key, labels) : definition.schema) as never);
-    } catch {}
+    const input = !definition
+      ? z.object({})
+      : several
+        ? toolInput(withAccount(definition.schema, key, labels), { [key]: z.enum(labels) })
+        : toolInput(definition.schema);
     // The account a call names (the only one, with one), and the call's own arguments.
     const which = (raw: unknown) => {
       const args = { ...((raw ?? {}) as Record<string, unknown>) };

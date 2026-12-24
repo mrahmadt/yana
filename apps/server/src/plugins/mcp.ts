@@ -26,16 +26,14 @@ export const MCP_TIMEOUT_MS = 60_000;
 // How long a server that holds its call open waits for the person's answer, and such a call at most.
 export const HELD_QUESTION_MS = 10 * 60_000;
 export const HELD_CALL_MS = 2 * HELD_QUESTION_MS + MCP_TIMEOUT_MS;
-// A tool's schema, at most, in characters: a longer one is left out when the server is added.
-export const SCHEMA_MAX = 8_000;
-// The tools read from one server, at most.
-export const SERVER_TOOLS_MAX = 200;
+// A tool's input as the model reads it, at most, in characters.
+export const INPUT_MAX = 40_000;
+// The tools read from one server, at most: far more than servers have, against one that never ends its list.
+export const SERVER_TOOLS_MAX = 1_000;
 // What a call's text may hold before the step saves it.
 export const RESULT_MAX = 200_000;
 // A tool's description, at most, as the model reads it.
 export const DESCRIPTION_MAX = 1_024;
-// A tool's name as a server may give it: what Yana shows and sends back.
-const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 
 // A server's words on one line, without control characters, cut to `max`.
 export const plain = (text: string, max: number) => {
@@ -232,8 +230,6 @@ export type ServerTool = {
   schema: Record<string, unknown>;
   readOnly: boolean;
   hash: string;
-  // Why it is not offered, or null.
-  leftOut: string | null;
   // The address of its view, or null.
   view: string | null;
   // Who may call it: an assistant, the server's views, or both.
@@ -256,21 +252,61 @@ export const toolHash = (tool: { name: string; description: string; schema: unkn
     .update(canonical([tool.name, tool.description, tool.schema]))
     .digest('hex');
 
-// Why a tool's schema is not offered: one a provider may refuse would fail the whole request.
-export function schemaProblem(schema: unknown): string | null {
-  if (!schema || typeof schema !== 'object' || (schema as { type?: unknown }).type !== 'object')
-    return 'Its input is not an object, which some AI providers refuse.';
-  const text = JSON.stringify(schema);
-  if (text.length > SCHEMA_MAX) return `Its input description is longer than ${SCHEMA_MAX} characters.`;
-  if (text.includes('"$ref"')) return 'Its input description uses references, which some AI providers refuse.';
-  // As the providers will get it: what the conversion gives must still be an object.
+// What a reference of a schema points to in that schema (`#/$defs/File`).
+const pointed = (schema: unknown, ref: string) =>
+  ref
+    .split('/')
+    .slice(1)
+    .reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], schema);
+
+// How long a schema gets once each reference is replaced by what it points to; Infinity when one holds itself.
+function writtenOut(schema: unknown): number {
+  const known = new Map<string, number>();
+  const lengthOf = (node: unknown): number => {
+    if (!node || typeof node !== 'object') return JSON.stringify(node)?.length ?? 0;
+    let length = 2;
+    for (const [key, value] of Object.entries(node))
+      if (key !== '$defs' && key !== 'definitions') length += key.length + 4 + lengthOf(value);
+    const { $ref } = node as { $ref?: unknown };
+    if (typeof $ref !== 'string') return length;
+    if (!known.has($ref)) {
+      known.set($ref, Number.POSITIVE_INFINITY);
+      known.set($ref, lengthOf(pointed(schema, $ref)));
+    }
+    return length + (known.get($ref) ?? 0);
+  };
+  return lengthOf(schema);
+}
+
+// Whether a schema names an argument in characters that a provider refuses.
+const oddArgument = (node: unknown): boolean =>
+  Boolean(node && typeof node === 'object') &&
+  Object.entries(node as object).some(
+    ([key, value]) =>
+      (key === 'properties' &&
+        value &&
+        typeof value === 'object' &&
+        Object.keys(value).some((name) => !/^[\w.-]{1,64}$/.test(name))) ||
+      oddArgument(value),
+  );
+
+// A tool's input for the model. Every tool is offered: one input that a provider refuses would fail the whole request,
+// so references are written out, and what still does not fit becomes an open object with the server's own description
+// of it as text. `fixed`: the arguments that Yana adds, kept in the open object.
+export function toolInput(schema: Record<string, unknown>, fixed: z.ZodRawShape = {}): z.ZodType {
   try {
-    const sent = z.toJSONSchema(z.fromJSONSchema(schema as never)) as { type?: unknown };
-    if (sent.type !== 'object') return 'Its input is not a plain object, which some AI providers refuse.';
-  } catch {
-    return 'Its input description could not be read.';
-  }
-  return null;
+    if (writtenOut(schema) <= INPUT_MAX) {
+      const input = z.fromJSONSchema({ type: 'object', ...schema } as never);
+      const sent = z.toJSONSchema(input, { io: 'input' });
+      if (sent.type === 'object' && !JSON.stringify(sent).includes('"$ref"') && !oddArgument(sent)) return input;
+    }
+  } catch {}
+  const text = JSON.stringify(schema);
+  return z
+    .looseObject(fixed)
+    .describe(
+      `The arguments, as the server describes them in JSON Schema: ${text.length > INPUT_MAX ? `${text.slice(0, INPUT_MAX)}…` : text}`,
+    );
 }
 
 // A server's name and tools, read once.
@@ -299,8 +335,7 @@ export async function readTools(client: Client, named: string) {
       if (tools.length >= SERVER_TOOLS_MAX) break;
       const description = plain(tool.description ?? tool.title ?? '', DESCRIPTION_MAX);
       const schema = (tool.inputSchema ?? {}) as Record<string, unknown>;
-      const usable = TOOL_NAME.test(tool.name);
-      const name = usable ? tool.name : plain(tool.name, 64);
+      const { name } = tool;
       const { view, callers } = viewOfTool(tool._meta);
       tools.push({
         name,
@@ -308,7 +343,6 @@ export async function readTools(client: Client, named: string) {
         schema,
         readOnly: tool.annotations?.readOnlyHint === true,
         hash: toolHash({ name, description, schema }),
-        leftOut: usable ? schemaProblem(schema) : 'Its name uses characters that Yana does not take.',
         view,
         callers,
       });
@@ -361,7 +395,7 @@ export function slugFor(name: string, taken: string[]): string {
 // What reading a server again found against its saved tools (by name): new ones, changed ones (another definition)
 // and gone ones; and `seen`, which names exactly what was read, so that Accept saves what the person saw.
 // A tool that stops (or starts) saying it only reads counts as changed: that decides whether it asks again. So does one
-// with another view or other callers, or one that is now offered or left out.
+// with another view or other callers.
 export function toolChanges(
   saved: {
     name: string;
@@ -369,13 +403,11 @@ export function toolChanges(
     hash: string;
     readOnly?: boolean;
     view?: string | null;
-    leftOut?: string | null;
     callers?: string;
   }[],
   read: ServerTool[],
 ) {
-  const changes: { name: string; change: 'new' | 'changed' | 'gone'; description: string; leftOut: string | null }[] =
-    [];
+  const changes: { name: string; change: 'new' | 'changed' | 'gone'; description: string }[] = [];
   for (const tool of read) {
     const before = saved.find((each) => each.name === tool.name);
     if (
@@ -383,24 +415,22 @@ export function toolChanges(
       before.hash !== tool.hash ||
       (before.readOnly ?? tool.readOnly) !== tool.readOnly ||
       (before.view ?? null) !== tool.view ||
-      (before.leftOut ?? null) !== tool.leftOut ||
       (before.callers ?? 'both') !== tool.callers
     )
       changes.push({
         name: tool.name,
         change: before ? 'changed' : 'new',
         description: tool.description,
-        leftOut: tool.leftOut,
       });
   }
   for (const tool of saved)
     if (!read.some((each) => each.name === tool.name))
-      changes.push({ name: tool.name, change: 'gone', description: tool.description, leftOut: null });
+      changes.push({ name: tool.name, change: 'gone', description: tool.description });
   changes.sort((a, b) => a.name.localeCompare(b.name));
   const seen = createHash('sha256')
     .update(
       read
-        .map((tool) => `${tool.name}\n${tool.hash}\n${tool.readOnly}\n${tool.view}\n${tool.leftOut}\n${tool.callers}`)
+        .map((tool) => `${tool.name}\n${tool.hash}\n${tool.readOnly}\n${tool.view}\n${tool.callers}`)
         .sort()
         .join('\n'),
     )
