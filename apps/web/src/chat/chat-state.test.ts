@@ -237,6 +237,26 @@ describe('reduceChat', () => {
     expect(state).toMatchObject({ hasEarlier: false, messages: [{ seq: 1 }, { seq: 9 }] });
   });
 
+  it('starts again from the newest page when messages between it and those on the page were missed', () => {
+    const page = (from: number, to: number, hasEarlier: boolean) => ({
+      chatId: 'c1',
+      messages: Array.from({ length: to - from + 1 }, (_, n) =>
+        reply({ id: `r${from + n}`, seq: from + n, status: 'complete' }),
+      ),
+      hasEarlier,
+      summary: null,
+    });
+    const seqs = (state: ReturnType<typeof reduceChat>) => state.messages.map((message) => message.seq);
+    const before = reduceChat(emptyChat, { type: 'loaded', view: page(1, 3, false) });
+    const missed = reduceChat(before, { type: 'loaded', view: page(10, 12, true) });
+    expect(seqs(missed)).toEqual([10, 11, 12]);
+    expect(missed.hasEarlier).toBe(true);
+    // The pages meet, or the newest page is the whole chat: nothing was missed.
+    const met = reduceChat(before, { type: 'loaded', view: page(3, 5, true) });
+    expect(seqs(met)).toEqual([1, 2, 3, 4, 5]);
+    expect(met.hasEarlier).toBe(false);
+  });
+
   it('keeps the newest summary it has heard of, from loads and events, in any order', () => {
     const mark = (throughSeq: number) => ({ throughSeq, createdAt: '2026-12-16T10:00:00.000Z' });
     let state = reduceChat(emptyChat, {
