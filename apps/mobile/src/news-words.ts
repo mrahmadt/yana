@@ -16,7 +16,10 @@ type Desktop = Record<
   | 'someone',
   string
 >;
-type Mobile = Record<'replied' | 'needsYou' | 'couldntFinish' | 'waiting' | 'location' | 'repliedText', string>;
+type Mobile = Record<
+  'replied' | 'needsYou' | 'couldntFinish' | 'waiting' | 'location' | 'signIn' | 'repliedText',
+  string
+>;
 
 export function pushWords(named: Desktop, plain: Mobile) {
   return {
@@ -37,6 +40,7 @@ export function pushWords(named: Desktop, plain: Mobile) {
     waiting_in_group: named.waiting,
     waiting_text: named.waitingText,
     location: plain.location,
+    sign_in: plain.signIn,
     someone: named.someone,
   };
 }

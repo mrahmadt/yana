@@ -25,6 +25,8 @@ export type PhoneCalls = {
   'places-changed': { args: undefined; answer: null };
   // Where the phone is now, after asking the person once whether Yana may know.
   here: { args: undefined; answer: Location | { problem: 'denied' | 'failed' } };
+  // Before the phone may approve sign-ins: the person unlocks it once with Face ID, a fingerprint or its passcode.
+  'approve-allow': { args: undefined; answer: { problem: 'no-lock' | 'cancelled' | null } };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };
 };
