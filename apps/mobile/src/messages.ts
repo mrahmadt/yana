@@ -1,3 +1,5 @@
+import { addressFromInput } from '../../desktop/src/rules';
+
 // What the server's page asks of the app. The page's own script (page-script.ts) sends each with a key that only the
 // top page has: a plugin's view is a frame inside the page, and what it sends is dropped.
 export type PageMessage = { id: number | null; name: string; args: unknown };
@@ -31,4 +33,15 @@ export function fileName(name: string): string {
   if (safe.length <= 120) return safe || 'file';
   const ending = /\.[^.]{1,10}$/.exec(safe)?.[0] ?? '';
   return safe.slice(0, 120 - ending.length) + ending;
+}
+
+// As `PHONE_LINK_PATH` of the contracts, from which the app takes types only.
+const LINK_PATH = '/connect-phone';
+
+// The QR code of Settings › Phone app: the server's address, and the page there that signs this phone in.
+export function readCode(data: string): { server: string; open: string | null } | null {
+  const server = /^https?:\/\//i.test(data) ? addressFromInput(data) : null;
+  if (!server) return null;
+  const code = /^https?:\/\/[^/]+\/connect-phone#([\w-]{20,100})$/i.exec(data)?.[1];
+  return { server, open: code ? `${LINK_PATH}#${code}` : null };
 }

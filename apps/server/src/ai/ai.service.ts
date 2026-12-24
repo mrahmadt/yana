@@ -32,6 +32,7 @@ import {
   takesToolImages,
   testEmbedding,
   testModel,
+  transcribe,
   type Usage,
   vendorRoute,
 } from '@app/ai';
@@ -418,7 +419,7 @@ export class AiService implements OnApplicationBootstrap {
 
   // Makes a picture with that model, and records what it took. Throws an AiError when the provider fails or refuses.
   async makePicture(
-    request: { prompt: string; shape: PictureShape },
+    request: { prompt: string; shape?: PictureShape; images?: { bytes: Uint8Array; type: string }[] },
     signal: AbortSignal,
     meta: UsageMeta,
   ): Promise<MadePicture> {
@@ -426,7 +427,7 @@ export class AiService implements OnApplicationBootstrap {
     if (!ref) throw new AiError('unsupported', 'Making pictures is off, or no connection can make them now.');
     const { row, credential, save } = await this.credential(ref.connectionId);
     const made = await makePicture(credential(), ref.model, request, { onCredentialChange: save, signal });
-    await this.record(ref, row.provider, meta, 0, made.usage, undefined, made.usd);
+    await this.record(ref, row.provider, meta, 0, made.usage, undefined, made.usd, made.sourceTokens);
     return made;
   }
 
@@ -525,6 +526,33 @@ export class AiService implements OnApplicationBootstrap {
     if (!connection) throw new BadRequestException('This server does not read replies aloud with its own voices');
     if (voice && !(await this.offers(connection, voice))) throw new BadRequestException(NOT_OFFERED);
     return this.speakWith(connection, SAMPLE, (voice ?? view.voice)?.id);
+  }
+
+  // The model that turns speech into text: the admin's choice while its connection offers it. Null: the phone's own.
+  private async dictationModel(): Promise<{ ref: ModelRef; name: string } | null> {
+    const choice = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).dictation;
+    if (choice?.kind !== 'model') return null;
+    const { connectionId, model: id } = choice.model;
+    const connection = (await this.list()).find((item) => item.id === connectionId);
+    const model = connection?.transcriptionModels.find((item) => item.id === id);
+    return model ? { ref: choice.model, name: model.name } : null;
+  }
+
+  // Its name, for the people who dictate.
+  async dictationName(): Promise<string | null> {
+    return (await this.dictationModel())?.name ?? null;
+  }
+
+  // The words of a person's recording (M4A), through that model.
+  async dictate(audio: Uint8Array<ArrayBuffer>): Promise<string> {
+    const model = await this.dictationModel();
+    if (!model) throw new BadRequestException('This server has no model that turns speech into text');
+    const { credential, save } = await this.credential(model.ref.connectionId);
+    try {
+      return await transcribe(credential(), model.ref.model, audio, { onCredentialChange: save });
+    } catch (error) {
+      throw new BadRequestException(aiErrorMessage(error));
+    }
   }
 
   private async speakWith(connection: Connection, text: string, voice: string | undefined) {
@@ -927,11 +955,13 @@ export class AiService implements OnApplicationBootstrap {
     estimate?: number,
     // The price, when the provider said it.
     usd?: string | null,
+    // How much of the input was pictures to change (null: not known).
+    pictureInput?: number | null,
   ): Promise<void> {
     const at = new Date();
     const cost: UsageCost = usd
       ? { provider, earlier: false, status: 'priced', usd }
-      : this.costOf(provider, ref.model, at, meta.kind, usage);
+      : this.costOf(provider, ref.model, at, meta.kind, usage, pictureInput);
     const assistantId = meta.assistantId ?? null;
     const owner = sql`(select ${assistants.userId} from ${assistants} where ${assistants.id} = ${assistantId})`;
     const space = meta.userId
@@ -974,7 +1004,14 @@ export class AiService implements OnApplicationBootstrap {
   }
 
   // Before the catalog is read, the price waits for it.
-  private costOf(provider: string, model: string, at: Date, kind: UsageMeta['kind'], usage: Usage | null): UsageCost {
+  private costOf(
+    provider: string,
+    model: string,
+    at: Date,
+    kind: UsageMeta['kind'],
+    usage: Usage | null,
+    pictureInput?: number | null,
+  ): UsageCost {
     try {
       const price = priceUsage(this.catalog.current(), {
         provider,
@@ -982,12 +1019,19 @@ export class AiService implements OnApplicationBootstrap {
         at,
         embedding: kind === 'embed',
         picture: kind === 'image',
+        pictureInput,
         usage,
       });
       return {
         provider,
         earlier: false,
-        status: price.status === 'no-catalog' ? 'pending' : price.status,
+        // The row does not keep how much of the input was pictures, so such a call cannot be priced later.
+        status:
+          price.status !== 'no-catalog'
+            ? price.status
+            : pictureInput === undefined || pictureInput === 0
+              ? 'pending'
+              : 'no-price',
         usd: price.usd,
       };
     } catch (error) {
