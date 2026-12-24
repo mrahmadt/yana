@@ -3573,6 +3573,7 @@
         "key": "You connect it with a key that you make there.",
         "none": "It works without an account."
       },
+      "untried": "Nobody has tried this sign-in with Yana yet, so it may not work.",
       "appSteps": "<page>Open <host>{{host}}</host></page>, then:",
       "appHelp": "Make your app first: <page>open the guide at <host>{{host}}</host></page>.",
       "keyHelp": "Make a key first: <page>open the page at <host>{{host}}</host></page>.",
