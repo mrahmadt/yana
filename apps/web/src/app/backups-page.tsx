@@ -526,15 +526,16 @@ function ScheduleFields({
   );
 }
 
-// "Every day at 3:00 AM". The time is the server's.
-function planText(schedule: BackupSchedule | null): string {
+// "Every day at 3:00 AM". The time is the server's: its time zone is named when the person is in another one.
+function planText({ schedule, timeZone }: BackupsView): string {
   if (!schedule) return i18n.t('settings.backups.lines.off');
   const time = formatDate(`2023-01-01T${schedule.time}Z`, { timeZone: 'UTC', timeStyle: 'short' });
-  return i18n.t(`settings.backups.lines.${schedule.every}`, {
+  const plan = i18n.t(`settings.backups.lines.${schedule.every}`, {
     time,
     weekday: weekdays()[schedule.weekday] ?? '',
     day: schedule.day,
   });
+  return timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone ? plan : `${plan} (${timeZone})`;
 }
 
 type Line = 'schedule' | 'keep' | 'computers';
@@ -655,7 +656,7 @@ function SettingsSection({
   const id = useId();
   const [open, setOpen] = useState(false);
   const lines: { line: Line; icon: LucideIcon; text: string }[] = [
-    { line: 'schedule', icon: CalendarClock, text: planText(view.schedule) },
+    { line: 'schedule', icon: CalendarClock, text: planText(view) },
     { line: 'keep', icon: Layers, text: t('settings.backups.lines.keep', { count: view.keep }) },
     ...(view.computers === null
       ? []
@@ -740,9 +741,8 @@ function RestoreSection({
             <Monitor size={18} aria-hidden="true" />
             <div className="grow tight">
               <h3 className="label">{t('settings.backups.restoreOne.title')}</h3>
-              <p className="supporting">
-                {t(held ? 'settings.backups.restoreOne.text' : 'settings.backups.restoreOne.none')}
-              </p>
+              <p className="supporting">{t('settings.backups.restoreOne.text')}</p>
+              {!held && <p className="supporting">{t('settings.backups.restoreOne.none')}</p>}
             </div>
             {held && (
               <Button onClick={onRestore} disabled={view.running !== null}>
