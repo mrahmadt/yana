@@ -183,6 +183,13 @@ describe('an Office file', () => {
     expect((await upload('contract', fixture('contract.docx'))).json).toMatchObject({ name: 'contract', kind: 'word' });
   });
 
+  it('without any text is kept, with the line that says so', async () => {
+    const line = '[This file has no text. It may hold only pictures.]';
+    reads('powerpoint', line);
+    const { json } = await upload('photos.pptx', fixture('trip.pptx'));
+    expect((await owner.get(`/api/files/${json.id}/text`)).json.text).toBe(line);
+  });
+
   it('is described from its text, which is not called the whole file', async () => {
     reads('excel', '[Sheet: Budget]\nGroceries\t194');
     const { json } = await upload('described.xlsx', fixture('budget.xlsx'));
@@ -208,7 +215,9 @@ describe('an Office file', () => {
 
     ai.script = [{ name: 'files_find', args: { query: 'مدرسة' } }];
     await say(chat, { text: 'كم المدرسة؟' });
-    expect(JSON.stringify(ai.replies.at(-1)?.messages.at(-1))).toContain(budget.id);
+    const found = JSON.stringify(ai.replies.at(-1)?.messages.at(-1));
+    expect(found).toContain(budget.id);
+    expect(found).not.toContain(trip.id);
 
     ai.script = [
       { name: 'file_read', args: { id: trip.id, maxChars: 100 } },
