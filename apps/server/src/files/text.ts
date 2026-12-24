@@ -3,7 +3,7 @@ import type { FileKind, OfficeKind } from '@app/contracts';
 // What an uploaded text file is, decided by its content, not its name (pictures: `images.ts`).
 
 // The kinds whose original is itself text.
-export type TextKind = Exclude<FileKind, 'image' | 'pdf' | OfficeKind>;
+export type TextKind = Exclude<FileKind, 'image' | 'pdf' | 'video' | OfficeKind>;
 
 export type TextFile = { text: string; encoding: 'utf-8' | 'utf-16le' | 'utf-16be' };
 

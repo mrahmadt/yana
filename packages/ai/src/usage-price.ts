@@ -14,6 +14,8 @@ export type PriceRow = {
   picture?: number;
   // A token of a picture that the model is given, the same way.
   pictureInput?: number;
+  // A token of a video that the model makes, the same way.
+  video?: number;
   overrides: { when: unknown; rates: Partial<Rates> }[];
   multipliers: { when: unknown; factor: number }[];
 };
@@ -27,6 +29,8 @@ export type PriceInput = {
   embedding: boolean;
   // A picture was made: its output counts at the price of a picture's tokens.
   picture?: boolean;
+  // A video was made: its output counts at the price of a video's tokens.
+  video?: boolean;
   // How much of its input was pictures, which has its own price; null when that is not known.
   pictureInput?: number | null;
   usage: Usage | null;
@@ -95,8 +99,12 @@ export function modelsDevPrice(cost: unknown): PriceRow | undefined {
   }
   const image = record(record(cost).image);
   const flat = (side: Record<string, unknown>) => (tokens(side) && !side.overrides ? price(side.price) : undefined);
-  const pictures = defined({ picture: flat(record(image.output)), pictureInput: flat(record(image.input)) });
-  return { rates, overrides: byThreshold(overrides), multipliers, ...pictures };
+  const media = defined({
+    picture: flat(record(image.output)),
+    pictureInput: flat(record(image.input)),
+    video: flat(record(record(record(cost).video).output)),
+  });
+  return { rates, overrides: byThreshold(overrides), multipliers, ...media };
 }
 
 // Overrides for a long input, smallest threshold first, so that the highest band that applies wins whatever the
@@ -258,6 +266,7 @@ export function priceUsage(
   // Only OpenAI's output is all picture. Elsewhere it holds words too, at another price, and the count does not say how
   // many: it is not priced, so never at the wrong rate.
   if (call.picture && (call.provider !== 'openai' || row.picture === undefined)) return NO_PRICE;
+  if (call.video && row.video === undefined) return NO_PRICE;
   const given = call.pictureInput === undefined ? 0 : call.pictureInput;
   if (given === null || (given > 0 && row.pictureInput === undefined)) return NO_PRICE;
   const { usage } = call;
@@ -270,7 +279,11 @@ export function priceUsage(
   if (![input, output, reads, writes, usage?.reasoning].every(count)) return MISSING;
   if (reads + writes + given > input || (usage?.reasoning ?? 0) > (output ?? 0)) return MISSING;
   const facts = { context: input, at: call.at };
-  const rates: Rates = { ...row.rates, ...(call.picture && { output: row.picture }) };
+  const rates: Rates = {
+    ...row.rates,
+    ...(call.picture && { output: row.picture }),
+    ...(call.video && { output: row.video }),
+  };
   for (const override of row.overrides) {
     const applies = holds(override.when, facts);
     if (applies === null) return NO_PRICE;

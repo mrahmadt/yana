@@ -73,6 +73,7 @@ import { VaultReminders } from './vault/reminders';
 import { VaultTools } from './vault/tools';
 import { VaultUnlockController, VaultUnlocks } from './vault/unlock.controller';
 import { VaultController } from './vault/vault.controller';
+import { VideoJobs } from './videos/jobs';
 
 @Module({})
 // biome-ignore lint/complexity/noStaticOnlyClass: a Nest module is a class.
@@ -155,6 +156,7 @@ export class AppModule {
         DescribeService,
         ComputersService,
         ComputerJobs,
+        VideoJobs,
         ScreenService,
         ChatService,
         ChatSearch,
