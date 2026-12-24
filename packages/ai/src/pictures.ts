@@ -3,7 +3,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { generateImage, NoImageGeneratedError } from 'ai';
 import type { Usage } from './ai';
-import { AiError, isRecord, toAiError } from './errors';
+import { AiError, isRecord, REFUSED, toAiError } from './errors';
 import { KEY_PROVIDERS } from './providers';
 import type { AiOptions, Credential } from './types';
 
@@ -21,9 +21,6 @@ const RATIOS = { square: '1:1', landscape: '3:2', portrait: '2:3' } as const;
 // The providers whose image models Yana lists and calls.
 export const makesPictures = (provider: string) =>
   ['openai', 'google', 'openrouter', 'openai-compatible'].includes(provider);
-
-// A refusal for what the picture would show, in the words of OpenAI, Google and OpenRouter's hosts.
-const REFUSED = /moderation|safety|content.?policy|prohibited.?content|content.?filter|flagged/i;
 
 function refused(error: unknown): boolean {
   if (!isRecord(error)) return false;

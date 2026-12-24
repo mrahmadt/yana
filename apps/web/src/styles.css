@@ -4675,6 +4675,14 @@ button.file-card:hover {
   cursor: pointer;
 }
 
+/* A video that the assistant made, with its download under it. */
+.made-video {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-8);
+  max-inline-size: 100%;
+}
+
 /* A file read in a reply: words that open its preview, shown as a link in the line, as a page read is. */
 .link-button {
   padding: 0;

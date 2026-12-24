@@ -302,8 +302,9 @@ const markOf = (message: ChatMessage): ReplyMark => ({
 });
 
 // As Yana Desktop: a routine's question that waits for an answer, and a background job after which the assistant goes
-// on only when the person writes.
+// on only when the person writes. A video that is ready, or could not be made, is told as a reply is.
 function newsOfRoutine(routine: RoutineMessage, tools: ChatMessage['tools']): NotificationKind | null {
   if (routine.kind === 'job') return routine.waits ? 'waiting' : null;
+  if (routine.kind === 'video') return routine.failed ? 'couldnt-finish' : 'replied';
   return routine.kind === 'asks' && tools[0]?.status === 'waiting' ? 'needs-you' : null;
 }

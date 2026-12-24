@@ -7,7 +7,7 @@ export type AiErrorCode =
   | 'network'
   | 'provider'
   | 'unsupported'
-  // The provider would not make a picture for what it would show.
+  // The provider would not make a picture or a video for what it would show.
   | 'refused'
   | 'context'
   // The model takes no pictures at all, as the provider said in so many words.
@@ -19,6 +19,9 @@ export type AiErrorCode =
   | 'tool_pdf'
   // The request, or a picture or PDF in it, was refused for its size, or a PDF for its pages.
   | 'too_large';
+
+// A refusal for what a picture or a video would show, in the words of OpenAI, Google and OpenRouter's hosts.
+export const REFUSED = /moderation|safety|content.?policy|prohibited.?content|content.?filter|flagged/i;
 
 // A failure of a provider. Its message is a short sentence that is safe to show a person: it never holds a key, a
 // token or anything that the provider sent back.

@@ -165,6 +165,11 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     // The assistant replied to job after job by itself, and goes on only when the person writes.
     if (routine.kind === 'job' && routine.waits && seq > (known.get(event.assistantId)?.routineSeq ?? 0))
       tellAbout(queryClient, event.assistantId, 'waiting');
+    // A video that the assistant started is ready, or could not be made.
+    if (routine.kind === 'video' && seq > (known.get(event.assistantId)?.routineSeq ?? 0)) {
+      tellAbout(queryClient, event.assistantId, routine.failed ? 'couldnt-finish' : 'replied', event.message.text);
+      void queryClient.invalidateQueries({ queryKey: ['assistant-counts', event.assistantId] });
+    }
     // A routine's card came, or was answered: whether one still waits is in the list, read again.
     if (routine.kind === 'asks') {
       if (event.message.tools[0]?.status === 'waiting' && seq > (known.get(event.assistantId)?.routineSeq ?? 0))
