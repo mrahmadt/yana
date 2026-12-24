@@ -51,14 +51,16 @@ const ONLINE =
     ' ',
   );
 
-const offered = async () => {
-  const known = (await Speech.getSupportedLocales({}).catch(() => null))?.locales ?? [];
-  return [...new Set([...known.map((tag) => tag.replace(/_/g, '-')), ...(Platform.OS === 'android' ? ONLINE : [])])];
-};
+const named = async () =>
+  (await Speech.getSupportedLocales({}).catch(() => null))?.locales.map((tag) => tag.replace(/_/g, '-')) ?? [];
 
 export async function speechLanguages() {
-  const languages = await offered();
-  return { languages, own: speechLanguage(phoneLanguage(), languages) };
+  const languages = await named();
+  return {
+    languages: [...new Set([...languages, ...(Platform.OS === 'android' ? ONLINE : [])])],
+    // Only from what the service names: a phone in ar-KW is asked for as it is, not as another region of the list.
+    own: speechLanguage(phoneLanguage(), languages),
+  };
 }
 
 // Voice typing: the phone's own speech service gives words; for the server's model the app gives the recording.
@@ -90,7 +92,8 @@ export function useDictation(tell: (news: News) => void) {
   // Sound plays through the loudspeaker again, at its usual loudness.
   const quiet = useCallback(async () => {
     void deactivateKeepAwake(AWAKE).catch(() => {});
-    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+    // The words matter more than the sound.
+    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
   }, []);
 
   const stopRecording = useCallback(async () => {
@@ -140,7 +143,7 @@ export function useDictation(tell: (news: News) => void) {
     } else {
       if (!(await Speech.requestPermissionsAsync()).granted) return { problem: 'denied' };
       if (!Speech.isRecognitionAvailable()) return { problem: 'unavailable' };
-      const lang = language ?? speechLanguage(phoneLanguage(), await offered());
+      const lang = language ?? speechLanguage(phoneLanguage(), await named());
       if (cancelled()) return { problem: null };
       way.current = wanted;
       heard.current = nothing;
