@@ -473,6 +473,10 @@ describe('computer_run', () => {
     ai.script.length = 0;
     expect(book).toMatchObject({ status: 'complete', text: 'Done.' });
     expect(book.tools).toHaveLength(6);
+
+    // Another new chat starts with that count: a first message of about a page fits.
+    const next = await newChat('Omar');
+    expect((await next.ended(await next.send('word '.repeat(1600)))).status).toBe('complete');
     await window(128_000);
   }, 90_000);
 
