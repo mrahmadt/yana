@@ -6,7 +6,7 @@ import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
 import { pressFacts } from './pay';
 import { type Proof, proveRestricted } from './restricted';
-import { fillFocused } from './secret';
+import { fillFocused, stopLoading } from './secret';
 
 // A failure the main server shows to people: `code` says which.
 export class ComputerError extends Error {
@@ -588,6 +588,8 @@ export function computers(
       downloadsSeen,
       front: () => json('front', 45_000),
       restart: () => json('restart', 45_000),
+      stop: (targetId) =>
+        stopLoading(() => docker.tunnel(container, ['node', '/usr/local/lib/yana/pipe.js', '9222']), targetId),
       files: (paths) => json('files', 15_000, JSON.stringify(paths ?? [])),
       batch: async (commands, options) => {
         const output = await docker.pipe(
