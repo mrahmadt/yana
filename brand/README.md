@@ -23,6 +23,7 @@ A4 landscape, for sharing.
 | The kite below 32 px | `logo/svg/yana-kite-small-color-light.svg` below 32 px, and `logo/svg/yana-kite-micro-color-light.svg` at 16 px and below |
 | A favicon | `app-icons/web/favicon.svg`, with `app-icons/web/favicon.ico` for older browsers |
 | An app icon | `app-icons/macos/yana.icns`, `app-icons/windows/yana.ico`, `app-icons/android/`, `app-icons/ios/AppIcon-1024.png` |
+| The small icon of an Android notification | `app-icons/android/ic_notification.png` |
 | Yana Desktop's menu bar or tray icon | `app-icons/desktop/trayTemplate.png` (with `@2x`) in the macOS menu bar; `app-icons/desktop/tray.png` in the Windows and Linux tray |
 | An assistant's avatar | `assistants/svg/<shape>-<colour>.svg`, and `assistants/svg-small/` below 48 px |
 | What an assistant is doing | `motion/<state>.svg`, and `motion/<state>-still.svg` when someone asked for less motion; both show one sample kite, the saffron rokkaku |

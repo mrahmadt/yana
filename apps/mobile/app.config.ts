@@ -71,7 +71,7 @@ const config: ExpoConfig = {
     [
       'expo-notifications',
       {
-        icon: `${LOGO}/yana-kite-micro-mono-white.png`,
+        icon: '../../brand/app-icons/android/ic_notification.png',
         color: clarity.colors.light.action,
         defaultChannel: 'news',
         mode: apns,
