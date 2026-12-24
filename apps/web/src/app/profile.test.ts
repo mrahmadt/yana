@@ -39,8 +39,9 @@ function serve(...responses: Response[]) {
 it('uses the matching profile once and reads fresh settings on invalidation', async () => {
   const sam = profile('sam', true);
   const reader = serve(Response.json(sam), Response.json(profile('sam')));
-  reader.start();
-  reader.start();
+  // The chat's early reads leave only with a profile read that leaves now.
+  expect(reader.start()).toBe(true);
+  expect(reader.start()).toBe(false);
   await expect(reader.read('sam')).resolves.toEqual(sam);
   await expect(reader.read('sam')).resolves.toEqual(profile('sam'));
 });
@@ -75,4 +76,18 @@ it('discards a signed-out start when the session is subsequently verified', asyn
   const reader = serve(Response.json({}, { status: 401 }), Response.json(profile('sam')));
   reader.start();
   await expect(reader.read('sam')).resolves.toEqual(profile('sam'));
+});
+
+it('says whose the early read was: the verified person’s, or nobody’s', async () => {
+  const owners: (string | undefined)[] = [];
+  const read = async (first: Response, userId: string) => {
+    serve(first, Response.json(profile(userId)));
+    const reader = profileReader((owner) => owners.push(owner));
+    reader.start();
+    await reader.read(userId);
+  };
+  await read(Response.json(profile('sam')), 'sam');
+  await read(Response.json(profile('before')), 'after');
+  await read(Response.json({}, { status: 401 }), 'sam');
+  expect(owners).toEqual(['sam', undefined, undefined]);
 });

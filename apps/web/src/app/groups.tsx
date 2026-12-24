@@ -240,10 +240,10 @@ function GroupChatPage({
   assistants: AssistantView[];
 }) {
   const { t } = useTranslation();
-  const { drawerButton } = useOutletContext<ShellContext>();
+  const { drawerButton, me } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const chat = useChat(group.id, space.id, true);
+  const chat = useChat(group.id, space.id, me.user.id, true);
   // Its members as the space lists them now, in the group's order; one that was deleted is not among them. `former`:
   // the space's other assistants, whose earlier replies here keep their names.
   const shown: GroupChat = useMemo(
