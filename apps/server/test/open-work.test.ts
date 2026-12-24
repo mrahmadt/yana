@@ -2,7 +2,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatMessage, ToolCall } from '@app/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { multiplierOf, roomOf } from '../src/chat/size';
+import { roomOf } from '../src/chat/size';
 import { FactsService } from '../src/memory/facts';
 import { OpenWorkService } from '../src/open-work/open-work.service';
 import { RoutineScheduler } from '../src/routines/scheduler';
@@ -23,6 +23,8 @@ type Request = {
 // request that offers tools is refused, as a model server without tools does.
 async function startFakeAi() {
   const state = {
+    // Whether it says what a request took: its bytes ÷ 4.
+    counts: false,
     script: [] as ({ calls: { name: string; args: Record<string, unknown> }[] } | { text: string })[],
     requests: [] as Request[],
     refuseTools: false,
@@ -105,6 +107,13 @@ async function startFakeAi() {
       } else {
         send(response, { role: 'assistant', content: next && 'text' in next ? next.text : reply ? 'Done.' : 'ok' });
         send(response, {}, 'stop');
+      }
+      if (reply && state.counts) {
+        const input = Math.round(Buffer.byteLength(body) / 4);
+        const usage = { prompt_tokens: input, completion_tokens: 3, total_tokens: input + 3 };
+        response.write(
+          `data: ${JSON.stringify({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 0, model: 'test-model', choices: [], usage })}\n\n`,
+        );
       }
       response.end('data: [DONE]\n\n');
     });
@@ -628,6 +637,7 @@ describe('the tools and the list', () => {
         )
       ).rows[0].estimate as number;
     const userId = await userIdOf();
+    ai.counts = true;
     const empty = await newChat();
     await empty.say('x');
     const plain = await estimate(empty.assistantId);
@@ -640,9 +650,11 @@ describe('the tools and the list', () => {
     await chat.say('x');
     const list = (await estimate(chat.assistantId)) - plain;
     expect(list).toBeGreaterThan(4000);
-    // The room at the default window of 32,000 tokens, less the 1,000 kept for tools, in raw tokens (this chat is not
-    // calibrated yet): a message that leaves half the list's size free without it, and so does not fit with it.
-    const room = (roomOf(32_000, null) - 1_000) / multiplierOf(undefined);
+    // The room at the default window of 32,000 tokens, less the 1,000 kept for tools, in raw tokens by the chat's own
+    // count: a message that leaves half the list's size free without it, and so does not fit with it.
+    const { ChatService } = await import('../src/chat/chat.service');
+    const multiplier = await yana.app.get(ChatService).multiplier(chat.chatId, { connectionId, model: 'test-model' });
+    const room = (roomOf(32_000, null) - 1_000) / multiplier;
     const message = `x ${'عربي '.repeat(Math.floor((room - plain - list / 2) / perWord))}`;
     expect(await chat.say(message)).toMatchObject({
       status: 'failed',
@@ -650,6 +662,7 @@ describe('the tools and the list', () => {
     });
     await yana.db.pool.query('delete from open_work where assistant_id = $1', [chat.assistantId]);
     expect((await chat.say(message)).status).toBe('complete');
+    ai.counts = false;
   });
 
   it('keeps the list it read when it started, also when it builds its request again after a refusal', async () => {
@@ -983,6 +996,13 @@ describe('a routine that reads open work', () => {
 });
 
 describe('the window', () => {
+  // A new chat starts with the count that the model gave in another chat.
+  beforeAll(async () => {
+    ai.counts = true;
+    await (await newChat()).say('Hello');
+    ai.counts = false;
+  });
+
   const windowIs = (tokens: number | null) =>
     yana.db.pool.query(
       `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
