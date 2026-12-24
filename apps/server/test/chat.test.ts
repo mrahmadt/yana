@@ -5625,6 +5625,8 @@ describe('sending while the assistant works', () => {
   let hits = 0;
   let free: () => void = () => {};
   let body = 'Hotels in Paris, France: three found.';
+  // The reply reaches its page read in about half a second, and in more than one on a busy machine.
+  const READ_STARTS = { timeout: 10_000 };
   const rows = async () =>
     (
       await yana.db.pool.query(
@@ -5680,7 +5682,7 @@ describe('sending while the assistant works', () => {
     ai.calls.push({ name: 'web_fetch', args: [{ url: slowUrl }] });
     const before = hits;
     const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'Find a hotel in Paris' });
-    await vi.waitFor(() => expect(hits).toBeGreaterThan(before));
+    await vi.waitFor(() => expect(hits).toBeGreaterThan(before), READ_STARTS);
     const joining = await admin.post(`/api/chats/${chat}/messages`, { text: 'Sorry, Paris, Texas' });
     expect(joining.status).toBe(201);
     expect(joining.json).toMatchObject({ message: { text: 'Sorry, Paris, Texas', delivery: 'waiting' }, reply: null });
@@ -5738,7 +5740,7 @@ describe('sending while the assistant works', () => {
       const learnedBefore = ai.learnRequests.length;
       const start = ai.requests.length;
       const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'I am vegetarian; find a restaurant' });
-      await vi.waitFor(() => expect(hits).toBeGreaterThan(before));
+      await vi.waitFor(() => expect(hits).toBeGreaterThan(before), READ_STARTS);
       await admin.post(`/api/chats/${chat}/messages`, { text: 'Near the river, please' });
       free();
       await page.ended(first.json.reply.id);
@@ -5895,7 +5897,7 @@ describe('sending while the assistant works', () => {
       ai.calls.push({ name: 'web_fetch', args: [{ url: slowUrl }] });
       const before = hits;
       const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'THE ORIGINAL TASK' });
-      await vi.waitFor(() => expect(hits).toBeGreaterThan(before));
+      await vi.waitFor(() => expect(hits).toBeGreaterThan(before), READ_STARTS);
       await admin.post(`/api/chats/${chat}/messages`, { text: 'THE CHANGE' });
       const asked = ai.requests.length;
       free();
