@@ -2,7 +2,7 @@ import type { AssistantDetail } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Monitor } from 'lucide-react';
 import { useId, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Button } from '../components/ui';
 import { AskEnd, AskShell } from './ask-shell';
@@ -48,8 +48,20 @@ export function ComputerOffer({ assistantId, name }: { assistantId: string; name
       <AskShell
         id={id}
         icon={Monitor}
-        title={t(turnedOn ? 'chat.computerOffer.onTitle' : 'chat.computerOffer.title', { name })}
-        from={t(turnedOn ? 'chat.computerOffer.on' : 'chat.computerOffer.off', { name })}
+        title={
+          <Trans
+            i18nKey={turnedOn ? 'chat.computerOffer.onTitle' : 'chat.computerOffer.title'}
+            values={{ name }}
+            components={{ name: <bdi /> }}
+          />
+        }
+        from={
+          <Trans
+            i18nKey={turnedOn ? 'chat.computerOffer.on' : 'chat.computerOffer.off'}
+            values={{ name }}
+            components={{ name: <bdi /> }}
+          />
+        }
       >
         {!turnedOn && (
           <AskEnd error={error}>

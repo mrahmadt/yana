@@ -251,7 +251,7 @@ describe('notices of Files', () => {
   it('asks about the unused files in one short card', () => {
     const html = card(unused);
     expect(html).toContain('Keep these 2 files?');
-    expect(html).toContain('Nora hasn’t used them for 3 months · ');
+    expect(html).toContain('<span><bdi>Nora</bdi> hasn’t used them for 3 months</span> · ');
     expect(html).toContain('<bdi>خطة-رمضان.md</bdi>, <bdi>old.txt</bdi>');
     expect(html).toContain('>Look at them</button>');
     expect(html).toContain('>Not now</button>');
@@ -260,7 +260,7 @@ describe('notices of Files', () => {
 
   it('names three files and counts the rest', () => {
     const many = { ...unused, files: ['1', '2', '3', '4', '5'].map((n) => file({ id: n, name: `${n}.txt` })) };
-    expect(card(many)).toContain('<bdi>3.txt</bdi> and 2 more');
+    expect(card(many)).toContain('<bdi>3.txt</bdi></span> and 2 more');
   });
 
   it('lists each unused file in the window with Keep and Delete, and what each does', () => {
@@ -278,7 +278,7 @@ describe('notices of Files', () => {
     expect(html).toMatch(/22 KB · last used [^<]*2026/);
     expect(html).toContain('aria-label="Keep old.txt"');
     expect(html).toContain('aria-label="Delete old.txt"');
-    expect(html).toContain('Keep: Nora will not ask about it again. Delete: the file is deleted after you confirm.');
+    expect(html).toContain('Nora does not ask again about a file you keep. A file is deleted only after you confirm.');
     // The file whose action is on its way shows so.
     expect(html).toMatch(/aria-label="Keep خطة-رمضان.md" class="button {2}" disabled="" aria-busy="true"/);
   });

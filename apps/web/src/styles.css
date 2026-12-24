@@ -4810,6 +4810,7 @@ button.file-card:hover {
 
 .notice-file {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-12);
   padding-block: var(--space-8);
@@ -4819,13 +4820,15 @@ button.file-card:hover {
   border-block-start: 1px solid var(--color-separator);
 }
 
-.notice-file > .button {
+.notice-file-actions {
+  display: flex;
   flex: none;
+  gap: var(--space-8);
 }
 
 .notice-file-text {
   display: flex;
-  flex: 1;
+  flex: 1 1 8rem;
   flex-direction: column;
   align-items: flex-start;
   min-inline-size: 0;
@@ -6946,6 +6949,17 @@ a.file-card:hover {
   overflow-wrap: anywhere;
 }
 
+/* A command needs the whole line on a phone: Copy goes under it. */
+@media (max-width: 47.99rem) {
+  .ssh-command .vault-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ssh-command .vault-actions {
+    grid-area: auto;
+  }
+}
+
 /* The start of a public key is enough to know it by; Copy takes all of it. */
 .ssh-public {
   display: block;
@@ -6989,6 +7003,7 @@ a.file-card:hover {
   color: var(--color-ink);
 }
 
+.ssh-ready .label:focus,
 .ssh-step h3:focus {
   outline: none;
 }

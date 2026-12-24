@@ -277,7 +277,7 @@ function AskCard({ name, ask }: { name: string; ask: Ask }) {
       title={
         <Trans
           i18nKey={ask.account ? 'plugins.view.askOn' : 'plugins.view.ask'}
-          values={{ name, tool: ask.tool, account: ask.account }}
+          values={{ name, tool: ask.tool.replaceAll('_', ' '), account: ask.account }}
           components={{ name: <bdi /> }}
         />
       }

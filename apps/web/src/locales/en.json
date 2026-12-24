@@ -1483,11 +1483,11 @@
       "placeholder": "[saved in the vault as “{{title}}”]"
     },
     "computerOffer": {
-      "title": "Turn on {{name}}’s computer?",
-      "off": "{{name}} needs it for this. Then ask again.",
+      "title": "Turn on <name>{{name}}</name>’s computer?",
+      "off": "<name>{{name}}</name> needs it for this. Then ask again.",
       "turnOn": "Turn on",
-      "onTitle": "{{name}}’s computer is on",
-      "on": "Ask again, and {{name}} can use it."
+      "onTitle": "<name>{{name}}</name>’s computer is on",
+      "on": "Ask again, and <name>{{name}}</name> can use it."
     },
     "computerNote": {
       "rebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
@@ -2393,8 +2393,8 @@
       "storage": "{{name}}’s files reached 100 MB",
       "review": "Review files",
       "notNow": "Not now",
-      "groupUnusedHelp": "Keep: you will not be asked about it again. Delete: the file is deleted after you confirm.",
-      "unusedHelp": "Keep: {{name}} will not ask about it again. Delete: the file is deleted after you confirm.",
+      "groupUnusedHelp": "You are not asked again about a file you keep. A file is deleted only after you confirm.",
+      "unusedHelp": "{{name}} does not ask again about a file you keep. A file is deleted only after you confirm.",
       "keep": "Keep",
       "keepNamed": "Keep {{name}}",
       "fileUsed": "{{size}} · last used {{used}}",
@@ -2402,14 +2402,15 @@
       "storageText": "Look through them and delete what you don’t need.",
       "keepThese_one": "Keep this file?",
       "keepThese_other": "Keep these {{count}} files?",
-      "unused_one": "{{name}} hasn’t used it for 3 months",
-      "unused_other": "{{name}} hasn’t used them for 3 months",
-      "groupUnused_one": "The assistants in {{name}} haven’t used it for 3 months",
-      "groupUnused_other": "The assistants in {{name}} haven’t used them for 3 months",
-      "andMore_one": "and 1 more",
-      "andMore_other": "and {{count}} more",
+      "unused_one": "<name>{{name}}</name> hasn’t used it for 3 months",
+      "unused_other": "<name>{{name}}</name> hasn’t used them for 3 months",
+      "groupUnused_one": "The assistants in <name>{{name}}</name> haven’t used it for 3 months",
+      "groupUnused_other": "The assistants in <name>{{name}}</name> haven’t used them for 3 months",
+      "andMore_one": "<names/> and 1 more",
+      "andMore_other": "<names/> and {{count}} more",
       "look_one": "Look at it",
-      "look_other": "Look at them"
+      "look_other": "Look at them",
+      "withSize": "<what/> · {{size}}"
     },
     "describe": "Details",
     "describeTitle": "File details",
@@ -3118,7 +3119,7 @@
       },
       "connect": "Connect it",
       "step3": "Is this your server?",
-      "next": "Next",
+      "next": "I added the key",
       "done": "(done)",
       "showCommand": "Show the command again",
       "hideCommand": "Hide the command",
