@@ -927,6 +927,13 @@
         "automatic": "Automatic",
         "off": "Off"
       },
+      "videos": {
+        "label": "Videos",
+        "hint": "Makes the short videos people ask for in private chats. The provider charges for each one, several times more than for a picture.",
+        "none": "None of your connections can make videos yet. Google and OpenRouter can.",
+        "automatic": "Automatic",
+        "off": "Off"
+      },
       "voice": {
         "title": "Voice",
         "sample": "Hello! This is how I sound when I read a reply aloud.",
@@ -1433,6 +1440,10 @@
       "justStarted": "less than a minute",
       "minutes": "{{minutes}} min",
       "hours": "{{hours}} h {{minutes}} min"
+    },
+    "video": {
+      "failed": "Couldn’t make the video: {{name}}",
+      "stopLabel": "Stop making this video"
     },
     "askedCount_one": "Asked {{count}} assistant",
     "askedCount_other": "Asked {{count}} assistants",
@@ -2492,6 +2503,7 @@
     "officeText": "This is the text that Yana reads from this file. Download it to see it as it looks. Page headers, comments and text inside pictures are not in it.",
     "deleted": "This file was deleted.",
     "imageFailed": "This picture could not be shown. It may have been deleted.",
+    "videoFailed": "Yana can’t play this video here. You can still download it.",
     "showingRows_one": "Showing {{shown}} of {{count}} row",
     "showingRows_other": "Showing {{shown}} of {{count}} rows",
     "notices": {
@@ -2572,6 +2584,7 @@
       "ask": "Asks from the main assistant",
       "select": "Choosing who answers in a group",
       "image": "Making pictures",
+      "video": "Making videos",
       "judge": "Safety checks"
     },
     "route": {
