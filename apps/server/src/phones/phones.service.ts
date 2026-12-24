@@ -1,0 +1,266 @@
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  type ChatEvent,
+  type ChatMessage,
+  isUnread,
+  type NotificationKind,
+  needsYouOf,
+  newsOf,
+  type PhoneInputSchema,
+  type PhoneNews,
+  type PhoneRegistered,
+  preview,
+  type ReplyMark,
+  type RoutineMessage,
+  type ToolCall,
+} from '@app/contracts';
+import { type BeforeApplicationShutdown, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { and, eq, gt, isNotNull, sql } from 'drizzle-orm';
+import type { z } from 'zod';
+import { ChatEvents } from '../chat/events';
+import type { Config } from '../config';
+import type { Db } from '../db';
+import { assistants, chats, groups, messages, phones, user } from '../db/schema';
+import { CONFIG, DB } from '../tokens';
+
+// A phone on which the app was not opened for this long gets no more notifications and its secret no more answers.
+const IDLE = sql`now() - interval '60 days'`;
+// A push waits this long, so that a reply the person is reading on any of their screens does not also ring their phone.
+const SETTLE_MS = 4_000;
+// When the relay does not answer, or Apple or Google is busy.
+const RETRY_MS = [5_000, 30_000];
+
+type Phone = typeof phones.$inferSelect;
+type Push = { kind: string; id?: string; thread?: string; badge?: number; ids?: Record<string, string> };
+
+const hash = (secret: string) => createHash('sha256').update(secret).digest('hex');
+
+// The phones of each person, and what they are notified of when Yana is not open there. A push passes through Yana
+// Cloud and Apple or Google, so it holds a kind and ids only; the phone asks this server for the words (`news`).
+@Injectable()
+export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
+  // The replies being written, by their ids, to know when one ends or starts to need the person.
+  private readonly writing = new Map<string, ReplyMark>();
+  // By `key`: pushes that wait for SETTLE_MS, and the people whose number of unread chats may have changed.
+  private readonly timers = new Map<string, NodeJS.Timeout>();
+  // The number each phone's icon shows.
+  private readonly badges = new Map<string, number>();
+  private closed = false;
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
+    @Inject(ChatEvents) private readonly events: ChatEvents,
+  ) {}
+
+  onModuleInit() {
+    this.events.everyone = (userId, event) => this.heard(userId, event);
+  }
+
+  beforeApplicationShutdown() {
+    this.closed = true;
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+  }
+
+  async register(
+    userId: string,
+    sessionId: string,
+    { platform, relayToken }: z.output<typeof PhoneInputSchema>,
+  ): Promise<PhoneRegistered> {
+    const secret = randomBytes(32).toString('base64url');
+    const values = { userId, platform, relayToken, secretHash: hash(secret), seenAt: new Date() };
+    await this.db
+      .insert(phones)
+      .values({ sessionId, ...values })
+      .onConflictDoUpdate({ target: phones.sessionId, set: values });
+    this.later(`badge ${userId}`, () => this.tellBadge(userId));
+    return { secret };
+  }
+
+  async bySecret(secret: string): Promise<Phone | undefined> {
+    const [phone] = await this.db
+      .select()
+      .from(phones)
+      .where(and(eq(phones.secretHash, hash(secret)), gt(phones.seenAt, IDLE)));
+    return phone;
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.db.delete(phones).where(eq(phones.id, id));
+    this.badges.delete(id);
+  }
+
+  // What the message is news of now, or null when the person has seen it, or answered it, meanwhile.
+  async news(userId: string, messageId: string): Promise<(PhoneNews & { chatId: string }) | null> {
+    const [row] = await this.db
+      .select({
+        message: messages,
+        chat: chats,
+        group: { id: groups.id, name: groups.name, spaceId: groups.spaceId },
+        assistant: { id: assistants.id, name: assistants.name, spaceId: assistants.spaceId },
+      })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .leftJoin(groups, eq(groups.id, chats.groupId))
+      .leftJoin(assistants, eq(assistants.id, sql`coalesce(${chats.assistantId}, ${messages.assistantId})`))
+      .where(and(eq(messages.id, messageId), eq(chats.userId, userId), eq(messages.role, 'assistant')));
+    if (!row) return null;
+    const { chat, group, assistant } = row;
+    const message = { ...row.message, tools: row.message.tools as ToolCall[] };
+    const read = { seq: chat.readSeq, attempt: chat.readAttempt, routineSeq: chat.readRoutineSeq };
+    const kind = message.routine
+      ? message.seq > chat.readRoutineSeq || message.routine.kind === 'asks'
+        ? newsOfRoutine(message.routine, message.tools)
+        : null
+      : needsYouOf(message)
+        ? 'needs-you'
+        : isUnread(message, read)
+          ? message.status === 'failed'
+            ? 'couldnt-finish'
+            : 'replied'
+          : null;
+    const place = group ?? assistant;
+    if (!kind || !place) return null;
+    return {
+      kind,
+      name: assistant?.name ?? null,
+      group: group?.name ?? null,
+      text: kind === 'replied' ? preview(message.text) : '',
+      path: `/s/${place.spaceId}/${group ? 'g' : 'a'}/${place.id}`,
+      chatId: chat.id,
+    };
+  }
+
+  private heard(userId: string, event: ChatEvent) {
+    if (event.type === 'read' || event.type === 'groups' || event.type === 'reset')
+      this.later(`badge ${userId}`, () => this.tellBadge(userId));
+    else if (event.type === 'tool') {
+      const mark = this.writing.get(event.messageId);
+      if (!mark || mark.attempt !== event.attempt || (event.call.status !== 'waiting' && !event.call.approval)) return;
+      const { needsYou: _was, ...rest } = mark;
+      this.follow(userId, event.call.status === 'waiting' ? { ...rest, needsYou: true } : rest);
+    } else if (event.type === 'message' || event.type === 'group-message') {
+      const { message } = event;
+      if (message.role !== 'assistant') return;
+      if (!message.routine) this.follow(userId, markOf(message));
+      // Told again when it is sent again, as after an answer: `tell` finds then that it is no longer news.
+      else if (newsOfRoutine(message.routine, message.tools)) this.tell(userId, message.id);
+    }
+  }
+
+  private follow(userId: string, mark: ReplyMark) {
+    const news = newsOf(this.writing.get(mark.id) ?? null, mark);
+    if (mark.status === 'streaming') this.writing.set(mark.id, mark);
+    else this.writing.delete(mark.id);
+    if (news) this.tell(userId, mark.id);
+  }
+
+  private tell(userId: string, messageId: string) {
+    this.later(`news ${messageId}`, async () => {
+      const reachable = await this.reachable(userId);
+      if (reachable.length === 0) return;
+      const [person] = await this.db.select({ off: user.notificationsOff }).from(user).where(eq(user.id, userId));
+      const news = await this.news(userId, messageId);
+      if (!news || person?.off.includes(news.kind)) return;
+      const badge = await this.unread(userId);
+      for (const phone of reachable) {
+        this.badges.set(phone.id, badge);
+        void this.push(phone, {
+          kind: news.kind.replaceAll('-', '_'),
+          id: messageId,
+          thread: news.chatId,
+          badge,
+          ids: { message: messageId },
+        });
+      }
+    });
+  }
+
+  // Android's launchers count the notifications themselves.
+  private async tellBadge(userId: string) {
+    const iphones = (await this.reachable(userId)).filter((phone) => phone.platform === 'ios');
+    if (iphones.length === 0) return;
+    const badge = await this.unread(userId);
+    for (const phone of iphones) {
+      if (this.badges.get(phone.id) === badge) continue;
+      this.badges.set(phone.id, badge);
+      void this.push(phone, { kind: 'badge', badge });
+    }
+  }
+
+  private reachable(userId: string): Promise<Phone[]> {
+    return this.db
+      .select()
+      .from(phones)
+      .where(and(eq(phones.userId, userId), isNotNull(phones.relayToken), gt(phones.seenAt, IDLE)));
+  }
+
+  // The chats with something new for the person, or that wait for them: as the sidebar marks them.
+  private async unread(userId: string): Promise<number> {
+    const found = await this.db.execute<{ n: number }>(sql`
+      select count(*)::int as n from chats c
+      left join lateral (
+        select m.seq, m.attempt, m.status, m.tools from messages m
+        where m.chat_id = c.id and m.role = 'assistant' and m.routine is null
+        order by m.seq desc limit 1
+      ) m on true
+      where c.user_id = ${userId} and (
+        c.routine_seq > greatest(c.read_routine_seq, c.deleted_through)
+        or (m.status in ('complete', 'failed') and (m.seq, m.attempt) > (c.read_seq, c.read_attempt))
+        or (m.status = 'streaming' and m.tools @> '[{"status":"waiting"}]')
+      )`);
+    return Math.min(found.rows[0]?.n ?? 0, 9999);
+  }
+
+  // Runs once, after SETTLE_MS without another call for the same `key`.
+  private later(key: string, run: () => Promise<void>) {
+    if (this.closed) return;
+    clearTimeout(this.timers.get(key));
+    const timer = setTimeout(() => {
+      this.timers.delete(key);
+      run().catch((error: unknown) => console.error('A notification for a phone failed', error));
+    }, SETTLE_MS);
+    timer.unref();
+    this.timers.set(key, timer);
+  }
+
+  private async push(phone: Phone, message: Push) {
+    if (!phone.relayToken) return;
+    for (const wait of [0, ...RETRY_MS]) {
+      if (wait) await new Promise((resolve) => setTimeout(resolve, wait).unref());
+      if (this.closed) return;
+      const status = await fetch(new URL('/v1/push', this.config.YANA_PUSH_URL), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: phone.relayToken, message }),
+        signal: AbortSignal.timeout(10_000),
+      }).then(
+        (response) => response.status,
+        () => 0,
+      );
+      // The app was removed from the phone, unless it registered again meanwhile.
+      if (status === 410)
+        await this.db
+          .delete(phones)
+          .where(and(eq(phones.id, phone.id), eq(phones.relayToken, phone.relayToken)))
+          .catch(() => {});
+      if (status !== 0 && status !== 429 && status < 500) return;
+    }
+  }
+}
+
+const markOf = (message: ChatMessage): ReplyMark => ({
+  id: message.id,
+  seq: message.seq,
+  attempt: message.attempt,
+  status: message.status,
+  ...(needsYouOf(message) && { needsYou: true }),
+});
+
+// As Yana Desktop: a routine's question that waits for an answer, and a background job after which the assistant goes
+// on only when the person writes.
+function newsOfRoutine(routine: RoutineMessage, tools: ChatMessage['tools']): NotificationKind | null {
+  if (routine.kind === 'job') return routine.waits ? 'waiting' : null;
+  return routine.kind === 'asks' && tools[0]?.status === 'waiting' ? 'needs-you' : null;
+}

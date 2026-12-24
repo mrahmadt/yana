@@ -1734,7 +1734,7 @@
     "saved": "Saved.",
     "laterStep": "This comes in a later step.",
     "notifications": {
-      "intro": "Yana Desktop notifies you while it runs and you are looking at something else. Choose what it notifies you about, on every computer where you use it.",
+      "intro": "Yana Desktop and the phone app notify you while you are not looking at Yana. Choose what they notify you about, on every computer and phone where you use them.",
       "replied": "Replies",
       "repliedText": "An assistant finished a reply.",
       "needsYou": "Needs you",
@@ -3663,12 +3663,22 @@
     "unreachableText": "Check that the server is on and that this phone can reach it, then try again.",
     "localNetwork": "Also check Settings › Apps › Yana › Local Network on this iPhone, and turn it on.",
     "openSettings": "Open Settings",
+    "news": {
+      "channel": "News from your assistants",
+      "replied": "An assistant replied",
+      "needsYou": "An assistant needs you",
+      "couldntFinish": "An assistant couldn’t finish",
+      "waiting": "An assistant is waiting for you",
+      "repliedText": "Open the chat to read it."
+    },
     "downloadFailed": "The file could not be downloaded. Try again.",
     "logo": "Yana",
     "permissions": {
       "localNetwork": "Yana connects to your Yana server on your network.",
       "camera": "Yana uses the camera to scan your server’s QR code and to take photos that you send to an assistant.",
       "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
+      "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
+      "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
       "photos": "Yana saves a picture to your photos when you choose to."
     }
   }

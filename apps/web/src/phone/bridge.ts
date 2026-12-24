@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import type { PhoneInput, PhoneRegistered } from '@app/contracts';
+import { useEffect, useSyncExternalStore } from 'react';
+import { api } from '../api';
 
 // What the phone app gives the server's page (apps/mobile/src/page-script.ts). Undefined in a browser and in Yana
 // Desktop.
@@ -13,6 +15,9 @@ export interface PhoneBridge {
 export type PhoneCalls = {
   // The app's own screen for choosing another server.
   'change-server': { args: undefined; answer: null };
+  // What this server needs to know the phone; asks the person once whether Yana may send notifications.
+  register: { args: undefined; answer: PhoneInput };
+  registered: { args: PhoneRegistered; answer: null };
 };
 
 declare global {
@@ -33,4 +38,20 @@ export function usePhone(): PhoneBridge | undefined {
     () => window.yanaPhone,
     () => undefined,
   );
+}
+
+// Tells the server about this phone each time the app opens, for its notifications. Rendered once, by the app's frame,
+// once the person is let in.
+export function PhoneRegistration() {
+  const phone = usePhone();
+  useEffect(() => {
+    // Without it Yana works as before, only without notifications; the next start tries again.
+    if (phone) void register(phone).catch(() => {});
+  }, [phone]);
+  return null;
+}
+
+async function register(phone: PhoneBridge) {
+  const input = await phone.call('register');
+  await phone.call('registered', await api<PhoneRegistered>('PUT', '/api/phone', input));
 }

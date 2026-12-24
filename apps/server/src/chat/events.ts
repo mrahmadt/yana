@@ -25,6 +25,9 @@ export class ChatEvents implements BeforeApplicationShutdown {
   private readonly revisions = new Map<string, string>();
   private snapshot?: string;
 
+  // Hears what every person is told, whether or not a page of theirs is open: notifications on phones.
+  everyone?: (userId: string, event: ChatEvent) => void;
+
   // Per person, the events that wait for a card's decision to be read.
   private readonly queues = new Map<string, Promise<void>>();
 
@@ -71,6 +74,7 @@ export class ChatEvents implements BeforeApplicationShutdown {
   }
 
   private deliver(userId: string, event: ChatEvent): void {
+    this.everyone?.(userId, event);
     for (const listener of this.listeners.get(userId) ?? []) listener.next(event);
   }
 

@@ -1,8 +1,9 @@
 import Constants from 'expo-constants';
 import { randomUUID } from 'expo-crypto';
 import { File, Paths } from 'expo-file-system';
+import * as Notifications from 'expo-notifications';
 import { shareAsync } from 'expo-sharing';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, Linking, Platform } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { linkTarget } from '../../desktop/src/rules';
@@ -10,6 +11,8 @@ import en from '../../web/src/locales/en.json';
 import { useLook } from './look';
 import { readFile, readMessage } from './messages';
 import { pageScript } from './page-script';
+import { savePhone } from './phone';
+import { pathOf, pushToken } from './push';
 
 // The web screens of the person's own server. The view stays on that server; any other link opens in the phone's
 // browser, and what the page may ask of the app is the list in `onMessage`.
@@ -46,6 +49,17 @@ export function ServerScreen({
     return () => listener.remove();
   }, []);
 
+  // A tapped notification opens its chat: as the first page when it started the app.
+  const tapped = Notifications.useLastNotificationResponse();
+  const [first] = useState(() => (tapped && pathOf(tapped)) ?? '');
+  const opened = useRef(first ? tapped : null);
+  useEffect(() => {
+    if (!tapped || tapped === opened.current) return;
+    opened.current = tapped;
+    const path = pathOf(tapped);
+    if (path) web.current?.injectJavaScript(`window.yanaPhone && window.yanaPhone.go(${JSON.stringify(path)}); true;`);
+  }, [tapped]);
+
   const outside = (address: string) => {
     if (linkTarget(address, server) !== 'refuse') void Linking.openURL(address).catch(() => {});
   };
@@ -70,6 +84,13 @@ export function ServerScreen({
         return Alert.alert(en.mobile.downloadFailed);
       case 'back':
         return canGoBack.current ? web.current?.goBack() : BackHandler.exitApp();
+      case 'register':
+        return { platform: Platform.OS, relayToken: await pushToken(server) };
+      case 'registered': {
+        const { secret } = args as { secret: string };
+        await savePhone({ server, secret });
+        return null;
+      }
       case 'change-server':
         return onChangeServer();
       default:
@@ -81,7 +102,7 @@ export function ServerScreen({
     // The library's types need the extra props named: without `<object>` every prop is refused.
     <WebView<object>
       ref={web}
-      source={{ uri: server }}
+      source={{ uri: `${server}${first}` }}
       style={{ flex: 1, backgroundColor: colors.canvas }}
       injectedJavaScriptBeforeContentLoaded={script}
       injectedJavaScript={script}

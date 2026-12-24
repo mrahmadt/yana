@@ -1209,6 +1209,28 @@ export const vaultUnlocks = pgTable('vault_unlocks', {
   until: timestamp('until', { withTimezone: true }).notNull(),
 });
 
+// A phone with the Yana app, one for each session there: signing out ends its notifications too. `relayToken` is
+// Yana Cloud's name for it, for sending pushes; null when the person allows the app no notifications. `secretHash`: SHA-256 of the secret with which the app speaks for itself
+// when its page is closed. `seenAt`: when the app was last opened.
+export const phones = pgTable(
+  'phones',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    sessionId: text('session_id')
+      .notNull()
+      .unique()
+      .references(() => session.id, { onDelete: 'cascade' }),
+    platform: text('platform', { enum: ['ios', 'android'] }).notNull(),
+    relayToken: text('relay_token'),
+    secretHash: text('secret_hash').notNull().unique(),
+    seenAt: timestamp('seen_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('phones_user_idx').on(table.userId)],
+);
+
 // What the person gave on a card that asked for an API key: the key saved, or chosen from the vault. The reply's call
 // reads it once the card is answered.
 export const vaultAsks = pgTable('vault_asks', {
