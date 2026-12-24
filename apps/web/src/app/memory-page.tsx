@@ -8,6 +8,7 @@ import { ApiError, api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
+import { LoadProblem } from '../components/page-state';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, SegmentedChoice } from '../components/ui';
 import { formatDate } from '../i18n/format';
@@ -42,7 +43,16 @@ export function MemoryPage() {
   if (me.memoryMode === 'off') return <Navigate to=".." relative="path" replace />;
   if (assistant.isPending || memory.isPending) return <Loading shape="rows" label={t('memory.loading')} page />;
   if (!assistant.data || !memory.data)
-    return <Notice tone="error">{(assistant.error ?? memory.error)?.message ?? t('common.notFound')}</Notice>;
+    return (
+      <LoadProblem
+        error={assistant.error ?? memory.error}
+        title={t('memory.loadFailed')}
+        gone={t('pages.assistantGone')}
+        whole
+        busy={assistant.isFetching || memory.isFetching}
+        onRetry={() => void Promise.all([assistant.refetch(), memory.refetch()])}
+      />
+    );
   const name = assistant.data.name;
   const view = memory.data;
 

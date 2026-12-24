@@ -55,3 +55,13 @@ it('leaves a small read that fails unreported', async () => {
   await vi.runAllTimersAsync();
   expect(sent).toEqual(['/api/setup/status']);
 });
+
+it('says in plain words that the server failed, and keeps its own words for the rest', async () => {
+  const { api } = await open();
+  const answer = (status: number, message: string) =>
+    vi.stubGlobal('fetch', async () => Response.json({ message }, { status }));
+  answer(500, 'Internal server error');
+  await expect(api('GET', '/api/files')).rejects.toThrow('common.failed');
+  answer(404, 'This assistant no longer exists');
+  await expect(api('GET', '/api/files')).rejects.toThrow('This assistant no longer exists');
+});

@@ -6,7 +6,6 @@
     "delete": "Delete",
     "add": "Add",
     "loading": "Loading…",
-    "notFound": "Not found",
     "failed": "Something went wrong. Try again.",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
@@ -27,6 +26,16 @@
   },
   "api": {
     "unreachable": "Yana could not be reached. Check your connection and try again."
+  },
+  "pageState": {
+    "loadFailed": "Couldn’t load this page",
+    "tryAgain": "Try again",
+    "gone": "It was deleted, or the link is old.",
+    "home": "Go to your assistants",
+    "notFound": "This page does not exist",
+    "notFoundText": "Check the address, or go back to your assistants.",
+    "unreachable": "Yana can’t be reached",
+    "unreachableText": "The server may be busy or starting. Check your connection and try again."
   },
   "auth": {
     "tooMany": "Too many attempts. Wait a minute and try again.",
@@ -197,7 +206,8 @@
     "roomLeft": "Plenty of room left",
     "nearlyFull": "Nearly full: {{used}} of {{max}} characters",
     "full": "Memory is full. Shorten or delete something first.",
-    "noteGone": "This note was changed or deleted meanwhile, so nothing was saved. The list shows it as it is now."
+    "noteGone": "This note was changed or deleted meanwhile, so nothing was saved. The list shows it as it is now.",
+    "loadFailed": "Couldn’t load the memory"
   },
   "routines": {
     "undo": "Undo",
@@ -627,13 +637,13 @@
       "onceAt": "Once, at {{time}}"
     },
     "taskType": "Task",
-    "reminderType": "Reminder"
+    "reminderType": "Reminder",
+    "loadFailed": "Couldn’t load the routines"
   },
   "approvals": {
     "title": "Approvals",
     "intro": "Choose when your assistants ask you before they act. It counts for all your assistants and their routines, in every space.",
-    "loadFailed": "Couldn’t load your approvals. Check your connection and try again.",
-    "tryAgain": "Try again",
+    "loadFailed": "Couldn’t load your approvals",
     "when": "Before an assistant acts",
     "modes": {
       "ask": {
@@ -1518,13 +1528,14 @@
       "read": "Yana read the total and the button from the page. It cannot check that they are true.",
       "allow": "Allow this payment",
       "pay": "Pay {{total}}"
-    }
+    },
+    "loadFailed": "Couldn’t load this chat"
   },
   "groups": {
     "title": "Groups",
     "listOf": "Groups of {{name}}",
     "loading": "Loading groups…",
-    "gone": "This group no longer exists.",
+    "gone": "This group no longer exists",
     "chatOf": "Chat of the group {{name}}",
     "message": "Message the group {{name}}",
     "placeholder": "Message the group. Type @ to name who answers.",
@@ -1582,7 +1593,7 @@
     "saved": "Reply saved",
     "removed": "Reply removed from saved replies",
     "loading": "Loading saved replies…",
-    "loadFailed": "Couldn’t load saved replies.",
+    "loadFailed": "Couldn’t load saved replies",
     "saveFailed": "Couldn’t save this reply. Tap the bookmark to try again.",
     "removeFailed": "Couldn’t remove this saved reply. Try again.",
     "changed": "This reply changed. Reopen the chat and try again.",
@@ -1835,7 +1846,8 @@
         "password": "New password",
         "passwordHint": "At least 8 characters.",
         "submit": "Reset password"
-      }
+      },
+      "loadFailed": "Couldn’t load the people"
     },
     "server": {
       "loading": "Loading server details…",
@@ -1890,7 +1902,6 @@
     },
     "backups": {
       "loading": "Loading backups…",
-      "again": "Try again",
       "intro": "Copies of this server, for a failure or a move to a new machine.",
       "off": "Backups are off",
       "offText": "A backup holds the chats, files, settings, saved keys and the files on assistants’ computers. Each backup is locked with a recovery key, which you save when you turn backups on. Yana then makes one every day at 03:00. You can change this.",
@@ -1922,7 +1933,6 @@
         "interrupted": "Yana stopped or restarted during the backup. Choose Back up now to try again.",
         "failed": "Something went wrong. Choose Back up now to try again. If it happens again, see the server’s log."
       },
-      "where": "Where backups are kept",
       "list": "Backups",
       "listEmpty": "Your backups show here.",
       "more": "More actions for the backup: {{time}}",
@@ -1936,7 +1946,8 @@
         "free": "{{size}} free.",
         "change": "The folder is on the server machine. To use another one, such as a network drive, set BACKUP_DIR in the .env file of the Yana folder and run ./install.sh.",
         "notReady": "Yana cannot write in the backup folder",
-        "notReadyText": "On the server machine, open the Yana folder, run ./install.sh and keep the current settings."
+        "notReadyText": "On the server machine, open the Yana folder, run ./install.sh and keep the current settings.",
+        "how": "How to change"
       },
       "key": {
         "title": "Recovery key",
@@ -2052,6 +2063,25 @@
         },
         "broken": "The restore broke off while files were changing places, so files may be missing. Restore it again.",
         "close": "Close"
+      },
+      "loadFailed": "Couldn’t load your backups",
+      "showAll_one": "Show {{count}} backup",
+      "showAll_other": "Show all {{count}}",
+      "settings": "Settings",
+      "lines": {
+        "titles": {
+          "schedule": "Automatic backups",
+          "keep": "Backups to keep",
+          "computers": "What is copied"
+        },
+        "off": "Only when you choose Back up now",
+        "day": "Every day at {{time}}",
+        "week": "Every {{weekday}} at {{time}}",
+        "month": "On day {{day}} of each month at {{time}}",
+        "keep_one": "The newest one",
+        "keep_other": "The newest {{count}}",
+        "withComputers": "Server and assistants’ computers",
+        "serverOnly": "Only the server"
       }
     }
   },
@@ -2092,7 +2122,6 @@
     },
     "model": {
       "loading": "Loading models…",
-      "failed": "Couldn’t load the models.",
       "noConnections": "No AI connection is set up yet. The admin adds one in This server › AI and voice.",
       "assistantHint": "Writes {{name}}’s chat replies and runs tasks for you.",
       "defaultNamed": "Default — {{name}}",
@@ -2110,7 +2139,8 @@
       "backgroundModel": "Background model",
       "more": "More settings",
       "assistantEffort": "Reasoning effort of the AI model",
-      "backgroundEffort": "Reasoning effort of the background model"
+      "backgroundEffort": "Reasoning effort of the background model",
+      "loadFailed": "Couldn’t load the models"
     },
     "chatSearch": {
       "off": {
@@ -2217,7 +2247,7 @@
     "noMatches": "No runs match",
     "noMatchesHint": "Try another result, period or search.",
     "more": "Show more",
-    "loadFailed": "Couldn’t load activity.",
+    "loadFailed": "Couldn’t load activity",
     "running": "Running",
     "waiting": "Waiting for the AI service",
     "loading": "Loading activity…",
@@ -2288,7 +2318,8 @@
     "optionsFor": "Options for {{name}}",
     "gettingReady": "Getting ready…",
     "newAssistant": "New assistant",
-    "newAssistantIntro": "Pick a start, then make it yours. You can change everything later."
+    "newAssistantIntro": "Pick a start, then make it yours. You can change everything later.",
+    "assistantGone": "This assistant no longer exists"
   },
   "files": {
     "title": "{{name}}’s files",
@@ -2300,7 +2331,7 @@
     "loading": "Opening the files…",
     "upload": "Upload",
     "notUploaded": "<name>{{name}}</name> was not uploaded: {{reason}}",
-    "empty": "No files yet. Attach one in the chat, or upload it here.",
+    "empty": "No files yet",
     "meta": "{{size}} · {{date}}",
     "metaUsed": "{{size}} · {{date}} · last used {{used}}",
     "metaFolder": "<folder>{{folder}}</folder> · {{size}} · {{date}}",
@@ -2371,7 +2402,11 @@
     "describe": "Details",
     "describeTitle": "File details",
     "deleteNamed": "Delete {{name}}",
-    "groupDescribing": "{{name}} describes new files here with its AI model. Change this in <settings>{{name}}’s settings</settings>."
+    "groupDescribing": "{{name}} describes new files here with its AI model. Change this in <settings>{{name}}’s settings</settings>.",
+    "loadFailed": "Couldn’t load the files",
+    "emptyText": "Upload one here, or attach one in the chat. Files that {{name}} makes for you come here too.",
+    "groupEmptyText": "Upload one here, or attach one in the chat. Files that the assistants make for you come here too.",
+    "uploadOne": "Upload a file"
   },
   "usage": {
     "period": "Usage period",
@@ -2446,15 +2481,15 @@
         "day": "Today",
         "month": "This month"
       }
-    }
+    },
+    "loadFailed": "Couldn’t load usage"
   },
   "vault": {
     "title": "Vault",
     "intro": "Locked away for {{name}}. Assistants can use an item without seeing its secret.",
     "add": "Add",
     "loading": "Loading the vault…",
-    "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
-    "tryAgain": "Try again",
+    "loadFailed": "Couldn’t load the vault",
     "full": "This vault is full: {{count}} items. Remove an item before you add another.",
     "emptyTitle": "Nothing in the vault yet",
     "emptyText": "Save what your assistants will need to work for you.",
@@ -2510,7 +2545,7 @@
     "edit": "Edit",
     "remove": "Remove",
     "back": "Back to the vault",
-    "missing": "This item is no longer in the vault.",
+    "missing": "This item is no longer in the vault",
     "details": "Details",
     "fields": {
       "address": "Address",
@@ -2542,7 +2577,7 @@
       "title": "Payments",
       "intro": "Your assistants ask you in the chat before each press that pays.",
       "introNever": "Never ask is on. With a spending limit, your assistants pay up to it without asking you. Without one, they ask first.",
-      "loadFailed": "Couldn’t load the payments. Check your connection and try again.",
+      "loadFailed": "Couldn’t load the payments",
       "none": "No spending limit",
       "noneHint": "Set one to refuse a payment over an amount before it reaches you.",
       "set": "Set a limit",
@@ -3063,13 +3098,17 @@
         "notAllowed": "{{address}} leads to Yana’s own machine or its internal services, which can’t be used here. If you mean the machine Yana runs on, use its address in your network.",
         "failed": "{{address}} answered on port {{port}}, but the SSH connection failed. Check the port."
       }
+    },
+    "groups": {
+      "everyday": "Every day",
+      "services": "For services and servers"
     }
   },
   "places": {
     "intro": "Places you name, such as Home, Work or Gym. All your assistants can use them, in every space. Nobody else sees them.",
     "add": "Add a place",
     "loading": "Loading places…",
-    "empty": "No places yet. Add one here, or ask an assistant: “Save my office as Work.”",
+    "empty": "No places yet",
     "radius": "{{meters}} m around it",
     "moreActions": "More actions for {{name}}",
     "edit": "Edit",
@@ -3109,12 +3148,14 @@
       "keySavedHint": "A key is saved. Enter a new one to replace it.",
       "remove": "Remove key"
     },
-    "noAddress": "A point on the map"
+    "noAddress": "A point on the map",
+    "loadFailed": "Couldn’t load your places",
+    "emptyText": "Add one here, or ask an assistant: “Save my office as Work.”"
   },
   "plugins": {
     "title": "Plugins",
     "back": "Back to Plugins",
-    "notFound": "This plugin no longer exists.",
+    "notFound": "This plugin no longer exists",
     "by": "By <name>{{publisher}}</name>",
     "more": "More actions for {{name}}",
     "skillCount_one": "{{count}} skill",
@@ -3488,7 +3529,8 @@
       "account": "Account",
       "add": "Add {{name}}",
       "addTitle": "Add <name>{{name}}</name>?"
-    }
+    },
+    "loadFailed": "Couldn’t load your plugins"
   },
   "screen": {
     "open": "Computer",

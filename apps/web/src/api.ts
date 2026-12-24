@@ -68,7 +68,9 @@ async function request(
     try {
       const data = (await response.json()) as { message?: string | string[]; error?: unknown };
       const text = Array.isArray(data.message) ? data.message[0] : data.message;
-      message = remotePause(response, data.error)?.message ?? (text || message);
+      // The server's own words for a fault it did not expect say nothing to a person.
+      const known = text === 'Internal server error' ? undefined : text;
+      message = remotePause(response, data.error)?.message ?? (known || message);
     } catch {}
     throw new ApiError(message, response.status);
   }

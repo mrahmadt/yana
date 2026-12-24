@@ -7,22 +7,37 @@ import {
   type RecoveryKey,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, DatabaseBackup, Download } from 'lucide-react';
+import {
+  CalendarClock,
+  ChevronRight,
+  Copy,
+  DatabaseBackup,
+  Download,
+  Folder,
+  KeyRound,
+  Laptop,
+  Layers,
+  type LucideIcon,
+  Monitor,
+  Server,
+} from 'lucide-react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
 import { Loading, Waiting } from '../components/loading';
-import { ConfirmDialog, Dialog, RowMenu, TextToggle } from '../components/overlay';
-import { SaveBar } from '../components/save-bar';
+import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, PasswordInput, SegmentedChoice } from '../components/ui';
 import { i18n } from '../i18n';
 import { formatBytes, formatDate, formatList } from '../i18n/format';
 import { BACKUPS_ATTENTION } from './data';
-import { SettingsPage, useSaved } from './settings-pages';
+import { SettingsPage } from './settings-pages';
 
 const API = '/api/settings/backups';
 const FOLLOW_MS = 2000;
+// The list starts with the newest ones.
+const FIRST_SHOWN = 3;
 
 // "Today, 03:00", "Yesterday, 03:00", "Tomorrow, 03:00", or the date.
 export function backupTime(iso: string, now = new Date()): string {
@@ -511,84 +526,191 @@ function ScheduleFields({
   );
 }
 
-function SettingsForm({ view, onSaved }: { view: BackupsView; onSaved: () => Promise<unknown> }) {
+// "Every day at 3:00 AM". The time is the server's.
+function planText(schedule: BackupSchedule | null): string {
+  if (!schedule) return i18n.t('settings.backups.lines.off');
+  const time = formatDate(`2023-01-01T${schedule.time}Z`, { timeZone: 'UTC', timeStyle: 'short' });
+  return i18n.t(`settings.backups.lines.${schedule.every}`, {
+    time,
+    weekday: weekdays()[schedule.weekday] ?? '',
+    day: schedule.day,
+  });
+}
+
+type Line = 'schedule' | 'keep' | 'computers';
+
+// One line of the settings, changed by itself.
+function LineDialog({
+  line,
+  view,
+  onClose,
+  onSaved,
+}: {
+  line: Line;
+  view: BackupsView;
+  onClose: () => void;
+  onSaved: () => Promise<unknown>;
+}) {
   const { t } = useTranslation();
-  const { keep, computers } = view;
-  const [plan, setPlan] = useState<{ every: (typeof HOW_OFTEN)[number]; value: BackupSchedule } | null>(null);
-  const every = plan?.every ?? view.schedule?.every ?? 'off';
-  const planned = plan?.value ?? view.schedule ?? FIRST_BACKUP_SCHEDULE;
+  const [every, setEvery] = useState<(typeof HOW_OFTEN)[number]>(view.schedule?.every ?? 'off');
+  const [planned, setPlanned] = useState(view.schedule ?? FIRST_BACKUP_SCHEDULE);
+  const [keep, setKeep] = useState(String(view.keep));
+  const [computers, setComputers] = useState(view.computers ?? true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const dayBad = planned.day < 1 || planned.day > 28;
   // A day that is wrong matters only while its field shows.
   const day = dayBad && every !== 'month' ? FIRST_BACKUP_SCHEDULE.day : planned.day;
   const schedule = every === 'off' ? null : { ...planned, every, day };
   const planBad = schedule !== null && (!schedule.time || (every === 'month' && dayBad));
-  const old = view.schedule;
-  const replanned =
-    schedule?.every !== old?.every ||
-    schedule?.weekday !== old?.weekday ||
-    schedule?.day !== old?.day ||
-    schedule?.time !== old?.time;
-  const [text, setText] = useState<string | null>(null);
-  const [include, setInclude] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const done = useSaved();
-  const value = text === null ? keep : Number(text);
-  const bad = !Number.isInteger(value) || value < 1 || value > BACKUPS_KEEP_MAX;
-  const included = include ?? computers ?? true;
-  const dirty = replanned || (text !== null && text !== String(keep)) || (computers !== null && included !== computers);
+  const count = Number(keep);
+  const keepBad = !Number.isInteger(count) || count < 1 || count > BACKUPS_KEEP_MAX;
+  const bad = line === 'schedule' ? planBad : line === 'keep' && keepBad;
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (bad || planBad || !dirty) return;
+    if (bad) return;
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', API, { keep: value, computers: included, schedule });
+      // Only this line changes: the server keeps the others as they are saved.
+      const now = await api<BackupsView>('GET', API);
+      await api('PUT', API, {
+        keep: line === 'keep' ? count : now.keep,
+        computers: line === 'computers' ? computers : (now.computers ?? true),
+        ...(line === 'schedule' && { schedule }),
+      });
       await onSaved();
-      setText(null);
-      setInclude(null);
-      setPlan(null);
-      done.show();
+      onClose();
     } catch (cause) {
       setError(errorText(cause));
-    } finally {
       setBusy(false);
     }
   };
   return (
-    <form className="stack" onSubmit={save} noValidate>
-      <ScheduleFields
-        value={planned}
-        every={every}
-        timeZone={view.timeZone}
-        onChange={(chosen, value) => setPlan({ every: chosen, value })}
-      />
-      <Field
-        label={t('settings.backups.keep')}
-        hint={t('settings.backups.keepHint')}
-        error={bad ? t('settings.backups.keepBad', { max: BACKUPS_KEEP_MAX }) : null}
-      >
-        {(props) => (
-          <input
-            {...props}
-            className="input narrow"
-            inputMode="numeric"
-            value={text ?? String(keep)}
-            onChange={(event) => setText(event.target.value)}
+    <Dialog open title={t(`settings.backups.lines.titles.${line}`)} onClose={onClose} busy={busy}>
+      <form className="stack" onSubmit={save} noValidate>
+        {line === 'schedule' && (
+          <ScheduleFields
+            value={planned}
+            every={every}
+            timeZone={view.timeZone}
+            onChange={(chosen, value) => {
+              setEvery(chosen);
+              setPlanned(value);
+            }}
           />
         )}
-      </Field>
-      {computers !== null && (
-        <div>
-          <label className="check">
-            <input type="checkbox" checked={included} onChange={(event) => setInclude(event.target.checked)} />
-            {t('settings.backups.computers')}
-          </label>
-          <p className="supporting">{t('settings.backups.computersHint')}</p>
+        {line === 'keep' && (
+          <Field
+            label={t('settings.backups.keep')}
+            hint={t('settings.backups.keepHint')}
+            error={keepBad ? t('settings.backups.keepBad', { max: BACKUPS_KEEP_MAX }) : null}
+          >
+            {(props) => (
+              <input
+                {...props}
+                className="input narrow"
+                inputMode="numeric"
+                value={keep}
+                onChange={(event) => setKeep(event.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {line === 'computers' && (
+          <div>
+            <label className="check">
+              <input type="checkbox" checked={computers} onChange={(event) => setComputers(event.target.checked)} />
+              {t('settings.backups.computers')}
+            </label>
+            <p className="supporting">{t('settings.backups.computersHint')}</p>
+          </div>
+        )}
+        {error && <Notice tone="error">{error}</Notice>}
+        <div className="row spread">
+          <Button variant="quiet" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" variant="primary" busy={busy} disabled={bad}>
+            {t('common.save')}
+          </Button>
         </div>
-      )}
-      <SaveBar dirty={dirty} saved={done.saved} busy={busy} error={error} disabled={!dirty || bad || planBad} />
-    </form>
+      </form>
+    </Dialog>
+  );
+}
+
+// What is set once, after what the page is opened for: a line for each.
+function SettingsSection({
+  view,
+  onChange,
+  onShowKey,
+}: {
+  view: BackupsView;
+  onChange: (line: Line) => void;
+  onShowKey: () => void;
+}) {
+  const { t } = useTranslation();
+  const { folder } = view;
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const lines: { line: Line; icon: LucideIcon; text: string }[] = [
+    { line: 'schedule', icon: CalendarClock, text: planText(view.schedule) },
+    { line: 'keep', icon: Layers, text: t('settings.backups.lines.keep', { count: view.keep }) },
+    ...(view.computers === null
+      ? []
+      : [
+          {
+            line: 'computers' as const,
+            icon: Laptop,
+            text: t(view.computers ? 'settings.backups.lines.withComputers' : 'settings.backups.lines.serverOnly'),
+          },
+        ]),
+  ];
+  return (
+    <section className="stack-8">
+      <h2>{t('settings.backups.settings')}</h2>
+      <div className="card row-card">
+        {lines.map(({ line, icon: Icon, text }) => (
+          <button key={line} type="button" className="row-card-row" onClick={() => onChange(line)}>
+            <Icon size={18} aria-hidden="true" />
+            <span className="grow tight">
+              <span className="supporting">{t(`settings.backups.lines.titles.${line}`)}</span>
+              <span className="label">{text}</span>
+            </span>
+            <ChevronRight size={16} className="flip-rtl" aria-hidden="true" />
+          </button>
+        ))}
+        <div className="backup-line">
+          <Folder size={18} aria-hidden="true" />
+          <div className="grow tight">
+            <span className="supporting">{t('settings.backups.folder.title')}</span>
+            <span className="label backup-path" dir="ltr">
+              {folder.path}
+            </span>
+            {folder.freeBytes !== null && (
+              <span className="supporting">
+                {t('settings.backups.folder.free', { size: formatBytes(folder.freeBytes) })}
+              </span>
+            )}
+            <p id={id} className="supporting" hidden={!open}>
+              {t('settings.backups.folder.change')}
+            </p>
+          </div>
+          <Button aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+            {t(open ? 'settings.backups.restore.hide' : 'settings.backups.folder.how')}
+          </Button>
+        </div>
+        <div className="backup-line">
+          <KeyRound size={18} aria-hidden="true" />
+          <div className="grow tight">
+            <span className="label">{t('settings.backups.key.title')}</span>
+            <span className="supporting">{t('settings.backups.key.text')}</span>
+          </div>
+          <Button onClick={onShowKey}>{t('settings.backups.key.show')}</Button>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -604,6 +726,7 @@ function RestoreSection({
 }) {
   const { t } = useTranslation();
   const id = useId();
+  const held = view.backups.some((backup) => backup.folders.length > 0);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<boolean | null>(null);
   const path = `${view.folder.path.replace(/\/$/, '')}/${newest?.id ?? '2026-01-31-0300'}`;
@@ -611,33 +734,34 @@ function RestoreSection({
   return (
     <section className="stack-8">
       <h2>{t('settings.backups.restore.title')}</h2>
-      {view.computers !== null && (
-        <div className="card stack-8">
-          <h3 className="label">{t('settings.backups.restoreOne.title')}</h3>
-          <p className="supporting">{t('settings.backups.restoreOne.text')}</p>
-          {view.backups.some((backup) => backup.folders.length > 0) ? (
-            <div>
-              <Button onClick={onRestore} disabled={view.running !== null}>
-                {t('settings.backups.restoreOne.action')}
-              </Button>
+      <div className="card row-card">
+        {view.computers !== null && (
+          <div className="backup-line">
+            <Monitor size={18} aria-hidden="true" />
+            <div className="grow tight">
+              <h3 className="label">{t('settings.backups.restoreOne.title')}</h3>
+              <p className="supporting">
+                {t(held ? 'settings.backups.restoreOne.text' : 'settings.backups.restoreOne.none')}
+              </p>
             </div>
-          ) : (
-            <p className="supporting">{t('settings.backups.restoreOne.none')}</p>
-          )}
+            {held && (
+              <Button onClick={onRestore} disabled={view.running !== null}>
+                {t('settings.backups.restoreOne.confirm')}
+              </Button>
+            )}
+          </div>
+        )}
+        <div className="backup-line">
+          <Server size={18} aria-hidden="true" />
+          <div className="grow tight">
+            <h3 className="label">{t('settings.backups.restore.server')}</h3>
+            <p className="supporting">{t('settings.backups.restore.text')}</p>
+          </div>
+          <Button aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+            {t(open ? 'settings.backups.restore.hide' : 'settings.backups.restore.how')}
+          </Button>
         </div>
-      )}
-      <div className="card stack-8">
-        <h3 className="label">{t('settings.backups.restore.server')}</h3>
-        <p className="supporting">{t('settings.backups.restore.text')}</p>
-        <div>
-          <TextToggle
-            label={t(open ? 'settings.backups.restore.hide' : 'settings.backups.restore.how')}
-            expanded={open}
-            controls={id}
-            onClick={() => setOpen(!open)}
-          />
-        </div>
-        <div id={id} className="stack-8" hidden={!open}>
+        <div id={id} className="stack-8 backup-how" hidden={!open}>
           <p>{t('settings.backups.restore.newMachine')}</p>
           <p>{t(newest ? 'settings.backups.restore.run' : 'settings.backups.restore.runNone')}</p>
           <p className="command-box" dir="ltr">
@@ -666,6 +790,8 @@ export function BackupsPage() {
   const [deleting, setDeleting] = useState<BackupView | null>(null);
   const status = useRef<HTMLDivElement>(null);
   const [restoring, setRestoring] = useState<{ from: BackupView | null } | null>(null);
+  const [line, setLine] = useState<Line | null>(null);
+  const [all, setAll] = useState(false);
   const [busy, setBusy] = useState<'run' | 'stop' | 'delete' | 'close' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const query = useQuery({
@@ -702,12 +828,12 @@ export function BackupsPage() {
     return (
       <SettingsPage {...page}>
         {query.error ? (
-          <Notice tone="error">
-            <p>{errorText(query.error)}</p>
-            <div>
-              <Button onClick={() => void query.refetch()}>{t('settings.backups.again')}</Button>
-            </div>
-          </Notice>
+          <LoadProblem
+            error={query.error}
+            title={t('settings.backups.loadFailed')}
+            busy={query.isFetching}
+            onRetry={() => void query.refetch()}
+          />
         ) : (
           <Loading label={t('settings.backups.loading')} page />
         )}
@@ -754,42 +880,13 @@ export function BackupsPage() {
         <State view={view} stopping={busy === 'stop'} onStop={() => void act('stop', 'POST', `${API}/stop`)} />
       </div>
 
-      <SettingsForm view={view} onSaved={() => query.refetch()} />
-
-      <section className="stack-8">
-        <h2>{t('settings.backups.where')}</h2>
-        <div className="card stack">
-          <div className="stack-8">
-            <h3 className="label">{t('settings.backups.folder.title')}</h3>
-            <p className="command-box" dir="ltr">
-              {folder.path}
-            </p>
-            <p className="supporting">
-              {folder.freeBytes !== null &&
-                `${t('settings.backups.folder.free', { size: formatBytes(folder.freeBytes) })} `}
-              {t('settings.backups.folder.change')}
-            </p>
-          </div>
-          <hr className="menu-separator" />
-          <div className="row spread nowrap">
-            <div>
-              <h3 className="label">{t('settings.backups.key.title')}</h3>
-              <p className="supporting">{t('settings.backups.key.text')}</p>
-            </div>
-            <Button className="backup-key-button" onClick={() => setDialog('key')}>
-              {t('settings.backups.key.show')}
-            </Button>
-          </div>
-        </div>
-      </section>
-
       <section className="stack-8">
         <h2>{t('settings.backups.list')}</h2>
         {view.backups.length === 0 ? (
           <p className="supporting">{t('settings.backups.listEmpty')}</p>
         ) : (
           <ul className="list backup-list">
-            {view.backups.map((backup) => {
+            {(all ? view.backups : view.backups.slice(0, FIRST_SHOWN)).map((backup) => {
               const time = backupTime(backup.createdAt);
               return (
                 <li key={backup.id}>
@@ -846,6 +943,13 @@ export function BackupsPage() {
             })}
           </ul>
         )}
+        {!all && view.backups.length > FIRST_SHOWN && (
+          <div>
+            <Button onClick={() => setAll(true)}>
+              {t('settings.backups.showAll', { count: view.backups.length })}
+            </Button>
+          </div>
+        )}
         {view.others > 0 && <p className="supporting">{t('settings.backups.others', { count: view.others })}</p>}
       </section>
 
@@ -854,6 +958,8 @@ export function BackupsPage() {
         newest={view.backups.find((backup) => !backup.beforeRestore)}
         onRestore={() => setRestoring({ from: null })}
       />
+      <SettingsSection view={view} onChange={setLine} onShowKey={() => setDialog('key')} />
+      {line && <LineDialog line={line} view={view} onClose={() => setLine(null)} onSaved={() => query.refetch()} />}
       {restoring && (
         <RestoreComputerDialog
           view={view}

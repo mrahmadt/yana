@@ -17,6 +17,7 @@ import { api, errorText } from '../api';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { LoadProblem } from '../components/page-state';
 import { Button, Field, Notice } from '../components/ui';
 import { formatDate, formatMoney, moneyDecimals } from '../i18n/format';
 import type { ShellContext } from './shell';
@@ -41,9 +42,12 @@ export function Payments({ spaceId, assistants }: { spaceId: string; assistants:
   if (query.isPending) return <Loading shape="rows" />;
   if (!data)
     return (
-      <Notice tone="error">
-        <p>{t('vault.payments.loadFailed')}</p>
-      </Notice>
+      <LoadProblem
+        error={query.error}
+        title={t('vault.payments.loadFailed')}
+        busy={query.isFetching}
+        onRetry={() => void query.refetch()}
+      />
     );
   return (
     <>
