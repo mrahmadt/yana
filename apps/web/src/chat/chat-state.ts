@@ -192,13 +192,17 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       const current = afterReset(state, through);
       // Earlier messages that the page loaded stay, and so does whether there are more before them.
       const oldest = action.view.messages[0]?.seq ?? Number.POSITIVE_INFINITY;
-      const keptEarlier =
-        action.type === 'loaded' &&
-        current.messages.some((message) => message.id !== current.outsidePage && message.seq < oldest);
+      const known = current.messages.filter((message) => message.id !== current.outsidePage);
+      // Unless more came while the page was away than the newest page holds: those between would be missing without a
+      // sign, so the chat starts again from that page.
+      const missed =
+        action.type === 'loaded' && action.view.hasEarlier && !known.some((message) => message.seq >= oldest);
+      const keptEarlier = action.type === 'loaded' && !missed && known.some((message) => message.seq < oldest);
       const extra = action.view.activeReply;
-      const previous =
-        action.type === 'loaded' && current.outsidePage && current.outsidePage !== extra?.id
-          ? current.messages.filter((m) => m.id !== current.outsidePage)
+      const previous = missed
+        ? []
+        : action.type === 'loaded' && current.outsidePage && current.outsidePage !== extra?.id
+          ? known
           : current.messages;
       // A reconnect can report an extra reply that this tab has already paged back to. Keep that
       // reply in its usual position once its page has arrived.
