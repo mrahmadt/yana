@@ -1,13 +1,15 @@
 import type { AssistantView, FileNotice, FileView, GroupView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { Files, HardDrive, Trash2 } from 'lucide-react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { api, errorText } from '../api';
+import { AskEnd, AskShell } from '../chat/ask-shell';
 import type { Attachment } from '../chat/drafts';
 import { listenToChats } from '../chat/events';
 import { fileRemoved } from '../chat/removed-files';
-import { ConfirmDialog } from '../components/overlay';
+import { ConfirmDialog, Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { formatBytes, formatDate } from '../i18n/format';
 import { FileThumb } from './files';
@@ -137,7 +139,10 @@ export async function deleteFromCard(
   await afterDelete();
 }
 
-// One notice, in Clarity's notice look. `busy`: the id of the notice or file whose action is on its way.
+// The card names this many of the unused files; the window has them all.
+const NAMED = 3;
+
+// One notice, as a card that asks. `busy`: the id of the notice or file whose action is on its way.
 export function FileNoticeCard({
   notice,
   name,
@@ -161,74 +166,128 @@ export function FileNoticeCard({
 }) {
   const { t } = useTranslation();
   const closing = busy === notice.id;
+  const [looking, setLooking] = useState(false);
+  const id = useId();
+  const notNow = (
+    <Button variant="quiet" disabled={closing} onClick={onClose}>
+      {t('files.notices.notNow')}
+    </Button>
+  );
   if (notice.kind === 'storage')
     return (
-      <Notice>
-        <p>{t('files.notices.storage', { name })}</p>
-        {error && <p className="field-error">{error}</p>}
-        <div className="row">
+      <AskShell
+        id={id}
+        icon={HardDrive}
+        title={t('files.notices.storage', { name })}
+        from={t('files.notices.storageText')}
+      >
+        <AskEnd error={error}>
           <Button busy={closing} onClick={onReview}>
             {t('files.notices.review')}
           </Button>
-          <button type="button" className="button quiet" disabled={closing} onClick={onClose}>
-            {t('files.notices.notNow')}
-          </button>
-        </div>
-      </Notice>
+          {notNow}
+        </AskEnd>
+      </AskShell>
     );
+  const count = notice.files.length;
+  const first = notice.files.slice(0, NAMED);
+  const unused = t(group ? 'files.notices.groupUnused' : 'files.notices.unused', { name, count });
   return (
-    <Notice>
-      <p className="label">{t(group ? 'files.notices.groupUnused' : 'files.notices.unused', { name })}</p>
+    <AskShell
+      id={id}
+      icon={Files}
+      title={t('files.notices.keepThese', { count })}
+      from={`${unused} · ${formatBytes(notice.files.reduce((sum, file) => sum + file.size, 0))}`}
+    >
+      <p className="notice-names">
+        {first.map((file, i) => (
+          <Fragment key={file.id}>
+            {i > 0 && ', '}
+            <bdi>{file.name}</bdi>
+          </Fragment>
+        ))}
+        {count > NAMED && <> {t('files.notices.andMore', { count: count - NAMED })}</>}
+      </p>
+      <AskEnd error={looking ? null : error}>
+        <Button onClick={() => setLooking(true)}>{t('files.notices.look', { count })}</Button>
+        {notNow}
+      </AskEnd>
+      <Dialog
+        open={looking}
+        title={t('files.notices.keepThese', { count })}
+        intro={unused}
+        onClose={() => setLooking(false)}
+      >
+        {looking && (
+          <UnusedFiles files={notice.files} name={name} group={group} busy={busy} onKeep={onKeep} onDelete={onDelete} />
+        )}
+        {looking && error && <Notice tone="error">{error}</Notice>}
+      </Dialog>
+    </AskShell>
+  );
+}
+
+// Each of the unused files, with its two choices.
+export function UnusedFiles({
+  files,
+  name,
+  group,
+  busy,
+  onKeep,
+  onDelete,
+}: {
+  files: FileView[];
+  name: string;
+  group: boolean;
+  busy: string | null;
+  onKeep: (file: FileView) => void;
+  onDelete: (file: FileView) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
       <ul className="notice-files">
-        {notice.files.map((file) => (
+        {files.map((file) => (
           <li key={file.id} className="notice-file">
-            <span className="notice-file-main">
-              <FileThumb file={file} />
-              <span className="notice-file-text">
-                <bdi className="file-name">{file.name}</bdi>
-                <span className="supporting">
-                  {file.lastUsedAt
-                    ? t('files.notices.fileUsed', {
-                        size: formatBytes(file.size),
-                        used: formatDate(file.lastUsedAt, { dateStyle: 'medium' }),
-                      })
-                    : t('files.notices.fileAdded', {
-                        size: formatBytes(file.size),
-                        date: formatDate(file.createdAt, { dateStyle: 'medium' }),
-                      })}
-                </span>
+            <FileThumb file={file} />
+            <span className="notice-file-text">
+              <bdi className="file-name">{file.name}</bdi>
+              <span className="supporting">
+                {file.lastUsedAt
+                  ? t('files.notices.fileUsed', {
+                      size: formatBytes(file.size),
+                      used: formatDate(file.lastUsedAt, { dateStyle: 'medium' }),
+                    })
+                  : t('files.notices.fileAdded', {
+                      size: formatBytes(file.size),
+                      date: formatDate(file.createdAt, { dateStyle: 'medium' }),
+                    })}
               </span>
             </span>
-            <span className="notice-file-actions">
-              <Button
-                busy={busy === file.id}
-                aria-label={t('files.notices.keepNamed', { name: file.name })}
-                onClick={() => onKeep(file)}
-              >
-                {t('files.notices.keep')}
-              </Button>
-              <Button
-                variant="danger-outline"
-                disabled={busy === file.id}
-                aria-label={t('files.deleteNamed', { name: file.name })}
-                onClick={() => onDelete(file)}
-              >
-                {t('common.delete')}
-              </Button>
-            </span>
+            <Button
+              busy={busy === file.id}
+              aria-label={t('files.notices.keepNamed', { name: file.name })}
+              onClick={() => onKeep(file)}
+            >
+              {t('files.notices.keep')}
+            </Button>
+            <button
+              type="button"
+              className="icon-button"
+              disabled={busy === file.id}
+              aria-label={t('files.deleteNamed', { name: file.name })}
+              title={t('files.deleteNamed', { name: file.name })}
+              onClick={() => onDelete(file)}
+            >
+              <Trash2 size={18} aria-hidden="true" />
+            </button>
           </li>
         ))}
       </ul>
       <p className="supporting">
         {group ? t('files.notices.groupUnusedHelp') : t('files.notices.unusedHelp', { name })}
       </p>
-      {error && <p className="field-error">{error}</p>}
-      <div className="row">
-        <button type="button" className="button quiet" disabled={closing} onClick={onClose}>
-          {t('files.notices.notNow')}
-        </button>
-      </div>
-    </Notice>
+    </>
   );
 }
 

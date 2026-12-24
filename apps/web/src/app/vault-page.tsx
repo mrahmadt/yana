@@ -59,7 +59,7 @@ import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
 import { CardDetails, CardForm, ContactDetails, ContactForm, countryName, Foot, Note, TextField } from './vault-card';
 import { CopyDialog, ExpiresField, type Mark, useExpiryMark } from './vault-copy';
-import { DocumentDetails, DocumentForm } from './vault-document';
+import { DocumentDetails, DocumentEnd, DocumentForm, DocumentKind } from './vault-document';
 import { ImportDialog } from './vault-import';
 import { bare, LoginDetails, LoginForm } from './vault-login';
 import { NoteDetails, NoteForm, VariableDetails, VariableForm, variableTaken } from './vault-note';
@@ -660,6 +660,22 @@ function ItemPage({
         </PageState>
       </div>
     );
+  const mayUse = (
+    <section className="stack-8">
+      <h2>{t('vault.access.title')}</h2>
+      {item.kind === 'note' ? (
+        <div className="card vault-who">
+          <EyeOff size={18} aria-hidden="true" />
+          <p>{t('vault.note.forYou')}</p>
+        </div>
+      ) : (
+        <>
+          <Who item={item} assistants={assistants} onChange={() => setAccess(true)} />
+          <AlwaysAllowed item={item} assistants={assistants} path={path} spaceId={spaceId} />
+        </>
+      )}
+    </section>
+  );
   return (
     <div className="page stack-24 vault-page">
       <div className="stack-8">
@@ -673,7 +689,13 @@ function ItemPage({
           title={<bdi>{item.title}</bdi>}
           intro={
             <>
-              {t(`vault.kinds.${item.kind}.one`)}
+              {item.kind === 'document' ? <DocumentKind item={item} /> : t(`vault.kinds.${item.kind}.one`)}
+              {item.kind === 'ssh' && (
+                <>
+                  {' · '}
+                  <bdi>{serverOf(item)}</bdi>
+                </>
+              )}
               {item.note && (
                 <>
                   {' · '}
@@ -707,14 +729,16 @@ function ItemPage({
             </div>
           }
         />
-        <Marks item={item} all />
+        {item.kind !== 'document' && <Marks item={item} all />}
       </div>
       {flash && flash.notice !== 'removed' && <FlashNotice flash={flash} />}
-      {item.kind === 'ssh' && !item.fingerprint && <SshConnection item={item} path={path} spaceId={spaceId} />}
+      {item.kind === 'document' && <DocumentEnd item={item} />}
+      {item.kind === 'ssh' && <SshConnection item={item} path={path} spaceId={spaceId} />}
+      {item.kind === 'ssh' && mayUse}
       <section className="stack-8">
-        <h2 className="visually-hidden">{t('vault.details')}</h2>
+        <h2 className={item.kind === 'ssh' ? undefined : 'visually-hidden'}>{t('vault.details')}</h2>
         {item.kind !== 'contact' && <Unlocked />}
-        <dl className="card vault-fields">
+        <dl className={`card vault-fields ${item.kind === 'ssh' || item.kind === 'document' ? 'lines' : ''}`}>
           {item.kind === 'apiKey' ? (
             <KeyDetails item={item} path={path} />
           ) : item.kind === 'ssh' ? (
@@ -734,21 +758,7 @@ function ItemPage({
           )}
         </dl>
       </section>
-      {item.kind === 'ssh' && item.fingerprint && <SshConnection item={item} path={path} spaceId={spaceId} />}
-      <section className="stack-8">
-        <h2>{t('vault.access.title')}</h2>
-        {item.kind === 'note' ? (
-          <div className="card vault-who">
-            <EyeOff size={18} aria-hidden="true" />
-            <p>{t('vault.note.forYou')}</p>
-          </div>
-        ) : (
-          <>
-            <Who item={item} assistants={assistants} onChange={() => setAccess(true)} />
-            <AlwaysAllowed item={item} assistants={assistants} path={path} spaceId={spaceId} />
-          </>
-        )}
-      </section>
+      {item.kind !== 'ssh' && mayUse}
       <History item={item} path={path} />
       {access && (
         <AccessDialog

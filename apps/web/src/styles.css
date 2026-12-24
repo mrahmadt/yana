@@ -4800,11 +4800,6 @@ button.file-card:hover {
   margin: var(--space-24) auto 0;
 }
 
-.chat-notices .notice > .stack-8 {
-  flex: 1;
-  min-inline-size: 0;
-}
-
 .notice-files {
   display: flex;
   flex-direction: column;
@@ -4815,37 +4810,34 @@ button.file-card:hover {
 
 .notice-file {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8) var(--space-12);
+  gap: var(--space-12);
   padding-block: var(--space-8);
-  border-block-end: 1px solid var(--color-separator);
 }
 
-.notice-file-main {
-  display: flex;
-  flex: 1 1 calc(var(--width-auth) / 2);
-  align-items: flex-start;
-  gap: var(--space-8);
-  min-inline-size: 0;
+.notice-file + .notice-file {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.notice-file > .button {
+  flex: none;
 }
 
 .notice-file-text {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: flex-start;
   min-inline-size: 0;
 }
 
-.notice-file-actions {
-  display: flex;
-  gap: var(--space-8);
+.notice-names {
+  overflow-wrap: anywhere;
 }
 
 /* Long names without spaces wrap wherever a file or folder name is shown. */
 .attach-chip,
 .file-card,
-.notice-file-main,
 .message-files,
 .composer-chip {
   min-inline-size: 0;
@@ -6586,6 +6578,21 @@ a.file-card:hover {
   border-block-start: 1px solid var(--color-separator);
 }
 
+/* Short names and values: both on one line. */
+.vault-fields.lines .vault-field {
+  grid-template-columns: minmax(5.5rem, 1fr) minmax(0, 3fr) auto;
+  min-block-size: var(--control-height);
+  padding-block: var(--space-4);
+}
+
+.vault-fields.lines .vault-value {
+  grid-column: 2;
+}
+
+.vault-fields.lines .vault-actions {
+  grid-area: auto / 3;
+}
+
 .vault-field dt {
   color: var(--color-ink-muted);
   font-weight: var(--text-supporting-weight);
@@ -6840,17 +6847,44 @@ a.file-card:hover {
   color: var(--color-ink);
 }
 
-/* A date box as wide as its date. */
-/* A saved detail in a form: that it is kept, and its buttons. */
-.vault-saved {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-  align-items: center;
-  justify-content: space-between;
-  min-block-size: var(--control-height);
+/* The sealed details in the edit form of a document: a line for each, whose pencil opens its field. */
+.document-lines {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-card);
+  list-style: none;
 }
 
+.document-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-8);
+  padding-block: var(--space-4);
+  padding-inline: var(--space-12) var(--space-4);
+}
+
+.document-line.open {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+  padding: var(--space-12);
+}
+
+.document-line.removed {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-8);
+}
+
+.document-line.removed > .button {
+  grid-area: 1 / 2 / span 2;
+}
+
+.document-line + .document-line {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+/* A date box as wide as its date. */
 .vault-date {
   align-self: flex-start;
   inline-size: auto;
@@ -6893,6 +6927,77 @@ a.file-card:hover {
 /* Fingerprints and commands are one long word. */
 .ssh-print {
   overflow-wrap: anywhere;
+}
+
+/* The start of a public key is enough to know it by; Copy takes all of it. */
+.ssh-public {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-identity {
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+  overflow-wrap: anywhere;
+}
+
+/* The steps that connect a server. */
+.card.ssh-steps {
+  margin: 0;
+  padding-block: 0;
+  list-style: none;
+}
+
+.ssh-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-12);
+  padding-block: var(--space-16);
+}
+
+.ssh-step + .ssh-step {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.ssh-step:not([aria-current]) h3 {
+  color: var(--color-ink-muted);
+}
+
+.ssh-step:has([data-state="done"]) h3 {
+  color: var(--color-ink);
+}
+
+.ssh-step h3:focus {
+  outline: none;
+}
+
+.ssh-step-mark {
+  display: grid;
+  place-items: center;
+  inline-size: var(--space-24);
+  block-size: var(--space-24);
+  border: 1px solid var(--color-control-border);
+  border-radius: 50%;
+  color: var(--color-ink-muted);
+  font-size: var(--text-supporting-size);
+  font-weight: var(--text-label-weight);
+}
+
+.ssh-step-mark[data-state="now"] {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-panel);
+}
+
+.ssh-step-mark[data-state="done"] {
+  border-color: var(--color-success);
+  background: var(--color-success);
+  color: var(--color-panel);
 }
 
 .ask-command {
@@ -7181,6 +7286,14 @@ a.file-card:hover {
 .plugin-view-link {
   overflow-wrap: anywhere;
 }
+/* What it asks is a part of the view, not a box inside it. */
+.plugin-view .approval-card {
+  padding: var(--space-12) 0 0;
+  border: 0;
+  border-block-start: 1px solid var(--color-separator);
+  border-radius: 0;
+}
+
 /* What a view's tool would be given, whole: a long one scrolls. */
 .plugin-view-detail {
   max-block-size: 10rem;
