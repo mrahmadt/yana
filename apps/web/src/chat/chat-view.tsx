@@ -49,6 +49,7 @@ import {
   ListPlus,
   Loader2,
   MessagesSquare,
+  Mic,
   Monitor,
   MousePointerClick,
   NotebookPen,
@@ -149,6 +150,7 @@ import { RoutineCard } from './routine-card';
 import { SaveSecretDialog, SecretCaught } from './secret-catch';
 import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
+import { useVoiceTyping, VoiceBar } from './voice-typing';
 
 // Its own part of the app: only a chat with a view loads it.
 const ToolView = lazy(() => import('../plugins/tool-view'));
@@ -297,6 +299,9 @@ export function ChatView({
   useEffect(() => {
     if (readAloud.reading && !chat.messages.some((message) => message.id === readAloud.reading?.id)) readAloud.stop();
   }, [chat.messages, readAloud.reading, readAloud.stop]);
+  const voice = useVoiceTyping(me.dictation, (text) =>
+    setDraft((old) => (old.trim() ? `${old.trimEnd()} ${text}` : text)),
+  );
   // What a screen reader is told after an action under a reply, such as Copied.
   const [announce, setAnnounce] = useState('');
   useEffect(() => {
@@ -1004,7 +1009,20 @@ export function ChatView({
           {problem}
         </p>
       )}
-      <form className={`composer ${attached.length > 0 || replyingTo ? 'with-file' : ''}`} onSubmit={submit}>
+      {voice?.problem && (
+        <div className="row composer-problem">
+          <p className="field-error" role="alert">
+            {voice.problem.text}
+          </p>
+          {voice.again && <Button onClick={voice.again}>{t('pageState.tryAgain')}</Button>}
+          {voice.problem.settings && <Button onClick={voice.openSettings}>{t('chat.voice.settings')}</Button>}
+        </div>
+      )}
+      <form
+        className={`composer ${attached.length > 0 || replyingTo ? 'with-file' : ''} ${voice && voice.state !== 'off' ? 'speaking' : ''}`}
+        onSubmit={submit}
+      >
+        {voice && voice.state !== 'off' && <VoiceBar voice={voice} />}
         {replyingTo && (
           <div className="composer-file composer-reply">
             <Quote label={replyingToLabel(replyingTo.assistantId)} text={quoteOf(replyingTo).text} />
@@ -1103,6 +1121,21 @@ export function ChatView({
             if (paste.images.length > 0) void attach(paste.images);
           }}
         />
+        {voice && (
+          <button
+            type="button"
+            className="icon-button composer-attach"
+            aria-label={t('chat.voice.start')}
+            title={t('chat.voice.start')}
+            disabled={chat.phase !== 'ready'}
+            onClick={() => {
+              readAloud.stop();
+              voice.start();
+            }}
+          >
+            <Mic size={18} aria-hidden="true" />
+          </button>
+        )}
         {stopping ? (
           <Button
             aria-label={t('chat.stop')}

@@ -1,9 +1,26 @@
+import {
+  PHONE_LINK_PATH,
+  type PhoneApprovals,
+  type PhoneApprovalsInput,
+  type PhoneLink,
+  type PhoneLinkState,
+  type SignInState,
+} from '@app/contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Notice } from '../components/ui';
+import { Link, useOutletContext } from 'react-router';
+import { api, errorText } from '../api';
+import { type VoiceChoice, voiceChoice } from '../chat/voice-typing';
+import { Loading } from '../components/loading';
+import { ConfirmDialog } from '../components/overlay';
+import { Button, Field, Notice, PasswordInput } from '../components/ui';
 import { OutLink } from '../i18n/links';
+import { BigNumber } from '../pages/sign-in';
 import { type PhoneBridge, usePhone } from '../phone/bridge';
 import { SettingsPage } from './settings-pages';
+import type { ShellContext } from './shell';
 
 // In a browser: how to connect a phone. In the phone app: this phone's own settings.
 export function PhonePage() {
@@ -16,23 +33,279 @@ export function PhonePage() {
       title={t('settings.pages.account.phone')}
       intro={t('settings.phone.intro')}
     >
-      {phone ? <ThisPhone phone={phone} /> : <ConnectPhone />}
+      {phone ? (
+        <>
+          <VoiceTypingChoice phone={phone} />
+          <ApproveSignIns phone={phone} />
+          <ThisPhone phone={phone} />
+        </>
+      ) : (
+        <ConnectPhone />
+      )}
     </SettingsPage>
   );
 }
 
+const EVERY_MS = 2000;
+
+// The QR code is good for one phone and a few minutes; a used or old one gives way to a new one while the page is open.
 function ConnectPhone() {
   const { t } = useTranslation();
+  const client = useQueryClient();
   const { origin, protocol } = window.location;
+  const link = useQuery({
+    queryKey: ['phone-link'],
+    queryFn: () => api<PhoneLink>('POST', '/api/phone-links'),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+  });
+  const id = link.data?.id;
+  const { data: now } = useQuery({
+    queryKey: ['phone-link', id],
+    queryFn: () => api<PhoneLinkState>('GET', `/api/phone-links/${id}`),
+    enabled: Boolean(id),
+    refetchInterval: EVERY_MS,
+    gcTime: 0,
+  });
+  const [allowed, setAllowed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const phone = now?.state === 'waiting' ? now.phone : null;
+
+  useEffect(() => {
+    if (now && now.state !== 'waiting') void client.resetQueries({ queryKey: ['phone-link'], exact: true });
+  }, [now, client]);
+
+  const answer = async (allow: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { state } = await api<{ state: SignInState }>('POST', `/api/phone-links/${id}/answer`, { allow });
+      setAllowed(state === 'allowed');
+      await client.resetQueries({ queryKey: ['phone-link'], exact: true });
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className="stack" aria-labelledby="connect-phone">
       <h2 id="connect-phone">{t('settings.phone.connectTitle')}</h2>
       <p>{t('settings.phone.connectText')}</p>
-      <div className="qr">
-        <QRCodeSVG value={origin} size={184} marginSize={4} title={t('settings.phone.qrTitle')} />
+      {allowed && <Notice tone="success">{t('settings.phone.allowed')}</Notice>}
+      {link.isError ? (
+        <Notice tone="error">{errorText(link.error)}</Notice>
+      ) : link.data ? (
+        <div className="qr">
+          <QRCodeSVG
+            value={`${origin}${PHONE_LINK_PATH}#${link.data.code}`}
+            size={184}
+            marginSize={4}
+            title={t('settings.phone.qrTitle')}
+          />
+        </div>
+      ) : (
+        <Loading label={t('settings.phone.qrLoading')} />
+      )}
+      <div className="tight">
+        <p className="supporting">{t('settings.phone.address')}</p>
+        <p dir="ltr">{origin}</p>
       </div>
-      <p dir="ltr">{origin}</p>
       {protocol === 'http:' && <Notice>{t('settings.phone.local')}</Notice>}
+      <ConfirmDialog
+        open={!!phone}
+        title={t('settings.phone.allowTitle')}
+        body={
+          <>
+            <p>{t('settings.phone.allowText')}</p>
+            <BigNumber label={t('settings.phone.allowNumber')} number={phone?.number ?? ''} />
+            {error && <Notice tone="error">{error}</Notice>}
+          </>
+        }
+        variant="primary"
+        confirmLabel={t('settings.phone.allow')}
+        cancelLabel={t('settings.phone.refuse')}
+        busy={busy}
+        onConfirm={() => void answer(true)}
+        onClose={() => void answer(false)}
+      />
+    </section>
+  );
+}
+
+// How this phone writes down what the person says in the message box.
+function VoiceTypingChoice({ phone }: { phone: PhoneBridge }) {
+  const { t, i18n } = useTranslation();
+  const { me } = useOutletContext<ShellContext>();
+  const [choice, setChoice] = useState(voiceChoice.get);
+  const { data } = useQuery({
+    queryKey: ['voice-languages'],
+    queryFn: () => phone.call('voice-languages'),
+    retry: false,
+  });
+  const change = (part: Partial<VoiceChoice>) => {
+    const next = { ...choice, ...part };
+    voiceChoice.set(next);
+    setChoice(next);
+  };
+  const names = new Intl.DisplayNames([i18n.language], { type: 'language' });
+  const name = (tag: string) => {
+    try {
+      return names.of(tag) ?? tag;
+    } catch {
+      return tag;
+    }
+  };
+  // A model that the admin took away since counts as Automatic.
+  const way = choice.way === 'model' && !me.dictation ? 'auto' : choice.way;
+  const languages = (data?.languages ?? [])
+    .map((tag) => ({ tag, name: name(tag) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <section className="stack" aria-labelledby="voice-typing">
+      <h2 id="voice-typing">{t('settings.phone.voice.title')}</h2>
+      <p className="supporting">{t('settings.phone.voice.text')}</p>
+      <div className="grid-2">
+        <Field label={t('settings.phone.voice.way')} hint={t('settings.phone.voice.autoHint')}>
+          {(props) => (
+            <select
+              {...props}
+              className="select"
+              value={way}
+              onChange={(event) => change({ way: event.target.value as VoiceChoice['way'] })}
+            >
+              <option value="auto">{t('settings.phone.voice.auto')}</option>
+              <option value="device">{t('settings.phone.voice.device')}</option>
+              {me.dictation && <option value="model">{me.dictation}</option>}
+            </select>
+          )}
+        </Field>
+        {(way === 'device' || !me.dictation) && languages.length > 0 && (
+          <Field label={t('settings.phone.voice.language')} hint={t('settings.phone.voice.languageHint')}>
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={choice.language ?? ''}
+                onChange={(event) => change({ language: event.target.value || null })}
+              >
+                <option value="">
+                  {data
+                    ? t('settings.phone.voice.ownNamed', { language: name(data.own) })
+                    : t('settings.phone.voice.own')}
+                </option>
+                {languages.map((item) => (
+                  <option key={item.tag} value={item.tag}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
+      </div>
+    </section>
+  );
+}
+
+// Signing in elsewhere with a yes on this phone. The app asks the person to unlock the phone for each one.
+function ApproveSignIns({ phone }: { phone: PhoneBridge }) {
+  const { t } = useTranslation();
+  const { me } = useOutletContext<ShellContext>();
+  const client = useQueryClient();
+  const approvals = useQuery({
+    queryKey: ['phone-approvals'],
+    queryFn: () => api<PhoneApprovals>('GET', '/api/phone/approvals'),
+  });
+  const [confirming, setConfirming] = useState(false);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const on = approvals.data?.on ?? false;
+
+  const change = async (body: PhoneApprovalsInput) => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (body.on) {
+        const allowed = await phone.call('approve-allow').catch(() => null);
+        if (!allowed) return setError(t('settings.phone.approveOld'));
+        if (allowed.problem === 'no-lock') return setError(t('settings.phone.approveNoLock'));
+        if (allowed.problem) return;
+      }
+      client.setQueryData(['phone-approvals'], await api<PhoneApprovals>('PUT', '/api/phone/approvals', body));
+      setConfirming(false);
+      setPassword('');
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="stack" aria-labelledby="approve-sign-ins">
+      <div className="row spread">
+        <h2 id="approve-sign-ins">{t('settings.phone.approveTitle')}</h2>
+        {approvals.data && (
+          <span className={`status ${on ? 'passed' : 'muted'}`}>
+            {t(on ? 'settings.security.twoStep.on' : 'settings.security.twoStep.off')}
+          </span>
+        )}
+      </div>
+      <p className="supporting">{t('settings.phone.approveText')}</p>
+      {approvals.isError && <Notice tone="error">{errorText(approvals.error)}</Notice>}
+      {error && <Notice tone="error">{error}</Notice>}
+      {!me.user.twoFactorEnabled ? (
+        <>
+          <p className="supporting">{t('settings.phone.approveNeeds')}</p>
+          <div>
+            <Link className="button secondary" to="/settings/account/security">
+              {t('settings.phone.approveSetUp')}
+            </Link>
+          </div>
+        </>
+      ) : confirming ? (
+        <form
+          className="stack"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            void change({ on: true, password });
+          }}
+        >
+          <Field label={t('settings.phone.approvePassword')} hint={t('settings.phone.approvePasswordHint')}>
+            {(props) => (
+              <PasswordInput
+                {...props}
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            )}
+          </Field>
+          <div className="row">
+            <Button variant="quiet" onClick={() => setConfirming(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" variant="primary" busy={busy} disabled={!password}>
+              {t('settings.phone.approveOn')}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        approvals.data && (
+          <div>
+            <Button busy={busy} onClick={() => (on ? void change({ on: false }) : setConfirming(true))}>
+              {t(on ? 'settings.phone.approveOff' : 'settings.phone.approveOn')}
+            </Button>
+          </div>
+        )
+      )}
     </section>
   );
 }

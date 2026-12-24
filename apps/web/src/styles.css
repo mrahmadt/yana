@@ -3750,6 +3750,46 @@ a {
   resize: none;
 }
 
+/* While the person speaks, the message box is only the bar; what was written in it waits underneath. */
+.composer.speaking > :not(.voice-bar) {
+  display: none;
+}
+
+.voice-bar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-8);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.voice-writing,
+.voice-levels {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.voice-levels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  block-size: var(--space-24);
+  color: var(--color-ink);
+}
+
+.voice-levels i {
+  inline-size: calc(var(--space-4) * 0.75);
+  border-radius: var(--space-4);
+  background: currentColor;
+}
+
+.voice-time {
+  font-variant-numeric: tabular-nums;
+}
+
 /* A group's longer hint in the empty box keeps to one line, and ends in three dots where the box is narrow. Chromium
    draws the dots only when the box asks for them too; what is written in the box wraps as before. */
 .hint-one-line {
@@ -5818,6 +5858,14 @@ a.file-card:hover {
 .routine-count.error {
   background: var(--color-danger-soft);
   color: var(--color-danger);
+}
+
+/* The steps to make an app for a sign-in. */
+.app-steps {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding-inline-start: var(--space-24);
 }
 
 .routine-timeline {
