@@ -171,14 +171,20 @@ describe('setup', () => {
   });
 
   it('starts one connector when two switches to Yana Cloud overlap', async () => {
-    // A stand-in for the gateway: it counts the control connections that are dialed and answers none.
+    // A stand-in for the gateway: it counts the control connections that are open and answers none.
     let dials = 0;
+    let open = 0;
     const gateway = createServer();
     gateway.on('upgrade', (_request, socket) => {
       dials++;
+      open++;
       socket.on('error', () => {});
+      socket.on('end', () => socket.end());
+      socket.on('close', () => open--);
+      socket.resume();
     });
-    await new Promise<void>((resolve) => gateway.listen(0, '127.0.0.1', resolve));
+    // On IPv4 and IPv6: connect.localhost can be either, and another program may hold the port on the other one.
+    await new Promise<void>((resolve) => gateway.listen(0, resolve));
     const { port } = gateway.address() as AddressInfo;
     const settings = yana.app.get(SettingsStore);
     const remote = yana.app.get(RemoteAccessService);
@@ -193,14 +199,22 @@ describe('setup', () => {
         usage: { usedBytes: 10, limitBytes: 1_000, resetAt: '2027-01-01T00:00:00Z', paused: false },
       }),
     );
+    // A slow read keeps the first switch busy until the second one begins.
+    const secret = settings.secret.bind(settings);
+    const slow = vi.spyOn(settings, 'secret').mockImplementation(async (name) => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return secret(name);
+    });
     try {
       await Promise.all([remote.useCloud(), remote.useCloud()]);
       await vi.waitFor(() => expect(dials).toBeGreaterThan(0), { timeout: 5_000 });
-      // A second connector would have dialed at the same moment.
+      // The second switch closes the first one's connector, which may have dialed already. One that was left running
+      // would keep its connection open.
       await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(dials).toBe(1);
+      expect(open).toBe(1);
     } finally {
       await remote.disconnectCloud();
+      slow.mockRestore();
       api.mockRestore();
       gateway.closeAllConnections();
       gateway.close();
