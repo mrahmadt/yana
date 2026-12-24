@@ -6390,6 +6390,23 @@ a.file-card:hover {
   flex: none;
 }
 
+/* On a phone the button goes under the words, so that they have the whole line. */
+@media (max-width: 47.99rem) {
+  .backup-line {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .backup-line > svg {
+    align-self: start;
+  }
+
+  .backup-line > .button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
 .backup-path {
   overflow-wrap: anywhere;
 }
@@ -8084,7 +8101,7 @@ fieldset:disabled .row-card-row {
 }
 
 .page-state.whole {
-  padding-block-start: 18vh;
+  padding-block-start: calc(var(--space-48) * 3);
 }
 
 .page-state :is(h1, h2) {

@@ -120,9 +120,9 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings, justSaved = fa
       </div>
     );
   }
-  if (remote.isPending || !state || choice === null) return <Loading label={t('setup.remote.loading')} page />;
   if (remote.error)
     return <LoadProblem error={remote.error} busy={remote.isFetching} onRetry={() => void remote.refetch()} />;
+  if (remote.isPending || !state || choice === null) return <Loading label={t('setup.remote.loading')} page />;
 
   const linked = state.cloud;
   const usingCloud = state.mode === 'cloud' && linked;
