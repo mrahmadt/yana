@@ -2,7 +2,7 @@ import type { SignInAnswered, SignInAsk } from '@app/contracts';
 import { clarity } from '@app/design/native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Notifications from 'expo-notifications';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Keyboard, TextInput, View } from 'react-native';
 import en from '../../web/src/locales/en.json';
 import { FONT, useLook } from './look';
@@ -53,6 +53,7 @@ export function useSignInAsk(): [SignInAsk | null, () => void] {
 export function SignInScreen({ ask, onDone }: { ask: SignInAsk; onDone: () => void }) {
   const { colors } = useLook();
   const [number, setNumber] = useState('');
+  const field = useRef<ComponentRef<typeof TextInput>>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [end, setEnd] = useState<'approved' | 'refused' | 'ended' | null>(null);
@@ -81,6 +82,7 @@ export function SignInScreen({ ask, onDone }: { ask: SignInAsk; onDone: () => vo
       if (result === 'wrong-number') {
         setNumber('');
         setProblem(words.wrongNumber);
+        field.current?.focus();
       } else setEnd(result === 'allowed' ? 'approved' : result);
     } catch {
       setProblem(words.failed);
@@ -116,6 +118,7 @@ export function SignInScreen({ ask, onDone }: { ask: SignInAsk; onDone: () => vo
       <View style={{ gap: clarity.space[0] }}>
         <Words look="label">{words.number}</Words>
         <TextInput
+          ref={field}
           value={number}
           onChangeText={(text) => setNumber(text.replace(/\D/g, ''))}
           inputMode="numeric"
