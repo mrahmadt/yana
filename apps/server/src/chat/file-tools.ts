@@ -124,6 +124,8 @@ const TEXT_ONLY_HERE =
   'file_write writes only text files. Make this kind of file on your computer, then save it with file_from_computer.';
 // The card of a file that a tool gives.
 export const cardOf = ({ id, name, kind, version }: FileView): MessageFile => ({ id, name, kind, version });
+// Told with every change, so that the model does not say that what was there is lost.
+export const BEFORE_KEPT = 'The version before is kept: the person can view or restore it in Files.';
 export const errorOf = (error: unknown) =>
   error instanceof Error && 'getStatus' in error ? error.message : 'The file could not be saved. Try once more.';
 
@@ -188,7 +190,13 @@ export function fileWriteTool(options: {
               options.writer,
             );
             return {
-              output: { id: after.id, name: after.name, chars: input.content.length, replaced: true },
+              output: {
+                id: after.id,
+                name: after.name,
+                chars: input.content.length,
+                replaced: true,
+                note: BEFORE_KEPT,
+              },
               status: 'done',
               summary: `Rewrote ${after.name}`,
               file: cardOf(after),
@@ -515,7 +523,7 @@ export function fileTools(options: {
             true,
           );
           return {
-            output: { id: after.id, name: after.name, replaced: count },
+            output: { id: after.id, name: after.name, replaced: count, note: BEFORE_KEPT },
             status: 'done',
             summary: `Changed ${after.name}`,
             file: cardOf(after),

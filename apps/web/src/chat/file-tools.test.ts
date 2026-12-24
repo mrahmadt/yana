@@ -160,6 +160,23 @@ describe('a file deleted on this page', () => {
     expect(reduceChat(state, { type: 'file-removed', fileId: 'f9' })).toBe(state);
   });
 
+  it('says on a loaded card that the file was changed or restored since', () => {
+    const loaded = (file: object) => ({
+      type: 'loaded' as const,
+      view: {
+        chatId: 'c1',
+        messages: [reply([call({ name: 'file_write', file: { id: 'f1', name: 'a.md', kind: 'markdown', ...file } })])],
+        hasEarlier: false,
+        summary: null,
+      },
+    });
+    const first = reduceChat(emptyChat, loaded({ version: 1 }));
+    expect(reduceChat(first, loaded({ version: 1 })).messages[0]).toBe(first.messages[0]);
+    const later = reduceChat(first, loaded({ version: 1, was: 'earlier' }));
+    expect(later.messages[0]?.tools[0]?.file).toMatchObject({ version: 1, was: 'earlier' });
+    expect(reduceChat(later, loaded({ version: 1 })).messages[0]?.tools[0]?.file?.was).toBeUndefined();
+  });
+
   it('is told to every open chat', () => {
     const heard: string[] = [];
     const stop = onFileRemoved((id) => heard.push(id));
