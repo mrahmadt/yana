@@ -67,7 +67,9 @@ const keyLine = (key: string) =>
 // In a routine's run no one is there: what needs the person is left, and said in the report.
 export const computerRunGuide = (restricted: boolean) =>
   [
-    ...COMPUTER_GUIDE.split('\n').filter((line) => !CHAT_ONLY.some((start) => line.startsWith(start))),
+    ...COMPUTER_GUIDE.replace(ASK_FIRST, '.')
+      .split('\n')
+      .filter((line) => !CHAT_ONLY.some((start) => line.startsWith(start))),
     '- A command ends after 2 minutes, or after timeoutSeconds, up to 600. Nothing goes on after this run.',
     '- You cannot see its screen, and no one is at the computer now. When a step needs the person (a CAPTCHA, a code sent to them, a choice, a login that asks each time), leave it, go on with the rest, and say in the report what is left and where: the page stays open for them.',
     '- You do not pay or place orders in this run. A press that pays is stopped before it is done: say in the report what is ready, where, and its total.',
@@ -106,6 +108,8 @@ const COMPUTER_GUIDE = [
   '- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. Never run what could harm the person, their data or other people, and ask before changing or deleting something you did not make.',
 ].join('\n');
 
+const ASK_FIRST =
+  '; ask the person first when the answer matters, as before deleting, sending or paying for something they did not ask for.';
 // The lines of the guide that are for a chat only.
 const CHAT_ONLY = [
   '- A command that is not done after 2 minutes',
