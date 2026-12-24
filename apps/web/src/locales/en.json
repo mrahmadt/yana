@@ -1759,7 +1759,9 @@
       "couldntFinish": "Couldn’t finish",
       "couldntFinishText": "An assistant could not finish a reply.",
       "waiting": "Waiting for you",
-      "waitingText": "A background job ended, and the assistant goes on when you write."
+      "waitingText": "A background job ended, and the assistant goes on when you write.",
+      "reminder": "Reminders",
+      "reminderText": "A reminder arrived, at its time or at a saved place."
     },
     "phone": {
       "intro": "Yana on your iPhone or Android phone.",
@@ -3679,6 +3681,7 @@
       "couldntFinishText": "Open the chat to see what happened.",
       "waiting": "{{name}} is waiting for you",
       "waitingText": "A background job ended. Write to continue.",
+      "reminder": "Reminder from {{name}}",
       "someone": "Your assistant"
     }
   },
@@ -3704,6 +3707,7 @@
       "needsYou": "An assistant needs you",
       "couldntFinish": "An assistant couldn’t finish",
       "waiting": "An assistant is waiting for you",
+      "reminder": "You have a reminder",
       "location": "Share your location once?",
       "repliedText": "Open the chat to read it."
     },
