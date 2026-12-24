@@ -2081,7 +2081,8 @@
         "keep_one": "The newest one",
         "keep_other": "The newest {{count}}",
         "withComputers": "Server and assistants’ computers",
-        "serverOnly": "Only the server"
+        "serverOnly": "Only the server",
+        "zoned": "{{plan}} ({{zone}})"
       }
     }
   },
