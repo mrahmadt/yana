@@ -36,6 +36,7 @@ export async function startYana(options: Partial<Config> = {}) {
     PORT: 3999,
     SERVER_NAME: 'Test Yana',
     YANA_CLOUD_URL: 'http://cloud.invalid',
+    YANA_PUSH_URL: 'http://push.invalid',
     MOBILE_DOWNLOAD_URL: 'https://yana-assistants.com/download',
     WEB_DIR: '/nonexistent',
     MODEL_CATALOG: 'off',

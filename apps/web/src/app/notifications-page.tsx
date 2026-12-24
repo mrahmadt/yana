@@ -15,7 +15,7 @@ const KEYS = {
   waiting: 'waiting',
 } as const satisfies Record<NotificationKind, string>;
 
-// Which of Yana Desktop's notifications the person gets. Each switch applies at once.
+// Which notifications of Yana Desktop and the phone app the person gets. Each switch applies at once.
 export function NotificationsPage() {
   const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();

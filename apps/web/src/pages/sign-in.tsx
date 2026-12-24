@@ -7,6 +7,7 @@ import { Loading } from '../components/loading';
 import { TextToggle } from '../components/overlay';
 import { Button, Field, Notice, PasswordInput } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
+import { usePhone } from '../phone/bridge';
 
 export function SignInPage() {
   const { t } = useTranslation();
@@ -63,7 +64,7 @@ export function SignInPage() {
           ? status.data && t('signIn.to', { server: status.data.serverName })
           : t(stage === 'code' ? 'signIn.codeHint' : 'signIn.recoveryHint')
       }
-      below={stage === 'password' && <ForgotPassword />}
+      below={stage === 'password' && <Below />}
     >
       {stage === 'password' ? (
         <form className="stack" onSubmit={signIn} noValidate>
@@ -128,6 +129,21 @@ export function SignInPage() {
         </form>
       )}
     </AuthFrame>
+  );
+}
+
+function Below() {
+  const { t } = useTranslation();
+  const phone = usePhone();
+  return (
+    <>
+      <ForgotPassword />
+      {phone && (
+        <Button variant="quiet" onClick={() => void phone.call('change-server')}>
+          {t('signIn.changeServer')}
+        </Button>
+      )}
+    </>
   );
 }
 

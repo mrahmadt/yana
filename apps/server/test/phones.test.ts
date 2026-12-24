@@ -1,0 +1,192 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { ChatMessage, ReplyMark } from '@app/contracts';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChatEvents } from '../src/chat/events';
+import { assistants, chats, messages, phones } from '../src/db/schema';
+import { createSetupLink } from '../src/setup/links';
+import { PUBLIC_URL, startYana, type Yana } from './harness';
+
+// The phone app's own endpoints, and the pushes a person's phones get through Yana Cloud's relay.
+
+type Push = { token: string; message: { kind: string; badge?: number; ids?: { message: string; assistant?: string } } };
+
+let yana: Yana;
+let relay: Server;
+let pushes: Push[] = [];
+let answer = 202;
+let owner: ReturnType<Yana['browser']>;
+let other: ReturnType<Yana['browser']>;
+let space: string;
+let assistant: string;
+let chat: { id: string; userId: string };
+
+beforeAll(async () => {
+  relay = createServer((request, response) => {
+    let body = '';
+    request.on('data', (part) => {
+      body += part;
+    });
+    request.on('end', () => {
+      pushes.push(JSON.parse(body));
+      response.writeHead(answer).end('{}');
+    });
+  });
+  await new Promise<void>((resolve) => relay.listen(0, '127.0.0.1', resolve));
+  yana = await startYana({ YANA_PUSH_URL: `http://127.0.0.1:${(relay.address() as AddressInfo).port}` });
+  owner = yana.browser();
+  const token = new URL((await createSetupLink(yana.db.db, PUBLIC_URL)) ?? '').searchParams.get('token') ?? '';
+  await owner.post(
+    '/api/auth/sign-up/email',
+    { name: 'Sam', email: 'sam@example.com', password: 'correct horse 1' },
+    { 'x-setup-token': token },
+  );
+  await owner.put('/api/setup/server', { name: 'Home', timeZone: 'Asia/Riyadh' });
+  await owner.post('/api/people', { name: 'Mira', email: 'mira@example.com', password: 'correct horse 2' });
+  other = yana.browser();
+  await other.post('/api/auth/sign-in/email', { email: 'mira@example.com', password: 'correct horse 2' });
+  const made = (await owner.post('/api/spaces', { name: 'Errands', assistantName: 'Nora' })).json;
+  space = made.id;
+  assistant = made.mainAssistantId;
+  const userId = (await owner.get('/api/me')).json.user.id;
+  const [row] = await yana.db.db
+    .insert(chats)
+    .values({ userId, assistantId: assistant })
+    .onConflictDoUpdate({ target: chats.assistantId, set: { userId } })
+    .returning({ id: chats.id });
+  chat = { id: row?.id ?? '', userId };
+});
+
+afterAll(async () => {
+  relay.close();
+  await yana.close();
+});
+
+beforeEach(async () => {
+  pushes = [];
+  answer = 202;
+  await yana.db.db.delete(phones);
+  await yana.db.db.delete(messages);
+});
+
+const register = async (browser: typeof owner, relayToken: string | null = 'sealed', platform = 'ios') => {
+  const registered = await browser.put('/api/phone', { platform, relayToken });
+  expect(registered.status).toBe(200);
+  return { authorization: `Bearer ${registered.json.secret}` };
+};
+
+// A reply as the chat writes and tells it: being written, then as `end` says.
+async function reply(end: { status: ReplyMark['status']; text?: string; tools?: unknown[] }) {
+  const base = { chatId: chat.id, role: 'assistant' as const, attempt: 1 };
+  const [row] = await yana.db.db
+    .insert(messages)
+    .values({ ...base, text: end.text ?? '', status: end.status, tools: end.tools ?? [] })
+    .returning();
+  if (!row) throw new Error('No message');
+  const tell = (status: string, tools: unknown[]) =>
+    yana.app.get(ChatEvents).publish(chat.userId, {
+      type: 'message',
+      chatId: chat.id,
+      assistantId: assistant,
+      message: {
+        id: row.id,
+        seq: row.seq,
+        role: 'assistant',
+        attempt: 1,
+        text: end.text ?? '',
+        status,
+        tools,
+      } as ChatMessage,
+    });
+  tell('streaming', []);
+  tell(end.status, end.tools ?? []);
+  return row;
+}
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5_000));
+const news = () => pushes.filter((push) => push.message.kind !== 'badge');
+
+describe('phones', () => {
+  it('tells a phone of a finished reply by its kind and ids only, and gives the words to that phone alone', async () => {
+    const phone = await register(owner);
+    const theirs = await register(other, 'theirs');
+    const row = await reply({ status: 'complete', text: '**Your week** is planned.' });
+    await vi.waitFor(() => expect(news()).toHaveLength(1), 15_000);
+    expect(news()).toEqual([
+      {
+        token: 'sealed',
+        message: { kind: 'replied', id: row.id, thread: chat.id, badge: 1, ids: { message: row.id, assistant } },
+      },
+    ]);
+    expect((await yana.browser().get(`/api/phone/news/${row.id}`, phone)).json).toEqual({
+      kind: 'replied',
+      name: 'Nora',
+      group: null,
+      text: 'Your week is planned.',
+      path: `/s/${space}/a/${assistant}`,
+    });
+    expect((await yana.browser().get(`/api/phone/news/${row.id}`, theirs)).status).toBe(404);
+    // The assistant's picture: its kite, or the photo that the person gave it.
+    const picture = `/api/phone/assistants/${assistant}/picture`;
+    expect((await yana.browser().get(picture, theirs)).status).toBe(404);
+    const drawn = () => yana.app.inject({ url: picture, headers: phone });
+    expect((await drawn()).rawPayload.subarray(1, 4).toString()).toBe('PNG');
+    await yana.db.db
+      .update(assistants)
+      .set({ photo: `data:image/webp;base64,${Buffer.from('photo').toString('base64')}` })
+      .where(eq(assistants.id, assistant));
+    const photo = await drawn();
+    expect([photo.headers['content-type'], photo.body]).toEqual(['image/webp', 'photo']);
+    expect((await yana.browser().get(`/api/phone/news/${row.id}`)).status).toBe(401);
+  });
+
+  it('stays quiet about a reply that was seen at once, and takes the number off the icon', async () => {
+    await register(owner);
+    await vi.waitFor(() => expect(pushes.at(-1)?.message).toEqual({ kind: 'badge', badge: 0 }), 15_000);
+    const row = await reply({ status: 'complete', text: 'Hi' });
+    await owner.post(`/api/chats/${chat.id}/read`, { messageId: row.id, attempt: 1 });
+    await settled();
+    expect(news()).toEqual([]);
+    expect(pushes).toHaveLength(1);
+  }, 40_000);
+
+  it('tells when an assistant needs the person or could not finish, unless they turned it off', async () => {
+    await register(owner);
+    const waiting = await reply({ status: 'streaming', tools: [{ id: 'c1', status: 'waiting' }] });
+    await vi.waitFor(() => expect(news().map((push) => push.message.kind)).toEqual(['needs_you']), 15_000);
+    await yana.db.db.delete(messages).where(eq(messages.id, waiting.id));
+    await owner.put('/api/me/notifications', { off: ['replied'] });
+    await reply({ status: 'complete', text: 'Quiet' });
+    await settled();
+    await reply({ status: 'failed' });
+    await vi.waitFor(
+      () => expect(news().map((push) => push.message.kind)).toEqual(['needs_you', 'couldnt_finish']),
+      15_000,
+    );
+    await owner.put('/api/me/notifications', { off: [] });
+  }, 60_000);
+
+  it('forgets a phone that signs out, goes to another server or no longer has the app', async () => {
+    const signed = yana.browser();
+    await signed.post('/api/auth/sign-in/email', { email: 'sam@example.com', password: 'correct horse 1' });
+    const first = await register(signed);
+    // The app opened again: the same phone, with a new secret.
+    const phone = await register(signed);
+    expect(await yana.db.db.select().from(phones)).toHaveLength(1);
+    const id = '00000000-0000-4000-8000-000000000000';
+    expect((await yana.browser().get(`/api/phone/news/${id}`, first)).status).toBe(401);
+    expect((await yana.browser().get(`/api/phone/news/${id}`, phone)).status).toBe(404);
+    await signed.post('/api/auth/sign-out');
+    expect((await yana.browser().get(`/api/phone/news/${id}`, phone)).status).toBe(401);
+
+    const leaving = await register(owner);
+    expect((await yana.browser().raw('DELETE', '/api/phone', undefined, leaving)).status).toBe(204);
+    expect(await yana.db.db.select().from(phones)).toEqual([]);
+
+    await register(owner);
+    answer = 410;
+    await reply({ status: 'complete', text: 'Hi' });
+    await vi.waitFor(async () => expect(await yana.db.db.select().from(phones)).toEqual([]), 15_000);
+  }, 40_000);
+});

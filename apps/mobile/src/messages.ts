@@ -1,0 +1,34 @@
+// What the server's page asks of the app. The page's own script (page-script.ts) sends each with a key that only the
+// top page has: a plugin's view is a frame inside the page, and what it sends is dropped.
+export type PageMessage = { id: number | null; name: string; args: unknown };
+
+export function readMessage(data: string, key: string): PageMessage | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null) return null;
+  const { key: given, id, name, args } = value as Record<string, unknown>;
+  if (given !== key || typeof name !== 'string') return null;
+  return { id: typeof id === 'number' ? id : null, name, args };
+}
+
+// A file that the page downloads: its name as a name of the phone's disk, and its content in base64.
+export type PageFile = { name: string; type: string; data: string };
+
+export function readFile(args: unknown): PageFile | null {
+  if (typeof args !== 'object' || args === null) return null;
+  const { name, type, data } = args as Record<string, unknown>;
+  if (typeof name !== 'string' || typeof type !== 'string' || typeof data !== 'string') return null;
+  return { name: fileName(name), type, data };
+}
+
+export function fileName(name: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes.
+  const safe = name.replace(/[/\\:*?"<>|\u0000-\u001f]+/g, '_').replace(/^\.+/, '');
+  if (safe.length <= 120) return safe || 'file';
+  const ending = /\.[^.]{1,10}$/.exec(safe)?.[0] ?? '';
+  return safe.slice(0, 120 - ending.length) + ending;
+}

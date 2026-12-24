@@ -611,6 +611,7 @@ describe('chat', () => {
           event.type === 'ping' ||
           event.type === 'notices' ||
           event.type === 'computer' ||
+          event.type === 'location' ||
           event.type === 'groups' ||
           event.type === 'group-files'
             ? []
@@ -960,6 +961,7 @@ describe('Basic memory', () => {
     page.close();
     expect(offeredIn(ai.requests.at(-1))).toEqual([
       'about_you_suggest',
+      'current_location',
       'file_write',
       'open_work_add',
       'open_work_update',
@@ -1000,6 +1002,7 @@ describe('Basic memory', () => {
     // The first request offered the tool and the guide; the next gave the model what remember did.
     expect(offeredIn(ai.requests.at(-2))).toEqual([
       'about_you_suggest',
+      'current_location',
       'file_write',
       'open_work_add',
       'open_work_update',
@@ -1189,6 +1192,7 @@ describe('Advanced memory', () => {
     expect(lastSystem()).toContain('memory_search');
     expect(offeredIn(ai.requests.at(-1))).toEqual([
       'about_you_suggest',
+      'current_location',
       'file_write',
       'memory_search',
       'open_work_add',

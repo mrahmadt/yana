@@ -1,14 +1,16 @@
 import {
+  LocationAnswerSchema,
+  type LocationAsk,
   type Place,
-  type PlaceEventResult,
-  PlaceEventSchema,
   PlaceInputSchema,
   type PlaceLookup,
   PlaceLookupSchema,
+  type PlaceRoutine,
   PlaceRoutineInputSchema,
   PlacesSettingsSchema,
   type PlacesSettingsView,
   PlaceUpdateSchema,
+  RoutineSwitchSchema,
 } from '@app/contracts';
 import {
   Body,
@@ -27,8 +29,9 @@ import {
 } from '@nestjs/common';
 import { AdminGuard, type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { RoutinesService } from '../routines/routines.service';
+import { LocationAsks } from './location-asks';
 import { PlacesService } from './places.service';
-import { PlaceTriggers } from './triggers';
 
 const me = (request: AuthedRequest) => request.user?.id ?? '';
 
@@ -38,7 +41,7 @@ const me = (request: AuthedRequest) => request.user?.id ?? '';
 export class PlacesController {
   constructor(
     @Inject(PlacesService) private readonly places: PlacesService,
-    @Inject(PlaceTriggers) private readonly triggers: PlaceTriggers,
+    @Inject(LocationAsks) private readonly asks: LocationAsks,
   ) {}
 
   @Get()
@@ -51,11 +54,17 @@ export class PlacesController {
     return this.places.create(me(request), parseBody(PlaceInputSchema, body));
   }
 
-  // The person's phone arrived at or left one of their places.
-  @Post('events')
-  @HttpCode(200)
-  report(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PlaceEventResult> {
-    return this.triggers.report(me(request), parseBody(PlaceEventSchema, body));
+  // An assistant's question where the person is, for the phone app to ask them.
+  @Get('ask')
+  asked(@Req() request: AuthedRequest): { ask: LocationAsk | null } {
+    return { ask: this.asks.waiting(me(request)) };
+  }
+
+  // Their answer: where they are now, or null for no.
+  @Post('ask/:askId')
+  @HttpCode(204)
+  answer(@Req() request: AuthedRequest, @Param('askId', ParseUUIDPipe) askId: string, @Body() body: unknown): void {
+    this.asks.answer(me(request), askId, parseBody(LocationAnswerSchema, body).location);
   }
 
   // Coordinates, a Google Maps link or an address, to a point to save.
@@ -77,15 +86,45 @@ export class PlacesController {
   }
 }
 
-// Arrive and leave routines. Not offered in the apps until the phone can report.
+// The assistant's routines that start at a saved place. Their runs, Run now and Delete are those of any routine.
 @Controller('api/assistants/:id/place-routines')
 @UseGuards(SignedInGuard)
 export class PlaceRoutinesController {
-  constructor(@Inject(PlaceTriggers) private readonly triggers: PlaceTriggers) {}
+  constructor(@Inject(RoutinesService) private readonly routines: RoutinesService) {}
 
   @Post()
-  create(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return this.triggers.create(me(request), id, parseBody(PlaceRoutineInputSchema, body));
+  create(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) assistantId: string,
+    @Body() body: unknown,
+  ): Promise<PlaceRoutine> {
+    return this.routines.writeAtPlace(
+      { userId: me(request), assistantId },
+      null,
+      parseBody(PlaceRoutineInputSchema, body),
+    );
+  }
+
+  @Put(':routineId')
+  edit(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) assistantId: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+    @Body() body: unknown,
+  ): Promise<PlaceRoutine> {
+    const owner = { userId: me(request), assistantId };
+    return this.routines.writeAtPlace(owner, routineId, parseBody(PlaceRoutineInputSchema, body));
+  }
+
+  @Patch(':routineId')
+  switch(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) assistantId: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+    @Body() body: unknown,
+  ): Promise<PlaceRoutine> {
+    const owner = { userId: me(request), assistantId };
+    return this.routines.writeAtPlace(owner, routineId, parseBody(RoutineSwitchSchema, body));
   }
 }
 

@@ -450,8 +450,7 @@ export class AppController {
     const [ofFiles, ofOpenWork, ofRoutines] = await Promise.all([
       this.db.$count(files, eq(files.assistantId, row.id)),
       this.db.$count(openWork, and(eq(openWork.assistantId, row.id), eq(openWork.status, 'open'))),
-      // As its list has them: without those of a place.
-      this.db.$count(routines, and(eq(routines.assistantId, row.id), isNull(routines.placeEvent))),
+      this.db.$count(routines, eq(routines.assistantId, row.id)),
     ]);
     return { files: ofFiles, openWork: ofOpenWork, routines: ofRoutines };
   }

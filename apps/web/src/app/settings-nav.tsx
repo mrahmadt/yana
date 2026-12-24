@@ -29,6 +29,7 @@ import {
   RefreshCw,
   Server,
   ShieldCheck,
+  Smartphone,
   SquareUser,
   Users,
   Vault,
@@ -60,6 +61,7 @@ export const ACCOUNT_PAGES: Page[] = [
   { path: 'places', label: 'settings.pages.account.places', icon: MapPin },
   { path: 'approvals', label: 'settings.pages.account.approvals', icon: BadgeCheck },
   { path: 'notifications', label: 'settings.pages.account.notifications', icon: Bell },
+  { path: 'phone', label: 'settings.pages.account.phone', icon: Smartphone },
 ];
 export const SPACE_PAGES: Page[] = [
   { path: 'details', label: 'settings.pages.space.details', icon: Info },

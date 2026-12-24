@@ -35,7 +35,12 @@ async function space(name: string) {
 describe('assistant routines', () => {
   it('lists in local time order, preserves paused edits and can resume and delete', async () => {
     const { path } = await space('Home');
-    expect((await owner.get(path)).json).toEqual({ timeZone: 'Asia/Riyadh', paused: false, routines: [] });
+    expect((await owner.get(path)).json).toEqual({
+      timeZone: 'Asia/Riyadh',
+      paused: false,
+      routines: [],
+      atPlaces: [],
+    });
     const later = await owner.post(path, { ...draft, time: '17:30', name: 'Dentist' });
     expect(later.status).toBe(201);
     const early = (await owner.post(path, draft)).json;
@@ -61,7 +66,12 @@ describe('assistant routines', () => {
     expect((await owner.get(path)).json.timeZone).toBe('America/New_York');
     await owner.patch(`/api/spaces/${id}`, { name: 'Travel', photo: null, timeZone: 'Pacific/Auckland' });
     await owner.put('/api/me/profile', { ...profile, timeZone: null });
-    expect((await owner.get(path)).json).toEqual({ timeZone: 'Pacific/Auckland', paused: false, routines: [saved] });
+    expect((await owner.get(path)).json).toEqual({
+      timeZone: 'Pacific/Auckland',
+      paused: false,
+      routines: [saved],
+      atPlaces: [],
+    });
     expect(saved.time).toBe('09:00');
   });
 

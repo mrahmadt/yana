@@ -1,6 +1,6 @@
-import type { ReplyMark } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { newsOf, preview } from './news';
+import type { ReplyMark } from './chat';
+import { newsOf, preview } from './phones';
 
 const mark = (status: ReplyMark['status'], extra: Partial<ReplyMark> = {}): ReplyMark => ({
   id: 'm1',

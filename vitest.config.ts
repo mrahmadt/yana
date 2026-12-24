@@ -5,6 +5,7 @@ export default defineConfig({
     projects: [
       'apps/computers',
       'apps/desktop',
+      'apps/mobile',
       'apps/server',
       'apps/web',
       'packages/ai',

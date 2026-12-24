@@ -20,6 +20,8 @@ import { PickList } from '../components/pick-list';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { OutLink } from '../i18n/links';
+import { usePhone } from '../phone/bridge';
+import { PhoneLocation, usePlaces } from './at-place';
 import { SettingsPage, useSaved } from './settings-pages';
 
 const pointText = (point: { lat: number; lng: number }) => `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
@@ -42,11 +44,15 @@ const canLocate = () => typeof window !== 'undefined' && window.isSecureContext 
 export function PlacesPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const places = useQuery({ queryKey: ['places'], queryFn: () => api<Place[]>('GET', '/api/places') });
+  const places = usePlaces();
   const [editing, setEditing] = useState<Place | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Place | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['places'] });
+  const phone = usePhone();
+  const refresh = () => {
+    void phone?.call('places-changed').catch(() => {});
+    return queryClient.invalidateQueries({ queryKey: ['places'] });
+  };
 
   return (
     <SettingsPage
@@ -100,6 +106,7 @@ export function PlacesPage() {
           ))}
         </ul>
       )}
+      {places.data && places.data.length > 0 && <PhoneLocation whole />}
       <PlaceDialog place={editing} onClose={() => setEditing(null)} onDone={refresh} />
       <ConfirmDialog
         open={deleting !== null}
@@ -191,19 +198,33 @@ function PlaceDialog({
     }
   };
 
+  const phone = usePhone();
+  const found = (lat: number, lng: number) => {
+    setPoint({ lat, lng, address: null });
+    setWhere('');
+    setIsHere(true);
+    // The row that was pressed is gone.
+    nameField.current?.focus();
+    setFinding(null);
+  };
   const here = () => {
     setFinding('here');
     setError(null);
     setMatches([]);
+    // The app asks the phone itself, also when the server's address has no HTTPS.
+    if (phone) {
+      phone
+        .call('here')
+        .catch(() => ({ problem: 'failed' as const }))
+        .then((answer) => {
+          if (!('problem' in answer)) return found(answer.lat, answer.lng);
+          setError(t(`mobile.here.${answer.problem}`));
+          setFinding(null);
+        });
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setPoint({ lat: position.coords.latitude, lng: position.coords.longitude, address: null });
-        setWhere('');
-        setIsHere(true);
-        // The row that was pressed is gone.
-        nameField.current?.focus();
-        setFinding(null);
-      },
+      (position) => found(position.coords.latitude, position.coords.longitude),
       (failure) => {
         setError(
           failure.code === failure.PERMISSION_DENIED ? t('places.dialog.hereDenied') : t('places.dialog.hereFailed'),
@@ -253,7 +274,7 @@ function PlaceDialog({
       text: rest.length > 0 && <bdi>{rest.join(', ')}</bdi>,
     };
   };
-  const hereRow = canLocate() && !(isHere && point) && (
+  const hereRow = (phone || canLocate()) && !(isHere && point) && (
     <button
       type="button"
       className="row-card-row"

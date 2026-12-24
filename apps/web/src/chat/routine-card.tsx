@@ -5,6 +5,7 @@ import { useContext, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { api, errorText } from '../api';
+import { PlaceStartText } from '../app/at-place';
 import { assistantTab } from '../app/data';
 import { modelName, useModelChoices } from '../app/model-names';
 import { RepeatDescription } from '../app/repeat-fields';
@@ -16,7 +17,7 @@ import { AskEnd, AskFacts, AskShell } from './ask-shell';
 // The routine as its row on the Routines page, then what it does and when it writes.
 function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; model?: string | null }) {
   const { t } = useTranslation();
-  const { schedule, webhook } = plan;
+  const { schedule, webhook, place } = plan;
   const next = schedule?.next[0];
   // A time of day leads, as on the page; an interval has none of its own.
   const timed = !plan.done && schedule && schedule.repeat?.kind !== 'interval';
@@ -43,6 +44,8 @@ function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; mod
               ) : (
                 t('routines.often.once')
               )
+            ) : place ? (
+              <PlaceStartText {...place} />
             ) : (
               t(webhook ? 'routines.proposal.webhook' : 'routines.proposal.manual')
             )}
