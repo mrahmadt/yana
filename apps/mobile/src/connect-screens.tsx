@@ -1,7 +1,7 @@
 import { clarity } from '@app/design/native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Linking, Platform, TextInput, View } from 'react-native';
+import { BackHandler, Keyboard, Linking, Platform, TextInput, View } from 'react-native';
 import { type ConnectProblem, checkServer } from '../../desktop/src/connect';
 import { addressFromInput } from '../../desktop/src/rules';
 import en from '../../web/src/locales/en.json';
@@ -30,6 +30,7 @@ export function ConnectScreen({
   useBack(onCancel);
 
   const connect = async (typed: string) => {
+    Keyboard.dismiss();
     setBusy(true);
     setProblem(null);
     const result = await checkServer(typed, phoneFetcher);
