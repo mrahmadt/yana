@@ -27,6 +27,7 @@ async function startFake() {
     calls: [] as Record<string, unknown>[],
     requests: [] as Request[],
     pictures: [] as Record<string, unknown>[],
+    edits: [] as string[],
     // What refuses the next pictures, and whether they wait.
     refuse: null as string | null,
     hold: false,
@@ -42,11 +43,15 @@ async function startFake() {
     response.setHeader('content-type', 'application/json');
     if (request.url === '/v1/models')
       return void response.end(JSON.stringify({ data: [{ id: 'test-model' }, { id: 'test-image' }] }));
-    let body = '';
-    request.on('data', (part) => {
-      body += part;
-    });
+    const parts: Buffer[] = [];
+    request.on('data', (part) => parts.push(part));
     request.on('end', () => {
+      // A form that holds the pictures to change.
+      if (request.url === '/v1/images/edits') {
+        state.edits.push(Buffer.concat(parts).toString('latin1'));
+        return void response.end(JSON.stringify({ data: [{ b64_json: picture.toString('base64') }] }));
+      }
+      const body = Buffer.concat(parts).toString();
       const parsed = JSON.parse(body);
       if (request.url === '/v1/images/generations') {
         state.pictures.push(parsed);
@@ -250,6 +255,83 @@ it('ends the request when the person stops the reply', async () => {
   await vi.waitFor(async () => expect((await messages()).at(-1)?.status).toBe('stopped'), { timeout: 5000 });
 });
 
+const photo = (background: string) =>
+  sharp({ create: { width: 90, height: 60, channels: 3, background } })
+    .withExif({ IFD0: { Copyright: 'hidden-in-the-photo' } })
+    .jpeg()
+    .toBuffer();
+const upload = async (name: string, bytes: Buffer, to = assistant): Promise<string> =>
+  (await admin.upload(`/api/assistants/${to}/files`, name, bytes)).json.id;
+const change = (...from: string[]) => [
+  { prompt: 'Make it night', name: 'night', description: 'The same at night.', from },
+];
+const imagesIn = (form: string) => form.split('filename=').length - 1;
+
+it('changes a photo of the person into a new file, and leaves the photo as it was', async () => {
+  const bytes = await photo('#0a0');
+  expect(bytes.toString('latin1')).toContain('hidden-in-the-photo');
+  const id = await upload('طائرة.jpg', bytes);
+  const before = ai.pictures.length;
+  ai.calls = change(id);
+  const reply = await say('Make it night');
+  expect(reply.tools).toMatchObject([
+    {
+      name: 'generate_image',
+      status: 'done',
+      summary: 'Changed night.png',
+      file: { name: 'night.png', kind: 'image' },
+    },
+  ]);
+  expect(reply.tools[0]?.file?.id).not.toBe(id);
+  const form = ai.edits.at(-1) ?? '';
+  expect(imagesIn(form)).toBe(1);
+  expect(form).toContain('Make it night');
+  expect(form).not.toContain('name="size"');
+  // Yana's smaller copy goes, without what a camera hides in a photo.
+  expect(form).not.toContain('hidden-in-the-photo');
+  expect(ai.pictures.length).toBe(before);
+  expect((await admin.raw('GET', `/api/files/${id}/content`)).body.equals(bytes)).toBe(true);
+});
+
+it('knows the id of a picture that it made earlier, and combines two', async () => {
+  const [last] = (await messages()).slice(-1);
+  const id = last?.tools[0]?.file?.id ?? '';
+  const other = await upload('cat.jpg', await photo('#fa0'));
+  ai.calls = change(id, other);
+  const reply = await say('Put the cat in it');
+  expect(JSON.stringify(ai.requests.at(-2)?.messages)).toContain(`Changed night.png (id ${id})`);
+  expect(reply.tools).toMatchObject([{ status: 'done', summary: 'Changed night (2).png' }]);
+  expect(imagesIn(ai.edits.at(-1) ?? '')).toBe(2);
+});
+
+it('starts only from pictures of its own Files, and pays for nothing else', async () => {
+  const other = (await admin.get(`/api/spaces/${space}/assistants`)).json.find(
+    (each: { id: string }) => each.id !== assistant,
+  ).id;
+  const before = ai.edits.length;
+  const ids = [
+    await upload('theirs.jpg', await photo('#00f'), other),
+    await upload('notes.txt', Buffer.from('Some notes')),
+    '00000000-0000-4000-8000-000000000000',
+  ];
+  ai.calls = ids.flatMap((id) => change(id));
+  const reply = await say('Change these');
+  expect(reply.tools.map(({ status, summary }) => [status, summary])).toEqual(
+    ids.map(() => ['failed', 'Couldn’t change a picture']),
+  );
+  expect(JSON.stringify(ai.requests.at(-1)?.messages.at(-1))).toContain('not a picture in Files here');
+  expect(ai.edits.length).toBe(before);
+});
+
+it('counts made and changed pictures together', async () => {
+  const id = await upload('house.jpg', await photo('#fff'));
+  const before = ai.edits.length;
+  ai.calls = [...kite(2), ...change(id), ...change(id), ...change(id)];
+  const reply = await say('Two kites and three changes');
+  expect(reply.tools.filter((call) => call.status === 'done')).toHaveLength(4);
+  expect(ai.edits.length - before).toBeLessThanOrEqual(3);
+});
+
 it('keeps one made in a group with the group’s files', async () => {
   const group = await admin.post(`/api/spaces/${space}/groups`, {
     name: 'Studio',
@@ -263,6 +345,10 @@ it('keeps one made in a group with the group’s files', async () => {
   expect(await query('select group_id, assistant_id from files where id = $1', [id])).toEqual([
     { group_id: group.json.id, assistant_id: null },
   ]);
+  // Changed there too; the assistant's own files are not the group's.
+  ai.calls = [...change(id ?? ''), ...change(await upload('own.jpg', await photo('#123')))];
+  const changed = await say('@Kite make it night', group.json.chatId);
+  expect(changed.tools.map((call) => call.status)).toEqual(['done', 'failed']);
 });
 
 it('shows one that a routine made with its report', async () => {
@@ -287,6 +373,8 @@ it('shows one that a routine made with its report', async () => {
     text: 'Here it is.',
     tools: [{ name: 'generate_image', status: 'done', file: { kind: 'image' } }],
   });
+  // It has no files to open there, so it is not told of changing pictures.
+  expect(String(ai.requests.at(-1)?.messages[0]?.content)).toContain('It makes new pictures only');
 });
 
 it('follows the admin’s choice, and goes back to Automatic when its connection is gone', async () => {
