@@ -1,4 +1,12 @@
-import { type AssistantState, isUnread, type LastMessage, type Me, preview, type SpaceView, stateOf } from '@app/contracts';
+import {
+  type AssistantState,
+  isUnread,
+  type LastMessage,
+  type Me,
+  preview,
+  type SpaceView,
+  stateOf,
+} from '@app/contracts';
 import {
   Activity as ActivityIcon,
   Blocks,

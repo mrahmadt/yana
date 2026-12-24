@@ -1,6 +1,7 @@
 import { registerRootComponent } from 'expo';
 import { App } from './src/App';
-// Before the app's own screens: a push starts the app without them.
+// Here, as a push or an arrival at a place starts the app without its screens.
+import './src/places';
 import './src/push';
 
 registerRootComponent(App);

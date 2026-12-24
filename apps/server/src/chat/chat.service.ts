@@ -116,6 +116,8 @@ import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { looksLikeSecret } from '../memory/secret-like';
 import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
 import { openWorkTools } from '../open-work/tools';
+import { PhonesService } from '../phones/phones.service';
+import { LocationAsks, locationTool } from '../places/location-asks';
 import { PlacesService } from '../places/places.service';
 import { placesTools } from '../places/tools';
 import { HELD_QUESTION_MS } from '../plugins/mcp';
@@ -703,6 +705,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(VaultPaymentsService) private readonly payments: VaultPaymentsService,
     @Inject(AskWork) private readonly asks: AskWork,
     @Inject(PlacesService) private readonly places: PlacesService,
+    @Inject(LocationAsks) private readonly locationAsks: LocationAsks,
+    @Inject(PhonesService) private readonly phones: PhonesService,
     @Inject(BackgroundAsks) private readonly background: BackgroundAsks,
     @Inject(PluginsService) private readonly plugins: PluginsService,
     @Inject(ProgramsService) private readonly programs: ProgramsService,
@@ -1297,7 +1301,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // What the place tools add to a reply's request, as About you's: they come with the same window.
   private placesCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
     if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
-    return tokensOf(toolsTextOf(placesTools(this.places, chat.userId, () => null)));
+    const person = { userId: chat.userId, assistantName: '' };
+    return tokensOf(
+      toolsTextOf({
+        ...placesTools(this.places, chat.userId, () => null),
+        current_location: locationTool(this.locationAsks, this.phones, person),
+      }),
+    );
   }
 
   private aboutYouCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
@@ -4197,7 +4207,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       }),
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
-      ...(run.choices.places && placesTools(this.places, person.id, changeRestriction)),
+      ...(run.choices.places && {
+        ...placesTools(this.places, person.id, changeRestriction),
+        current_location: locationTool(this.locationAsks, this.phones, {
+          userId: person.id,
+          assistantName: assistant.name,
+        }),
+      }),
       ...(run.choices.skills && {
         load_skill: loadSkillTool({
           lines: run.choices.skills.lines,

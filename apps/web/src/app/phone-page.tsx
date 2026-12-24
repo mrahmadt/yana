@@ -1,6 +1,7 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { useTranslation } from 'react-i18next';
 import { Button, Notice } from '../components/ui';
+import { OutLink } from '../i18n/links';
 import { type PhoneBridge, usePhone } from '../phone/bridge';
 import { SettingsPage } from './settings-pages';
 
@@ -46,6 +47,10 @@ function ThisPhone({ phone }: { phone: PhoneBridge }) {
         <Button onClick={() => void phone.call('change-server')}>{t('settings.phone.changeServer')}</Button>
       </div>
       <p className="supporting">{t('settings.phone.changeText')}</p>
+      <p className="row supporting">
+        <OutLink href="https://yana-assistants.com/privacy">{t('settings.phone.privacy')}</OutLink>
+        <OutLink href="https://yana-assistants.com/terms">{t('settings.phone.terms')}</OutLink>
+      </p>
     </section>
   );
 }

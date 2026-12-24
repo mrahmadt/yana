@@ -1,6 +1,8 @@
 import {
   MESSAGE_MAX,
   type ModelRef,
+  type PlaceRoutine,
+  type PlaceRoutineInput,
   type ReminderInput,
   ROUTINE_LIMIT,
   type Routine,
@@ -53,6 +55,7 @@ import { Gone, isGone, LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatDate, formatNumber } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
+import { AtPlaceForm, AtPlaces, NO_PLACE, PlaceFields, PlaceStartText, usePlaces } from './at-place';
 import { modelName, useModelChoices } from './model-names';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { type AgendaGroup, agenda, urgent } from './routine-agenda';
@@ -79,7 +82,7 @@ export function RoutinesPage() {
 const formatDay = (at: Date, timeZone: string) =>
   new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
 
-const titleOf = (r: Routine) => r.name || r.message;
+const titleOf = (r: Routine | PlaceRoutine) => r.name || r.message;
 
 // The editor's views, and the summary lines that open one of them.
 type View = 'type' | 'what' | 'when' | 'messages' | 'model' | 'summary';
@@ -311,6 +314,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   const client = useQueryClient();
   const assistant = useAssistantDetail(assistantId, userId);
   const path = `/api/assistants/${assistantId}/routines`;
+  const placePath = `/api/assistants/${assistantId}/place-routines`;
   const queryKey = ['routines', userId, assistantId];
   const list = useQuery({
     queryKey,
@@ -319,7 +323,9 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
     refetchOnWindowFocus: true,
     refetchInterval: (query) => {
       const rows = query.state.data?.routines ?? [];
-      if (rows.some((r) => r.kind === 'work' && r.running)) return 1500;
+      const starting = query.state.data?.atPlaces ?? [];
+      if ([...rows, ...starting].some((r) => r.kind === 'work' && r.running)) return 1500;
+      if (starting.some((r) => r.enabled)) return 10000;
       return rows.some((r) => scheduleOf(r)?.enabled || (r.kind === 'work' && r.webhook && r.enabled)) ? 10000 : false;
     },
   });
@@ -337,21 +343,24 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
     addRef.current?.focus();
     setFocusAdd(false);
   }, [focusAdd, editing]);
-  const [deleting, setDeleting] = useState<Routine | null>(null);
+  const [editingAtPlace, setEditingAtPlace] = useState<PlaceRoutine | null>(null);
+  const [deleting, setDeleting] = useState<Routine | PlaceRoutine | null>(null);
   const [sent, setSent] = useState<string>();
   const [acting, setActing] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string>();
   const selected = useLocation().hash.slice(1);
-  const hasSelection = list.data?.routines.some((r) => r.id === selected);
+  const listed = (id: string | null) =>
+    !!id && !!list.data && [...list.data.routines, ...list.data.atPlaces].some((r) => r.id === id);
+  const hasSelection = listed(selected);
   useEffect(() => {
     if (hasSelection) document.getElementById(selected)?.scrollIntoView({ block: 'center' });
   }, [selected, hasSelection]);
   // Activity opens a routine's History with `?history=<id>`; the address loses it once it is open.
   const [params, setParams] = useSearchParams();
   const wanted = params.get('history');
-  const found = !!wanted && !!list.data?.routines.some((r) => r.id === wanted);
+  const found = listed(wanted);
   useEffect(() => {
     if (!wanted || !list.data) return;
     if (found) setHistory(wanted);
@@ -382,7 +391,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       );
     return <Loading shape="rows" label={t('routines.loading')} page />;
   }
-  const { timeZone, routines } = list.data;
+  const { timeZone, routines, atPlaces } = list.data;
   // The days are the space's own, wherever this device is.
   const today = formatDay(new Date(), timeZone);
   const groups = agenda(routines, today);
@@ -450,12 +459,14 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       };
     return null;
   };
-  const history = routines.find((row) => row.id === historyId);
+  const history = [...routines, ...atPlaces].find((row) => row.id === historyId);
   const hook = routines.find((row) => row.id === hookId);
   const chat = `/s/${assistant.data.spaceId}/a/${assistantId}`;
-  const full = routines.length >= ROUTINE_LIMIT;
+  const total = routines.length + atPlaces.length;
+  const full = total >= ROUTINE_LIMIT;
   const close = () => {
     setEditing(null);
+    setEditingAtPlace(null);
     setIdea(null);
     setDeleting(null);
     setError(null);
@@ -464,7 +475,9 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   const change = async (
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     id?: string,
-    data?: RoutineInput | { enabled: boolean },
+    data?: RoutineInput | PlaceRoutineInput | { enabled: boolean },
+    // Those that start at a place are written at an address of their own.
+    base = path,
   ) => {
     if (busy) return;
     setBusy(true);
@@ -472,15 +485,19 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
     setError(null);
     setFailedId(undefined);
     try {
-      const saved = await api<Routine | undefined>(method, id ? `${path}/${id}` : path, data);
+      const saved = await api<Routine | PlaceRoutine | undefined>(method, id ? `${base}/${id}` : base, data);
       // Keep the confirmed write even if the following refresh fails.
       await client.cancelQueries({ queryKey });
       client.setQueryData<RoutinesView>(queryKey, (view) => {
         if (!view) return view;
-        const rows = view.routines.filter((row) => row.id !== (saved?.id ?? id));
-        if (saved) rows.push(saved);
+        const other = (row: { id: string }) => row.id !== (saved?.id ?? id);
+        const rows = view.routines.filter(other);
+        const starting = view.atPlaces.filter(other);
+        if (saved && 'event' in saved) starting.push(saved);
+        else if (saved) rows.push(saved);
         rows.sort(routineOrder);
-        return { ...view, routines: rows };
+        starting.sort((a, b) => (a.place?.name ?? '').localeCompare(b.place?.name ?? '') || a.id.localeCompare(b.id));
+        return { ...view, routines: rows, atPlaces: starting };
       });
       void client.invalidateQueries({ queryKey });
       if (method === 'POST' && idea) setFocusAdd(true);
@@ -512,7 +529,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       setBusy(false);
     }
   };
-  const run = async (row: Routine) => {
+  const run = async (row: Routine | PlaceRoutine) => {
     if (busy) return;
     const route = `${path}/${row.id}/runs`;
     const stop = row.kind === 'work' ? row.running : null;
@@ -551,7 +568,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
     }
   };
   const problem = error && <Notice tone="error">{error}</Notice>;
-  const runButton = (r: Routine) => {
+  const runButton = (r: Routine | PlaceRoutine) => {
     const stop = r.kind === 'work' && r.running;
     const Icon = stop ? Square : Play;
     return (
@@ -596,8 +613,8 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
             <Button onClick={retry}>{t('chat.tryAgain')}</Button>
           </Notice>
         )}
-        {!editing && !deleting && !failedId && problem}
-        {routines.length === 0 ? (
+        {!editing && !editingAtPlace && !deleting && !failedId && problem}
+        {total === 0 ? (
           <section className="stack-8 centered routines-empty">
             <CalendarPlus className="routines-empty-icon" size={32} aria-hidden="true" />
             <h2>{t('routines.empty')}</h2>
@@ -820,9 +837,31 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
             </section>
           ))
         )}
+        <AtPlaces
+          routines={atPlaces}
+          kite={assistant.data.kite}
+          busy={busy}
+          message={(id) => (
+            <>
+              {failedId === id && problem}
+              {sent === id && sentNotice}
+            </>
+          )}
+          onSwitch={(r, enabled) => void change('PATCH', r.id, { enabled }, placePath)}
+          onRun={(r) => void run(r)}
+          onHistory={(r) => setHistory(r.id)}
+          onEdit={(r) => {
+            setError(null);
+            setEditingAtPlace(r);
+          }}
+          onDelete={(r) => {
+            setError(null);
+            setDeleting(r);
+          }}
+        />
         <div className="routines-bar">
           <Zone timeZone={timeZone} />
-          {(routines.length > 0 || list.data.paused) && (
+          {(total > 0 || list.data.paused) && (
             <Switch
               label={t('routines.pauseAll.label')}
               checked={list.data.paused}
@@ -920,7 +959,24 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
             busy={busy}
             error={error}
             onClose={close}
+            saveAtPlace={(input) => change('POST', undefined, input, placePath)}
             save={(draft) => (editing === 'new' ? change('POST', undefined, draft) : change('PUT', editing.id, draft))}
+          />
+        )}
+      </Dialog>
+      <Dialog
+        open={editingAtPlace !== null}
+        busy={busy}
+        title={editingAtPlace && <bdi className="routine-title">{titleOf(editingAtPlace)}</bdi>}
+        onClose={close}
+      >
+        {editingAtPlace && (
+          <AtPlaceForm
+            routine={editingAtPlace}
+            busy={busy}
+            error={error}
+            onSave={(input) => void change('PUT', editingAtPlace.id, input, placePath)}
+            onClose={close}
           />
         )}
       </Dialog>
@@ -933,7 +989,11 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
               <div className="tight">
                 <strong dir="auto">{titleOf(deleting)}</strong>
                 <span className="supporting">
-                  <When reminder={scheduleOf(deleting)} timeZone={timeZone} />
+                  {'event' in deleting ? (
+                    <PlaceStartText name={deleting.place?.name ?? null} event={deleting.event} once={deleting.once} />
+                  ) : (
+                    <When reminder={scheduleOf(deleting)} timeZone={timeZone} />
+                  )}
                 </span>
               </div>
               <p>{t('routines.loss')}</p>
@@ -961,6 +1021,7 @@ function Editor({
   busy,
   error,
   save: onSave,
+  saveAtPlace,
   onClose,
 }: {
   reminder: Routine | 'new';
@@ -975,15 +1036,19 @@ function Editor({
   busy: boolean;
   error: string | null;
   save: (draft: RoutineInput) => Promise<void>;
+  // A new one that starts at a saved place.
+  saveAtPlace: (input: PlaceRoutineInput) => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const task = reminder !== 'new' && reminder.kind === 'work' ? reminder : null;
   const [work, setWork] = useState(!!task || !!start?.work);
-  const [trigger, setTrigger] = useState<'schedule' | 'manual' | 'webhook'>(
+  const [trigger, setTrigger] = useState<'schedule' | 'manual' | 'webhook' | 'place'>(
     task?.webhook ? 'webhook' : task && !task.schedule ? 'manual' : 'schedule',
   );
-  const manual = trigger !== 'schedule';
+  const atPlace = trigger === 'place';
+  const [there, setThere] = useState(NO_PLACE);
+  const placeName = usePlaces().data?.find((place) => place.id === there.placeId)?.name ?? null;
   const [onlyWhenNeeded, setOnlyWhenNeeded] = useState(!!(task ? task.onlyWhenNeeded : start?.onlyWhenNeeded));
   const [openWork, setOpenWork] = useState(!!(task ? task.openWork : start?.openWork));
   const openWorkHint = useId();
@@ -998,7 +1063,7 @@ function Editor({
   const inherited = effective
     ? t('routines.model.assistant', { name: modelName(choices.data, effective) })
     : t('routines.model.assistantPlain');
-  const scheduled = !work || !manual;
+  const scheduled = trigger === 'schedule' || (!work && !atPlace);
   const when = reminder === 'new' ? null : scheduleOf(reminder);
   const [original] = useState<ReminderInput>(() =>
     reminder === 'new'
@@ -1051,7 +1116,9 @@ function Editor({
     },
   });
   const checked = valid && !staysEnded && !preview.isFetching && !preview.isError && preview.data;
-  const ready = Boolean(draft.message.trim() && (!scheduled || (valid && (!repeat || staysEnded || checked))));
+  const ready = Boolean(
+    draft.message.trim() && (!atPlace || placeName) && (!scheduled || (valid && (!repeat || staysEnded || checked))),
+  );
   // Which view the dialog shows. A new routine steps through type, what and when, then the summary; an edit opens on
   // the summary, and pressing a line opens one view that Done closes. Only Save on the summary writes.
   const fresh = reminder === 'new';
@@ -1072,7 +1139,7 @@ function Editor({
   }, [view, returnTo]);
   const ids = useId();
   const stepping = fresh && from === null && STEPS.includes(view);
-  const whenReady = !scheduled || (valid && (!repeat || staysEnded || !!checked));
+  const whenReady = atPlace ? !!placeName : !scheduled || (valid && (!repeat || staysEnded || !!checked));
   const stepReady = view === 'what' ? !!draft.message.trim() : view === 'when' ? whenReady : true;
   const go = (next: View, back: Line | null = null) => {
     setReturnTo(back);
@@ -1095,7 +1162,10 @@ function Editor({
       void preview.refetch();
       return;
     }
-    if (work) {
+    if (atPlace) {
+      const { name, message } = draft;
+      void saveAtPlace({ kind: work ? 'work' : 'reminder', name, message, ...there, onlyWhenNeeded });
+    } else if (work) {
       void onSave({
         kind: 'work',
         name: draft.name,
@@ -1244,7 +1314,9 @@ function Editor({
         task.hasKey && t('routines.connect.key'),
       ].filter((item) => typeof item === 'string')
     : [];
-  const whenText = !scheduled ? (
+  const whenText = atPlace ? (
+    <PlaceStartText name={placeName} event={there.event} once={there.once} />
+  ) : !scheduled ? (
     trigger === 'manual' ? (
       t('routines.steps.manual')
     ) : (
@@ -1316,23 +1388,26 @@ function Editor({
             ),
           },
         ],
-        [
-          named,
-          { line: 'model', Icon: Cpu, label: t('routines.model.label'), value: modelText },
-          {
-            line: 'openWork',
-            Icon: ClipboardList,
-            label: t('routines.summary.openWork'),
-            value: openWork ? (
-              <span className="tight">
-                <span>{t('routines.summary.openWorkOn')}</span>
-                <span className="supporting">{t('routines.openWork.hint', { name: assistantName })}</span>
-              </span>
-            ) : (
-              t('routines.summary.openWorkOff')
-            ),
-          },
-        ],
+        // One that starts at a place uses the assistant's model and does not read open work.
+        atPlace
+          ? [named]
+          : [
+              named,
+              { line: 'model', Icon: Cpu, label: t('routines.model.label'), value: modelText },
+              {
+                line: 'openWork',
+                Icon: ClipboardList,
+                label: t('routines.summary.openWork'),
+                value: openWork ? (
+                  <span className="tight">
+                    <span>{t('routines.summary.openWorkOn')}</span>
+                    <span className="supporting">{t('routines.openWork.hint', { name: assistantName })}</span>
+                  </span>
+                ) : (
+                  t('routines.summary.openWorkOff')
+                ),
+              },
+            ],
       ];
   const leavesAddress = !!task?.webhook && trigger !== 'webhook' && (task.hasKey || task.hasGithub || task.hasStandard);
   const title = {
@@ -1347,6 +1422,12 @@ function Editor({
     summary: fresh && t('routines.summary.check'),
   }[view];
   const step = STEPS.indexOf(view) + 1;
+  // An existing routine does not move to a place: it is deleted and added again.
+  const triggers = [
+    'schedule' as const,
+    ...(fresh ? (['place'] as const) : []),
+    ...(work ? (['manual', 'webhook'] as const) : []),
+  ];
   return (
     <form className="stack" onSubmit={submit} noValidate>
       {stepping && (
@@ -1423,14 +1504,14 @@ function Editor({
       )}
       {view === 'when' && (
         <>
-          {work && (
+          {(work || fresh) && (
             <fieldset className="choice-cards" aria-labelledby={`${ids}-title`} disabled={busy}>
-              {(['schedule', 'manual', 'webhook'] as const).map((kind) => (
+              {triggers.map((kind) => (
                 <label key={kind} className="choice-card">
                   <input
                     type="radio"
                     name={`${ids}-trigger`}
-                    checked={trigger === kind}
+                    checked={kind === 'schedule' ? scheduled : trigger === kind}
                     onChange={() => setTrigger(kind)}
                   />
                   <span className="choice-card-text">
@@ -1441,6 +1522,7 @@ function Editor({
               ))}
             </fieldset>
           )}
+          {atPlace && <PlaceFields value={there} busy={busy} onChange={setThere} />}
           {scheduled && scheduleFields}
           {leavesAddress && <Notice tone="warning">{t('routines.summary.leavesAddress')}</Notice>}
         </>

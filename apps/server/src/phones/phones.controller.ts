@@ -1,4 +1,11 @@
-import { PhoneInputSchema, type PhoneNews, type PhoneRegistered } from '@app/contracts';
+import {
+  PhoneInputSchema,
+  type PhoneNews,
+  type PhoneRegistered,
+  type Place,
+  type PlaceEventResult,
+  PlaceEventSchema,
+} from '@app/contracts';
 import {
   Body,
   type CanActivate,
@@ -12,6 +19,7 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Post,
   Put,
   Req,
   UnauthorizedException,
@@ -19,6 +27,8 @@ import {
 } from '@nestjs/common';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { PlacesService } from '../places/places.service';
+import { PlaceTriggers } from '../places/triggers';
 import { VaultUnlocks } from '../vault/unlock.controller';
 import { PhonesService } from './phones.service';
 
@@ -43,6 +53,8 @@ export class PhoneController {
   constructor(
     @Inject(PhonesService) private readonly phones: PhonesService,
     @Inject(VaultUnlocks) private readonly sessions: VaultUnlocks,
+    @Inject(PlacesService) private readonly places: PlacesService,
+    @Inject(PlaceTriggers) private readonly triggers: PlaceTriggers,
   ) {}
 
   // The app's page, each time it opens.
@@ -68,5 +80,25 @@ export class PhoneController {
     if (!news) throw new NotFoundException('This is no longer news');
     const { chatId: _chat, ...words } = news;
     return words;
+  }
+
+  // The places the phone watches. Of a person's phones only the one with the app opened last does: another one left at
+  // home would arrive and leave on its own.
+  @Get('places')
+  @UseGuards(PhoneGuard)
+  async watched(@Req() request: PhoneRequest): Promise<Place[]> {
+    const { phone } = request;
+    return phone && (await this.phones.isNewest(phone)) ? this.places.list(phone.userId) : [];
+  }
+
+  // The phone arrived at or left one of them.
+  @Post('places/events')
+  @HttpCode(200)
+  @UseGuards(PhoneGuard)
+  async report(@Req() request: PhoneRequest, @Body() body: unknown): Promise<PlaceEventResult> {
+    const event = parseBody(PlaceEventSchema, body);
+    const { phone } = request;
+    if (!phone || !(await this.phones.isNewest(phone))) return { started: 0, late: 0, repeated: 0 };
+    return this.triggers.report(phone.userId, event);
   }
 }

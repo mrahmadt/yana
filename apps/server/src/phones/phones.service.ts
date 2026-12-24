@@ -15,7 +15,7 @@ import {
   type ToolCall,
 } from '@app/contracts';
 import { type BeforeApplicationShutdown, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import { and, eq, gt, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
@@ -84,6 +84,27 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       .from(phones)
       .where(and(eq(phones.secretHash, hash(secret)), gt(phones.seenAt, IDLE)));
     return phone;
+  }
+
+  // Whether the person opened the app on this phone last.
+  async isNewest({ id, userId }: Pick<Phone, 'id' | 'userId'>): Promise<boolean> {
+    const [newest] = await this.db
+      .select({ id: phones.id })
+      .from(phones)
+      .where(eq(phones.userId, userId))
+      .orderBy(desc(phones.seenAt))
+      .limit(1);
+    return newest?.id === id;
+  }
+
+  // Whether the person uses the app on a phone.
+  async has(userId: string): Promise<boolean> {
+    return (await this.db.$count(phones, and(eq(phones.userId, userId), gt(phones.seenAt, IDLE)))) > 0;
+  }
+
+  // An assistant asks where the person is: at once, as it waits for the answer.
+  async askLocation(userId: string, id: string): Promise<void> {
+    for (const phone of await this.reachable(userId)) void this.push(phone, { kind: 'location', id });
   }
 
   async remove(id: string): Promise<void> {

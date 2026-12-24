@@ -37,14 +37,17 @@ if (Platform.OS === 'android') {
   void Notifications.registerTaskAsync(TASK).catch(() => {});
 }
 
-type Push = { kind: string; message: string };
+// `message`: what it is news of; none for a question that only the app can show.
+type Push = { kind: string; message: string | null };
 
 function messageOf(data: Record<string, unknown>): Push | null {
   try {
     const body =
       typeof data.body === 'string' ? data.body : (JSON.parse(String(data.dataString)) as { body: string }).body;
     const { kind, ids } = JSON.parse(body) as { kind?: unknown; ids?: { message?: unknown } };
-    return typeof kind === 'string' && typeof ids?.message === 'string' ? { kind, message: ids.message } : null;
+    return typeof kind === 'string' && kind !== 'badge'
+      ? { kind, message: typeof ids?.message === 'string' ? ids.message : null }
+      : null;
   } catch {
     return null;
   }
@@ -54,7 +57,8 @@ async function show(push: Push | null) {
   const phone = await readPhone();
   if (!push || !phone) return;
   // Without an answer the notification says only what kind of news there is.
-  const news = await askServer(phone, 'GET', `/api/phone/news/${push.message}`).then(
+  const answer = push.message === null ? Promise.reject() : askServer(phone, 'GET', `/api/phone/news/${push.message}`);
+  const news = await answer.then(
     (answer) => answer as PhoneNews,
     () => null,
   );
@@ -63,7 +67,7 @@ async function show(push: Push | null) {
     : { title: words[push.kind as keyof typeof words] ?? words.someone, body: '' };
   await Notifications.scheduleNotificationAsync({
     // A newer one about the same message replaces it.
-    identifier: push.message,
+    identifier: push.message ?? push.kind,
     content: { ...text, data: { path: news?.path } },
     trigger: { channelId: CHANNEL },
   });

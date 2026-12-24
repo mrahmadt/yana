@@ -6,6 +6,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { ConnectScreen, UnreachableScreen } from './connect-screens';
 import { ThemeContext } from './look';
 import { forgetPhone } from './phone';
+import { forgetPlaces } from './places';
 import { ServerScreen } from './server-screen';
 import { readSaved, type Saved, save } from './settings';
 
@@ -89,7 +90,10 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
         <ConnectScreen
           current={server}
           onConnect={(next) => {
-            if (next !== server) void forgetPhone();
+            if (next !== server) {
+              void forgetPhone();
+              void forgetPlaces().catch(() => {});
+            }
             onSave({ server: next });
             setShown('server');
           }}

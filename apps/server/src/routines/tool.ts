@@ -18,6 +18,9 @@ const input = z.object({
   onlyWhenNeeded: z.boolean().optional().describe('Propose: stay silent without a match or news.'),
   endAfterReport: z.boolean().optional().describe('Propose: end a repeat after the first match.'),
   webhook: z.boolean().optional().describe('Propose: run when another service calls its address, not on a schedule.'),
+  place: z.string().optional().describe('Start at this saved place, by its name, instead of at a time.'),
+  event: z.enum(['arrive', 'leave']).optional().describe('With place.'),
+  once: z.boolean().optional().describe('With place: only the next time. Every time if omitted.'),
   minutes: z.number().int().positive().max(5256000).optional().describe('For a delay, whole minutes from the request.'),
   date: z.iso.date().optional().describe('Local YYYY-MM-DD, with time instead of minutes.'),
   time: z.iso.time({ precision: -1 }).optional().describe('Local HH:mm, 24-hour.'),
@@ -43,6 +46,7 @@ export const ROUTINE_GUIDE = [
   '- If future work needs AI, a check, research, or new information, use propose, never save. Its card ends this reply; no other card does. Only the person can save it. For changes use list_work then propose by id; omit unchanged fields.',
   '- Make the task self-contained: resolve references, include subject, source and condition. Say what to report. Set onlyWhenNeeded for conditional updates and specify silence otherwise. For “let me know when” once, repeat and set endAfterReport. Choose daily 09:00 if left open.',
   '- Use minutes for a delay or a local date and time. For repeats use repeat; intervals need every and unit (at least 5 minutes). Omit date and time to start after one interval. Ask if the target or one-time date is unclear. No passwords, PINs or codes.',
+  '- “When I get to or leave a place”: give place (the name of a saved place), event, and once if it is for one time. Save a new place with place_save first. It works only with the Yana app on the person’s phone, with location allowed always on its Places page: say so when you set the first one.',
   '- For work that another service starts (a shop, an alarm, a script), propose with webhook and no schedule. Say what to do with each request. The person sets up how callers prove themselves (a key, a GitHub secret or the signing secret of a service) on the Routines page; never ask for, invent or repeat a key or secret.',
 ].join('\n');
 

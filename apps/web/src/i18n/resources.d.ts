@@ -877,11 +877,20 @@ export default interface Resources {
         "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this phone can reach it."
       },
       "downloadFailed": "The file could not be downloaded. Try again.",
+      "here": {
+        "denied": "This phone does not allow Yana to use your location. Allow it in the phone’s settings.",
+        "failed": "Your location could not be found. Try again.",
+        "refuse": "Don’t share",
+        "share": "Share once",
+        "text": "{{name}} asks where you are, for your request. It gets your location this one time.",
+        "title": "Share your location once?"
+      },
       "localNetwork": "Also check Settings › Apps › Yana › Local Network on this iPhone, and turn it on.",
       "logo": "Yana",
       "news": {
         "channel": "News from your assistants",
         "couldntFinish": "An assistant couldn’t finish",
+        "location": "Share your location once?",
         "needsYou": "An assistant needs you",
         "replied": "An assistant replied",
         "repliedText": "Open the chat to read it.",
@@ -979,6 +988,22 @@ export default interface Resources {
     },
     "places": {
       "add": "Add a place",
+      "arrivals": {
+        "allow": "Allow location",
+        "background": {
+          "android": "If arrivals are still missed, set Yana’s battery use to Unrestricted in the phone’s settings.",
+          "ios": "If arrivals are still missed, turn on Background App Refresh for Yana in the phone’s settings."
+        },
+        "notPrecise": "This phone gives Yana only an approximate location, so arrivals are missed. In the phone’s settings, turn on the precise location for Yana.",
+        "off": "Yana can use your location to notice when you arrive at or leave these places, also when the app is closed or not in use. Your server is told only the place and the time.",
+        "on": "This phone notices when you arrive at or leave these places, also when Yana is closed.",
+        "openSettings": "Open Settings",
+        "settings": {
+          "android": "To allow it, choose Permissions, Location, then Allow all the time.",
+          "ios": "To allow it, choose Location, then Always."
+        },
+        "title": "Arrivals and departures"
+      },
       "confirmBody": "Your assistants can no longer use this place. This cannot be undone.",
       "confirmTitle": "Delete {{name}}?",
       "delete": "Delete place",
@@ -1408,6 +1433,21 @@ export default interface Resources {
     "routines": {
       "add": "Add routine",
       "asks": "Routine",
+      "atPlace": {
+        "addPlace": "Add a place",
+        "arrive": "When you arrive",
+        "arriveAt": "When you arrive at {{place}}",
+        "choose": "Choose a place",
+        "every": "Every time",
+        "leave": "When you leave",
+        "leaveAt": "When you leave {{place}}",
+        "needsPhone": "Your phone notices this. It needs the Yana app, with your location always allowed.",
+        "none": "You have no saved places yet.",
+        "once": "Once",
+        "onlyOnce": "Only the next time",
+        "place": "Place",
+        "title": "At your places"
+      },
       "autoPaused": "Paused after three failed runs. Resume when you’re ready.",
       "calls_one": "{{amount}} AI call",
       "calls_other": "{{amount}} AI calls",
@@ -1737,6 +1777,8 @@ export default interface Resources {
         "modelTitle": "Which model does it use?",
         "nameTitle": "What do you call it?",
         "openWorkTitle": "Can it read open work?",
+        "place": "At a place",
+        "placeHint": "When you arrive at or leave one of your saved places.",
         "reminder": "Reminder",
         "reminderChoice": "Remind me",
         "reminderChoiceHint": "Post your exact words in the chat at a time you choose. No AI is used.",
@@ -2347,8 +2389,10 @@ export default interface Resources {
         "connectTitle": "Connect your phone",
         "intro": "Yana on your iPhone or Android phone.",
         "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
+        "privacy": "Privacy Policy",
         "qrTitle": "QR code of this server’s address",
-        "server": "Server"
+        "server": "Server",
+        "terms": "Terms"
       },
       "profile": {
         "admin": "Admin of this server",
