@@ -209,14 +209,17 @@ describe('phones', () => {
     await settled();
     expect(news().map((push) => push.message.ids?.message)).toEqual([reminder.id, again.id]);
 
-    // Seen: no longer news.
-    await owner.post(`/api/chats/${chat.id}/read`, { messageId: again.id, attempt: 1 });
-    expect((await yana.browser().get(`/api/phone/news/${again.id}`, phone)).status).toBe(404);
+    // Seen at once, as in a chat open on a computer: it still rings.
+    await remind();
+    const seen = await newest();
+    await owner.post(`/api/chats/${chat.id}/read`, { messageId: seen.id, attempt: 1 });
+    await vi.waitFor(() => expect(news().at(-1)?.message.ids?.message).toBe(seen.id), 15_000);
+    expect((await yana.browser().get(`/api/phone/news/${seen.id}`, phone)).status).toBe(200);
 
     await owner.put('/api/me/notifications', { off: ['reminder'] });
     await remind();
     await settled();
-    expect(news()).toHaveLength(2);
+    expect(news()).toHaveLength(3);
     await owner.put('/api/me/notifications', { off: [] });
   }, 60_000);
 
