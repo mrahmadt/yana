@@ -6,7 +6,8 @@ export const nothing: Heard = { done: '', now: '' };
 const join = (a: string, b: string) => [a, b.trim()].filter(Boolean).join(' ');
 
 export function hear(heard: Heard, transcript: string, final: boolean): Heard {
-  return final ? { done: join(heard.done, transcript), now: '' } : { ...heard, now: transcript };
+  // Android can end a piece with nothing in it: what it last heard stands.
+  return final ? { done: join(heard.done, transcript || heard.now), now: '' } : { ...heard, now: transcript };
 }
 
 export const wordsOf = ({ done, now }: Heard) => join(done, now);

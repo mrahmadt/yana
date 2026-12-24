@@ -8,6 +8,8 @@ it('puts the pieces of a long dictation together, also the one not finished', ()
   expect(wordsOf(heard)).toBe('Buy milk. And call');
   // iOS ends with an empty piece.
   expect(wordsOf(hear(hear(heard, ' And call Sara.', true), '', true))).toBe('Buy milk. And call Sara.');
+  // Android's last piece can come empty after words.
+  expect(wordsOf(hear(heard, '', true))).toBe('Buy milk. And call');
   expect(wordsOf(nothing)).toBe('');
 });
 
