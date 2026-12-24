@@ -111,6 +111,35 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       void this.push(phone, { kind: 'location', id, ids: { assistant: assistantId } });
   }
 
+  // Whether the person approves sign-ins on a phone.
+  async approves(userId: string): Promise<boolean> {
+    return (
+      (await this.db.$count(
+        phones,
+        and(eq(phones.userId, userId), eq(phones.approves, true), gt(phones.seenAt, IDLE)),
+      )) > 0
+    );
+  }
+
+  // Someone signs in with the person's password: at once, as they wait. What it is about, the phone asks here.
+  async askSignIn(userId: string, id: string): Promise<void> {
+    for (const phone of await this.reachable(userId))
+      if (phone.approves) void this.push(phone, { kind: 'sign_in', id });
+  }
+
+  async setApproves(sessionId: string, on: boolean): Promise<boolean> {
+    const set = await this.db
+      .update(phones)
+      .set({ approves: on })
+      .where(eq(phones.sessionId, sessionId))
+      .returning({ id: phones.id });
+    return set.length > 0;
+  }
+
+  async approvesHere(sessionId: string): Promise<boolean> {
+    return (await this.db.$count(phones, and(eq(phones.sessionId, sessionId), eq(phones.approves, true)))) > 0;
+  }
+
   async remove(id: string): Promise<void> {
     await this.db.delete(phones).where(eq(phones.id, id));
     this.badges.delete(id);
