@@ -13,10 +13,14 @@ type Desktop = Record<
   | 'couldntFinishText'
   | 'waiting'
   | 'waitingText'
+  | 'reminder'
   | 'someone',
   string
 >;
-type Mobile = Record<'replied' | 'needsYou' | 'couldntFinish' | 'waiting' | 'location' | 'repliedText', string>;
+type Mobile = Record<
+  'replied' | 'needsYou' | 'couldntFinish' | 'waiting' | 'reminder' | 'location' | 'repliedText',
+  string
+>;
 
 export function pushWords(named: Desktop, plain: Mobile) {
   return {
@@ -36,6 +40,10 @@ export function pushWords(named: Desktop, plain: Mobile) {
     waiting_by: named.waiting,
     waiting_in_group: named.waiting,
     waiting_text: named.waitingText,
+    reminder: plain.reminder,
+    reminder_by: named.reminder,
+    reminder_in_group: named.reminder,
+    reminder_text: plain.repliedText,
     location: plain.location,
     someone: named.someone,
   };
@@ -46,6 +54,7 @@ const WORD_KEYS = {
   'needs-you': 'needs_you',
   'couldnt-finish': 'couldnt_finish',
   waiting: 'waiting',
+  reminder: 'reminder',
 } as const satisfies Record<PhoneNews['kind'], string>;
 
 // As NotificationService.swift does on iOS.

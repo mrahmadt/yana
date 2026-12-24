@@ -1,9 +1,9 @@
 import { type NotificationKind, preview } from '@app/contracts';
 import { i18n } from '../i18n';
 
-// System notifications in Yana Desktop: a reply finished, an assistant needs the person, it could not finish, or
-// (`waiting`) it goes on only when the person writes. Only while the person is not looking at Yana, and only in Yana
-// Desktop, which gives its pages `window.yanaShell`.
+// System notifications in Yana Desktop: a reply finished, an assistant needs the person, it could not finish,
+// (`waiting`) it goes on only when the person writes, or a reminder arrived. Only while the person is not looking at
+// Yana, and only in Yana Desktop, which gives its pages `window.yanaShell`.
 
 export type News = NotificationKind;
 
@@ -30,6 +30,7 @@ export type Teller = {
 function title({ name, group, news }: Teller): string {
   const who = name ?? i18n.t('desktop.news.someone');
   if (news === 'waiting') return i18n.t('desktop.news.waiting', { name: who });
+  if (news === 'reminder') return i18n.t('desktop.news.reminder', { name: who });
   const key = ({ replied: 'replied', 'needs-you': 'needsYou', 'couldnt-finish': 'couldntFinish' } as const)[news];
   if (!group) return i18n.t(`desktop.news.${key}`, { name: who });
   if (group.name === null) return i18n.t(`desktop.news.${key}InSomeGroup`, { name: who });
@@ -37,7 +38,7 @@ function title({ name, group, news }: Teller): string {
 }
 
 function body({ news, text }: Teller): string {
-  if (news === 'replied') return preview(text ?? '');
+  if (news === 'replied' || news === 'reminder') return preview(text ?? '');
   if (news === 'needs-you') return i18n.t('desktop.news.needsYouText');
   return i18n.t(news === 'waiting' ? 'desktop.news.waitingText' : 'desktop.news.couldntFinishText');
 }

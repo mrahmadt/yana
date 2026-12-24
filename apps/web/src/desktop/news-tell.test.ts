@@ -76,6 +76,13 @@ describe('tellNews', () => {
     expect(pushState).toHaveBeenCalledWith(null, '', '/s/s1/a/a1');
   });
 
+  it('tells a reminder with its text', async () => {
+    const { notes } = stage(false, false);
+    tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'reminder', text: 'Buy milk' });
+    await flush();
+    expect(notes).toEqual([{ title: 'Reminder from Nora', body: 'Buy milk', tag: 'yana-a1', silent: false }]);
+  });
+
   it('tells nothing while Yana is in front, or outside Yana Desktop', () => {
     const { notes } = stage(true, false);
     tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'replied', text: 'x' });
