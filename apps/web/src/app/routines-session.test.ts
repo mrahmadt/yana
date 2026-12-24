@@ -58,6 +58,7 @@ it('does not show the previous account’s cached assistant or reminders on an o
     {
       timeZone: 'UTC',
       routines: [{ id: 'r', name: null, message: 'My appointment', date: '2099-05-01', time: '09:00', enabled: true }],
+      atPlaces: [],
     },
   );
   expect(render()).toContain('My appointment');

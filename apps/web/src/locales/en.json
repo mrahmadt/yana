@@ -67,6 +67,7 @@
     "useRecovery": "Use a recovery code instead",
     "useApp": "Use the authenticator app instead",
     "to": "Sign in to {{server}}",
+    "changeServer": "Change server",
     "forgotTitle": "Forgot your password?"
   },
   "kite": {
@@ -263,6 +264,21 @@
     "autoPaused": "Paused after three failed runs. Resume when you’re ready.",
     "failureTitle": "An assistant task failed",
     "failureName": "Routine failed: {{name}}",
+    "atPlace": {
+      "title": "At your places",
+      "arrive": "When you arrive",
+      "leave": "When you leave",
+      "arriveAt": "When you arrive at {{place}}",
+      "leaveAt": "When you leave {{place}}",
+      "once": "Once",
+      "every": "Every time",
+      "onlyOnce": "Only the next time",
+      "place": "Place",
+      "choose": "Choose a place",
+      "none": "You have no saved places yet.",
+      "addPlace": "Add a place",
+      "needsPhone": "Your phone notices this. It needs the Yana app, with your location always allowed. Open the app once after you save a new place."
+    },
     "failure": {
       "auth": "The AI service rejected the sign-in. Ask the admin to check the AI connection.",
       "model": "The AI model is unavailable. Check the assistant’s reply model, or the model chosen for this task in Edit routine.",
@@ -461,6 +477,8 @@
       "whenReminder": "When should it remind you?",
       "schedule": "On a schedule",
       "scheduleHint": "At a time you choose, once or repeating.",
+      "place": "At a place",
+      "placeHint": "When you arrive at or leave one of your saved places.",
       "manual": "Only when I start it",
       "manualHint": "Use Run now in your list of routines.",
       "webhook": "When a service calls it",
@@ -1669,6 +1687,7 @@
         "aboutYou": "About you",
         "approvals": "Approvals",
         "notifications": "Notifications",
+        "phone": "Phone app",
         "places": "Places"
       },
       "space": {
@@ -1732,7 +1751,7 @@
     "saved": "Saved.",
     "laterStep": "This comes in a later step.",
     "notifications": {
-      "intro": "Yana Desktop notifies you while it runs and you are looking at something else. Choose what it notifies you about, on every computer where you use it.",
+      "intro": "Yana Desktop and the phone app notify you while you are not looking at Yana. Choose what they notify you about, on every computer and phone where you use them.",
       "replied": "Replies",
       "repliedText": "An assistant finished a reply.",
       "needsYou": "Needs you",
@@ -1741,6 +1760,18 @@
       "couldntFinishText": "An assistant could not finish a reply.",
       "waiting": "Waiting for you",
       "waitingText": "A background job ended, and the assistant goes on when you write."
+    },
+    "phone": {
+      "intro": "Yana on your iPhone or Android phone.",
+      "connectTitle": "Connect your phone",
+      "connectText": "Install the Yana app, choose Scan a QR code, and point the phone at this code. Then sign in.",
+      "qrTitle": "QR code of this server’s address",
+      "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
+      "server": "Server",
+      "changeServer": "Change server",
+      "changeText": "You can come back to this server later; you may need to sign in again.",
+      "privacy": "Privacy Policy",
+      "terms": "Terms"
     },
     "space": {
       "photo": "Space photo",
@@ -3152,6 +3183,22 @@
     "delete": "Delete place",
     "confirmTitle": "Delete {{name}}?",
     "confirmBody": "Your assistants can no longer use this place. This cannot be undone.",
+    "arrivals": {
+      "title": "Arrivals and departures",
+      "on": "This phone notices when you arrive at or leave these places, also when Yana is closed.",
+      "off": "Yana can use your location to notice when you arrive at or leave these places, also when the app is closed or not in use. Your server is told only the place and the time.",
+      "notPrecise": "This phone gives Yana only an approximate location, so arrivals are missed. In the phone’s settings, turn on the precise location for Yana.",
+      "allow": "Allow location",
+      "openSettings": "Open Settings",
+      "settings": {
+        "ios": "To allow it, choose Location, then Always.",
+        "android": "To allow it, choose Permissions, Location, then Allow all the time."
+      },
+      "background": {
+        "ios": "If arrivals are still missed, turn on Background App Refresh for Yana in the phone’s settings.",
+        "android": "If arrivals are still missed, set Yana’s battery use to Unrestricted in the phone’s settings."
+      }
+    },
     "dialog": {
       "addTitle": "Add a place",
       "editTitle": "Edit place",
@@ -3633,6 +3680,50 @@
       "waiting": "{{name}} is waiting for you",
       "waitingText": "A background job ended. Write to continue.",
       "someone": "Your assistant"
+    }
+  },
+  "mobile": {
+    "connect": {
+      "text": "The app opens the Yana server that you or your admin set up.",
+      "scan": "Scan a QR code",
+      "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this phone can reach it."
+    },
+    "scan": {
+      "title": "Scan the QR code",
+      "text": "On your computer, open Yana, then Settings › Phone app.",
+      "refused": "Yana needs the camera to scan. You can also type the address.",
+      "allow": "Allow the camera",
+      "notAddress": "This QR code is not the address of a Yana server."
+    },
+    "unreachableText": "Check that the server is on and that this phone can reach it, then try again.",
+    "localNetwork": "Also check Settings › Apps › Yana › Local Network on this iPhone, and turn it on.",
+    "openSettings": "Open Settings",
+    "news": {
+      "channel": "News from your assistants",
+      "replied": "An assistant replied",
+      "needsYou": "An assistant needs you",
+      "couldntFinish": "An assistant couldn’t finish",
+      "waiting": "An assistant is waiting for you",
+      "location": "Share your location once?",
+      "repliedText": "Open the chat to read it."
+    },
+    "here": {
+      "title": "Share your location once?",
+      "text": "{{name}} asks where you are, for your request. It gets your location this one time.",
+      "share": "Share once",
+      "refuse": "Don’t share",
+      "denied": "This phone does not allow Yana to use your location. Allow it in the phone’s settings.",
+      "failed": "Your location could not be found. Try again."
+    },
+    "downloadFailed": "The file could not be downloaded. Try again.",
+    "logo": "Yana",
+    "permissions": {
+      "localNetwork": "Yana connects to your Yana server on your network.",
+      "camera": "Yana uses the camera to scan your server’s QR code and to take photos that you send to an assistant.",
+      "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
+      "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
+      "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
+      "photos": "Yana saves a picture to your photos when you choose to."
     }
   }
 }

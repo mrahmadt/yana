@@ -1,4 +1,4 @@
-import { type NotificationKind, type ReplyMark, stateOf } from '@app/contracts';
+import { type NotificationKind, preview } from '@app/contracts';
 import { i18n } from '../i18n';
 
 // System notifications in Yana Desktop: a reply finished, an assistant needs the person, it could not finish, or
@@ -15,39 +15,6 @@ declare global {
     // then in front), false when it went away.
     yanaShell?: { notify(note: ShellNote): Promise<boolean> };
   }
-}
-
-// What changed between two marks of a reply that is worth a notification.
-export function newsOf(before: ReplyMark | null, after: ReplyMark | null): Exclude<News, 'waiting'> | null {
-  if (!after) return null;
-  const sameReply = before?.id === after.id && before.attempt === after.attempt;
-  if (sameReply && before.status === 'streaming' && after.status === 'complete') return 'replied';
-  if (sameReply && before.status === 'streaming' && after.status === 'failed') return 'couldnt-finish';
-  if (stateOf(after) === 'needs-you' && stateOf(before) !== 'needs-you') return 'needs-you';
-  return null;
-}
-
-// The start of a reply as plain words, for the notification's second line.
-export function preview(text: string, length = 140): string {
-  const plain = text
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    // Table rules and horizontal rules, then headings, quotes and list bullets at the start of a line.
-    .replace(/^[ \t|:-]+$/gm, ' ')
-    .replace(/^[ \t]*(?:#{1,6}|>+|[-*+]|\d+\.)[ \t]+/gm, '')
-    .replace(/\|/g, ' ')
-    // Emphasis and code marks; an underscore only at the edge of a word, so snake_case stays.
-    .replace(/\*+|`+|~~/g, '')
-    .replace(/(^|[^\p{L}\p{N}_])_+|_+(?=[^\p{L}\p{N}_]|$)/gu, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const chars = Array.from(plain);
-  return chars.length > length
-    ? `${chars
-        .slice(0, length - 1)
-        .join('')
-        .trimEnd()}…`
-    : plain;
 }
 
 export type Teller = {

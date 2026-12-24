@@ -8,6 +8,7 @@ import {
   laterReply,
   type Me,
   needsYouOf,
+  newsOf,
   type ReadMark,
   type ReplyMark,
 } from '@app/contracts';
@@ -16,7 +17,7 @@ import { useEffect } from 'react';
 import { api, chatSnapshot, snapshotRevision } from '../api';
 import { type AccessPause, listenToChats } from '../chat/events';
 import { playDone } from '../components/kite';
-import { type News, newsOf, tellNews } from '../desktop/news';
+import { type News, tellNews } from '../desktop/news';
 import { useSession } from '../hooks';
 import { i18n } from '../i18n';
 
@@ -127,6 +128,10 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     if (event.type === 'groups' || event.message.status !== 'streaming')
       void queryClient.invalidateQueries({ queryKey: ['groups'] });
     if (event.type === 'group-message') heardInGroup(queryClient, event.groupId, event.message);
+    return;
+  }
+  if (event.type === 'location') {
+    void queryClient.invalidateQueries({ queryKey: ['location-ask'] });
     return;
   }
   if (event.type === 'computer') {

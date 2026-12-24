@@ -69,7 +69,7 @@ export const PlaceEventSchema = z.strictObject({
 export type PlaceEventReport = z.output<typeof PlaceEventSchema>;
 // What a report did, routine by routine.
 export type PlaceEventResult = { started: number; late: number; repeated: number };
-// A reminder or a task that starts on arrival or departure. Hidden in the apps until the phone can report.
+// A reminder or a task that starts on arrival or departure. An edit sends all of it, with the same kind.
 export const PlaceRoutineInputSchema = z.strictObject({
   kind: z.enum(['reminder', 'work']),
   name: z
@@ -82,7 +82,22 @@ export const PlaceRoutineInputSchema = z.strictObject({
   placeId: z.uuid(),
   event: z.enum(PLACE_EVENTS),
   once: z.boolean().default(false),
+  // Tasks only.
+  onlyWhenNeeded: z.boolean().default(false),
 });
+export type PlaceRoutineInput = z.input<typeof PlaceRoutineInputSchema>;
+
+// Where the person is now, read once by their phone for one question of an assistant, and never saved.
+export const LocationSchema = z.strictObject({
+  lat: PlaceFields.shape.lat,
+  lng: PlaceFields.shape.lng,
+  accuracyM: z.number().nonnegative().nullable(),
+});
+export type Location = z.output<typeof LocationSchema>;
+export const LocationAnswerSchema = z.strictObject({ location: LocationSchema.nullable() });
+export const LOCATION_ASK_MINUTES = 2;
+// `name`: the assistant that asks.
+export type LocationAsk = { id: string; name: string };
 
 export const mapsUrlOf = (lat: number, lng: number) =>
   `https://www.google.com/maps/search/?api=1&query=${lat}%2C${lng}`;

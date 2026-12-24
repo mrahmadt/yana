@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MESSAGE_MAX } from './chat';
 import { type ModelRef, ModelRefSchema } from './models';
+import type { PlaceEvent } from './places';
 import type { UsageTotals } from './usage';
 
 export const ROUTINE_LIMIT = 50;
@@ -137,6 +138,20 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   ignoredAt: string | null;
   filtered: boolean;
 };
+// A reminder or a task that starts when the person's phone arrives at or leaves a saved place. `place`: null once the
+// place was deleted, until the person chooses another.
+export type PlaceRoutine = Pick<
+  AssistantWork,
+  'id' | 'message' | 'onlyWhenNeeded' | 'running' | 'asks' | 'failure' | 'autoPaused' | 'enabled'
+> & {
+  kind: 'reminder' | 'work';
+  name: string | null;
+  place: { id: string; name: string } | null;
+  event: PlaceEvent;
+  once: boolean;
+  // A once routine that has started.
+  done: boolean;
+};
 // Where other services send requests, as this server is reached now.
 export type RoutineHook = {
   url: string;
@@ -235,6 +250,8 @@ export type WorkPlan = Pick<AssistantWork, 'name' | 'message' | 'onlyWhenNeeded'
   // Missing on cards saved before Step 11.
   webhook?: boolean;
   schedule: (LocalMinute & { repeat: Repeat | null; next: string[] }) | null;
+  // Starts at a saved place instead.
+  place?: { id: string; name: string; event: PlaceEvent; once: boolean };
   paused: boolean;
   done: boolean;
 };
@@ -276,7 +293,8 @@ export const routineOrder = (a: Routine, b: Routine) => {
   return left.date.localeCompare(right.date) || left.time.localeCompare(right.time) || a.id.localeCompare(b.id);
 };
 // `paused`: Pause all is on for the assistant.
-export type RoutinesView = { timeZone: string; paused: boolean; routines: Routine[] };
+// `atPlaces`: the routines without a time, which start on arrival at or departure from a saved place.
+export type RoutinesView = { timeZone: string; paused: boolean; routines: Routine[]; atPlaces: PlaceRoutine[] };
 export const RoutinesPauseSchema = z.object({ paused: z.boolean() });
 export type RoutineRun = {
   id: string;

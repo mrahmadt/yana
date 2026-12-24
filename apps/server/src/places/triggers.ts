@@ -1,18 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import {
-  PLACE_LATE_MINUTES,
-  type PlaceEventReport,
-  type PlaceEventResult,
-  type PlaceRoutineInputSchema,
-  ROUTINE_LIMIT,
-} from '@app/contracts';
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, count, eq, sql } from 'drizzle-orm';
-import type { z } from 'zod';
+import { PLACE_LATE_MINUTES, type PlaceEventReport, type PlaceEventResult } from '@app/contracts';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { and, eq, sql } from 'drizzle-orm';
 import { enqueueWork } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
-import { assistants, places, routineEvents, routineRuns, routines } from '../db/schema';
+import { assistants, routineEvents, routineRuns, routines } from '../db/schema';
 import { deliver, trimHistory } from '../routines/delivery';
 import { RoutinesService } from '../routines/routines.service';
 import { runTransaction } from '../routines/run-transaction';
@@ -32,44 +25,6 @@ export class PlaceTriggers {
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(RoutinesService) private readonly routines: RoutinesService,
   ) {}
-
-  // A reminder or a task on arrival or departure. Not offered in the apps until the phone can report.
-  async create(userId: string, assistantId: string, input: z.output<typeof PlaceRoutineInputSchema>) {
-    return this.db.transaction(async (tx) => {
-      const [assistant] = await tx
-        .select({ id: assistants.id })
-        .from(assistants)
-        .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)))
-        .for('update');
-      if (!assistant) throw new NotFoundException('This assistant no longer exists.');
-      const [place] = await tx
-        .select({ id: places.id })
-        .from(places)
-        .where(and(eq(places.id, input.placeId), eq(places.userId, userId)));
-      if (!place) throw new NotFoundException('This place no longer exists.');
-      const [total] = await tx
-        .select({ n: count() })
-        .from(routines)
-        .where(and(eq(routines.userId, userId), eq(routines.assistantId, assistantId)));
-      if (total && total.n >= ROUTINE_LIMIT)
-        throw new BadRequestException('Delete a routine to make room for another.');
-      const [row] = await tx
-        .insert(routines)
-        .values({
-          userId,
-          assistantId,
-          kind: input.kind,
-          name: input.name,
-          message: input.message,
-          placeId: input.placeId,
-          placeEvent: input.event,
-          placeOnce: input.once,
-        })
-        .returning({ id: routines.id });
-      if (!row) throw new Error('The routine was not saved');
-      return row;
-    });
-  }
 
   // What the phone saw. Each enabled routine of the person on that place and event starts once: a report sent again
   // starts nothing, one that comes more than ten minutes late is skipped, and a start within ten minutes of the last

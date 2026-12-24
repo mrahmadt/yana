@@ -2,7 +2,7 @@ import { type ChatTurn, type ImageRef, imageTokens, type PdfRef } from '@app/ai'
 import type { ChatMessage, Personality, RoutineMessage } from '@app/contracts';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
 import { type SkillList, skillsBlock } from '../plugins/skills';
-import { ROUTINE_GUIDE } from '../routines/tool';
+import { PLACE_ROUTINE_GUIDE, ROUTINE_GUIDE } from '../routines/tool';
 import { VAULT_GUIDE, VAULT_WORK_ASKS_GUIDE, VAULT_WORK_GUIDE } from '../vault/tools';
 import { pdfResult, photoResult } from './attachments';
 import { computerGuide } from './computer-tools';
@@ -320,6 +320,7 @@ export function instructionsFor(input: {
   // Its computer is kept off the server's private network.
   computerRestricted?: boolean;
   routines?: boolean;
+  places?: boolean;
   // Whether the reply may suggest lines for About you (true), or could but has no tools in this request (false).
   aboutYouSuggest?: boolean;
   // The reply's open work, when it keeps one: the open items as the reply read them when it started, and whether it has
@@ -409,6 +410,7 @@ export function instructionsFor(input: {
     input.pictures ? PICTURES_GUIDE : '',
     input.computer ? computerGuide(input.computer === 'screen', input.vault, input.computerRestricted) : '',
     input.routines ? ROUTINE_GUIDE : '',
+    input.routines && input.places ? PLACE_ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
     input.team?.length ? ASK_GUIDE : '',
     input.skills ? skillsBlock(input.skills) : '',

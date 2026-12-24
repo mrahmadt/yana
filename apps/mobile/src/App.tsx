@@ -1,120 +1,127 @@
 import { clarity } from '@app/design/native';
-import { File, Paths } from 'expo-file-system';
-import { useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, Text, TextInput, useColorScheme } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { WebView } from 'react-native-webview';
-import en from '../../web/src/locales/en.json';
+import * as Notifications from 'expo-notifications';
+import * as SplashScreen from 'expo-splash-screen';
+import { useEffect, useState } from 'react';
+import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, useColorScheme, View } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ConnectScreen, UnreachableScreen } from './connect-screens';
+import { ThemeContext } from './look';
+import { forgetPhone } from './phone';
+import { forgetPlaces } from './places';
+import { ServerScreen } from './server-screen';
+import { readSaved, type Saved, save } from './settings';
 
-// Step 0, the feasibility check: one field for the server's address, then the server's own web screens. The real
-// connection screens come in step 1.
-const text = en.desktop.connect;
-const saved = new File(Paths.document, 'server.txt');
+// The app shows the server's own web screens. Its own screens are only for choosing the server.
+void SplashScreen.preventAutoHideAsync();
 
-function readServer(): string | null {
-  return saved.exists ? saved.textSync().trim() || null : null;
-}
-
-// The address as an origin, or null when it is not a web address.
-function originOf(input: string): string | null {
-  const value = input.trim();
-  try {
-    const url = new URL(/^https?:\/\//i.test(value) ? value : `http://${value}`);
-    return url.host ? `${url.protocol}//${url.host}` : null;
-  } catch {
-    return null;
-  }
-}
+type Shown = 'server' | 'enter' | 'unreachable';
 
 export function App() {
-  const theme = useColorScheme() === 'dark' ? 'dark' : 'light';
-  const colors = clarity.colors[theme];
-  const button = clarity.buttons[theme].primary;
-  const [server, setServer] = useState(readServer);
-  const [address, setAddress] = useState('');
-  const [invalid, setInvalid] = useState(false);
+  const system = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const [saved, setSaved] = useState(readSaved);
+  const theme = saved.theme ?? system;
+  return (
+    <ThemeContext value={theme}>
+      <SafeAreaProvider>
+        <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
+        <Shell
+          saved={saved}
+          onSave={(change) =>
+            setSaved((before) => {
+              const next = { ...before, ...change };
+              save(next);
+              return next;
+            })
+          }
+          canvas={clarity.colors[theme].canvas}
+        />
+      </SafeAreaProvider>
+    </ThemeContext>
+  );
+}
 
-  const connect = () => {
-    const origin = originOf(address);
-    setInvalid(!origin);
-    if (!origin) return;
-    saved.write(origin);
-    setServer(origin);
-  };
+function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Partial<Saved>) => void; canvas: string }) {
+  const insets = useSafeAreaInsets();
+  const typing = useKeyboardOpen();
+  const [shown, setShown] = useState<Shown>(saved.server ? 'server' : 'enter');
+  const [canCancel, setCanCancel] = useState(false);
+  const { server } = saved;
+
+  useEffect(() => {
+    if (shown !== 'server') void SplashScreen.hideAsync();
+  }, [shown]);
 
   return (
-    <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          {server ? (
-            // The library's types need the extra props named: without `<object>` every prop is refused.
-            <WebView<object>
-              source={{ uri: server }}
-              style={{ flex: 1, backgroundColor: colors.canvas }}
-              sharedCookiesEnabled
-              allowsInlineMediaPlayback
-              mediaPlaybackRequiresUserAction={false}
-              // Only the person's own server is ever shown here, so it may use the microphone and camera once the
-              // phone has allowed them to Yana.
-              mediaCapturePermissionGrantType="grant"
-              setSupportMultipleWindows={false}
-              allowsBackForwardNavigationGestures
-              // The view stays on the server; any other link opens in the phone's browser.
-              onShouldStartLoadWithRequest={(request) => {
-                if (request.url.startsWith(`${server}/`) || request.url === server) return true;
-                if (/^(https?|mailto|tel):/i.test(request.url)) void Linking.openURL(request.url);
-                return false;
-              }}
-            />
-          ) : (
-            <>
-              <Text style={{ ...clarity.text.label, color: colors.ink, margin: clarity.gutter.compact }}>
-                {text.address}
-              </Text>
-              <TextInput
-                value={address}
-                onChangeText={setAddress}
-                onSubmitEditing={connect}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                accessibilityLabel={text.address}
-                style={{
-                  ...clarity.text.body,
-                  lineHeight: undefined,
-                  color: colors.ink,
-                  backgroundColor: colors.panel,
-                  borderColor: colors['control-border'],
-                  borderWidth: 1,
-                  borderRadius: clarity.radius.control,
-                  minHeight: clarity.control['native-height'],
-                  marginHorizontal: clarity.gutter.compact,
-                  paddingHorizontal: clarity.space[2],
-                }}
-              />
-              {invalid && (
-                <Text style={{ ...clarity.text.supporting, color: colors.danger, margin: clarity.gutter.compact }}>
-                  {text.invalid}
-                </Text>
-              )}
-              <Pressable
-                onPress={connect}
-                accessibilityRole="button"
-                style={({ pressed }) => ({
-                  backgroundColor: button[pressed ? 'pressed' : 'rest'].fill,
-                  borderRadius: clarity.radius.control,
-                  minHeight: clarity.control['native-height'],
-                  margin: clarity.gutter.compact,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                })}
-              >
-                <Text style={{ ...clarity.text.label, color: button.rest.ink }}>{text.submit}</Text>
-              </Pressable>
-            </>
-          )}
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: canvas,
+        paddingTop: insets.top,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+        // The keyboard covers the phone's bottom edge.
+        paddingBottom: typing ? 0 : insets.bottom,
+      }}
+    >
+      {shown === 'server' && server ? (
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          <ServerScreen
+            server={server}
+            onLoaded={() => void SplashScreen.hideAsync()}
+            onUnreachable={() => setShown('unreachable')}
+            onChangeServer={() => {
+              setCanCancel(true);
+              setShown('enter');
+            }}
+            onTheme={(theme) => {
+              if (theme !== saved.theme) onSave({ theme });
+            }}
+          />
         </KeyboardAvoidingView>
-      </SafeAreaView>
-    </SafeAreaProvider>
+      ) : shown === 'unreachable' && server ? (
+        <UnreachableScreen
+          server={server}
+          onRetry={() => setShown('server')}
+          onChange={() => {
+            setCanCancel(false);
+            setShown('enter');
+          }}
+        />
+      ) : (
+        <ConnectScreen
+          current={server}
+          onConnect={(next) => {
+            if (next !== server) {
+              void forgetPhone();
+              void forgetPlaces().catch(() => {});
+              // A notification of the old server has no page here.
+              Notifications.clearLastNotificationResponse();
+            }
+            onSave({ server: next });
+            setShown('server');
+          }}
+          onCancel={server ? () => setShown(canCancel ? 'server' : 'unreachable') : undefined}
+        />
+      )}
+    </View>
   );
+}
+
+function useKeyboardOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    // iOS says it before the keyboard moves, Android only after.
+    const [show, hide] =
+      Platform.OS === 'ios'
+        ? (['keyboardWillShow', 'keyboardWillHide'] as const)
+        : (['keyboardDidShow', 'keyboardDidHide'] as const);
+    const listeners = [
+      Keyboard.addListener(show, () => setOpen(true)),
+      Keyboard.addListener(hide, () => setOpen(false)),
+    ];
+    return () => {
+      for (const listener of listeners) listener.remove();
+    };
+  }, []);
+  return open;
 }
