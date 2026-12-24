@@ -17,6 +17,11 @@ export function formatDateRange(from: string, to: string, timeZone: string): str
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone }).formatRange(new Date(from), new Date(to));
 }
 
+// "Nora, Omar and Sara".
+export function formatList(names: string[]): string {
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(names);
+}
+
 // An amount of US dollars; one under a cent, but not none, says so rather than rounding to nothing.
 export function formatUsd(amount: string | number): string {
   const value = Number(amount);

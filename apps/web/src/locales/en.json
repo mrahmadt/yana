@@ -1474,8 +1474,11 @@
       "turnOn": "Turn on computer",
       "on": "{{name}}’s computer is on. Ask again, and it can use it."
     },
-    "computerRebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
-    "computerUpdated": "The computer was updated: programs installed with sudo are gone.",
+    "computerNote": {
+      "rebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
+      "updated": "The computer was updated: programs installed with sudo are gone.",
+      "restored": "Files on the computer were restored from a backup."
+    },
     "screenToggle": "Screen",
     "screenPicture": "The assistant’s screen",
     "needsYou": {
@@ -1888,7 +1891,6 @@
       "intro": "Copies of this server, for a failure or a move to a new machine.",
       "off": "Backups are off",
       "offText": "A backup holds the chats, files, settings, saved keys and the files on assistants’ computers. Each backup is locked with a recovery key, which you save when you turn backups on. Yana then makes one every day at 03:00. You can change this.",
-      "notYet": "Not here yet: restoring one computer alone.",
       "turnOn": "Turn on backups",
       "now": "Back up now",
       "today": "Today, {{time}}",
@@ -1997,6 +1999,56 @@
         "time": "Time",
         "timeBad": "Enter a time.",
         "zone": "In the server’s time zone, {{zone}}."
+      },
+      "beforeRestore": "Before restore",
+      "deletedComputer": "A deleted computer",
+      "restoreOne": {
+        "title": "One computer",
+        "text": "Put an assistant’s computer or a space’s shared folder back as it was in a backup. The rest of Yana stays as it is.",
+        "none": "No backup holds a computer yet.",
+        "action": "Restore a computer",
+        "fromThis": "Restore a computer from this backup",
+        "back": "Go back to this state",
+        "which": "Which computer",
+        "home": "{{name}} ({{space}}, {{owner}})",
+        "shared": "Shared folder of {{name}} ({{owner}})",
+        "usedBy": "Used by {{names}}.",
+        "from": "From which backup",
+        "backup": "{{time}} · {{size}}",
+        "backupBefore": "{{time}} · {{size}} · before restore",
+        "next": "Continue",
+        "goBack": "Back",
+        "confirmHome": "Restore {{name}}’s computer?",
+        "confirmShared": "Restore the shared folder of {{name}}?",
+        "replaces": "The files go back to how they were at this time: {{time}}. Files made or changed since then are replaced or deleted.",
+        "saves": "Yana first saves the files as they are now, so you can go back.",
+        "worksHome": "{{name}} cannot use the computer until this is done, and work that runs on it now is ended.",
+        "worksShared": "The assistants of this space cannot use their computers until this is done, and work that runs on them now is ended.",
+        "sudo": "Programs installed with sudo stay as they are.",
+        "confirm": "Restore",
+        "running": {
+          "stop": "Stopping the computer",
+          "save": "Saving the files as they are now",
+          "load": "Loading the files from the backup",
+          "swap": "Putting the files in place"
+        },
+        "runningHome": "Restoring {{name}}’s computer",
+        "runningShared": "Restoring the shared folder of {{name}}",
+        "button": "Restoring…",
+        "doneHome": "{{name}}’s computer was restored to: {{time}}",
+        "doneShared": "The shared folder of {{name}} was restored to: {{time}}",
+        "saved": "How it was before is in the list below as “Before restore”.",
+        "failedHome": "{{name}}’s computer was not restored",
+        "failedShared": "The shared folder of {{name}} was not restored",
+        "unchanged": "Its files are as they were.",
+        "reason": {
+          "space": "The backup folder is full, so Yana could not save the present files first. Free some space, then try again.",
+          "folder": "Yana could not write in the backup folder, so it could not save the present files first.",
+          "interrupted": "Yana stopped or restarted meanwhile. Try again.",
+          "failed": "Something went wrong. Try again. If it happens again, see the server’s log."
+        },
+        "broken": "The restore broke off while files were changing places, so files may be missing. Restore it again.",
+        "close": "Close"
       }
     }
   },

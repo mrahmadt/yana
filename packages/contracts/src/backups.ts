@@ -6,8 +6,19 @@ import { z } from 'zod';
 export type BackupFailure = 'space' | 'folder' | 'interrupted' | 'failed';
 // What is being copied now.
 export type BackupPart = 'database' | 'files' | 'computers';
+// A restore of one computer: its present files are saved, the backup's are loaded beside them, then change places.
+export type RestorePart = 'stop' | 'save' | 'load' | 'swap';
 // A computer (by its assistant's name) or a space's shared folder (by the space's).
 export type BackupFolder = { kind: 'home' | 'shared'; name: string };
+
+// What a backup holds of one that still exists. `space` and `owner`: their names. `assistants`: who uses a shared folder.
+export type BackupHeld = BackupFolder & {
+  id: string;
+  space: string;
+  owner: string;
+  assistants: string[];
+  bytes: number;
+};
 
 export type BackupView = {
   // The name of its folder.
@@ -18,6 +29,9 @@ export type BackupView = {
   bytes: number;
   // How many computers it holds; null when they were left out.
   computers: number | null;
+  // Only the state of one computer before it was restored.
+  beforeRestore: boolean;
+  folders: BackupHeld[];
   // What could not be copied, by its present name.
   skipped: BackupFolder[];
 };
@@ -55,7 +69,19 @@ export type BackupsView = {
     by: string | null;
     part: BackupPart;
     folder: (BackupFolder & { number: number; of: number }) | null;
+    // Set: not a backup but the restore of this computer.
+    restore: (BackupFolder & { part: RestorePart }) | null;
   } | null;
+  // How the last restore of a computer ended, until an admin closes it. `from`: when the backup was made. `broken`: files
+  // may be missing. `saved`: the state before it is in the list.
+  restored:
+    | (BackupFolder & {
+        from: string;
+        state: 'done' | 'failed' | 'broken';
+        reason: BackupFailure | null;
+        saved: boolean;
+      })
+    | null;
   // Why the last backup failed; gone after the next good one.
   failure: { at: string; reason: BackupFailure } | null;
   // Newest first.
@@ -70,6 +96,9 @@ export const BackupSettingsSchema = z.object({
   schedule: BackupScheduleSchema.nullable().optional(),
 });
 export type BackupSettings = z.output<typeof BackupSettingsSchema>;
+
+export const RestoreComputerSchema = z.object({ kind: z.enum(['home', 'shared']), id: z.uuid() });
+export type RestoreComputer = z.output<typeof RestoreComputerSchema>;
 
 export type BackupsAttention = { attention: boolean };
 
