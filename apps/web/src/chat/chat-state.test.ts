@@ -251,6 +251,10 @@ describe('reduceChat', () => {
     const missed = reduceChat(before, { type: 'loaded', view: page(10, 12, true) });
     expect(seqs(missed)).toEqual([10, 11, 12]);
     expect(missed.hasEarlier).toBe(true);
+    // A reply that waits further up, which the server sends apart, is still there to answer.
+    const activeReply = reply({ id: 'r2', seq: 2 });
+    const waiting = reduceChat(before, { type: 'loaded', view: { ...page(10, 12, true), activeReply } });
+    expect(waiting.messages.map((message) => message.id).sort()).toEqual(['r10', 'r11', 'r12', 'r2']);
     // The pages meet, or the newest page is the whole chat: nothing was missed.
     const met = reduceChat(before, { type: 'loaded', view: page(3, 5, true) });
     expect(seqs(met)).toEqual([1, 2, 3, 4, 5]);
