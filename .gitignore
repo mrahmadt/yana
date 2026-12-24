@@ -6,3 +6,8 @@ dist/
 /backups/
 .env.new
 .env.restored
+
+# Yana Mobile: native projects made by `expo prebuild`
+apps/mobile/android/
+apps/mobile/ios/
+.expo/
