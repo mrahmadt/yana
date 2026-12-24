@@ -1,6 +1,9 @@
-import type { FileKind } from '@app/contracts';
+import type { FileKind, OfficeKind } from '@app/contracts';
 
 // What an uploaded text file is, decided by its content, not its name (pictures: `images.ts`).
+
+// The kinds whose original is itself text.
+export type TextKind = Exclude<FileKind, 'image' | 'pdf' | OfficeKind>;
 
 export type TextFile = { text: string; encoding: 'utf-8' | 'utf-16le' | 'utf-16be' };
 
@@ -33,7 +36,7 @@ const CODE = new Set(
 );
 
 // Its kind, from its name once its content is known to be text.
-export function kindOf(name: string): Exclude<FileKind, 'image' | 'pdf'> {
+export function kindOf(name: string): TextKind {
   const extension = /\.([^./\\]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
   if (extension === 'md' || extension === 'markdown') return 'markdown';
   if (extension === 'csv' || extension === 'tsv') return 'csv';
@@ -41,7 +44,7 @@ export function kindOf(name: string): Exclude<FileKind, 'image' | 'pdf'> {
   return CODE.has(extension) ? 'code' : 'text';
 }
 
-const MEDIA: Record<Exclude<FileKind, 'image' | 'pdf'>, string> = {
+const MEDIA: Record<TextKind, string> = {
   text: 'text/plain',
   markdown: 'text/markdown',
   csv: 'text/csv',
@@ -50,8 +53,7 @@ const MEDIA: Record<Exclude<FileKind, 'image' | 'pdf'>, string> = {
 };
 
 // The type a download is sent with: the kind's, in the file's own encoding.
-export const mediaTypeOf = (kind: Exclude<FileKind, 'image' | 'pdf'>, encoding: TextFile['encoding']) =>
-  `${MEDIA[kind]}; charset=${encoding}`;
+export const mediaTypeOf = (kind: TextKind, encoding: TextFile['encoding']) => `${MEDIA[kind]}; charset=${encoding}`;
 
 // A name as it is shown and kept: one line, at most 255 characters, never empty.
 export function cleanName(raw: string): string {
