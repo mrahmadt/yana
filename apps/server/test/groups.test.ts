@@ -1667,7 +1667,7 @@ describe('a group’s files', () => {
     script(MONEY, { text: 'It fits.' });
     const sent = await say('@Travel @Money look at this', shared.chatId, { files: [file.json.id] });
     expect(sent.status).toBe(201);
-    expect(sent.json.message.files).toEqual([{ id: file.json.id, name: 'offer.txt', kind: 'text' }]);
+    expect(sent.json.message.files).toEqual([{ id: file.json.id, name: 'offer.txt', kind: 'text', version: 1 }]);
     await quiet(shared.chatId);
     for (const who of [TRAVEL, MONEY]) expect(readBy(who)).toContain(`<file name="offer.txt">`);
     for (const who of [TRAVEL, MONEY]) expect(readBy(who)).toContain(OFFER);

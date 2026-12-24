@@ -7,6 +7,8 @@ import {
   type FileKind,
   type FileNotice,
   type FileText,
+  type FileVersion,
+  type FileVersions,
   type FileView,
   isOffice,
   type MessageFile,
@@ -17,6 +19,7 @@ import {
   BadRequestException,
   type BeforeApplicationShutdown,
   ConflictException,
+  GoneException,
   Inject,
   Injectable,
   Logger,
@@ -29,7 +32,16 @@ import { ChatEvents } from '../chat/events';
 import { type ComputerClient, computerClient } from '../computers/client';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, fileNotices, files, fileTexts, groupMembers, groups, messageFiles } from '../db/schema';
+import {
+  assistants,
+  fileNotices,
+  files,
+  fileTexts,
+  fileVersions,
+  groupMembers,
+  groups,
+  messageFiles,
+} from '../db/schema';
 import { CONFIG, DB } from '../tokens';
 import {
   asJpeg,
@@ -49,6 +61,19 @@ import { isPdf, keptText, readPdf, shownPdf } from './pdf';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
 type FileRow = typeof files.$inferSelect;
+type KeptRow = typeof fileVersions.$inferSelect;
+// A file as one of its versions has it: `kept`, its text, when that is not the present one.
+type VersionRow = FileRow & { kept?: { text: string | null; pages: number[] | null } };
+// The assistant that writes a file, and the reply it writes it in: all that one reply writes counts as one change.
+export type Writer = { assistantId: string; replyId: string };
+// What a file holds, as it is kept: its columns, its text (a PDF's with where its pages start), and its copies.
+type Content = {
+  columns: Pick<FileRow, 'kind' | 'mediaType' | 'size' | 'sha256' | 'chars' | 'width' | 'height' | 'pages'>;
+  bytes: Buffer;
+  text: string | null;
+  pages: number[] | null;
+  copies: { name: string; bytes: Buffer }[];
+};
 // The bytes of a text that an assistant wrote. A CSV file gets a byte order mark, so that a spreadsheet program reads
 // its letters right, Arabic too; the decoder drops it again.
 const writtenBytes = (name: string, text: string) =>
@@ -87,6 +112,11 @@ export const NOT_UTF8 =
 export const TOO_LARGE = 'This file is larger than 10 MB.';
 const GONE = 'This file no longer exists';
 export const NOT_REWRITTEN = 'Only a text file can be changed: not a picture, a PDF or an Office file.';
+const VERSION_GONE = 'This version of the file is no longer kept. Open the file in Files to see it as it is now.';
+const NOT_AS_SHOWN = 'This file changed meanwhile. Look at it again.';
+const RESTORE_SAME = 'Another file here has the same name and content as the version to restore. Nothing was changed.';
+export const RESTORED =
+  'The person restored another version of this file since it was last changed, so your copy may hold what they undid. Work from the file as it is in Files now: read it with file_read if you have not since, then save again.';
 const NO_LONGER_UNUSED = 'This file is no longer on the list: it was used or kept since.';
 // Folders without a row are deleted when they are older than this: an upload in progress has no row yet.
 const SWEEP_AFTER_MS = 60 * 60_000;
@@ -112,7 +142,39 @@ export const fileView = (row: FileRow): FileView => ({
   height: row.height ?? null,
   pages: row.pages ?? null,
   descriptionBy: row.description ? (row.descriptionBy ?? 'person') : null,
+  version: row.version,
+  changed: hasKept(row),
 });
+
+// Whether another version of it is kept: always, once it was changed.
+const hasKept = (row: FileRow) => row.changedAt !== null || row.restoredAt !== null;
+const isOriginal = (row: { origin: string }, version: number) => version === 1 && row.origin !== 'assistant';
+// The name of a file with the content of `kept`: the file's own, with that content's ending.
+const nameWith = (row: FileRow, kept: { name: string }) =>
+  kept.name === row.name || extensionOf(shownName(row)) === extensionOf(kept.name)
+    ? shownName(row)
+    : `${shownName(row).replace(/\.[^./\\]+$/, '')}${extensionOf(kept.name)}`;
+// The columns that a change of the content replaces.
+const contentOf = (row: FileRow | KeptRow) => {
+  const { version, storedIn, name, kind, mediaType, size, sha256, chars, width, height, pages } = row;
+  const { description, descriptionBy, changedAt, changedBy } = row;
+  return {
+    ...{ version, storedIn, name, kind, mediaType, size, sha256, chars, width, height, pages },
+    ...{ description, descriptionBy, changedAt, changedBy },
+  };
+};
+
+const extensionOf = (name: string) => /\.[^./\\]+$/.exec(name)?.[0].toLowerCase() ?? '';
+
+// Another of the owner's files has the name of the file that an assistant delivers.
+export class NameTaken extends Error {
+  constructor(
+    readonly fileId: string,
+    readonly fileName: string,
+  ) {
+    super(`${fileName} is already in Files`);
+  }
+}
 
 // What files_find gives for one file. `matchAt`: where in its text a word of the query first occurs; `page`: on which
 // page of a PDF.
@@ -164,8 +226,13 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return join(this.config.FILES_DIR, id);
   }
 
-  private pathOf(row: { id: string; name: string }): string {
-    return join(this.folderOf(row.id), diskName(row.name));
+  // Where the content of a version is: the file's folder, or one inside it.
+  private placeOf(row: { id: string; storedIn: string | null }): string {
+    return row.storedIn ? join(this.folderOf(row.id), row.storedIn) : this.folderOf(row.id);
+  }
+
+  private pathOf(row: { id: string; storedIn: string | null; name: string }): string {
+    return join(this.placeOf(row), diskName(row.name));
   }
 
   private async assistantOf(userId: string, assistantId: string): Promise<{ describeFiles: boolean }> {
@@ -233,50 +300,24 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     rawName: string,
     bytes: Buffer,
     origin: 'files' | 'chat' | 'assistant' = 'files',
+    writer?: Writer,
   ): Promise<FileView> {
     const whose = ownerOf(owner);
     const assistant =
       'groupId' in whose
         ? await this.groupOf(userId, whose.groupId)
         : await this.assistantOf(userId, whose.assistantId);
-    // Only a video that an assistant made is kept as one; a person's own is refused below.
-    const video = origin === 'assistant' && isMp4(bytes);
-    if (bytes.length > (video ? VIDEO_MAX_BYTES : FILE_MAX_BYTES)) throw new BadRequestException(TOO_LARGE);
-    const imageType = imageTypeOf(bytes);
-    const pdf = !imageType && isPdf(bytes);
-    const decoded = imageType || pdf || video ? null : textOf(bytes);
     const name = cleanName(rawName);
-    const hint = imageType || pdf || video || decoded || isHeic(bytes) ? null : officeHint(name, bytes);
-    if (hint === 'locked') throw new BadRequestException(OFFICE_PASSWORD);
-    if (hint === 'broken') throw new BadRequestException(OFFICE_BROKEN);
-    if (!imageType && !pdf && !video && !decoded && !hint)
-      throw new BadRequestException(isHeic(bytes) ? HEIC : looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const same = await this.same(userId, whose, name, sha256);
     if (same) return fileView(same);
-    const copies = imageType ? await makeCopies(bytes) : null;
-    // A PDF: its text by page and its thumbnail, read from a copy of the bytes (the original stays as it came).
-    const read = pdf ? await heavy((hold) => readPdf(bytes, {}, hold), BUSY_FILES) : null;
-    const kept = read && keptText(read.pages);
-    const office = hint ? await heavy(() => readOffice(this.computers, name, bytes, NOT_TEXT), BUSY_FILES) : null;
-    // What the model reads of it, as it is kept (a PDF's text is kept by its pages).
-    const text = office?.text ?? decoded?.text ?? null;
+    const content = await this.read(name, bytes, sha256, origin === 'assistant');
     const id = randomUUID();
-    const textKind = kindOf(name);
-    const kind = imageType ? 'image' : pdf ? 'pdf' : video ? 'video' : (office?.kind ?? textKind);
     const folder = this.folderOf(id);
-    await mkdir(folder, { recursive: true });
     let saved: FileRow | undefined;
     try {
-      const part = join(folder, '.part');
-      await writeFile(part, bytes);
-      await rename(part, this.pathOf({ id, name }));
-      if (copies) {
-        await writeFile(join(folder, copies.sizedName), copies.sized);
-        await writeFile(join(folder, THUMBNAIL), copies.thumb);
-      }
-      if (read?.thumb) await writeFile(join(folder, THUMBNAIL), read.thumb);
-      const row = await this.db.transaction(async (tx) => {
+      await this.store(folder, name, content);
+      saved = await this.db.transaction(async (tx) => {
         const [inserted] = await tx
           .insert(files)
           .values({
@@ -284,35 +325,19 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
             userId,
             ...whose,
             name,
-            kind,
-            mediaType:
-              imageType ??
-              (pdf
-                ? 'application/pdf'
-                : video
-                  ? 'video/mp4'
-                  : office
-                    ? OFFICE_MEDIA[office.kind]
-                    : mediaTypeOf(textKind, decoded?.encoding ?? 'utf-8')),
-            size: bytes.length,
-            sha256,
-            chars: kept ? shownPdf(kept.text, kept.starts).text.length : (text?.length ?? 0),
-            width: copies?.width ?? null,
-            height: copies?.height ?? null,
-            pages: read?.pages.length ?? null,
+            ...content.columns,
             origin,
+            changedIn: writer?.replyId,
             // One that an assistant wrote comes with its description.
             descriptionState:
               assistant.describeFiles && origin !== 'assistant' ? (origin === 'chat' ? 'draft' : 'waiting') : 'done',
           })
           .onConflictDoNothing()
           .returning();
-        if (inserted && text !== null) await tx.insert(fileTexts).values({ fileId: inserted.id, text });
-        if (inserted && kept)
-          await tx.insert(fileTexts).values({ fileId: inserted.id, text: kept.text, pages: kept.starts });
+        if (inserted && content.text !== null)
+          await tx.insert(fileTexts).values({ fileId: inserted.id, text: content.text, pages: content.pages });
         return inserted;
       });
-      saved = row;
     } catch (error) {
       await rm(folder, { recursive: true, force: true });
       throw error;
@@ -332,11 +357,271 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return fileView(won);
   }
 
+  // What a file holds, read and checked: a picture and a PDF by their bytes, whatever the name. It throws, in words for
+  // the person, for one that Yana does not keep. Only an assistant's MP4 is kept as a video; a person's own is refused.
+  private async read(name: string, bytes: Buffer, sha256: string, fromAssistant: boolean): Promise<Content> {
+    // Its name says so too: pictures as AVIF, and sound, begin the same way.
+    const video = fromAssistant && isMp4(bytes) && extensionOf(name) === '.mp4';
+    if (bytes.length > (video ? VIDEO_MAX_BYTES : FILE_MAX_BYTES)) throw new BadRequestException(TOO_LARGE);
+    const imageType = imageTypeOf(bytes);
+    const pdf = !imageType && isPdf(bytes);
+    const decoded = imageType || pdf || video ? null : textOf(bytes);
+    const hint = imageType || pdf || video || decoded || isHeic(bytes) ? null : officeHint(name, bytes);
+    if (hint === 'locked') throw new BadRequestException(OFFICE_PASSWORD);
+    if (hint === 'broken') throw new BadRequestException(OFFICE_BROKEN);
+    if (!imageType && !pdf && !video && !decoded && !hint)
+      throw new BadRequestException(isHeic(bytes) ? HEIC : looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
+    const made = imageType ? await makeCopies(bytes) : null;
+    // A PDF: its text by page and its thumbnail, read from a copy of the bytes (the original stays as it came).
+    const read = pdf ? await heavy((hold) => readPdf(bytes, {}, hold), BUSY_FILES) : null;
+    const kept = read && keptText(read.pages);
+    const office = hint ? await heavy(() => readOffice(this.computers, name, bytes, NOT_TEXT), BUSY_FILES) : null;
+    // What the model reads of it, as it is kept (a PDF's text is kept by its pages).
+    const text = kept?.text ?? office?.text ?? decoded?.text ?? null;
+    const textKind = kindOf(name);
+    const officeMedia = office && OFFICE_MEDIA[office.kind];
+    return {
+      columns: {
+        kind: imageType ? 'image' : pdf ? 'pdf' : video ? 'video' : (office?.kind ?? textKind),
+        mediaType:
+          imageType ??
+          (pdf
+            ? 'application/pdf'
+            : video
+              ? 'video/mp4'
+              : (officeMedia ?? mediaTypeOf(textKind, decoded?.encoding ?? 'utf-8'))),
+        size: bytes.length,
+        sha256,
+        chars: kept ? shownPdf(kept.text, kept.starts).text.length : (text?.length ?? 0),
+        width: made?.width ?? null,
+        height: made?.height ?? null,
+        pages: read?.pages.length ?? null,
+      },
+      bytes,
+      text,
+      pages: kept?.starts ?? null,
+      copies: [
+        ...(made
+          ? [
+              { name: made.sizedName, bytes: made.sized },
+              { name: THUMBNAIL, bytes: made.thumb },
+            ]
+          : []),
+        ...(read?.thumb ? [{ name: THUMBNAIL, bytes: read.thumb }] : []),
+      ],
+    };
+  }
+
+  // Writes a content into a new folder of its own.
+  private async store(folder: string, name: string, content: Content): Promise<void> {
+    await mkdir(folder, { recursive: true });
+    const part = join(folder, '.part');
+    await writeFile(part, content.bytes);
+    await rename(part, join(folder, diskName(name)));
+    for (const copy of content.copies) await writeFile(join(folder, copy.name), copy.bytes);
+  }
+
+  // Puts a new content in the place of a file's, which is kept as its other version: under the owner's lock, all or
+  // nothing. What one reply writes counts as one change, and the person's original is never the one that goes.
+  private async change(
+    userId: string,
+    fileId: string,
+    owner: FileOwner,
+    content: Content,
+    writer: Writer,
+    // `fromNow`: made from the content that the file has now, so nothing that the person undid comes back.
+    to: { name?: string; description?: string; fromNow?: boolean } = {},
+  ): Promise<FileRow> {
+    const current = await this.row(userId, fileId, owner);
+    const storedIn = randomUUID();
+    const place = join(this.folderOf(fileId), storedIn);
+    let done: { row: FileRow; dropped?: { storedIn: string | null } } | { restored: true };
+    try {
+      await this.store(place, to.name ?? current.name, content);
+      done = await this.db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${idOf(owner)}))`);
+        const row = await this.row(userId, fileId, owner, tx);
+        if (row.restoreUntold && !to.fromNow) {
+          await tx.update(files).set({ restoreUntold: false }).where(eq(files.id, fileId));
+          return { restored: true as const };
+        }
+        const [kept] = await tx.select().from(fileVersions).where(eq(fileVersions.fileId, fileId));
+        const again = row.changedIn === writer.replyId;
+        const stays = again || (kept && isOriginal(row, kept.version));
+        if (!stays) {
+          const [text] = await tx.select().from(fileTexts).where(eq(fileTexts.fileId, fileId));
+          const values = { ...contentOf(row), text: text?.text ?? null, textPages: text?.pages ?? null };
+          await tx
+            .insert(fileVersions)
+            .values({ fileId, ...values })
+            .onConflictDoUpdate({ target: fileVersions.fileId, set: values });
+        }
+        const [updated] = await tx
+          .update(files)
+          .set({
+            ...content.columns,
+            ...(to.name !== undefined && { name: to.name, displayName: null }),
+            ...(to.description !== undefined && {
+              description: to.description,
+              descriptionBy: 'assistant' as const,
+              descriptionState: 'done' as const,
+              descriptionClaimedAt: null,
+            }),
+            storedIn,
+            ...(!again && {
+              version: Math.max(row.version, kept?.version ?? 0) + 1,
+              changedAt: new Date(),
+              changedBy: writer.assistantId,
+              changedIn: writer.replyId,
+              restoredAt: null,
+            }),
+            lastUsedAt: new Date(),
+          })
+          .where(eq(files.id, fileId))
+          .returning();
+        if (!updated) throw new NotFoundException(GONE);
+        await this.keepText(tx, fileId, content.text, content.pages);
+        return { row: updated, dropped: stays ? row : kept };
+      });
+    } catch (error) {
+      await rm(place, { recursive: true, force: true });
+      throw error;
+    }
+    if ('restored' in done) {
+      await rm(place, { recursive: true, force: true });
+      throw new ConflictException(RESTORED);
+    }
+    // What is no longer kept goes last: a failure here leaves only a folder, which goes with the file.
+    if (done.dropped) await this.drop(fileId, done.dropped.storedIn).catch(() => undefined);
+    // The hidden copy that a change made before versions were kept.
+    await rm(join(this.folderOf(fileId), '.before'), { force: true }).catch(() => undefined);
+    await this.checkStorage(userId, owner).catch(() => undefined);
+    this.changed(userId, done.row);
+    return done.row;
+  }
+
+  // The text of a file's present content, in the place of the one before.
+  private async keepText(
+    db: Pick<Db, 'insert' | 'delete'>,
+    fileId: string,
+    text: string | null,
+    pages: number[] | null,
+  ) {
+    if (text === null) await db.delete(fileTexts).where(eq(fileTexts.fileId, fileId));
+    else
+      await db
+        .insert(fileTexts)
+        .values({ fileId, text, pages })
+        .onConflictDoUpdate({ target: fileTexts.fileId, set: { text, pages } });
+  }
+
+  // Deletes a content: its folder, or its files in the file's own folder, which can hold the folder of another.
+  private async drop(id: string, storedIn: string | null): Promise<void> {
+    const place = this.placeOf({ id, storedIn });
+    if (storedIn) return rm(place, { recursive: true, force: true });
+    for (const entry of await readdir(place, { withFileTypes: true }))
+      if (!entry.isDirectory()) await rm(join(place, entry.name), { force: true });
+  }
+
+  // The versions of a file, for its preview.
+  async versions(userId: string, fileId: string): Promise<FileVersions> {
+    const row = await this.row(userId, fileId);
+    const [kept] = await this.db.select().from(fileVersions).where(eq(fileVersions.fileId, fileId));
+    const by = [row.changedBy, kept?.changedBy].filter((id) => typeof id === 'string');
+    const names = new Map(
+      by.length > 0
+        ? (
+            await this.db
+              .select({ id: assistants.id, name: assistants.name })
+              .from(assistants)
+              .where(inArray(assistants.id, by))
+          ).map((each) => [each.id, each.name])
+        : [],
+    );
+    const view = (of: FileRow | KeptRow, name: string, restoredAt: Date | null): FileVersion => ({
+      version: of.version,
+      name,
+      kind: of.kind as FileKind,
+      size: of.size,
+      original: isOriginal(row, of.version),
+      changedAt: of.changedAt?.toISOString() ?? null,
+      changedBy: (of.changedBy && names.get(of.changedBy)) ?? null,
+      restoredAt: restoredAt?.toISOString() ?? null,
+    });
+    return {
+      id: row.id,
+      now: view(row, shownName(row), row.restoredAt),
+      kept: kept ? view(kept, nameWith(row, kept), null) : null,
+    };
+  }
+
+  // Goes back to the kept version, which changes places with the present one: Restore again undoes it. `version`: the
+  // one that the person saw as kept.
+  async restore(userId: string, fileId: string, version: number): Promise<FileVersions> {
+    const { assistantId, groupId } = await this.row(userId, fileId);
+    let row: FileRow;
+    try {
+      row = await this.db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockOf({ assistantId, groupId })}))`);
+        const current = await this.row(userId, fileId, undefined, tx);
+        const [kept] = await tx.select().from(fileVersions).where(eq(fileVersions.fileId, fileId));
+        if (kept?.version !== version) throw new ConflictException(NOT_AS_SHOWN);
+        const [text] = await tx.select().from(fileTexts).where(eq(fileTexts.fileId, fileId));
+        const shown = nameWith(current, kept);
+        await tx
+          .update(fileVersions)
+          .set({ ...contentOf(current), text: text?.text ?? null, textPages: text?.pages ?? null })
+          .where(eq(fileVersions.fileId, fileId));
+        const [updated] = await tx
+          .update(files)
+          .set({
+            ...contentOf(kept),
+            displayName: shown === kept.name ? null : shown,
+            changedIn: null,
+            restoredAt: new Date(),
+            restoreUntold: true,
+            lastUsedAt: new Date(),
+          })
+          .where(eq(files.id, fileId))
+          .returning();
+        if (!updated) throw new NotFoundException(GONE);
+        await this.keepText(tx, fileId, kept.text, kept.textPages);
+        return updated;
+      });
+    } catch (error) {
+      if (isTaken(error)) throw new ConflictException(RESTORE_SAME);
+      throw error;
+    }
+    this.changed(userId, row);
+    return this.versions(userId, fileId);
+  }
+
+  // A file as this version of it was: the present one, or the kept one. Another is no longer kept (410).
+  private async at(userId: string, fileId: string, version?: number): Promise<VersionRow> {
+    const row = await this.row(userId, fileId);
+    if (version === undefined || version === row.version) return row;
+    const [kept] = await this.db.select().from(fileVersions).where(eq(fileVersions.fileId, fileId));
+    if (kept?.version !== version) throw new GoneException(VERSION_GONE);
+    return {
+      ...row,
+      ...contentOf(kept),
+      displayName: nameWith(row, kept),
+      kept: { text: kept.text, pages: kept.textPages },
+    };
+  }
+
   // A text file that an assistant wrote for the person, with its description: a new file of the owner. A name that
   // one of the owner's files has gets a number, so that nothing is replaced by its name alone.
-  async write(userId: string, owner: FileOwner, rawName: string, text: string, description: string): Promise<FileView> {
+  async write(
+    userId: string,
+    owner: FileOwner,
+    rawName: string,
+    text: string,
+    description: string,
+    writer?: Writer,
+  ): Promise<FileView> {
     const name = await this.freeName(userId, owner, rawName);
-    const saved = await this.upload(userId, owner, name, writtenBytes(name, text), 'assistant');
+    const saved = await this.upload(userId, owner, name, writtenBytes(name, text), 'assistant', writer);
     return this.update(userId, saved.id, { description }, owner, 'assistant');
   }
 
@@ -347,13 +632,14 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     rawName: string,
     made: Buffer,
     description: string,
+    writer?: Writer,
   ): Promise<FileView> {
     const bytes = made.length > FILE_MAX_BYTES ? await heavy(() => asJpeg(made), BUSY) : made;
     const type = imageTypeOf(bytes);
     if (!type) throw new BadRequestException(UNREADABLE);
     const stem = rawName.replace(/\.(png|jpe?g|webp|gif|svg)$/i, '');
     const name = await this.freeName(userId, owner, `${stem}.${type === 'image/jpeg' ? 'jpg' : type.slice(6)}`);
-    const saved = await this.upload(userId, owner, name, bytes, 'assistant');
+    const saved = await this.upload(userId, owner, name, bytes, 'assistant', writer);
     return this.update(userId, saved.id, { description }, owner, 'assistant');
   }
 
@@ -369,6 +655,51 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const name = await this.freeName(userId, owner, `${rawName.replace(/\.(mp4|mov|webm)$/i, '')}.mp4`);
     const saved = await this.upload(userId, owner, name, bytes, 'assistant');
     return this.update(userId, saved.id, { description }, owner, 'assistant');
+  }
+
+  // A file that an assistant made or downloaded on its computer, with its description: a new file, or, with `replaces`,
+  // the new content of one of the owner's files (`change`), which keeps its id, folder and name (with the
+  // ending of the new content). `NameTaken` when another file has the name; the same bytes under it are that file again.
+  async deliver(
+    userId: string,
+    owner: FileOwner,
+    rawName: string,
+    bytes: Buffer,
+    description: string,
+    writer: Writer,
+    replaces?: string,
+  ): Promise<{ file: FileView; result: 'saved' | 'same' | 'replaced' }> {
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const current = replaces === undefined ? null : await this.row(userId, replaces, owner);
+    const wanted = cleanName(rawName);
+    const name = current ? nameWith(current, { name: wanted }) : wanted;
+    if (current?.sha256 === sha256 && name === shownName(current)) return { file: fileView(current), result: 'same' };
+    const taken = current ? undefined : await this.named(userId, owner, name);
+    if (taken?.sha256 === sha256) return { file: fileView(taken), result: 'same' };
+    if (taken) throw new NameTaken(taken.id, shownName(taken));
+    if (!current) {
+      const saved = await this.upload(userId, owner, name, bytes, 'assistant', writer);
+      return { file: await this.update(userId, saved.id, { description }, owner, 'assistant'), result: 'saved' };
+    }
+    const content = await this.read(name, bytes, sha256, true);
+    const row = await this.change(userId, current.id, owner, content, writer, { name, description });
+    return { file: fileView(row), result: 'replaced' };
+  }
+
+  // Another file of the owner that is shown with this name.
+  private async named(userId: string, owner: FileOwner, name: string): Promise<FileRow | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(files)
+      .where(
+        and(
+          eq(files.userId, userId),
+          ownedBy(owner),
+          sql`lower(coalesce(${files.displayName}, ${files.name})) = lower(${name})`,
+        ),
+      )
+      .limit(1);
+    return row;
   }
 
   private async freeName(userId: string, owner: FileOwner, rawName: string): Promise<string> {
@@ -390,40 +721,45 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
 
   // New content for one of the owner's text files, written by an assistant: the same file, with its name, folder
   // and description.
-  async rewrite(userId: string, fileId: string, owner: FileOwner, text: string): Promise<FileView> {
+  async rewrite(
+    userId: string,
+    fileId: string,
+    owner: FileOwner,
+    text: string,
+    writer: Writer,
+    fromNow = false,
+  ): Promise<FileView> {
     const current = await this.row(userId, fileId, owner);
     if (['image', 'pdf', 'video'].includes(current.kind) || isOffice(current.kind))
       throw new BadRequestException(NOT_REWRITTEN);
     if (text.includes('\0')) throw new BadRequestException(NOT_TEXT);
     const bytes = writtenBytes(current.name, text);
     if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
-    const part = join(this.folderOf(current.id), '.part');
-    await writeFile(part, bytes);
-    const row = await this.db.transaction(async (tx) => {
-      const [updated] = await tx
-        .update(files)
-        .set({
+    // The same words again are no change.
+    if ((await this.textOf(current)) === text) return fileView(current);
+    const row = await this.change(
+      userId,
+      fileId,
+      owner,
+      {
+        columns: {
+          kind: current.kind,
+          mediaType: mediaTypeOf(kindOf(current.name), 'utf-8'),
           size: bytes.length,
           sha256: createHash('sha256').update(bytes).digest('hex'),
           chars: text.length,
-          mediaType: mediaTypeOf(kindOf(current.name), 'utf-8'),
-          lastUsedAt: new Date(),
-        })
-        .where(and(eq(files.id, fileId), eq(files.userId, userId)))
-        .returning();
-      if (updated)
-        await tx
-          .insert(fileTexts)
-          .values({ fileId, text })
-          .onConflictDoUpdate({ target: fileTexts.fileId, set: { text, pages: null } });
-      return updated;
-    });
-    if (!row) throw new NotFoundException(GONE);
-    // What it held before stays beside it, once: nothing shows it, and it goes with the file.
-    await rename(this.pathOf(current), join(this.folderOf(current.id), '.before')).catch(() => undefined);
-    await rename(part, this.pathOf(current));
-    await this.checkStorage(userId, owner).catch(() => undefined);
-    this.changed(userId, row);
+          width: null,
+          height: null,
+          pages: null,
+        },
+        bytes,
+        text,
+        pages: null,
+        copies: [],
+      },
+      writer,
+      { fromNow },
+    );
     return fileView(row);
   }
 
@@ -436,22 +772,22 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   // The original, for a download.
-  async original(userId: string, fileId: string): Promise<{ row: FileRow; bytes: Buffer }> {
-    const row = await this.row(userId, fileId);
+  async original(userId: string, fileId: string, version?: number): Promise<{ row: FileRow; bytes: Buffer }> {
+    const row = await this.at(userId, fileId, version);
     const bytes = await this.bytesOf(row);
     return { row, bytes };
   }
 
   // A PDF's original, to open in the browser's own viewer. Not found for a file that is not a PDF.
-  async pdf(userId: string, fileId: string): Promise<{ row: FileRow; bytes: Buffer }> {
-    const row = await this.row(userId, fileId);
+  async pdf(userId: string, fileId: string, version?: number): Promise<{ row: FileRow; bytes: Buffer }> {
+    const row = await this.at(userId, fileId, version);
     if (row.kind !== 'pdf') throw new NotFoundException(NOT_PDF);
     return { row, bytes: await this.bytesOf(row) };
   }
 
   // Where a video's file is, and its size, to play it in parts.
-  async video(userId: string, fileId: string): Promise<{ path: string; size: number }> {
-    const row = await this.row(userId, fileId);
+  async video(userId: string, fileId: string, version?: number): Promise<{ path: string; size: number }> {
+    const row = await this.at(userId, fileId, version);
     if (row.kind !== 'video') throw new NotFoundException(NOT_VIDEO);
     const path = this.pathOf(row);
     const found = await stat(path).catch(() => null);
@@ -466,8 +802,13 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
 
   // A picture's resized copy (`sized`) or thumbnail, or a PDF's thumbnail (page 1), with its type. Not found for any
   // other file, and for a PDF whose page 1 could not be drawn.
-  async copy(userId: string, fileId: string, which: 'sized' | 'thumbnail'): Promise<{ bytes: Buffer; type: string }> {
-    const row = await this.row(userId, fileId);
+  async copy(
+    userId: string,
+    fileId: string,
+    which: 'sized' | 'thumbnail',
+    version?: number,
+  ): Promise<{ bytes: Buffer; type: string }> {
+    const row = await this.at(userId, fileId, version);
     const found =
       row.kind === 'image' || (row.kind === 'pdf' && which === 'thumbnail') ? await this.copyOf(row, which) : null;
     if (!found) throw new NotFoundException(GONE);
@@ -484,7 +825,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
             [SIZED_PNG, 'image/png'],
           ];
     for (const [name, type] of names) {
-      const bytes = await readFile(join(this.folderOf(row.id), name)).catch(() => null);
+      const bytes = await readFile(join(this.placeOf(row), name)).catch(() => null);
       if (bytes) return { bytes, type };
     }
     return null;
@@ -500,26 +841,31 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
 
   // A file's whole text, as the model reads it: kept in the database, read from the original when it is not yet.
   // A PDF's is its pages, each under its line (`[Page N]`).
-  async textOf(row: FileRow, db: Reader = this.db): Promise<string> {
+  async textOf(row: VersionRow, db: Reader = this.db): Promise<string> {
     if (row.kind === 'image') throw new BadRequestException(NO_TEXT);
     if (row.kind === 'video') throw new BadRequestException(NO_VIDEO_TEXT);
     if (row.kind === 'pdf') return (await this.pdfText(row, db)).text;
-    const [kept] = await db.select({ text: fileTexts.text }).from(fileTexts).where(eq(fileTexts.fileId, row.id));
+    if (typeof row.kept?.text === 'string') return row.kept.text;
+    const [kept] = row.kept
+      ? []
+      : await db.select({ text: fileTexts.text }).from(fileTexts).where(eq(fileTexts.fileId, row.id));
     if (kept) return kept.text;
     if (isOffice(row.kind)) throw new NotFoundException(GONE);
     const decoded = textOf(await this.bytesOf(row));
     if (!decoded) throw new NotFoundException(GONE);
-    await db.insert(fileTexts).values({ fileId: row.id, text: decoded.text }).onConflictDoNothing();
+    if (!row.kept) await db.insert(fileTexts).values({ fileId: row.id, text: decoded.text }).onConflictDoNothing();
     return decoded.text;
   }
 
   // A PDF's text as the model reads it, with each page's text and where each starts in it (`starts`, `pageAt`).
-  async pdfText(row: FileRow, db: Reader = this.db) {
-    const [kept] = await db
-      .select({ text: fileTexts.text, pages: fileTexts.pages })
-      .from(fileTexts)
-      .where(eq(fileTexts.fileId, row.id));
-    if (!kept?.pages) throw new NotFoundException(GONE);
+  async pdfText(row: VersionRow, db: Reader = this.db) {
+    const [kept] = row.kept
+      ? [row.kept]
+      : await db
+          .select({ text: fileTexts.text, pages: fileTexts.pages })
+          .from(fileTexts)
+          .where(eq(fileTexts.fileId, row.id));
+    if (!kept?.pages || kept.text === null) throw new NotFoundException(GONE);
     return shownPdf(kept.text, kept.pages);
   }
 
@@ -668,8 +1014,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   // Its text for the preview: the start of a long one.
-  async preview(userId: string, fileId: string): Promise<FileText> {
-    const row = await this.row(userId, fileId);
+  async preview(userId: string, fileId: string, version?: number): Promise<FileText> {
+    const row = await this.at(userId, fileId, version);
     const text = await this.textOf(row);
     return {
       id: row.id,
@@ -702,6 +1048,30 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return new Set(rows.map((row) => row.id));
   }
 
+  // The card of a file as it is now, by what the file holds since: see `MessageFile`.
+  async asNow(ids: string[]): Promise<(file: MessageFile) => MessageFile> {
+    const wanted = [...new Set(ids)];
+    const rows =
+      wanted.length === 0
+        ? []
+        : await this.db
+            .select({ id: files.id, version: files.version, kind: files.kind, kept: fileVersions.version })
+            .from(files)
+            .leftJoin(fileVersions, eq(fileVersions.fileId, files.id))
+            .where(inArray(files.id, wanted));
+    const now = new Map(rows.map((row) => [row.id, row]));
+    return (file) => {
+      if (file.id === null) return file;
+      const row = now.get(file.id);
+      if (!row) return { ...file, id: null };
+      // A card from before versions were kept is of the content that the file had then: its first.
+      const version = file.version ?? 1;
+      if (version === row.version) return { ...file, version };
+      if (version === row.kept) return { ...file, version, was: version < row.version ? 'earlier' : 'undone' };
+      return { ...file, version: row.version, kind: row.kind as FileKind, was: 'gone' };
+    };
+  }
+
   // The cards of these messages.
   async cards(messageIds: string[]): Promise<Map<string, MessageFile[]>> {
     const cards = new Map<string, MessageFile[]>();
@@ -711,11 +1081,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       .from(messageFiles)
       .where(inArray(messageFiles.messageId, messageIds))
       .orderBy(messageFiles.messageId, messageFiles.position);
-    for (const row of rows)
-      cards.set(row.messageId, [
-        ...(cards.get(row.messageId) ?? []),
-        { id: row.fileId, name: row.name, kind: row.kind as MessageFile['kind'] },
-      ]);
+    const asNow = await this.asNow(rows.flatMap((row) => row.fileId ?? []));
+    for (const { messageId, fileId: id, name, version, ...row } of rows)
+      cards.set(messageId, [...(cards.get(messageId) ?? []), asNow({ id, name, kind: row.kind as FileKind, version })]);
     return cards;
   }
 
@@ -735,8 +1103,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const made = await this.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${idOf(owner)}))`);
       const [total] = await tx
-        .select({ bytes: sql<string>`coalesce(sum(${files.size}), 0)` })
+        .select({ bytes: sql<string>`coalesce(sum(${files.size} + coalesce(${fileVersions.size}, 0)), 0)` })
         .from(files)
+        .leftJoin(fileVersions, eq(fileVersions.fileId, files.id))
         .where(and(eq(files.userId, userId), ownedBy(owner)));
       if (Number(total?.bytes ?? 0) < STORAGE_NOTICE) return false;
       const [recent] = await tx
@@ -962,4 +1331,10 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
 // Bytes that are text in another encoding, as Windows-1256 Arabic: no NUL in them, so not a binary file.
 function looksLikeText(bytes: Buffer): boolean {
   return !bytes.subarray(0, 8192).includes(0);
+}
+
+// Whether a write failed because another file of the owner has the same name and bytes.
+function isTaken(error: unknown): boolean {
+  const cause = (error as { cause?: unknown } | null)?.cause ?? error;
+  return (cause as { code?: unknown } | null)?.code === '23505';
 }

@@ -110,6 +110,7 @@ import {
   MessageFiles,
   OpenFile,
   openView,
+  refOf,
   uploadFile,
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
@@ -944,7 +945,7 @@ export function ChatView({
             </OpenFile.Provider>
           )}
           {chat.phase === 'ready' && owner && (
-            <FileNotices assistant={owner} group={Boolean(group)} onFileDeleted={chat.reload} />
+            <FileNotices assistant={owner} group={Boolean(group)} onFilesChanged={chat.reload} />
           )}
         </section>
         {behind && (
@@ -1521,7 +1522,10 @@ export function Reply({
                 // biome-ignore lint/suspicious/noArrayIndexKey: a reply's calls only grow at the end.
                 key={index}
                 file={file}
-                onOpen={() => file.id && openFile?.({ id: file.id, name: file.name, kind: file.kind })}
+                onOpen={() => {
+                  const ref = refOf(file);
+                  if (ref) openFile?.(ref);
+                }}
               />
             );
           })}
@@ -1882,7 +1886,7 @@ function ReplyActions({
 // The files that a reply gave the person, each once, in the order it first gave them: the ones it shared, and the
 // ones it wrote or changed (under the name they have after the last of these).
 const MAKES = ['generate_image', 'generate_video'];
-const GIVES = ['file_share', 'file_write', 'file_edit', ...MAKES];
+const GIVES = ['file_share', 'file_write', 'file_edit', 'file_from_computer', ...MAKES];
 // Whether a reply that has ended offers to turn the assistant's computer on: its work needed it.
 export const offersComputer = (message: ChatMessage) =>
   message.status !== 'streaming' && message.tools.some((call) => call.computerOffer);
@@ -1926,6 +1930,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   file_share: FileText,
   file_write: FilePen,
   file_edit: FilePen,
+  file_from_computer: FileText,
   generate_image: ImageIcon,
   generate_video: Film,
   open_work_add: ListPlus,
@@ -2362,7 +2367,10 @@ function CallLine({
             <button
               type="button"
               className="link-button"
-              onClick={() => readFile.id && openFile({ id: readFile.id, name: readFile.name, kind: readFile.kind })}
+              onClick={() => {
+                const ref = refOf(readFile);
+                if (ref) openFile(ref);
+              }}
             >
               <FileSummary call={call} />
             </button>

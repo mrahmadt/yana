@@ -218,7 +218,7 @@ describe('the preview of a picture', () => {
     expect(previewText({ id: 'f1', name: ARABIC, kind: 'image' }).enabled).toBe(false);
     const text = previewText({ id: 'f2', name: 'a.txt', kind: 'text' });
     expect(text.enabled).toBe(true);
-    expect(text.queryKey).toEqual(['file-text', 'f2']);
+    expect(text.queryKey).toEqual(['file-text', 'f2', undefined]);
   });
 });
 

@@ -1,8 +1,8 @@
 import { AiError, type MadePicture, PICTURE_SHAPES, type PictureShape } from '@app/ai';
 import { z } from 'zod';
-import type { FileOwner, FilesService } from '../files/files.service';
+import type { FileOwner, FilesService, Writer } from '../files/files.service';
 import { describeSecret } from '../files/secrets';
-import { errorOf, SECRET_DESCRIPTION } from './file-tools';
+import { cardOf, errorOf, SECRET_DESCRIPTION } from './file-tools';
 import type { RunTool, ToolOutcome } from './tools';
 
 // The most pictures that one reply makes: each is a paid call.
@@ -57,6 +57,8 @@ const startsFrom = (input: unknown) => Boolean((input as { from?: unknown[] } | 
 export function imageTool(options: {
   userId: string;
   owner: FileOwner;
+  // Left out where no reply makes it, as in a routine's work.
+  writer?: Writer;
   files: FilesService;
   already?: number;
   // Whether it can start from pictures in Files: not where the assistant has no way to know their ids.
@@ -120,12 +122,13 @@ export function imageTool(options: {
             input.name,
             Buffer.from(picture.bytes),
             input.description.replace(/\s+/g, ' '),
+            options.writer,
           );
           return {
             output: { id: saved.id, name: saved.name, shown: true },
             status: 'done',
             summary: `${changes ? 'Changed' : 'Made'} ${saved.name}`,
-            file: { id: saved.id, name: saved.name, kind: saved.kind },
+            file: cardOf(saved),
           };
         } catch (error) {
           return failed(errorOf(error));

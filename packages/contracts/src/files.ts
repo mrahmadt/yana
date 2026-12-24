@@ -34,7 +34,27 @@ export type FileView = {
   descriptionBy?: 'person' | 'assistant' | null;
   // A PDF: how many pages it has (`/api/files/:id/view` opens it, `/thumbnail` shows page 1); null for other files.
   pages?: number | null;
+  // The number of its content now, from 1, and whether another version of it is kept (`/api/files/:id/versions`).
+  version?: number;
+  changed?: boolean;
 };
+
+// A version of a file: `original`, the content that the person added; `changedAt` and `changedBy` (a name), when and
+// by which assistant it was written over the one before it; `restoredAt`, when the person went back to it.
+export type FileVersion = {
+  version: number;
+  name: string;
+  kind: FileKind;
+  size: number;
+  original: boolean;
+  changedAt: string | null;
+  changedBy: string | null;
+  restoredAt: string | null;
+};
+// The version a file has now, and the other one that is kept, once an assistant changed it.
+export type FileVersions = { id: string; now: FileVersion; kept: FileVersion | null };
+// Goes back to the kept version, by its number: a page that shows an older state of the file changes nothing.
+export const FileRestoreSchema = z.object({ version: z.number().int().min(1) });
 
 // The longest description.
 export const FILE_DESCRIPTION_MAX = 300;
@@ -77,5 +97,13 @@ export type FileNotice =
 // A file's text for its preview: at most PREVIEW_MAX_CHARS of it.
 export type FileText = { id: string; name: string; kind: FileKind; text: string; truncated: boolean };
 
-// A file on a person's message, as its card shows it. `id` is null once the file was deleted.
-export type MessageFile = { id: string | null; name: string; kind: FileKind };
+// A file on a person's message or of a reply's call, as its card shows it. `id` is null once the file was deleted.
+// `version`: the content that it opens. `was`: the file has another content now; this one is `earlier` or, after a
+// Restore, `undone`; one that is `gone` is no longer kept, and the card opens the present one.
+export type MessageFile = {
+  id: string | null;
+  name: string;
+  kind: FileKind;
+  version?: number;
+  was?: 'earlier' | 'undone' | 'gone';
+};
