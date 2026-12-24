@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import type { SavedApp } from '@app/contracts';
 import {
   auth,
+  discoverOAuthServerInfo,
   type OAuthClientProvider,
   type OAuthDiscoveryState,
   OAuthError,
@@ -10,10 +12,10 @@ import {
   type StoredOAuthTokens,
 } from '@modelcontextprotocol/client';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { pluginAccounts, pluginSignIns } from '../db/schema';
+import { pluginAccounts, pluginServers, pluginSignIns, plugins } from '../db/schema';
 import { RemoteAccessService } from '../remote/remote.service';
 import type { SecretBox } from '../secret-box';
 import { CONFIG, DB, SECRET_BOX } from '../tokens';
@@ -33,12 +35,19 @@ const PAGE_MS = 5_000;
 
 // What a sign-in on its way keeps: the client (registered, or the person's own app), the PKCE verifier and the
 // discovery of the start, which the return is checked against.
-type Flow = { client?: StoredOAuthClientInformation; verifier?: string; discovery?: OAuthDiscoveryState };
+// `own`: the client is the person's own app.
+type Flow = {
+  client?: StoredOAuthClientInformation;
+  own?: true;
+  verifier?: string;
+  discovery?: OAuthDiscoveryState;
+};
 
 // An account the person signed in to: the client, its tokens and when the access token expires (ms), and the return
-// address it was registered with.
+// address it was registered with. `own`: the client is the person's own app, which they may use again.
 export type SignedIn = {
   client: StoredOAuthClientInformation;
+  own?: true;
   tokens: StoredOAuthTokens;
   expiresAt: number | null;
   redirectUrl: string;
@@ -94,6 +103,10 @@ function provider(
   };
 }
 
+// Whether two sign-in services are the same one: a client secret goes only to the service it was saved for.
+const sameService = (saved: string | URL | undefined, now: string | URL | null) =>
+  Boolean(saved && now && URL.parse(String(saved))?.href === URL.parse(String(now))?.href);
+
 const hostOf = (address: string) => URL.parse(address)?.host ?? address;
 
 // Sign-ins to remote servers (OAuth with PKCE): started by the person, finished when the service sends them back (or
@@ -127,16 +140,72 @@ export class SignInService {
     return { url: `http://127.0.0.1:${this.config.PORT}${SIGN_IN_RETURN}`, paste: true };
   }
 
+  // The person's accounts that were signed in with an own app, the newest first; `first` before them, then those of the
+  // same address.
+  private async ownApps(userId: string, address: string, first?: string) {
+    const rows = await this.db
+      .select({
+        id: pluginAccounts.id,
+        label: pluginAccounts.label,
+        signIn: pluginAccounts.signIn,
+        plugin: plugins.name,
+        address: pluginServers.address,
+      })
+      .from(pluginAccounts)
+      .innerJoin(plugins, eq(plugins.id, pluginAccounts.pluginId))
+      .innerJoin(pluginServers, eq(pluginServers.pluginId, plugins.id))
+      .where(and(eq(plugins.userId, userId), sql`${pluginAccounts.signIn} is not null`))
+      .orderBy(desc(pluginAccounts.createdAt), pluginAccounts.id);
+    const rank = (row: (typeof rows)[number]) => (row.id === first ? 0 : row.address === address ? 1 : 2);
+    return rows
+      .flatMap((row) => {
+        const signedIn = row.signIn ? this.box.openJson<SignedIn>(row.signIn) : null;
+        return signedIn?.own ? [{ ...row, signedIn }] : [];
+      })
+      .sort((a, b) => rank(a) - rank(b));
+  }
+
+  // The apps of the person's own that can sign in to a server: those saved for the sign-in service it names, each once.
+  async savedApps(userId: string, address: string, first?: string): Promise<SavedApp[]> {
+    const rows = await this.ownApps(userId, address, first);
+    if (rows.length === 0) return [];
+    const service = await discoverOAuthServerInfo(address, { fetchFn: guardedFetch(this.loopback, TOKEN_MS) }).then(
+      (info) => info.authorizationServerUrl,
+      () => null,
+    );
+    const { url } = await this.returnAddress();
+    const fits = rows.filter(({ signedIn }) => sameService(signedIn.discovery?.authorizationServerUrl, service));
+    return fits
+      .filter(
+        (row, n) => fits.findIndex((each) => each.signedIn.client.client_id === row.signedIn.client.client_id) === n,
+      )
+      .map(({ id, label, plugin, signedIn }) => ({
+        accountId: id,
+        plugin,
+        label,
+        clientId: signedIn.client.client_id,
+        returnKnown: signedIn.redirectUrl === url,
+      }));
+  }
+
   // Starts a sign-in: registers Yana with the service unless the person brings their own app, and gives the link to
   // open. Some services send people back only to addresses they know or to this computer: where one refuses this
-  // server's public address, the sign-in comes back to this computer, and the person pastes the address. Throws a
-  // ServerProblem in plain words.
+  // server's public address, the sign-in comes back to this computer, and the person pastes the address. `appOf`: with
+  // the app of that account, only at the sign-in service it was saved for. Throws a ServerProblem in plain words.
   async start(
     userId: string,
     address: string,
-    own?: { id: string; secret?: string },
+    client?: { id: string; secret?: string },
+    appOf?: string,
   ): Promise<{ id: string; link: string; paste: boolean }> {
     const id = randomUUID();
+    const saved = appOf
+      ? (await this.ownApps(userId, address)).find((account) => account.id === appOf)?.signedIn
+      : undefined;
+    if (appOf && !saved) throw new ServerProblem('signIn', 'This app is no longer saved. Give its client ID.');
+    const own = saved
+      ? { id: saved.client.client_id, ...(saved.client.client_secret && { secret: saved.client.client_secret }) }
+      : client;
     let back = await this.returnAddress();
     let begun: { flow: Flow; page: URL };
     try {
@@ -154,6 +223,11 @@ export class SignInService {
           begun = second;
         } else begun = await first;
       }
+      if (
+        saved &&
+        !sameService(saved.discovery?.authorizationServerUrl, begun.flow.discovery?.authorizationServerUrl ?? null)
+      )
+        throw new ServerProblem('signIn', `This app was not made for the sign-in of ${hostOf(address)}.`);
     } catch (error) {
       if (error instanceof ServerProblem) throw error;
       if (error instanceof RegistrationRejectedError || /regist/i.test(String((error as Error)?.message)))
@@ -185,7 +259,9 @@ export class SignInService {
     redirectUrl: string,
     own?: { id: string; secret?: string },
   ): Promise<{ flow: Flow; page: URL }> {
-    const flow: Flow = own ? { client: { client_id: own.id, ...(own.secret && { client_secret: own.secret }) } } : {};
+    const flow: Flow = own
+      ? { client: { client_id: own.id, ...(own.secret && { client_secret: own.secret }) }, own: true }
+      : {};
     const kept: { link?: string } = {};
     await auth(provider(redirectUrl, flow, kept, id), {
       serverUrl: address,
@@ -277,6 +353,7 @@ export class SignInService {
     if (!kept.tokens || !flow.client) return fail(`${hostOf(row.address)} gave no token.`);
     const signedIn: SignedIn = {
       client: flow.client,
+      ...(flow.own && { own: true }),
       tokens: kept.tokens,
       expiresAt: expiry(kept.tokens),
       redirectUrl: row.redirectUrl,
