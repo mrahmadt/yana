@@ -132,7 +132,8 @@ export const NO_ANSWER =
   'The site did not answer, so opening it was stopped. The browser is fine: open another address, or try this one again later.';
 export const ASKS_PASSWORD =
   'The site asks for a user name and password in a box of Chrome’s own, which the browser tools cannot fill. If the person gave them in this chat and you have the screen tools, type them on the screen; else call computer_needs_you.';
-const STOPPED_LOADING = 'The page was waiting for a site that did not answer, so its loading was stopped.';
+const STOPPED_LOADING =
+  'The page was waiting for a site that did not answer, so its loading was stopped, and it shows the page from before. What you did just before may still have been done: do not repeat it, and tell the person when a payment or a sent form was not confirmed.';
 export const OUT_OF_TIME = 'The steps took too long, so the rest were not done. Read the page before going on.';
 export const NO_QUESTION = 'The page is not asking a question, so there is nothing to answer.';
 export const NOT_FILE_FIELD =
@@ -708,7 +709,9 @@ export function pageBrowser(page: Page) {
       return await work();
     } catch (error) {
       if (!page.stop || !HANGS.test(error instanceof Error ? error.message : String(error))) throw error;
-      await page.stop(id);
+      await page.stop(id).catch(() => {
+        throw error;
+      });
       said.notes.push(STOPPED_LOADING);
       return work();
     }
@@ -1057,9 +1060,10 @@ export function pageBrowser(page: Page) {
         if (typeof front === 'string') now = {} as BrowserAnswer;
         else if (front.question) now = { ok: false, url: front.url, title: front.title, question: front.question };
         else {
+          // A tab that hangs is left alone here: the press before may have sent a payment, still on its way.
           const calm = settleMs ? await settle(settleMs, typed ? TYPING_PAUSE_MS : 0) : true;
           now = {
-            ...(await unhung(front.id, () => readFront(undefined, 0))),
+            ...(await readFront(undefined, 0)),
             ...(!calm && { loading: true as const }),
           };
         }
