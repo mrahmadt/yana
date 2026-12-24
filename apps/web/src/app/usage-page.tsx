@@ -18,12 +18,13 @@ import { Archive, Info, UserRound } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useOutletContext, useParams } from 'react-router';
-import { api, errorText } from '../api';
+import { api } from '../api';
 import { Kite } from '../components/kite';
 import { Loading } from '../components/loading';
 import { Disclosure } from '../components/overlay';
+import { LoadProblem } from '../components/page-state';
 import { Tabs } from '../components/tabs';
-import { Button, Notice } from '../components/ui';
+import { Notice } from '../components/ui';
 import { formatDate, formatDateRange, formatNumber, formatUsd, formatUsdPlain } from '../i18n/format';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -86,14 +87,12 @@ function Usage({ scope }: { scope: Scope }) {
       {report.isPending ? (
         <Loading shape="rows" label={t('usage.loading')} />
       ) : report.isError || !data ? (
-        <Notice tone="error">
-          <p>{errorText(report.error)}</p>
-          <div>
-            <Button busy={report.isFetching} onClick={() => void report.refetch()}>
-              {t('chat.tryAgain')}
-            </Button>
-          </div>
-        </Notice>
+        <LoadProblem
+          error={report.error}
+          title={t('usage.loadFailed')}
+          busy={report.isFetching}
+          onRetry={() => void report.refetch()}
+        />
       ) : data.total.calls === 0 ? (
         <Notice>
           <p>{t('usage.empty')}</p>

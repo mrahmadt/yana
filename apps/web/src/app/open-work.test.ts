@@ -132,7 +132,7 @@ describe('the Open work page', () => {
     const html = draw({ readFailed: true });
     // Focus finds Try again by its id after a failed re-read.
     expect(html).toMatch(/<button type="button" id="open-work-retry"[^>]*>Try again<\/button>/);
-    expect(html).toMatch(/Open work could not be read\.<button[^>]*>Try again<\/button>/);
+    expect(html).toMatch(/Open work could not be read\.<div><button[^>]*>Try again<\/button>/);
     expect(html.indexOf('Open work could not be read.')).toBeLessThan(html.indexOf('Compare the three laptops'));
     expect(draw({ items: [], readFailed: true })).not.toContain('Nothing open');
     expect(draw()).not.toContain('could not be read');

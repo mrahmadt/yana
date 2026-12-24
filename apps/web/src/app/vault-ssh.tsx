@@ -7,12 +7,12 @@ import {
   type VaultProblems,
 } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileUp, PlugZap, ShieldCheck } from 'lucide-react';
-import { type FormEvent, useRef, useState } from 'react';
+import { Check, FileUp, PlugZap, ShieldCheck } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { MoreOptions } from '../components/more-options';
-import { Dialog } from '../components/overlay';
+import { Dialog, TextToggle } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { Foot, Note, Peek, TextField, useForm, useSave } from './vault-card';
 import { ExpiresField } from './vault-copy';
@@ -39,7 +39,7 @@ export function SshDetails({ item, path }: { item: SshItem; path: string }) {
         </Detail>
       )}
       <Detail label={t('vault.ssh.publicKey')} mono copy={item.publicKey}>
-        {item.publicKey}
+        <span className="ssh-public">{item.publicKey}</span>
       </Detail>
       <SecretDetail
         label={t('vault.ssh.privateKey')}
@@ -76,6 +76,14 @@ export function SshConnection({ item, path, spaceId }: { item: SshItem; path: st
   const [busy, setBusy] = useState<'test' | 'trust' | null>(null);
   const [test, setTest] = useState<{ of: string; found: SshTest } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // The person says that the server lets the key in.
+  const [added, setAdded] = useState(false);
+  // The button that confirmed the server is gone: the keyboard and a screen reader go on from what took its place.
+  const [trusted, setTrusted] = useState(false);
+  const ready = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (trusted) ready.current?.focus();
+  }, [trusted]);
   // An answer about the item as it was before an edit says nothing now.
   const found = test?.of === item.updatedAt ? test.found : null;
   const run = async (what: 'test' | 'trust', work: () => Promise<void>) => {
@@ -89,19 +97,24 @@ export function SshConnection({ item, path, spaceId }: { item: SshItem; path: st
       setBusy(null);
     }
   };
+  const unknown = found?.result === 'new' || found?.result === 'changed' ? found.fingerprint : undefined;
   const check = () =>
     run('test', async () => {
-      setTest(null);
+      // An identity that waits for a yes stays on the screen meanwhile.
+      if (!unknown) setTest(null);
       setTest({ of: item.updatedAt, found: await api<SshTest>('POST', `${path}/${item.id}/test`) });
     });
   const trust = (fingerprint: string) =>
     run('trust', async () => {
+      setTrusted(false);
       await api<SshItem>('PUT', `${path}/${item.id}/fingerprint`, { fingerprint });
       await queryClient.invalidateQueries({ queryKey: ['vault', spaceId] });
+      setTest(null);
+      setTrusted(true);
       void queryClient.invalidateQueries({ queryKey: ['vault-history', item.id] });
     });
-  const unknown = found?.result === 'new' || found?.result === 'changed' ? found.fingerprint : undefined;
   const values = { address: item.address, port: String(item.port), user: item.username };
+  const command = letIn(item.publicKey);
   const testButton = (
     <Button
       variant={item.fingerprint || unknown ? 'secondary' : 'primary'}
@@ -113,72 +126,198 @@ export function SshConnection({ item, path, spaceId }: { item: SshItem; path: st
       {t(found ? 'vault.ssh.testAgain' : 'vault.ssh.test')}
     </Button>
   );
-  return (
-    <section className="stack-8">
-      <h2>{t('vault.ssh.connection')}</h2>
-      <div className="card stack ssh-connection">
-        {found?.result === 'changed' ? null : item.fingerprint ? (
+  const answer = (
+    <>
+      {failed && <Notice tone="error">{failed}</Notice>}
+      {found && !unknown && (
+        <Notice tone={found.result === 'ok' ? 'success' : 'error'}>
+          <p>{t(`vault.ssh.results.${found.result}`, values)}</p>
+        </Notice>
+      )}
+    </>
+  );
+  if (unknown && found?.result === 'changed')
+    return (
+      <section className="stack-8">
+        <h2>{t('vault.ssh.connection')}</h2>
+        <div className="card stack">
+          <Notice tone="warning">
+            <p className="label">{t('vault.ssh.results.changed', values)}</p>
+            <p>{t('vault.ssh.changedHint')}</p>
+          </Notice>
+          <Identity value={unknown} />
+          {answer}
+          <div className="row">
+            <Button
+              variant="danger"
+              busy={busy === 'trust'}
+              disabled={busy !== null}
+              onClick={() => void trust(unknown)}
+            >
+              {t('vault.ssh.trustNew')}
+            </Button>
+            {testButton}
+          </div>
+          <Compare startOpen />
+        </div>
+      </section>
+    );
+  if (item.fingerprint)
+    return (
+      <section className="stack-8">
+        <h2>{t('vault.ssh.connection')}</h2>
+        <div className="card stack">
           <div className="ssh-ready">
             <ShieldCheck size={18} aria-hidden="true" />
             <div className="stack-4">
-              <p className="label">{t('vault.ssh.ready')}</p>
+              <p ref={ready} tabIndex={-1} className="label">
+                {t('vault.ssh.ready')}
+              </p>
               <p className="supporting">{t('vault.ssh.readyHint')}</p>
               <p className="supporting vault-mono ssh-print" dir="ltr">
                 {item.fingerprint}
               </p>
             </div>
           </div>
-        ) : (
-          <>
-            <div className="stack-4">
-              <h3 className="label">{t('vault.ssh.step1')}</h3>
-              <p className="supporting">{t('vault.ssh.step1Hint', values)}</p>
-            </div>
-            <dl className="ssh-command">
-              <Detail label={t('vault.ssh.command')} mono copy={letIn(item.publicKey)}>
-                {letIn(item.publicKey)}
-              </Detail>
-            </dl>
-            <div className="stack-4">
-              <h3 className="label">{t('vault.ssh.step2')}</h3>
-              <p className="supporting">{t('vault.ssh.step2Hint')}</p>
-            </div>
-          </>
-        )}
-        {failed && <Notice tone="error">{failed}</Notice>}
-        {found && !unknown && (
-          <Notice tone={found.result === 'ok' ? 'success' : 'error'}>
-            <p>{t(`vault.ssh.results.${found.result}`, values)}</p>
-          </Notice>
-        )}
-        {unknown && (
-          <Notice tone="warning">
-            <p className="label">{t(`vault.ssh.results.${found?.result === 'changed' ? 'changed' : 'new'}`, values)}</p>
-            <p>{t(found?.result === 'changed' ? 'vault.ssh.changedHint' : 'vault.ssh.newHint')}</p>
-            <p className="vault-mono ssh-print" dir="ltr">
-              {unknown}
-            </p>
-            <p className="supporting">{t('vault.ssh.compare')}</p>
-            <p className="supporting vault-mono ssh-print" dir="ltr">
-              {IDENTITIES}
-            </p>
-          </Notice>
-        )}
-        <div className="row">
-          {unknown && (
-            <Button
-              variant={found?.result === 'changed' ? 'danger' : 'primary'}
-              busy={busy === 'trust'}
-              disabled={busy !== null}
-              onClick={() => void trust(unknown)}
-            >
-              {t(found?.result === 'changed' ? 'vault.ssh.trustNew' : 'vault.ssh.trust')}
-            </Button>
-          )}
-          {testButton}
+          {answer}
+          <div className="row">{testButton}</div>
         </div>
-      </div>
+      </section>
+    );
+  const at = unknown ? 3 : added ? 2 : 1;
+  return (
+    <section className="stack-8">
+      <h2>{t('vault.ssh.connect')}</h2>
+      <ol className="card ssh-steps">
+        <Step n={1} at={at} title={t('vault.ssh.step1')}>
+          {at === 1 ? (
+            <>
+              <p className="supporting">{t('vault.ssh.step1Hint', values)}</p>
+              <Command value={command} />
+              <div className="row">
+                <Button variant="primary" onClick={() => setAdded(true)}>
+                  {t('vault.ssh.next')}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <Unfold closed={t('vault.ssh.showCommand')} open={t('vault.ssh.hideCommand')}>
+              <Command value={command} />
+            </Unfold>
+          )}
+        </Step>
+        <Step n={2} at={at} title={t('vault.ssh.step2')}>
+          {at === 2 && (
+            <>
+              <p className="supporting">{t('vault.ssh.step2Hint')}</p>
+              {answer}
+              <div className="row">{testButton}</div>
+            </>
+          )}
+          {at === 3 && <p className="supporting">{t('vault.ssh.results.new', values)}</p>}
+        </Step>
+        <Step n={3} at={at} title={t('vault.ssh.step3')}>
+          {unknown && (
+            <>
+              <p className="supporting">{t('vault.ssh.newHint')}</p>
+              <Identity value={unknown} />
+              {answer}
+              <div className="row">
+                <Button
+                  variant="primary"
+                  busy={busy === 'trust'}
+                  disabled={busy !== null}
+                  onClick={() => void trust(unknown)}
+                >
+                  {t('vault.ssh.trust')}
+                </Button>
+                {testButton}
+              </div>
+              <Compare />
+            </>
+          )}
+        </Step>
+      </ol>
     </section>
+  );
+}
+
+// A step of the connection: done, the one to do now, or a later one. Only the current one shows what to do.
+function Step({ n, at, title, children }: { n: number; at: number; title: string; children?: ReactNode }) {
+  const { t } = useTranslation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const was = useRef(at);
+  // The button that led here is gone: the keyboard and a screen reader go on from the new step.
+  useEffect(() => {
+    if (was.current !== at && n === at) heading.current?.focus();
+    was.current = at;
+  }, [n, at]);
+  const done = n < at;
+  return (
+    <li className="ssh-step" aria-current={n === at ? 'step' : undefined}>
+      <span className="ssh-step-mark" data-state={done ? 'done' : n === at ? 'now' : undefined} aria-hidden="true">
+        {done ? <Check size={16} /> : n}
+      </span>
+      <div className="stack-8">
+        <h3 ref={heading} tabIndex={-1} className="label">
+          {title}
+          {done && <span className="visually-hidden"> {t('vault.ssh.done')}</span>}
+        </h3>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+function Command({ value }: { value: string }) {
+  const { t } = useTranslation();
+  return (
+    <dl className="ssh-command">
+      <Detail label={t('vault.ssh.command')} mono copy={value}>
+        {value}
+      </Detail>
+    </dl>
+  );
+}
+
+const Identity = ({ value }: { value: string }) => (
+  <p className="vault-mono ssh-identity" dir="ltr">
+    {value}
+  </p>
+);
+
+function Compare({ startOpen }: { startOpen?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <Unfold closed={t('vault.ssh.howToCheck')} open={t('vault.ssh.hideCheck')} startOpen={startOpen}>
+      <div className="stack-8">
+        <p className="supporting">{t('vault.ssh.compare')}</p>
+        <Command value={IDENTITIES} />
+      </div>
+    </Unfold>
+  );
+}
+
+function Unfold({
+  closed,
+  open: opened,
+  startOpen = false,
+  children,
+}: {
+  closed: string;
+  open: string;
+  startOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const id = useId();
+  return (
+    <div className="stack-8">
+      <TextToggle label={open ? opened : closed} expanded={open} controls={id} onClick={() => setOpen(!open)} />
+      <div id={id} hidden={!open}>
+        {children}
+      </div>
+    </div>
   );
 }
 
