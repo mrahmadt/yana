@@ -35,7 +35,7 @@ const routine = { kind: 'video' as const, videoId: 'v1', name: 'kite' };
 it('plays a video that came, only when it is pressed, with its download', () => {
   const html = shown({ routine, text: 'A kite flies.', tools: [{ ...line, summary: 'Made it', file }] });
   expect(html).toContain('A kite flies.');
-  expect(html).toContain('src="/api/files/f1/play"');
+  expect(html).toContain('src="/api/files/f1/play#t=0.001"');
   expect(html).toContain('controls=""');
   expect(html.toLowerCase()).not.toContain('autoplay');
   expect(html).toContain('href="/api/files/f1/content"');
