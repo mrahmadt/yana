@@ -34,6 +34,7 @@ import {
 import { AppShell } from './app/shell';
 import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
 import { VaultRoute } from './app/vault-page';
+import { NotFoundPage } from './components/page-state';
 import { CrashPage } from './pages/crash';
 import { SignInPage } from './pages/sign-in';
 import { SignOutPage } from './pages/sign-out';
@@ -136,6 +137,7 @@ function App() {
             <Route path="usage" element={<ServerUsagePage />} />
           </Route>
         </Route>
+        <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
   );

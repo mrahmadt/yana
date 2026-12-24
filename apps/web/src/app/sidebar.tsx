@@ -359,7 +359,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
       <div className="nav-foot">
         <AccountMenu me={me} />
         <NavLink
-          to={`/settings/space/${space.id}/details`}
+          to={attention ? '/settings/server/backups' : `/settings/space/${space.id}/details`}
           className="icon-button"
           aria-label={settingsLabel}
           title={settingsLabel}

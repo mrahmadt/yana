@@ -32,6 +32,7 @@ import { OpenScreen, type ScreenFor } from '../chat/needs-you-card';
 import { useChat } from '../chat/use-chat';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
+import { Gone, LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { activityWords } from './activity';
 import { type AssistantTab, assistantTab, useAssistants } from './data';
@@ -71,7 +72,7 @@ export function AssistantPage() {
   }, [assistants, listed]);
   const saved = useSavedMarks({ userId: me.user.id, spaceId: space?.id ?? '' });
   if (!space || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(assistantId))
-    return <Notice tone="error">{t('common.notFound')}</Notice>;
+    return <Gone title={t('pages.assistantGone')} />;
   return (
     <AssistantFrame
       key={`${me.user.id}:${space.id}:${assistantId}`}
@@ -122,7 +123,15 @@ function AssistantFrame({
       <Loading shape="rows" label={t('pages.openingAssistant')} page />
     );
   if (!assistant.data || assistant.data.spaceId !== space.id)
-    return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
+    return (
+      <LoadProblem
+        error={assistant.error}
+        gone={t('pages.assistantGone')}
+        whole
+        busy={assistant.isFetching}
+        onRetry={() => void assistant.refetch()}
+      />
+    );
   const view = listed ?? assistant.data;
   const words =
     activityWords(stateOf(view.newest, view.routineAsks)) ??
@@ -313,6 +322,15 @@ export function MovedTab({ tab }: { tab: AssistantTab }) {
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
   });
   if (assistant.isPending) return <Loading shape="rows" label={t('pages.openingAssistant')} page />;
-  if (!assistant.data) return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
+  if (!assistant.data)
+    return (
+      <LoadProblem
+        error={assistant.error}
+        gone={t('pages.assistantGone')}
+        whole
+        busy={assistant.isFetching}
+        onRetry={() => void assistant.refetch()}
+      />
+    );
   return <Navigate to={`${assistantTab(assistant.data.spaceId, assistantId, tab)}${search}${hash}`} replace />;
 }
