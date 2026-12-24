@@ -102,8 +102,10 @@ describe.runIf(on)('the computer service reads Office files on the real Docker',
       'GET',
       `/containers/json?all=1&filters=${encodeURIComponent(JSON.stringify({ label: [`${LABEL.installation}=${installation}`] }))}`,
     );
-  const noReaders = () => vi.waitUntil(async () => (await readers()).length === 0, { timeout: 120_000, interval: 200 });
-  const post = (body: Buffer) => {
+  // Sooner than a reader ends by itself.
+  const noReaders = () => vi.waitUntil(async () => (await readers()).length === 0, { timeout: 45_000, interval: 200 });
+  // `missing`: how many bytes of the file do not come.
+  const post = (body: Buffer, missing = 0) => {
     const { port } = server.address() as AddressInfo;
     const headers = { authorization: `Bearer ${secret}`, 'content-length': body.length };
     const req = http.request({ port, method: 'POST', path: '/office', headers });
@@ -111,7 +113,8 @@ describe.runIf(on)('the computer service reads Office files on the real Docker',
       req.on('response', (res) => json(res).then((value) => resolve({ status: res.statusCode, body: value }), reject));
       req.on('error', reject);
     });
-    req.end(body);
+    if (missing) req.write(body.subarray(0, -missing));
+    else req.end(body);
     return { req, answer };
   };
   beforeAll(() => new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve)));
@@ -155,7 +158,8 @@ describe.runIf(on)('the computer service reads Office files on the real Docker',
   });
 
   it('ends the reader when its caller leaves, and leaves no container', async () => {
-    const { req, answer } = post(fixture('budget.xlsx'));
+    // A file that never comes whole, so that nothing else ends its reader.
+    const { req, answer } = post(fixture('budget.xlsx'), 1);
     answer.catch(() => {});
     await vi.waitUntil(async () => (await readers()).length > 0, { timeout: 120_000, interval: 50 });
     req.destroy();
