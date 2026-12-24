@@ -262,14 +262,15 @@ export function keyFor(how: CatalogSignIn | undefined, value: string): string {
 }
 
 // How to make the app: the catalog's steps, or only the page that explains it.
-function AppGuide({ how }: { how: Extract<CatalogSignIn, { kind: 'app' }> }) {
+export function AppGuide({ how }: { how: Extract<CatalogSignIn, { kind: 'app' }> }) {
   if (!how.steps?.length) return <Help url={how.url} i18nKey="plugins.catalog.appHelp" />;
   return (
     <>
       <Help url={how.url} i18nKey="plugins.catalog.appSteps" />
-      <ol>
-        {how.steps.map((step) => (
-          <li key={step} dir="auto">
+      <ol className="app-steps supporting">
+        {how.steps.map((step, n) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the steps never change place.
+          <li key={n} dir="auto">
             {step}
           </li>
         ))}

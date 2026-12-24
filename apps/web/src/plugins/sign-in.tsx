@@ -200,7 +200,7 @@ export function SignInPanel({
   return (
     <section className="stack-8">
       <p className="supporting">{t('plugins.signIn.text', { host })}</p>
-      {back.data && !needsApp && (
+      {!back.isPending && !needsApp && (
         <label className="row">
           <input
             type="checkbox"
