@@ -398,7 +398,9 @@ export function computerTools(options: {
     if (signal.aborted) return failed('The reply was stopped, so this did not run.');
     if (describeSecret(description)) return failed(SECRET_DESCRIPTION);
     if (posix.extname(name).toLowerCase() !== posix.extname(path).toLowerCase())
-      return failed('The name must have the same ending as the file. For another kind, convert the file first; if only the ending is missing or wrong, rename the file on your computer.');
+      return failed(
+        'The name must have the same ending as the file. For another kind, convert the file first; if only the ending is missing or wrong, rename the file on your computer.',
+      );
     try {
       const bytes = await options.computers.take(options.assistantId, at(path), signal, (state) =>
         show?.(state === 'starting' ? 'Starting the computer…' : state === 'waiting' ? WAITING : line),
