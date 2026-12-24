@@ -32,6 +32,7 @@ import {
   takesToolImages,
   testEmbedding,
   testModel,
+  transcribe,
   type Usage,
   vendorRoute,
 } from '@app/ai';
@@ -525,6 +526,33 @@ export class AiService implements OnApplicationBootstrap {
     if (!connection) throw new BadRequestException('This server does not read replies aloud with its own voices');
     if (voice && !(await this.offers(connection, voice))) throw new BadRequestException(NOT_OFFERED);
     return this.speakWith(connection, SAMPLE, (voice ?? view.voice)?.id);
+  }
+
+  // The model that turns speech into text: the admin's choice while its connection offers it. Null: the phone's own.
+  private async dictationModel(): Promise<{ ref: ModelRef; name: string } | null> {
+    const choice = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).dictation;
+    if (choice?.kind !== 'model') return null;
+    const { connectionId, model: id } = choice.model;
+    const connection = (await this.list()).find((item) => item.id === connectionId);
+    const model = connection?.transcriptionModels.find((item) => item.id === id);
+    return model ? { ref: choice.model, name: model.name } : null;
+  }
+
+  // Its name, for the people who dictate.
+  async dictationName(): Promise<string | null> {
+    return (await this.dictationModel())?.name ?? null;
+  }
+
+  // The words of a person's recording (M4A), through that model.
+  async dictate(audio: Uint8Array<ArrayBuffer>): Promise<string> {
+    const model = await this.dictationModel();
+    if (!model) throw new BadRequestException('This server has no model that turns speech into text');
+    const { credential, save } = await this.credential(model.ref.connectionId);
+    try {
+      return await transcribe(credential(), model.ref.model, audio, { onCredentialChange: save });
+    } catch (error) {
+      throw new BadRequestException(aiErrorMessage(error));
+    }
   }
 
   private async speakWith(connection: Connection, text: string, voice: string | undefined) {

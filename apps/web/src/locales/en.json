@@ -931,8 +931,8 @@
         "title": "Voice",
         "sample": "Hello! This is how I sound when I read a reply aloud.",
         "dictation": "Dictation",
-        "dictationHint": "Turns what people say into text in the chat.",
-        "dictationDevice": "The phone’s or browser’s own",
+        "dictationHint": "Turns what people say into text in the Yana phone app.",
+        "dictationDevice": "The phone’s own",
         "readAloud": "Read aloud",
         "readAloudHint": "Reads replies out loud.",
         "noSpeakers": "None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer.",
@@ -1231,6 +1231,19 @@
     "terabytes": "{{value}} TB"
   },
   "chat": {
+    "voice": {
+      "start": "Speak your message",
+      "listening": "Listening",
+      "cancel": "Cancel",
+      "finish": "Write it down",
+      "writing": "Writing it down…",
+      "nothing": "Yana heard no words. Try again.",
+      "denied": "Yana may not use the microphone or speech recognition. Allow both in the phone’s settings.",
+      "settings": "Open settings",
+      "unavailable": "This phone’s speech service is off. Turn on dictation in the phone’s settings, or ask your admin to choose a speech-to-text model.",
+      "failed": "The phone could not write it down. Try again.",
+      "old": "Update the Yana app to speak your messages."
+    },
     "commands": {
       "title": "Chat commands",
       "run": "Run command",
@@ -1797,6 +1810,18 @@
       "allow": "Allow",
       "refuse": "Don’t allow",
       "allowed": "Your phone is signed in.",
+      "voice": {
+        "title": "Voice typing",
+        "text": "Tap the microphone in the message box and speak. You can change the text before you send it.",
+        "way": "Speech to text",
+        "auto": "Automatic",
+        "device": "This phone",
+        "autoHint": "Uses the server’s model when there is one, and this phone otherwise.",
+        "language": "Language you speak",
+        "languageHint": "For this phone’s own speech to text.",
+        "own": "Same as this phone",
+        "ownNamed": "Same as this phone ({{language}})"
+      },
       "approveTitle": "Approve sign-ins",
       "approveText": "When you sign in to Yana on a computer, approve it on this phone instead of entering a code. The code still works.",
       "approveNeeds": "Turn on two-step sign-in first. Your phone then takes the place of the code.",
@@ -3787,6 +3812,7 @@
       "localNetwork": "Yana connects to your Yana server on your network.",
       "camera": "Yana uses the camera to scan your server’s QR code and to take photos that you send to an assistant.",
       "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
+      "speech": "Yana uses the phone’s speech service to write down what you dictate.",
       "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
       "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
       "photos": "Yana saves a picture to your photos when you choose to.",

@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
+import { type VoiceChoice, voiceChoice } from '../chat/voice-typing';
 import { Loading } from '../components/loading';
 import { ConfirmDialog } from '../components/overlay';
 import { Button, Field, Notice, PasswordInput } from '../components/ui';
@@ -34,6 +35,7 @@ export function PhonePage() {
     >
       {phone ? (
         <>
+          <VoiceTypingChoice phone={phone} />
           <ApproveSignIns phone={phone} />
           <ThisPhone phone={phone} />
         </>
@@ -130,6 +132,82 @@ function ConnectPhone() {
         onConfirm={() => void answer(true)}
         onClose={() => void answer(false)}
       />
+    </section>
+  );
+}
+
+// How this phone writes down what the person says in the message box.
+function VoiceTypingChoice({ phone }: { phone: PhoneBridge }) {
+  const { t, i18n } = useTranslation();
+  const { me } = useOutletContext<ShellContext>();
+  const [choice, setChoice] = useState(voiceChoice.get);
+  const { data } = useQuery({
+    queryKey: ['voice-languages'],
+    queryFn: () => phone.call('voice-languages'),
+    retry: false,
+  });
+  const change = (part: Partial<VoiceChoice>) => {
+    const next = { ...choice, ...part };
+    voiceChoice.set(next);
+    setChoice(next);
+  };
+  const names = new Intl.DisplayNames([i18n.language], { type: 'language' });
+  const name = (tag: string) => {
+    try {
+      return names.of(tag) ?? tag;
+    } catch {
+      return tag;
+    }
+  };
+  // A model that the admin took away since counts as Automatic.
+  const way = choice.way === 'model' && !me.dictation ? 'auto' : choice.way;
+  const languages = (data?.languages ?? [])
+    .map((tag) => ({ tag, name: name(tag) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <section className="stack" aria-labelledby="voice-typing">
+      <h2 id="voice-typing">{t('settings.phone.voice.title')}</h2>
+      <p className="supporting">{t('settings.phone.voice.text')}</p>
+      <div className="grid-2">
+        <Field label={t('settings.phone.voice.way')} hint={t('settings.phone.voice.autoHint')}>
+          {(props) => (
+            <select
+              {...props}
+              className="select"
+              value={way}
+              onChange={(event) => change({ way: event.target.value as VoiceChoice['way'] })}
+            >
+              <option value="auto">{t('settings.phone.voice.auto')}</option>
+              <option value="device">{t('settings.phone.voice.device')}</option>
+              {me.dictation && <option value="model">{me.dictation}</option>}
+            </select>
+          )}
+        </Field>
+        {(way === 'device' || !me.dictation) && languages.length > 0 && (
+          <Field label={t('settings.phone.voice.language')} hint={t('settings.phone.voice.languageHint')}>
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={choice.language ?? ''}
+                onChange={(event) => change({ language: event.target.value || null })}
+              >
+                <option value="">
+                  {data
+                    ? t('settings.phone.voice.ownNamed', { language: name(data.own) })
+                    : t('settings.phone.voice.own')}
+                </option>
+                {languages.map((item) => (
+                  <option key={item.tag} value={item.tag}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
+      </div>
     </section>
   );
 }

@@ -548,6 +548,19 @@ export default interface Resources {
       "summarized": "Earlier messages are summarized for {{name}}.",
       "tooSlow": "Yana took too long to answer. Check your connection.",
       "tryAgain": "Try again",
+      "voice": {
+        "cancel": "Cancel",
+        "denied": "Yana may not use the microphone or speech recognition. Allow both in the phone’s settings.",
+        "failed": "The phone could not write it down. Try again.",
+        "finish": "Write it down",
+        "listening": "Listening",
+        "nothing": "Yana heard no words. Try again.",
+        "old": "Update the Yana app to speak your messages.",
+        "settings": "Open settings",
+        "start": "Speak your message",
+        "unavailable": "This phone’s speech service is off. Turn on dictation in the phone’s settings, or ask your admin to choose a speech-to-text model.",
+        "writing": "Writing it down…"
+      },
       "waiting": "Waiting for the current reply",
       "wholeSearch": "Full search",
       "wholeTask": "Whole task",
@@ -907,7 +920,8 @@ export default interface Resources {
         "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
         "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
         "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
-        "photos": "Yana saves a picture to your photos when you choose to."
+        "photos": "Yana saves a picture to your photos when you choose to.",
+        "speech": "Yana uses the phone’s speech service to write down what you dictate."
       },
       "scan": {
         "allow": "Allow the camera",
@@ -2438,7 +2452,19 @@ export default interface Resources {
         "qrTitle": "QR code to connect a phone",
         "refuse": "Don’t allow",
         "server": "Server",
-        "terms": "Terms"
+        "terms": "Terms",
+        "voice": {
+          "auto": "Automatic",
+          "autoHint": "Uses the server’s model when there is one, and this phone otherwise.",
+          "device": "This phone",
+          "language": "Language you speak",
+          "languageHint": "For this phone’s own speech to text.",
+          "own": "Same as this phone",
+          "ownNamed": "Same as this phone ({{language}})",
+          "text": "Tap the microphone in the message box and speak. You can change the text before you send it.",
+          "title": "Voice typing",
+          "way": "Speech to text"
+        }
       },
       "profile": {
         "admin": "Admin of this server",
@@ -2630,8 +2656,8 @@ export default interface Resources {
           "automatic": "Automatic",
           "defaultVoice": "Default voice",
           "dictation": "Dictation",
-          "dictationDevice": "The phone’s or browser’s own",
-          "dictationHint": "Turns what people say into text in the chat.",
+          "dictationDevice": "The phone’s own",
+          "dictationHint": "Turns what people say into text in the Yana phone app.",
           "noSpeakers": "None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer.",
           "off": "Off",
           "readAloud": "Read aloud",
