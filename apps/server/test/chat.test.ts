@@ -3565,7 +3565,7 @@ describe('webhook routine work', () => {
     const before = ai.requests.length;
     ai.hold = true;
     try {
-      expect((await send(order('first'))).status).toBe(202);
+      expect((await send(order('order-one'))).status).toBe(202);
       await vi.waitFor(() => expect(ai.requests.length - before).toBe(1), { timeout: 8000 });
       for (const n of [1, 2, 3, 4, 5]) expect((await send(order(`burst-${n}`))).status).toBe(202);
       expect(await history()).toHaveLength(1);
@@ -3582,7 +3582,7 @@ describe('webhook routine work', () => {
     expect(ai.requests.length - before).toBe(2);
     const input = JSON.stringify(ai.requests.at(-1)?.messages);
     for (const n of [1, 2, 3, 4, 5]) expect(input).toContain(`burst-${n}`);
-    expect(input).not.toContain('first');
+    expect(input).not.toContain('order-one');
     expect(input).toContain('5 requests');
 
     ai.hold = true;
@@ -3749,7 +3749,7 @@ describe('webhook routine work', () => {
     try {
       expect((await send(order('one'))).status).toBe(202);
       await vi.waitFor(() => expect(ai.requests.length - before).toBe(1), { timeout: 8000 });
-      expect((await send(order('waits'))).status).toBe(202);
+      expect((await send(order('order-dropped'))).status).toBe(202);
       expect((await admin.put(item, { kind: 'work', message: 'Changed.', webhook: true })).status).toBe(409);
       expect((await admin.patch(item, { enabled: false })).json).toMatchObject({ enabled: false, webhook: true });
       expect((await send(order('paused'))).json).toEqual({ error: 'paused' });
@@ -3761,7 +3761,7 @@ describe('webhook routine work', () => {
       ai.release();
     }
     expect(await history()).toHaveLength(1);
-    expect(JSON.stringify(ai.requests.slice(before))).not.toContain('waits');
+    expect(JSON.stringify(ai.requests.slice(before))).not.toContain('order-dropped');
     expect((await admin.put(item, { kind: 'work', message: 'Sum up each order briefly.' })).json).toMatchObject({
       webhook: true,
       enabled: false,
