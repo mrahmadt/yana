@@ -804,18 +804,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .where(and(eq(messages.chatId, chat.id), eq(messages.id, activeId), eq(messages.status, 'streaming')))
         : [];
     const cards = await this.files.cards(rows.filter((row) => row.role === 'user').map((row) => row.id));
-    // A file that a reply read or handed back, and that was deleted since: its card says so.
+    // A file that a reply read or handed back, and that was deleted or changed since: its card says so.
     const tools = (active ? [...rows, active] : rows).flatMap((row) => row.tools as ToolCall[]);
     const named = tools.flatMap((call) => (call.file?.id ? [call.file.id] : []));
-    const existing = await this.files.existing(named);
+    const asNow = await this.files.asNow(named);
     const undone = assistantId ? await this.routines.undone(userId, assistantId, tools) : new Set<string>();
     const decided = await this.suggestions.decisions(userId, tools);
     const marked = (tools: ToolCall[]) =>
       withDecisions(tools, decided).map((call) =>
         call.reminder?.receiptId && undone.has(call.reminder.receiptId)
           ? { ...call, reminder: { ...call.reminder, undone: true } }
-          : call.file?.id && !existing.has(call.file.id)
-            ? { ...call, file: { ...call.file, id: null } }
+          : call.file?.id
+            ? { ...call, file: asNow(call.file) }
             : call,
       );
     // Whether the chat's model sees pictures, for the notice above the message box (the first page only).
@@ -882,13 +882,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         fileId: row.id,
         name: shownName(row),
         kind: row.kind,
+        version: row.version,
         end: plan[position]?.end ?? null,
         included: plan[position]?.included ?? true,
         form: plan[position]?.form ?? null,
       }));
     const card =
       attached.length > 0
-        ? attached.map((row) => ({ id: row.id, name: shownName(row), kind: row.kind as MessageFile['kind'] }))
+        ? attached.map((row) => ({
+            id: row.id,
+            name: shownName(row),
+            kind: row.kind as MessageFile['kind'],
+            version: row.version,
+          }))
         : undefined;
     await this.settleOrphan(chat);
     const run = this.register(chat, randomUUID(), model);
@@ -4118,6 +4124,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // What all of the reply's page reads may fill together, in characters; each read takes at most a quarter of what is
     // still free, so that many reads still leave room for the answer.
     let pageRoom = 32_000;
+    const writer = { assistantId: assistant.id, replyId: run.id };
     // The space's vault values, taken out of whatever a tool gives the model.
     const vaultHide = await this.vault.hider(space.id);
     // And the keys of the servers this assistant uses, with what the person types for a server during the reply.
@@ -4293,7 +4300,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           assistantId: assistant.id,
           ...(run.choices.writeFiles && {
             deliver: (name, bytes, description, replaces) =>
-              this.files.deliver(person.id, filesOf(run), name, bytes, description, replaces),
+              this.files.deliver(person.id, filesOf(run), name, bytes, description, writer, replaces),
           }),
           payments: this.payments.book(space.id, assistant.id),
           jobs: {
@@ -4335,6 +4342,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         fileWriteTool({
           userId: person.id,
           owner: filesOf(run),
+          writer,
           files: this.files,
           computer: Boolean(run.choices.computer),
         })),
@@ -4342,6 +4350,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         imageTool({
           userId: person.id,
           owner: filesOf(run),
+          writer,
           files: this.files,
           change: true,
           already: run.tools.filter((call) => call.name === 'generate_image' && call.status === 'done').length,
@@ -4359,6 +4368,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         fileTools({
           userId: person.id,
           owner: filesOf(run),
+          writer,
           files: this.files,
           images: run.images,
           // A PDF as itself counts as its pages do, and fits when that leaves the page reads' room (in tokens).
@@ -4405,7 +4415,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                     createdAt: new Date(),
                   },
                 });
-              await tx.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, row.id));
+              // It has read what the person restored, if they did.
+              await tx.update(files).set({ lastUsedAt: new Date(), restoreUntold: false }).where(eq(files.id, row.id));
             });
             await this.files.refreshUnused(run.userId, filesOf(run));
           },

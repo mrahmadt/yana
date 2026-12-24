@@ -18,7 +18,7 @@ import { DOCUMENT_PARTS, isDate, PART_WORDS } from '../vault/documents';
 import type { PayBook } from '../vault/payments';
 import { CARD_WORDS, type LoginFill, type LoginFills, vaultStep } from '../vault/tools';
 import { clean, cutOutput } from './cut-output';
-import { errorOf, SECRET_DESCRIPTION } from './file-tools';
+import { cardOf, errorOf, SECRET_DESCRIPTION } from './file-tools';
 import { hiddenIn, type RunTool, type ToolOutcome } from './tools';
 
 const HOME = '/home/yana';
@@ -417,7 +417,7 @@ export function computerTools(options: {
         },
         status: 'done',
         summary: `Saved ${file.name}`,
-        file: { id: file.id, name: file.name, kind: file.kind },
+        file: cardOf(file),
       };
     } catch (error) {
       if (error instanceof NameTaken)
