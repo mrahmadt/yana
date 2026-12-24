@@ -6438,7 +6438,8 @@ a.file-card:hover {
   color: var(--color-success);
 }
 
-.vault-icon[data-kind="card"] {
+.vault-icon[data-kind="card"],
+.vault-icon[data-kind="document"] {
   background: var(--color-warning-soft);
   color: var(--color-warning);
 }
@@ -6792,6 +6793,16 @@ a.file-card:hover {
 }
 
 /* A date box as wide as its date. */
+/* A saved detail in a form: that it is kept, and its buttons. */
+.vault-saved {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: var(--control-height);
+}
+
 .vault-date {
   align-self: flex-start;
   inline-size: auto;

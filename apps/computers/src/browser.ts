@@ -7,7 +7,7 @@
 export type AbResult = { success: boolean; error: string | null; result: Record<string, unknown> | null };
 
 import { type Payment, type PressBy, type PressFacts, paymentOf, samePayment } from './pay';
-import { CARD_DETAILS, type CardDetail, type SecretFill, type SecretResult } from './secret';
+import { CARD_DETAILS, type CardDetail, DATE_FORMATS, dateText, type SecretFill, type SecretResult } from './secret';
 
 // The tab in front of the computer's Chrome, whether Chrome had to be started, and whether a Chrome that did not answer
 // was restarted.
@@ -138,35 +138,39 @@ const CODE_NOT_KEPT =
   'The box did not keep the code. The site may have taken it already: read the page before trying again.';
 export function secretRefusal(
   result: Extract<SecretResult, { ok: false }>,
-  fill: { sites: string[]; hidden: boolean; code?: boolean; card?: CardDetail },
+  fill: Pick<SecretFill, 'sites' | 'hidden' | 'code' | 'card' | 'document'>,
 ) {
   const hosts = fill.sites.map((site) => URL.parse(site)?.host ?? site).join(', ');
   switch (result.reason) {
     case 'https':
       return 'This page is not on HTTPS, so nothing was typed from the vault.';
     case 'page':
-      return `The page is on ${result.host || 'another site'} now, and the person allowed the card for ${hosts}, so nothing was typed. Read the page, and ask again if it is the right one.`;
+      return `The page is on ${result.host || 'another site'} now, and the person allowed ${fill.document ? 'this' : 'the card'} for ${hosts}, so nothing was typed. Read the page, and ask again if it is the right one.`;
     case 'site':
       if (fill.card)
         return `This box belongs to ${result.host || 'another site'}, which is neither the page’s site nor a payment company Yana knows, so nothing was typed. Do not type it another way: call computer_needs_you.`;
+      if (fill.document)
+        return `This box belongs to ${result.host || 'another site'}, not to the page’s site, so nothing was typed. Do not type it another way: call computer_needs_you.`;
       if (fill.code)
         return `This box is on ${result.host || 'another site'}, and the code is for ${hosts}, so nothing was typed. Do not type it another way. Read the page again; if the box is inside a part of the page from another site, call computer_needs_you.`;
       return `This page is on ${result.host || 'another site'}, and the login is for ${hosts}, so nothing was typed. Do not type it another way. If this is the right site, tell the person to add its address to the login in the vault.`;
     case 'kind':
       if (fill.card) return 'This box or dropdown does not take that detail of a card. Nothing was typed.';
+      if (fill.document)
+        return 'This box or dropdown does not take that detail. A date box takes a whole date, and a box or dropdown of its own takes DD, MM or YYYY. Nothing was typed.';
       if (fill.code)
         return 'A code is typed into a text, number, phone or password box, and this is not one. Nothing was typed.';
       return fill.hidden
         ? 'A hidden value such as a password is typed only into a password box, and this is not one. Nothing was typed.'
         : 'This value is typed into a text, email or phone box or a dropdown, and this is not one. Nothing was typed.';
     case 'short':
-      if (fill.card)
+      if (fill.card || fill.document)
         return 'This box is too short for that detail, so nothing was typed. If the site splits it over several boxes, call computer_needs_you.';
       return 'This box is shorter than the code, so nothing was typed. If the site shows a box for each digit, use the first, and check that the code has as many digits as there are boxes; else call computer_needs_you.';
     case 'locked':
       return 'The field is read-only or disabled, so nothing was typed.';
     case 'notKept':
-      if (fill.card)
+      if (fill.card || fill.document)
         return 'The box did not keep the value, so it was cleared. Read the page. If it is the right box, do not try again: call computer_needs_you.';
       return 'The field did not keep the value, so it was cleared. Read the page before trying again.';
     case 'option':
@@ -239,7 +243,8 @@ export function wrongSteps(steps: unknown): string | null {
     if (!step || typeof step !== 'object') return `${at} must be an object.`;
     const { kind, ref, text, key, paths, choice } = step as Record<string, unknown>;
     if (kind === 'secret') {
-      const { value, sites, hidden, code, card } = step as Record<string, unknown>;
+      const { value, sites, hidden, code, card, document } = step as Record<string, unknown>;
+      const date = (document as SecretFill['document'])?.date;
       if (typeof ref !== 'string' || !/^e\d+$/.test(ref)) return `${at} needs ref, an element number as e12.`;
       if (
         typeof value !== 'string' ||
@@ -247,7 +252,9 @@ export function wrongSteps(steps: unknown): string | null {
         value.length > 20_000 ||
         typeof hidden !== 'boolean' ||
         !['undefined', 'boolean'].includes(typeof code) ||
-        (card !== undefined && !CARD_DETAILS.includes(card as CardDetail))
+        (card !== undefined && !CARD_DETAILS.includes(card as CardDetail)) ||
+        (document !== undefined && (document === null || typeof document !== 'object')) ||
+        (date !== undefined && !(DATE_FORMATS.includes(date) && /^\d{4}-\d{2}-\d{2}$/.test(value)))
       )
         return `${at} cannot be filled from the vault.`;
       if (!Array.isArray(sites) || !sites.length || sites.some((site) => typeof site !== 'string'))
@@ -538,7 +545,10 @@ const PAGE_STATE = `(() => ({
   text: (document.body?.innerText || '').slice(0, ${PAGE_TEXT_MAX}),
   masked: [...document.querySelectorAll('input, textarea')]
     .filter((el) => el.value && (el.type === 'password' || getComputedStyle(el).webkitTextSecurity !== 'none'))
-    .map((el) => el.value),
+    .flatMap((el) => [el.value, ...(el.type === 'date' ? el.value.split('-').flatMap((one) => [one, String(Number(one))]) : [])]),
+  chosen: [...document.querySelectorAll('select')]
+    .filter((el) => el.selectedOptions.length && getComputedStyle(el).webkitTextSecurity !== 'none')
+    .map((el) => el.selectedOptions[0].text.replace(/\\s+/g, ' ').trim()),
 }))()`;
 
 // Waits until the page has loaded and no new resource has arrived for a moment, `ms` at most; after `pause` first.
@@ -563,6 +573,8 @@ type PageState = {
   files?: number;
   text?: string;
   masked?: string[];
+  // The picked options of dropdowns drawn as dots.
+  chosen?: string[];
 };
 // A CSS selector for the file field with this id, or for the page's only file field; '' when there is none.
 const FILE_FIELD = (id: string) => `(() => {
@@ -715,6 +727,7 @@ export function pageBrowser(page: Page) {
     const state = (stateAnswer?.result?.result ?? {}) as PageState;
     const roots = parseTree(String(snap?.result?.snapshot ?? ''));
     const masked = new Set((state.masked ?? []).filter(Boolean));
+    const chosen = new Set((state.chosen ?? []).map(cutOption));
     const controls: Control[] = [];
     let recent: string[] = [];
     const render = (nodes: Node[], depth: number, inSelect: boolean) => {
@@ -733,6 +746,11 @@ export function pageBrowser(page: Page) {
         line += ` [${node.attrs}]${node.extra}`;
         if (value) line += `: ${value.slice(0, 100)}`;
         const { options, total } = optionsOf(node);
+        for (const option of options)
+          if (option.selected && chosen.has(option.label)) {
+            delete option.selected;
+            if (value === option.label) value = null;
+          }
         if (options.length) line += ` options: ${describeOptions(options, total)}`;
         const own = [node.name, value ?? '', ...options.map((option) => option.label)].join(' ');
         controls.push({
@@ -1098,14 +1116,18 @@ export function pageBrowser(page: Page) {
           if (!page.secret) throw new Settled(NO_SECRETS);
           await batch([['focus', `@${step.ref}`]]);
           uncertain = true;
-          const { value, sites, hidden, code, card } = step;
+          const { value, sites, hidden, code, card, document } = step;
+          const date = document?.date;
           if (hidden) page.typed?.set(plainText(value), Date.now());
+          // A day, month or year alone is an everyday number: only the box itself hides it.
+          if (date && date.length > 4) page.typed?.set(plainText(dateText(value, date)), Date.now());
           const filled = await page.secret(attached.id, {
             value,
             sites,
             hidden,
             ...(code && { code }),
             ...(card && { card }),
+            ...(document && { document }),
           });
           // A site may take a code as its last character arrives and clear the box: it may have been used.
           if (!filled.ok && code && filled.reason === 'notKept') throw new Error(CODE_NOT_KEPT);

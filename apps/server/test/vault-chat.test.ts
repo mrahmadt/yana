@@ -888,6 +888,25 @@ describe('vault: the assistant reads with a key', () => {
     expect(
       (await reminders()).map((message) => message.routine && 'expires' in message.routine && message.routine.expires),
     ).toEqual([day(3), day(6)]);
+    // A document earlier: a passport six months before, another one month before.
+    const before = (await reminders()).length;
+    for (const [title, type, days] of [
+      ['Passport', 'passport', 170],
+      ['Old passport', 'passport', 200],
+      ['Licence', 'driving', 27],
+      ['ID', 'id', 40],
+    ] as const)
+      await owner.post(vault, { kind: 'document', title, type, number: 'K7741952', expires: day(days) });
+    await sweep();
+    await sweep();
+    const told = (await reminders()).slice(before).map((message) => message.routine);
+    expect(told).toHaveLength(2);
+    expect(told).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ title: 'Passport', document: 'passport' }),
+        expect.objectContaining({ title: 'Licence', document: 'driving' }),
+      ]),
+    );
     // Not given to the model.
     const chat = (await owner.get(`/api/assistants/${main}/chat`)).json.chatId;
     await yana.db.pool.query('update assistants set instructions = $1 where id = $2', [INSTRUCTIONS, main]);

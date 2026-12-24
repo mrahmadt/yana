@@ -113,6 +113,30 @@ describe('the approval card', () => {
     expect(asked(true)).toContain('typed into shop.example once and not kept');
   });
 
+  it('asks before an identity document is filled in, and says who gets it', () => {
+    const html = inChat(
+      createElement(ToolLine, {
+        call: {
+          ...waiting,
+          name: 'browser_act',
+          approval: {
+            id: 'ap5',
+            action: 'fill in Passport on visa.example',
+            detail: 'It will type: number, date of birth.',
+            docAsk: { host: 'visa.example', reason: 'Your visa application' },
+            unsure: true,
+          },
+        },
+      }),
+    );
+    expect(html).toContain('<bdi>Fill in Passport on visa.example</bdi>?');
+    expect(html).toContain('It will type: number, date of birth.');
+    expect(html).toContain('Nora doesn’t see these details. visa.example gets them as soon as they are typed.');
+    expect(html).toContain('The safety check wasn’t sure');
+    expect(html).not.toContain('does not pay yet');
+    expect(html).not.toContain('Always allow');
+  });
+
   it('asks before a press that pays, with the total and the button of the page', () => {
     const asked = (total: string | null) =>
       inChat(
