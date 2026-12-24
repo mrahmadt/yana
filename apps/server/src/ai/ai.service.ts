@@ -65,7 +65,8 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { multiplierOf, UNCALIBRATED } from '../chat/size';
 import type { Db } from '../db';
 import { aiConnections, aiUsage, assistants, messages, speechCache, type UsageCost } from '../db/schema';
 import { kindOf } from '../quiet-errors';
@@ -822,6 +823,35 @@ export class AiService implements OnApplicationBootstrap {
       window: limits.learned !== undefined ? Math.min(limits.learned, known) : known,
       maxOutput: entry?.maxOutputTokens ?? null,
     };
+  }
+
+  // The multiplier that a chat or a task without a count of its own starts with on a model: that of the model's newest
+  // first call anywhere, never above UNCALIBRATED.
+  async multiplierOn(ref: ModelRef, db: Pick<Db, 'select'> = this.db): Promise<number> {
+    return Math.min(UNCALIBRATED, multiplierOf(await this.countOf(ref, db)));
+  }
+
+  // The provider's count of a model's newest first call, with Yana's estimate of it: of a chat's replies, or of any
+  // chat, ask or routine in the last 30 days (the table keeps every call).
+  async countOf(ref: ModelRef, db: Pick<Db, 'select'> = this.db, chatId?: string) {
+    const [row] = await db
+      .select({ estimate: aiUsage.estimate, input: aiUsage.input, images: aiUsage.images })
+      .from(aiUsage)
+      .where(
+        and(
+          chatId ? eq(aiUsage.chatId, chatId) : gt(aiUsage.createdAt, sql`now() - interval '30 days'`),
+          eq(aiUsage.connectionId, ref.connectionId),
+          eq(aiUsage.model, ref.model),
+          inArray(aiUsage.kind, chatId ? ['reply'] : ['reply', 'ask', 'routine']),
+          eq(aiUsage.step, 0),
+          isNotNull(aiUsage.estimate),
+          isNotNull(aiUsage.input),
+        ),
+      )
+      .orderBy(desc(aiUsage.createdAt))
+      .limit(1);
+    // The pictures of that call are taken out of the provider's count: the multiplier is the text's alone.
+    return row && { estimate: row.estimate, input: row.input === null ? null : row.input - (row.images ?? 0) };
   }
 
   // Whether a model sees a picture in the person's message: not after the provider refused one for it, not on the
