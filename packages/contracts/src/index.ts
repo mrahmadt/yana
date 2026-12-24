@@ -617,7 +617,6 @@ export const AboutYouHelpSchema = z.object({
 export type AboutYouHelpInput = z.output<typeof AboutYouHelpSchema>;
 export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 'draft'; content: string };
 
-// The assistant chat
 export * from './approvals';
 export * from './backups';
 export * from './chat';
@@ -630,6 +629,8 @@ export * from './plugins';
 export * from './questions';
 export * from './routines';
 export * from './secret-like';
+// The assistant chat
+export * from './sign-ins';
 export * from './skill-file';
 export * from './speech';
 export * from './usage';
