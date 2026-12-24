@@ -885,8 +885,22 @@ a {
   color: var(--color-ink);
 }
 
-.dialog::backdrop {
+.dialog::backdrop,
+.drawer-backdrop {
   background: color-mix(in srgb, var(--color-ink) 40%, transparent);
+}
+
+/* In dark mode the ink is light: what is behind gets darker with the canvas. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .dialog::backdrop,
+  :root:not([data-theme="light"]) .drawer-backdrop {
+    background: color-mix(in srgb, var(--color-canvas) 65%, transparent);
+  }
+}
+
+:root[data-theme="dark"] .dialog::backdrop,
+:root[data-theme="dark"] .drawer-backdrop {
+  background: color-mix(in srgb, var(--color-canvas) 65%, transparent);
 }
 
 .dialog-header {
@@ -1899,7 +1913,6 @@ a {
   position: fixed;
   inset: 0;
   z-index: 30;
-  background: color-mix(in srgb, var(--color-ink) 35%, transparent);
 }
 
 @media (max-width: 47.99rem) {
@@ -2256,6 +2269,29 @@ a {
 .menu.down {
   inset-inline-start: 0;
   inset-inline-end: 0;
+}
+
+/* From a page's main action, at the end of the page: as wide as its words, away from the edge of the screen. */
+.page-start-action .menu.down {
+  inset-inline-start: auto;
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 2 * var(--gutter-narrow));
+}
+
+/* On a phone the action may stand under the title, at the start: the menu still ends where the page does. */
+@media (max-width: 47.99rem) {
+  .page-start {
+    position: relative;
+  }
+
+  .page-start-action .menu-wrapper {
+    position: static;
+  }
+
+  .page-start-action .menu.down {
+    inset-block-start: auto;
+    margin-block-start: var(--space-4);
+  }
 }
 
 .menu-label {
@@ -3279,20 +3315,6 @@ a {
 .dialog.chat-details {
   inline-size: var(--width-auth);
   container: chat-details / inline-size;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .compact-confirm::backdrop,
-  :root:not([data-theme="light"]) .chat-search::backdrop,
-  :root:not([data-theme="light"]) .chat-details::backdrop {
-    background: color-mix(in srgb, var(--color-canvas) 65%, transparent);
-  }
-}
-
-:root[data-theme="dark"] .compact-confirm::backdrop,
-:root[data-theme="dark"] .chat-search::backdrop,
-:root[data-theme="dark"] .chat-details::backdrop {
-  background: color-mix(in srgb, var(--color-canvas) 65%, transparent);
 }
 
 .chat-details-title {
@@ -4376,11 +4398,6 @@ button.file-card:hover {
   padding: var(--space-32) var(--gutter-narrow);
 }
 
-.files-empty {
-  padding-block: var(--space-24);
-  text-align: center;
-}
-
 .file-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(calc(4 * var(--space-48)), 1fr));
@@ -4707,6 +4724,12 @@ button.file-card:hover {
   gap: var(--space-8);
   overflow-x: auto;
   padding-block: var(--space-4);
+}
+
+@media (min-width: 48rem) {
+  .filter-chips {
+    flex-wrap: wrap;
+  }
 }
 
 .filter-chip {
@@ -6354,8 +6377,33 @@ a.file-card:hover {
   flex: 1;
 }
 
-.backup-key-button {
+/* A line of a card whose action is a button at its end. */
+.backup-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+}
+
+.backup-line > svg {
   flex: none;
+  color: var(--color-ink-muted);
+}
+
+.backup-line > .grow {
+  min-inline-size: 0;
+}
+
+.backup-line > .button {
+  flex: none;
+}
+
+.backup-path {
+  overflow-wrap: anywhere;
+}
+
+.backup-how {
+  padding: var(--space-12) var(--space-16);
 }
 
 /* A path or a key to read, select and copy. */
@@ -7907,4 +7955,47 @@ fieldset:disabled .row-card-row {
   block-size: var(--space-48);
   border-radius: var(--radius-card);
   object-fit: cover;
+}
+
+/* In place of a page's content: nothing there yet, not found, or not loaded */
+.page-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  max-inline-size: var(--width-auth);
+  margin-inline: auto;
+  padding: var(--space-48) var(--gutter-narrow);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.page-state.whole {
+  padding-block-start: 18vh;
+}
+
+.page-state :is(h1, h2) {
+  font-size: var(--text-section-title-size);
+  line-height: var(--text-section-title-line-height);
+  font-weight: var(--text-section-title-weight);
+}
+
+.page-state-icon {
+  display: grid;
+  place-items: center;
+  inline-size: var(--space-48);
+  block-size: var(--space-48);
+  border-radius: var(--radius-card);
+  background: var(--color-subtle);
+  color: var(--color-ink);
+}
+
+.page-state-icon[data-tone="warning"] {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.page-state-actions {
+  justify-content: center;
+  margin-block-start: var(--space-8);
 }

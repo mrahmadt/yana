@@ -10,6 +10,7 @@ import type { ShellContext } from '../app/shell';
 import { stopChatStream } from '../chat/events';
 import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
+import { LoadProblem } from '../components/page-state';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { formatBytes, formatDate } from '../i18n/format';
@@ -120,7 +121,8 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings, justSaved = fa
     );
   }
   if (remote.isPending || !state || choice === null) return <Loading label={t('setup.remote.loading')} page />;
-  if (remote.error) return <Notice tone="error">{remote.error.message}</Notice>;
+  if (remote.error)
+    return <LoadProblem error={remote.error} busy={remote.isFetching} onRetry={() => void remote.refetch()} />;
 
   const linked = state.cloud;
   const usingCloud = state.mode === 'cloud' && linked;

@@ -12,6 +12,7 @@ import { Kite } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog } from '../components/overlay';
 import { PageHead } from '../components/page-head';
+import { LoadProblem } from '../components/page-state';
 import { Button, Field, Notice } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { useAssistants } from './data';
@@ -50,12 +51,13 @@ function SavedReplies({ space }: { space: SpaceView }) {
   if (copies.isPending) return <Loading shape="rows" label={t('savedReplies.loading')} page />;
   if (!replies)
     return (
-      <Notice tone="error">
-        <p>{t('savedReplies.loadFailed')}</p>
-        <Button busy={copies.isFetching} onClick={() => void copies.refetch()}>
-          {t('chat.tryAgain')}
-        </Button>
-      </Notice>
+      <LoadProblem
+        error={copies.error}
+        title={t('savedReplies.loadFailed')}
+        whole
+        busy={copies.isFetching}
+        onRetry={() => void copies.refetch()}
+      />
     );
 
   if (replyId) {

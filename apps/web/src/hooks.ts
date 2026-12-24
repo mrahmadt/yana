@@ -14,6 +14,8 @@ export function useSession() {
   return {
     user: (session.data?.user ?? null) as SessionUser | null,
     pending: session.isPending,
+    // The server did not say who is signed in: it could not be reached, or it is busy.
+    failed: Boolean(session.error) && session.error?.status !== 401,
     refetch: session.refetch,
   };
 }

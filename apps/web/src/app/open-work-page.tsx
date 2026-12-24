@@ -8,6 +8,7 @@ import { ApiError, api } from '../api';
 import { Loading } from '../components/loading';
 import { Disclosure, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
+import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { i18n } from '../i18n';
 import { formatDate } from '../i18n/format';
@@ -113,7 +114,16 @@ export function OpenWorkPage() {
   }, [focus]);
 
   if (assistant.isPending || list.isPending) return <Loading shape="rows" label={t('openWork.loading')} page />;
-  if (!assistant.data) return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
+  if (!assistant.data)
+    return (
+      <LoadProblem
+        error={assistant.error}
+        gone={t('pages.assistantGone')}
+        whole
+        busy={assistant.isFetching}
+        onRetry={() => void assistant.refetch()}
+      />
+    );
 
   const change = async (next: OpenWorkChange) => {
     const before = list.data?.items ?? [];
@@ -281,9 +291,11 @@ export function OpenWorkList({
       {readFailed && (
         <Notice tone="error">
           {t('openWork.readFailed')}
-          <Button id="open-work-retry" onClick={onRetry}>
-            {t('chat.tryAgain')}
-          </Button>
+          <div>
+            <Button id="open-work-retry" onClick={onRetry}>
+              {t('chat.tryAgain')}
+            </Button>
+          </div>
         </Notice>
       )}
       {open.length === 0 ? (

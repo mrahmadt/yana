@@ -32,6 +32,7 @@ import {
   PlugZap,
   Plus,
   Search,
+  SearchX,
   ShieldCheck,
   Trash2,
   Users,
@@ -49,6 +50,7 @@ import { Loading } from '../components/loading';
 import { MoreOptions } from '../components/more-options';
 import { ConfirmDialog, Dialog, Disclosure, MenuButton, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
+import { LoadProblem, PageState } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { formatDate, formatNumber } from '../i18n/format';
 import { ModeNote } from './approvals-page';
@@ -151,14 +153,12 @@ function VaultPage({
   if (vault.isPending || team.isPending) return page(<Loading shape="rows" label={t('vault.loading')} page />);
   if (!vault.data)
     return page(
-      <Notice tone="error">
-        <p>{t('vault.loadFailed')}</p>
-        <div>
-          <Button busy={vault.isFetching} onClick={() => void vault.refetch()}>
-            {t('vault.tryAgain')}
-          </Button>
-        </div>
-      </Notice>,
+      <LoadProblem
+        error={vault.error}
+        title={t('vault.loadFailed')}
+        busy={vault.isFetching}
+        onRetry={() => void vault.refetch()}
+      />,
     );
 
   const { items, limit } = vault.data;
@@ -266,39 +266,49 @@ function VaultPage({
             }
           >
             {(closeMenu) =>
-              KINDS.map((kind) => {
-                const Icon = KIND_ICON[kind];
-                return (
+              (['everyday', 'services'] as const)
+                .map((group) => (
+                  // biome-ignore lint/a11y/useSemanticElements: a group of a menu is no fieldset.
+                  <div key={group} role="group" aria-label={t(`vault.groups.${group}`)}>
+                    <p className="menu-label" aria-hidden="true">
+                      {t(`vault.groups.${group}`)}
+                    </p>
+                    {KIND_GROUPS[group].map((kind) => {
+                      const Icon = KIND_ICON[kind];
+                      return (
+                        <button
+                          key={kind}
+                          type="button"
+                          role="menuitem"
+                          className="menu-item"
+                          onClick={() => {
+                            closeMenu();
+                            setEditing(kind);
+                          }}
+                        >
+                          <Icon size={16} aria-hidden="true" />
+                          {t(`vault.kinds.${kind}.one`)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))
+                .concat(
+                  <hr key="rule" className="menu-separator" />,
                   <button
-                    key={kind}
+                    key="import"
                     type="button"
                     role="menuitem"
                     className="menu-item"
                     onClick={() => {
                       closeMenu();
-                      setEditing(kind);
+                      setImporting(true);
                     }}
                   >
-                    <Icon size={16} aria-hidden="true" />
-                    {t(`vault.kinds.${kind}.one`)}
-                  </button>
-                );
-              }).concat(
-                <hr key="rule" className="menu-separator" />,
-                <button
-                  key="import"
-                  type="button"
-                  role="menuitem"
-                  className="menu-item"
-                  onClick={() => {
-                    closeMenu();
-                    setImporting(true);
-                  }}
-                >
-                  <FileUp size={16} aria-hidden="true" />
-                  {t('vault.import.title')}
-                </button>,
-              )
+                    <FileUp size={16} aria-hidden="true" />
+                    {t('vault.import.title')}
+                  </button>,
+                )
             }
           </MenuButton>
         ),
@@ -402,7 +412,12 @@ const matches = (item: VaultItem, query: string) =>
   [item.title, item.note, ...searched(item)].join('\n').toLowerCase().includes(query.trim().toLowerCase());
 
 // The kinds that can be added so far, in the order of the list and the Add menu.
-const KINDS = ['login', 'apiKey', 'ssh', 'card', 'document', 'contact', 'variable', 'note'] as const;
+// Most people need the first group; the second is for services and servers.
+const KIND_GROUPS = {
+  everyday: ['login', 'card', 'document', 'contact', 'note'],
+  services: ['apiKey', 'ssh', 'variable'],
+} as const;
+const KINDS = [...KIND_GROUPS.everyday, ...KIND_GROUPS.services] as const;
 type AddableKind = (typeof KINDS)[number];
 
 // The second line of a row in the list.
@@ -638,7 +653,11 @@ function ItemPage({
     return (
       <div className="page stack-24 vault-page">
         <PageHead back={back} title={t('vault.title')} />
-        <p>{t('vault.missing')}</p>
+        <PageState icon={SearchX} title={t('vault.missing')} text={t('pageState.gone')}>
+          <Link className="button primary" to={base}>
+            {t('vault.back')}
+          </Link>
+        </PageState>
       </div>
     );
   return (

@@ -1,9 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { errorText } from '../api';
 import { withAssistant } from '../app/assistant-settings';
 import { SettingsPage } from '../app/settings-pages';
-import { Notice } from '../components/ui';
+import { LoadProblem } from '../components/page-state';
 import { usePlugins } from './data';
 import { PluginIcon, useHolds } from './parts';
 import { UseSwitch } from './plugin-page';
@@ -23,9 +22,12 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
       intro={t('plugins.ofAssistant.intro', { name: assistant.name })}
     >
       {plugins.isError ? (
-        <Notice tone="error">
-          <p>{errorText(plugins.error)}</p>
-        </Notice>
+        <LoadProblem
+          error={plugins.error}
+          title={t('plugins.loadFailed')}
+          busy={plugins.isFetching}
+          onRetry={() => void plugins.refetch()}
+        />
       ) : plugins.data?.length === 0 ? (
         <p className="supporting">{t('plugins.yours.none')}</p>
       ) : (

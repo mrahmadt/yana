@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog } from '../components/overlay';
+import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { SettingsPage, useSaved } from './settings-pages';
 
@@ -26,14 +27,12 @@ export function ApprovalsPage() {
       {query.isPending ? (
         <Loading shape="rows" page />
       ) : !query.data ? (
-        <Notice tone="error">
-          <p>{t('approvals.loadFailed')}</p>
-          <div>
-            <Button busy={query.isFetching} onClick={() => void query.refetch()}>
-              {t('approvals.tryAgain')}
-            </Button>
-          </div>
-        </Notice>
+        <LoadProblem
+          error={query.error}
+          title={t('approvals.loadFailed')}
+          busy={query.isFetching}
+          onRetry={() => void query.refetch()}
+        />
       ) : (
         <>
           <Mode mode={query.data.mode} check={query.data.check} />
