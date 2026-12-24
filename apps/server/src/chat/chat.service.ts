@@ -1732,8 +1732,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             error: null,
             // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you,
             // which waits until the person answers it.
-            // An ask or a job that runs in the background goes on too, with its line and its Stop.
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or (t->'ask') ? 'background' or (t->'computer') ? 'job'), '[]'::jsonb)`,
+            // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for.
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or (t->>'name' = 'generate_image' and t->>'status' = 'done')), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -4079,6 +4079,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const triedBefore = run.from ? [] : run.tools.filter((call) => initialCallIds.includes(call.id));
     const askedBefore = triedBefore.filter((call) => call.ask?.background);
     const jobsBefore = triedBefore.filter((call) => call.computer?.job);
+    const madeBefore = triedBefore.filter((call) => call.name === 'generate_image' && call.status === 'done');
     // Only the reminder note limits the routine tool; both go with the request.
     const retry = committed.length
       ? `Reminder actions from the earlier attempt (do not repeat): ${committed.map(outcome).join('; ')}. List to check the current state.`
@@ -4089,6 +4090,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           `Asks from the earlier attempt (do not ask again): ${askedBefore.map(outcome).join('; ')}.`,
         jobsBefore.length &&
           `Background jobs from the earlier attempt (do not start them again): ${jobsBefore.map(outcome).join('; ')}.`,
+        madeBefore.length &&
+          `Pictures from the earlier attempt, which show under this answer (do not make them again, only what is still missing): ${madeBefore.map(outcome).join('; ')}.`,
       ]
         .filter(Boolean)
         .join(' ') || null;
