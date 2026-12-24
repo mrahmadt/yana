@@ -1,0 +1,58 @@
+import type { PhoneNews } from '@app/contracts';
+
+// The words of a push notification, by the name of the push's kind (`needs-you` travels as `needs_you`): the kind's
+// own words, shown when the phone's server does not answer, and those with the assistant's name.
+type Desktop = Record<
+  | 'replied'
+  | 'repliedInGroup'
+  | 'needsYou'
+  | 'needsYouInGroup'
+  | 'needsYouText'
+  | 'couldntFinish'
+  | 'couldntFinishInGroup'
+  | 'couldntFinishText'
+  | 'waiting'
+  | 'waitingText'
+  | 'someone',
+  string
+>;
+type Mobile = Record<'replied' | 'needsYou' | 'couldntFinish' | 'waiting' | 'repliedText', string>;
+
+export function pushWords(named: Desktop, plain: Mobile) {
+  return {
+    replied: plain.replied,
+    replied_by: named.replied,
+    replied_in_group: named.repliedInGroup,
+    replied_text: plain.repliedText,
+    needs_you: plain.needsYou,
+    needs_you_by: named.needsYou,
+    needs_you_in_group: named.needsYouInGroup,
+    needs_you_text: named.needsYouText,
+    couldnt_finish: plain.couldntFinish,
+    couldnt_finish_by: named.couldntFinish,
+    couldnt_finish_in_group: named.couldntFinishInGroup,
+    couldnt_finish_text: named.couldntFinishText,
+    waiting: plain.waiting,
+    waiting_by: named.waiting,
+    waiting_in_group: named.waiting,
+    waiting_text: named.waitingText,
+    someone: named.someone,
+  };
+}
+
+const WORD_KEYS = {
+  replied: 'replied',
+  'needs-you': 'needs_you',
+  'couldnt-finish': 'couldnt_finish',
+  waiting: 'waiting',
+} as const satisfies Record<PhoneNews['kind'], string>;
+
+// As NotificationService.swift does on iOS.
+export function newsWords(words: ReturnType<typeof pushWords>, news: PhoneNews): { title: string; body: string } {
+  const key = WORD_KEYS[news.kind];
+  const title = words[news.group === null ? (`${key}_by` as const) : (`${key}_in_group` as const)];
+  return {
+    title: title.replace('{{name}}', news.name ?? words.someone).replace('{{group}}', news.group ?? ''),
+    body: news.text || words[`${key}_text` as const],
+  };
+}

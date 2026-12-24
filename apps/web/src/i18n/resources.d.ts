@@ -879,10 +879,20 @@ export default interface Resources {
       "downloadFailed": "The file could not be downloaded. Try again.",
       "localNetwork": "Also check Settings › Apps › Yana › Local Network on this iPhone, and turn it on.",
       "logo": "Yana",
+      "news": {
+        "channel": "News from your assistants",
+        "couldntFinish": "An assistant couldn’t finish",
+        "needsYou": "An assistant needs you",
+        "replied": "An assistant replied",
+        "repliedText": "Open the chat to read it.",
+        "waiting": "An assistant is waiting for you"
+      },
       "openSettings": "Open Settings",
       "permissions": {
         "camera": "Yana uses the camera to scan your server’s QR code and to take photos that you send to an assistant.",
         "localNetwork": "Yana connects to your Yana server on your network.",
+        "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
+        "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
         "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
         "photos": "Yana saves a picture to your photos when you choose to."
       },
@@ -2249,7 +2259,7 @@ export default interface Resources {
       "notifications": {
         "couldntFinish": "Couldn’t finish",
         "couldntFinishText": "An assistant could not finish a reply.",
-        "intro": "Yana Desktop notifies you while it runs and you are looking at something else. Choose what it notifies you about, on every computer where you use it.",
+        "intro": "Yana Desktop and the phone app notify you while you are not looking at Yana. Choose what they notify you about, on every computer and phone where you use them.",
         "needsYou": "Needs you",
         "needsYouText": "An assistant waits for your answer or your approval.",
         "replied": "Replies",

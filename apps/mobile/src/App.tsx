@@ -5,6 +5,7 @@ import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, useColorScheme, Vi
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConnectScreen, UnreachableScreen } from './connect-screens';
 import { ThemeContext } from './look';
+import { forgetPhone } from './phone';
 import { ServerScreen } from './server-screen';
 import { readSaved, type Saved, save } from './settings';
 
@@ -88,6 +89,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
         <ConnectScreen
           current={server}
           onConnect={(next) => {
+            if (next !== server) void forgetPhone();
             onSave({ server: next });
             setShown('server');
           }}

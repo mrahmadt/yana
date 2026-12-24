@@ -9,6 +9,7 @@ import { AuthFrame } from '../components/auth-frame';
 import { AppLoading, Button, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { NeedsSetupLink } from '../pages/home';
+import { PhoneRegistration } from '../phone/bridge';
 import { TwoStepStep } from '../setup/step-basics';
 import { ActivityFeed } from './activity';
 import { lastSpace, settingsReturn, useMe } from './data';
@@ -87,6 +88,7 @@ export function AppShell() {
   return (
     <div className="app">
       <ActivityFeed onPause={setPause} />
+      <PhoneRegistration />
       <a className="skip-link button" href="#main">
         {t('shell.skip')}
       </a>

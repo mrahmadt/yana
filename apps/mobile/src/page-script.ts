@@ -26,6 +26,11 @@ export function pageScript({ key, platform, version }: { key: string; platform: 
       delete waiting[id];
       if (call) ok ? call.resolve(value) : call.reject(new Error(String(value)));
     },
+    // A tapped notification: its chat, without loading the page again.
+    go: function (path) {
+      history.pushState(null, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    },
     // Android's back button: closes what is open over the page. False when nothing is.
     back: function () {
       var dialogs = document.querySelectorAll('dialog[open]');

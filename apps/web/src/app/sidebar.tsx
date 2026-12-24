@@ -1,4 +1,4 @@
-import { type AssistantState, isUnread, type LastMessage, type Me, type SpaceView, stateOf } from '@app/contracts';
+import { type AssistantState, isUnread, type LastMessage, type Me, preview, type SpaceView, stateOf } from '@app/contracts';
 import {
   Activity as ActivityIcon,
   Blocks,
@@ -28,7 +28,6 @@ import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { MenuButton } from '../components/overlay';
 import { Logo } from '../components/ui';
-import { preview } from '../desktop/news';
 import { i18n } from '../i18n';
 import { chooseTheme, savedTheme, type Theme } from '../theme';
 import { activityState, activityWords } from './activity';

@@ -24,6 +24,8 @@ const ConfigSchema = z.object({
   // The name the installer asked for. Onboarding shows it and the admin can change it there.
   SERVER_NAME: z.string().trim().max(80).default('Yana'),
   YANA_CLOUD_URL: z.url().default('https://cloud.yana-assistants.com'),
+  // Yana Cloud's relay, which passes notifications on to Apple and Google.
+  YANA_PUSH_URL: z.url().default('https://push.yana-assistants.com'),
   MOBILE_DOWNLOAD_URL: z.url().default('https://yana-assistants.com/download'),
   WEB_DIR: z.string().optional(),
   // 'off' stops the daily download of model information (tests, offline servers). Any other value means 'on'.

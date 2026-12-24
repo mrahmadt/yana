@@ -32,6 +32,8 @@ import { MemoryController } from './memory/memory.controller';
 import { MemoryService } from './memory/memory.service';
 import { OpenWorkController } from './open-work/open-work.controller';
 import { OpenWorkService } from './open-work/open-work.service';
+import { PhoneController } from './phones/phones.controller';
+import { PhonesService } from './phones/phones.service';
 import { PlaceRoutinesController, PlacesController, PlacesSettingsController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
 import { PlaceTriggers } from './places/triggers';
@@ -101,6 +103,7 @@ export class AppModule {
         SignInBackController,
         FilesController,
         ComputersController,
+        PhoneController,
         PlacesController,
         PlacesSettingsController,
         PlaceRoutinesController,
@@ -154,6 +157,7 @@ export class AppModule {
         SummaryService,
         MemoryService,
         OpenWorkService,
+        PhonesService,
         PlacesService,
         PlaceTriggers,
         PluginsService,
