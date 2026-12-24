@@ -8,7 +8,7 @@ import { Button, Field, Notice } from '../components/ui';
 import { isOf, useCatalog } from './catalog';
 import { usePluginActions } from './data';
 import { envOf, ProgramVariables, type Variable } from './program-variables';
-import { keyFor } from './server-dialog';
+import { AppGuide, keyFor } from './server-dialog';
 import { SignInAgain, SignInPanel } from './sign-in';
 
 type Account = NonNullable<PluginView['server']>['accounts'][number];
@@ -128,6 +128,8 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
   const [label, setLabel] = useState(account?.label ?? '');
   const [firstLabel, setFirstLabel] = useState('');
   const signsIn = !account && Boolean(plugin.server?.accounts.some((each) => each.signIn));
+  const entry = useCatalog().data?.plugins?.find((each) => isOf(plugin, each));
+  const how = entry && 'server' in entry && entry.signIn.kind === 'app' ? entry.signIn : undefined;
   const [signIn, setSignIn] = useState<string | null>(null);
   const [headerName, setHeaderName] = useState('');
   const [headerValue, setHeaderValue] = useState('');
@@ -220,7 +222,12 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
               <p>{t('plugins.signIn.done')}</p>
             </Notice>
           ) : (
-            <SignInPanel address={plugin.server?.address ?? ''} busy={busy} onSignedIn={setSignIn} />
+            <SignInPanel
+              address={plugin.server?.address ?? ''}
+              guide={how && <AppGuide how={how} />}
+              busy={busy}
+              onSignedIn={setSignIn}
+            />
           ))}
         {!account && program && <ProgramVariables variables={variables} busy={busy} onChange={setVariables} />}
         {!account && !signsIn && !program && (
