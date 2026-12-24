@@ -921,6 +921,7 @@ describe('a routine with the computer', () => {
     expect(system).toContain('no one is at the computer now');
     expect(system).not.toContain('computer_needs_you');
     expect(system).not.toContain('background job');
+    expect(system).not.toContain('ask the person first');
   });
 
   it('has none with Computer off', async () => {
