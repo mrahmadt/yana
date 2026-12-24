@@ -31,6 +31,8 @@ async function startFake() {
     refuse: null as string | null,
     hold: false,
     left: false,
+    // The answer after a picture fails.
+    failAfter: false,
   };
   const chunk = (response: ServerResponse, delta: unknown, finish: string | null = null) =>
     response.write(
@@ -61,6 +63,10 @@ async function startFake() {
         return void response.end(JSON.stringify({ data: [{ b64_json: picture.toString('base64') }] }));
       }
       state.requests.push(parsed);
+      if (state.failAfter && parsed.messages.some((message: { role: string }) => message.role === 'tool')) {
+        response.statusCode = 400;
+        return void response.end(JSON.stringify({ error: { message: 'It broke.' } }));
+      }
       response.setHeader('content-type', 'text/event-stream');
       const calls = state.calls.splice(0);
       if (calls.length)
@@ -208,6 +214,26 @@ it('tells the model of a refusal in words, and keeps nothing', async () => {
   expect(reply.tools).toMatchObject([{ status: 'failed', summary: 'Couldn’t make a picture' }]);
   expect(JSON.stringify(ai.requests.at(-1)?.messages.at(-1))).toContain('its rules on what pictures may show');
   expect(await query('select count(*) from files')).toEqual([{ count }]);
+});
+
+it('keeps a picture when a reply that failed after it is tried again, and tells the model', async () => {
+  const before = ai.pictures.length;
+  ai.failAfter = true;
+  ai.calls = kite();
+  const failed = await say('A kite, then it breaks');
+  ai.failAfter = false;
+  expect(failed).toMatchObject({ status: 'failed', tools: [{ status: 'done' }] });
+  // The row says failed a moment before the server is done with the reply.
+  await vi.waitFor(async () => {
+    const again = await admin.post(`/api/chats/${chat}/messages/${failed.id}/retry`, { attempt: 1 });
+    expect(again.json).toMatchObject({ id: failed.id, attempt: 2 });
+  });
+  await vi.waitFor(async () => expect((await messages()).at(-1)?.status).toBe('complete'), { timeout: 10_000 });
+  const reply = (await messages()).at(-1);
+  expect(reply).toMatchObject({ id: failed.id, text: 'Here it is.' });
+  expect(reply?.tools.map((call) => call.file?.id)).toEqual([failed.tools[0]?.file?.id]);
+  expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('Pictures from the earlier attempt');
+  expect(ai.pictures.length - before).toBe(1);
 });
 
 it('ends the request when the person stops the reply', async () => {
