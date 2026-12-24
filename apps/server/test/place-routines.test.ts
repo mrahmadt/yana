@@ -220,8 +220,8 @@ describe('arrive and leave routines', () => {
     const { rows } = await yana.db.pool.query('select user_id from assistants where id = $1', [assistant]);
     const userId = rows[0].user_id;
     const signal = new AbortController().signal;
-    const first = asks.ask(userId, 'Nora', signal);
-    const second = asks.ask(userId, 'Nora', signal);
+    const first = asks.ask(userId, { id: assistant, name: 'Nora' }, signal);
+    const second = asks.ask(userId, { id: assistant, name: 'Nora' }, signal);
     expect(await first).toBe('no-answer');
     const { ask } = (await owner.get('/api/places/ask')).json;
     expect(ask).toEqual({ id: expect.any(String), name: 'Nora' });

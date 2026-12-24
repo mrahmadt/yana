@@ -1301,7 +1301,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // What the place tools add to a reply's request, as About you's: they come with the same window.
   private placesCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
     if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
-    const person = { userId: chat.userId, assistantName: '' };
+    const person = { userId: chat.userId, assistant: { id: '', name: '' } };
     return tokensOf(
       toolsTextOf({
         ...placesTools(this.places, chat.userId, () => null),
@@ -4211,7 +4211,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ...placesTools(this.places, person.id, changeRestriction),
         current_location: locationTool(this.locationAsks, this.phones, {
           userId: person.id,
-          assistantName: assistant.name,
+          assistant,
         }),
       }),
       ...(run.choices.skills && {

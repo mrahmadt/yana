@@ -28,6 +28,7 @@ const ConfigSchema = z.object({
   YANA_PUSH_URL: z.url().default('https://push.yana-assistants.com'),
   MOBILE_DOWNLOAD_URL: z.url().default('https://yana-assistants.com/download'),
   WEB_DIR: z.string().optional(),
+  KITES_DIR: z.string().optional(),
   // 'off' stops the daily download of model information (tests, offline servers). Any other value means 'on'.
   MODEL_CATALOG: z
     .string()

@@ -4,7 +4,7 @@ import type { ChatMessage, ReplyMark } from '@app/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatEvents } from '../src/chat/events';
-import { chats, messages, phones } from '../src/db/schema';
+import { assistants, chats, messages, phones } from '../src/db/schema';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -127,6 +127,17 @@ describe('phones', () => {
       path: `/s/${space}/a/${assistant}`,
     });
     expect((await yana.browser().get(`/api/phone/news/${row.id}`, theirs)).status).toBe(404);
+    // The assistant's picture: its kite, or the photo that the person gave it.
+    const picture = `/api/phone/assistants/${assistant}/picture`;
+    expect((await yana.browser().get(picture, theirs)).status).toBe(404);
+    const drawn = () => yana.app.inject({ url: picture, headers: phone });
+    expect((await drawn()).rawPayload.subarray(1, 4).toString()).toBe('PNG');
+    await yana.db.db
+      .update(assistants)
+      .set({ photo: `data:image/webp;base64,${Buffer.from('photo').toString('base64')}` })
+      .where(eq(assistants.id, assistant));
+    const photo = await drawn();
+    expect([photo.headers['content-type'], photo.body]).toEqual(['image/webp', 'photo']);
     expect((await yana.browser().get(`/api/phone/news/${row.id}`)).status).toBe(401);
   });
 

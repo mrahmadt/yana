@@ -5,10 +5,11 @@ RUN corepack enable
 COPY . .
 RUN pnpm --filter @app/root --filter @app/server... --filter @app/web... install --frozen-lockfile
 RUN pnpm exec turbo run build --filter @app/server... --filter @app/web
-RUN pnpm deploy --filter @app/server --prod /deploy && cp -r apps/web/dist /deploy/web
+RUN pnpm deploy --filter @app/server --prod /deploy && cp -r apps/web/dist /deploy/web \
+  && cp -r brand/assistants/png/256 /deploy/kites
 
 FROM node:24-slim
-ENV NODE_ENV=production WEB_DIR=/app/web
+ENV NODE_ENV=production WEB_DIR=/app/web KITES_DIR=/app/kites
 WORKDIR /app
 COPY --from=build /deploy ./
 RUN printf '#!/bin/sh\nexec node /app/dist/cli.js "$@"\n' > /usr/local/bin/yana && chmod +x /usr/local/bin/yana

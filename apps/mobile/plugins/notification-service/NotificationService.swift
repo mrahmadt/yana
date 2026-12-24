@@ -1,14 +1,20 @@
 import Foundation
+import Intents
 import Security
 import UserNotifications
 
 // A push carries a kind and IDs only (Yana Cloud passes it on and must not see more). This fetches what it is about
-// from the person's own server and writes the notification's words. When the server does not answer in time, the
-// phone shows the kind's own words, which came with the push.
+// from the person's own server and writes the notification's words, with the assistant's picture: iOS puts Yana's icon
+// on its corner. When the server does not answer in time, the phone shows the kind's own words, which came with the
+// push, and Yana's icon alone.
 final class NotificationService: UNNotificationServiceExtension {
   private var deliver: ((UNNotificationContent) -> Void)?
   private var content: UNMutableNotificationContent?
-  private var request: URLSessionDataTask?
+  // The assistant that the push is from, and how it looks.
+  private var assistant: String?
+  private var picture: Data?
+  // Its answers come on the main thread, as `finish` does.
+  private let server = URLSession(configuration: .ephemeral, delegate: nil, delegateQueue: .main)
 
   override func didReceive(
     _ request: UNNotificationRequest,
@@ -16,28 +22,34 @@ final class NotificationService: UNNotificationServiceExtension {
   ) {
     deliver = contentHandler
     content = request.content.mutableCopy() as? UNMutableNotificationContent
-    guard
-      let message = (request.content.userInfo["body"] as? [String: Any])?["ids"] as? [String: String],
-      let messageId = message["message"],
-      let phone = Phone.saved(),
-      let url = URL(string: "\(phone.server)/api/phone/news/\(messageId)")
-    else { return finish() }
-    var get = URLRequest(url: url, timeoutInterval: 15)
-    get.setValue("Bearer \(phone.secret)", forHTTPHeaderField: "Authorization")
-    self.request = URLSession(configuration: .ephemeral).dataTask(with: get) { data, response, _ in
-      if (response as? HTTPURLResponse)?.statusCode == 200, let data,
-        let news = try? JSONDecoder().decode(News.self, from: data)
-      {
-        self.write(news)
+    let ids = (request.content.userInfo["body"] as? [String: Any])?["ids"] as? [String: String]
+    guard let ids, let phone = Phone.saved() else { return finish() }
+    let answers = DispatchGroup()
+    if let message = ids["message"] {
+      get("news/\(message)", from: phone, answers) { data in
+        if let news = try? JSONDecoder().decode(News.self, from: data) { self.write(news) }
       }
-      self.finish()
     }
-    self.request?.resume()
+    assistant = ids["assistant"]
+    if let assistant {
+      get("assistants/\(assistant)/picture", from: phone, answers) { self.picture = $0 }
+    }
+    answers.notify(queue: .main) { self.finish() }
   }
 
   override func serviceExtensionTimeWillExpire() {
-    request?.cancel()
     finish()
+  }
+
+  private func get(_ path: String, from phone: Phone, _ answers: DispatchGroup, _ use: @escaping (Data) -> Void) {
+    guard let url = URL(string: "\(phone.server)/api/phone/\(path)") else { return }
+    var get = URLRequest(url: url, timeoutInterval: 15)
+    get.setValue("Bearer \(phone.secret)", forHTTPHeaderField: "Authorization")
+    answers.enter()
+    server.dataTask(with: get) { data, response, _ in
+      if (response as? HTTPURLResponse)?.statusCode == 200, let data { use(data) }
+      answers.leave()
+    }.resume()
   }
 
   private func write(_ news: News) {
@@ -55,12 +67,33 @@ final class NotificationService: UNNotificationServiceExtension {
     content?.userInfo["body"] = body
   }
 
-  // Called from the request's thread and, when time runs out, from another: the words are given once.
+  // Called when all answers are here and, when time runs out, from another thread: the words are given once.
   private func finish() {
     DispatchQueue.main.async {
       guard let deliver = self.deliver, let content = self.content else { return }
       self.deliver = nil
-      deliver(content)
+      self.server.invalidateAndCancel()
+      self.withPicture(content, deliver)
+    }
+  }
+
+  // iOS shows a sender's picture only on a message from someone, and that one's name in place of the title: so the
+  // title is given as the name.
+  private func withPicture(
+    _ content: UNMutableNotificationContent, _ deliver: @escaping (UNNotificationContent) -> Void
+  ) {
+    guard let assistant, let picture else { return deliver(content) }
+    let sender = INPerson(
+      personHandle: INPersonHandle(value: assistant, type: .unknown), nameComponents: nil,
+      displayName: content.title.isEmpty ? words("someone") : content.title, image: INImage(imageData: picture),
+      contactIdentifier: nil, customIdentifier: nil)
+    let message = INSendMessageIntent(
+      recipients: nil, outgoingMessageType: .outgoingMessageText, content: content.body, speakableGroupName: nil,
+      conversationIdentifier: content.threadIdentifier, serviceName: nil, sender: sender, attachments: nil)
+    let received = INInteraction(intent: message, response: nil)
+    received.direction = .incoming
+    received.donate { _ in
+      deliver((try? content.updating(from: message)) ?? content)
     }
   }
 

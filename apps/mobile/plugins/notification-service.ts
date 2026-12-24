@@ -47,10 +47,13 @@ const strings = (words: Record<string, string>) =>
 export const withNotificationService: ConfigPlugin<{ words: Record<string, string> }> = (config, { words }) => {
   let next = withInfoPlist(config, (mod) => {
     mod.modResults.CFBundleDevelopmentRegion = 'en';
+    mod.modResults.NSUserActivityTypes = ['INSendMessageIntent'];
     return mod;
   });
   next = withEntitlementsPlist(next, (mod) => {
     mod.modResults['keychain-access-groups'] = KEYCHAIN;
+    // A notification with its sender's picture, as an assistant's is.
+    mod.modResults['com.apple.developer.usernotifications.communication'] = true;
     return mod;
   });
   next = withDangerousMod(next, [
