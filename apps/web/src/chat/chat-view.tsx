@@ -108,6 +108,7 @@ import {
   MessageFiles,
   OpenFile,
   openView,
+  refOf,
   uploadFile,
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
@@ -941,7 +942,7 @@ export function ChatView({
             </OpenFile.Provider>
           )}
           {chat.phase === 'ready' && owner && (
-            <FileNotices assistant={owner} group={Boolean(group)} onFileDeleted={chat.reload} />
+            <FileNotices assistant={owner} group={Boolean(group)} onFilesChanged={chat.reload} />
           )}
         </section>
         {behind && (
@@ -1496,7 +1497,10 @@ export function Reply({
                 // biome-ignore lint/suspicious/noArrayIndexKey: a reply's calls only grow at the end.
                 key={index}
                 file={file}
-                onOpen={() => file.id && openFile?.({ id: file.id, name: file.name, kind: file.kind })}
+                onOpen={() => {
+                  const ref = refOf(file);
+                  if (ref) openFile?.(ref);
+                }}
               />
             );
           })}
@@ -2334,7 +2338,10 @@ function CallLine({
             <button
               type="button"
               className="link-button"
-              onClick={() => readFile.id && openFile({ id: readFile.id, name: readFile.name, kind: readFile.kind })}
+              onClick={() => {
+                const ref = refOf(readFile);
+                if (ref) openFile(ref);
+              }}
             >
               <FileSummary call={call} />
             </button>

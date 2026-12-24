@@ -4383,6 +4383,21 @@ button.file-card:hover {
   background: var(--button-tonal-hover-fill);
 }
 
+.file-card-text {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* Above a changed file's content: who changed it, and the other version that is kept with its buttons. */
+.file-versions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+}
+
 .file-card.removed {
   background: var(--color-subtle);
   color: var(--color-ink-muted);
