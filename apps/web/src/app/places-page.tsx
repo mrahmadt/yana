@@ -15,6 +15,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { LoadProblem, PageState } from '../components/page-state';
 import { PickList } from '../components/pick-list';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
@@ -60,9 +61,20 @@ export function PlacesPage() {
       }
     >
       {places.isPending && <Loading shape="rows" label={t('places.loading')} />}
-      {places.isError && <Notice tone="error">{errorText(places.error)}</Notice>}
+      {places.isError && !places.data && (
+        <LoadProblem
+          error={places.error}
+          title={t('places.loadFailed')}
+          busy={places.isFetching}
+          onRetry={() => void places.refetch()}
+        />
+      )}
       {error && <Notice tone="error">{error}</Notice>}
-      {places.data?.length === 0 && <p className="supporting">{t('places.empty')}</p>}
+      {places.data?.length === 0 && (
+        <PageState icon={MapPin} title={t('places.empty')} text={t('places.emptyText')}>
+          <Button onClick={() => setEditing('new')}>{t('places.add')}</Button>
+        </PageState>
+      )}
       {places.data && places.data.length > 0 && (
         <ul className="list">
           {places.data.map((place) => (
@@ -408,7 +420,7 @@ export function ServerPlacesPage() {
       intro={t('places.server.intro')}
     >
       {saved.isError ? (
-        <Notice tone="error">{errorText(saved.error)}</Notice>
+        <LoadProblem error={saved.error} busy={saved.isFetching} onRetry={() => void saved.refetch()} />
       ) : !saved.data ? (
         <Loading label={t('places.server.loading')} page />
       ) : (

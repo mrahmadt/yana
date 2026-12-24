@@ -49,6 +49,7 @@ import { ApiError, api, errorText } from '../api';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
+import { Gone, isGone, LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatDate, formatNumber } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
@@ -367,15 +368,17 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
     void assistant.refetch();
     void list.refetch();
   };
-  const missing = failure instanceof ApiError && (failure.status === 404 || failure.status === 403);
-  if (missing) return <Notice tone="error">{t('common.notFound')}</Notice>;
+  if (isGone(failure)) return <Gone title={t('pages.assistantGone')} />;
   if (!list.data || !assistant.data) {
     if (failure)
       return (
-        <Notice tone="error">
-          {errorText(failure)}
-          <Button onClick={retry}>{t('chat.tryAgain')}</Button>
-        </Notice>
+        <LoadProblem
+          error={failure}
+          title={t('routines.loadFailed')}
+          whole
+          busy={assistant.isFetching || list.isFetching}
+          onRetry={retry}
+        />
       );
     return <Loading shape="rows" label={t('routines.loading')} page />;
   }

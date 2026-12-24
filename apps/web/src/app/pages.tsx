@@ -6,6 +6,7 @@ import { Navigate, useNavigate, useOutletContext } from 'react-router';
 import { api } from '../api';
 import { Loading } from '../components/loading';
 import { PageHead } from '../components/page-head';
+import { LoadProblem } from '../components/page-state';
 import { MeetForm } from '../setup/step-assistant';
 import { useAssistants } from './data';
 import type { ShellContext } from './shell';
@@ -18,7 +19,16 @@ export function SpaceHome() {
   const assistants = useAssistants(space?.id);
   if (!space) return <FirstSpace />;
   if (assistants.isPending) return <Loading shape="chat" label={t('pages.openingAssistant')} page />;
-  const first = assistants.data?.[0];
+  if (!assistants.data)
+    return (
+      <LoadProblem
+        error={assistants.error}
+        whole
+        busy={assistants.isFetching}
+        onRetry={() => void assistants.refetch()}
+      />
+    );
+  const first = assistants.data[0];
   if (!first) return <Navigate to={`/s/${space.id}/new-assistant`} replace />;
   return <Navigate to={`/s/${space.id}/a/${first.id}`} replace />;
 }

@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { SettingsPage, useSaved } from '../app/settings-pages';
 import { Loading } from '../components/loading';
+import { LoadProblem } from '../components/page-state';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatNumber } from '../i18n/format';
@@ -52,7 +53,7 @@ export function PluginSettingsPage() {
     >
       {!saved.data ? (
         saved.isError ? (
-          <Notice tone="error">{errorText(saved.error)}</Notice>
+          <LoadProblem error={saved.error} busy={saved.isFetching} onRetry={() => void saved.refetch()} />
         ) : (
           <Loading label={t('plugins.settings.loading')} page />
         )
