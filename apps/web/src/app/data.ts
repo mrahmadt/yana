@@ -12,8 +12,11 @@ import { earlyChat } from './early';
 export function profileReader(onEarly?: (userId: string | undefined) => void) {
   let first: Promise<Me | null> | undefined;
   return {
-    start() {
-      first ??= api<Me>('GET', '/api/me', undefined, { 'profile-prefetch': '1' }).catch(() => null);
+    // Whether a read left now: false while one is on its way.
+    start(): boolean {
+      if (first) return false;
+      first = api<Me>('GET', '/api/me', undefined, { 'profile-prefetch': '1' }).catch(() => null);
+      return true;
     },
     async read(userId: string | undefined) {
       const pending = first;
@@ -32,9 +35,7 @@ export function profileReader(onEarly?: (userId: string | undefined) => void) {
 export function useMe(userId: string | undefined, pending: boolean) {
   const [profile] = useState(() => profileReader(earlyChat.claim));
   useEffect(() => {
-    if (!pending || userId) return;
-    profile.start();
-    earlyChat.start(location.pathname);
+    if (pending && !userId && profile.start()) earlyChat.start(location.pathname);
   }, [pending, userId, profile]);
   return useQuery({
     queryKey: ['me', userId],

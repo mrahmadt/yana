@@ -39,8 +39,9 @@ function serve(...responses: Response[]) {
 it('uses the matching profile once and reads fresh settings on invalidation', async () => {
   const sam = profile('sam', true);
   const reader = serve(Response.json(sam), Response.json(profile('sam')));
-  reader.start();
-  reader.start();
+  // The chat's early reads leave only with a profile read that leaves now.
+  expect(reader.start()).toBe(true);
+  expect(reader.start()).toBe(false);
   await expect(reader.read('sam')).resolves.toEqual(sam);
   await expect(reader.read('sam')).resolves.toEqual(profile('sam'));
 });
