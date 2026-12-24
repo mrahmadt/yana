@@ -4,7 +4,7 @@ import type { EffortLevel, MemorySettings } from './index';
 import type { ServerQuestion } from './questions';
 import type { RoutineFailure, RoutineProposal, RoutineSchedule } from './routines';
 import type { UsageTotals } from './usage';
-import type { VaultKeyAsk, VaultLoginAsk, VaultUse } from './vault';
+import type { DocumentType, VaultKeyAsk, VaultLoginAsk, VaultUse } from './vault';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
 
@@ -104,7 +104,7 @@ export type ToolCall = {
   // `needsYou`: the assistant asks the person to do a step on its computer (`detail`: why); allowed is I'm done, denied
   // is Skip. `codeAsk`: the card asks for a one-time code for a site (`detail`: why), which is typed there and kept
   // nowhere (`POST /api/approvals/:id/code`). `cardAsk`: the card asks before a payment card is filled in on a site;
-  // `payAsk`: before a press that pays;
+  // `docAsk`: the same for an identity document; `payAsk`: before a press that pays;
   // `reason`: the assistant's words; `cvc`: it also takes the security code, which is not saved, on the same address.
   approval?: {
     id: string;
@@ -116,6 +116,7 @@ export type ToolCall = {
     loginAsk?: VaultLoginAsk;
     codeAsk?: { host: string };
     cardAsk?: { host: string; reason: string; cvc: boolean };
+    docAsk?: { host: string; reason: string };
     payAsk?: PayAsk;
     needsYou?: true;
     // A plugin tool's card: `always`, it may also be allowed for every use; `again`, the tool is allowed, and asks
@@ -263,6 +264,8 @@ export type RoutineMessage =
       title: string;
       // The day it expires, YYYY-MM-DD.
       expires: string;
+      // An identity document's kind: its reminder comes earlier (six months for a passport, one for the others).
+      document?: DocumentType;
     }
   | {
       // The space's main assistant asked this assistant to do a piece of work: `task` is what it asked, the message's

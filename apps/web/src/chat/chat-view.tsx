@@ -1185,7 +1185,7 @@ export function Reply({
   const openFile = useContext(OpenFile);
   const chatAssistant = useContext(ChatAssistant);
   if (message.routine?.kind === 'vault') {
-    const { spaceId, itemId, title, expires } = message.routine;
+    const { spaceId, itemId, title, expires, document } = message.routine;
     return (
       <Notice tone="warning">
         <div className="stack-8">
@@ -1193,9 +1193,16 @@ export function Reply({
             <Trans i18nKey="vault.reminder.title" values={{ title }} components={{ title: <bdi /> }} />
           </strong>
           <p>
-            {t('vault.reminder.body', {
-              date: formatDate(`${expires}T00:00:00Z`, { timeZone: 'UTC', dateStyle: 'long' }),
-            })}
+            {t(
+              document === 'passport'
+                ? 'vault.reminder.passport'
+                : document
+                  ? 'vault.reminder.document'
+                  : 'vault.reminder.body',
+              {
+                date: formatDate(`${expires}T00:00:00Z`, { timeZone: 'UTC', dateStyle: 'long' }),
+              },
+            )}
           </p>
           <Link to={`/settings/space/${spaceId}/vault/${itemId}`}>{t('vault.reminder.open')}</Link>
         </div>
@@ -2011,7 +2018,7 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
-    const { keyAsk, loginAsk, codeAsk, cardAsk, payAsk, question } = call.approval;
+    const { keyAsk, loginAsk, codeAsk, cardAsk, docAsk, payAsk, question } = call.approval;
     // A new card for each question of a call, so that one never keeps what was typed in the last.
     if (question)
       return (
@@ -2048,11 +2055,13 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
           reload={approvals.reload}
         />
       );
-    if (cardAsk)
+    if (cardAsk || docAsk)
       return (
         <CardAskCard
           key={call.approval.id}
-          call={{ ...call, approval: { ...call.approval, cardAsk } }}
+          call={{ ...call, approval: call.approval }}
+          ask={cardAsk ?? docAsk ?? { host: '', reason: '' }}
+          document={!cardAsk}
           name={approvals.name}
           reload={approvals.reload}
         />
