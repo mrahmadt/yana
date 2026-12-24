@@ -14,17 +14,21 @@ import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
 import { pathOf, pushToken } from './push';
+import { unlock } from './sign-in-screen';
 
 // The web screens of the person's own server. The view stays on that server; any other link opens in the phone's
 // browser, and what the page may ask of the app is the list in `onMessage`.
 export function ServerScreen({
   server,
+  open,
   onLoaded,
   onUnreachable,
   onChangeServer,
   onTheme,
 }: {
   server: string;
+  // The page to begin with: where a QR code led.
+  open: string | null;
   onLoaded: () => void;
   onUnreachable: () => void;
   onChangeServer: () => void;
@@ -62,7 +66,7 @@ export function ServerScreen({
   const tapped = Notifications.useLastNotificationResponse();
   // Read here: the hook knows it only after the first render, before there is a page to tell.
   const [start] = useState(() => Notifications.getLastNotificationResponse());
-  const first = (start && pathOf(start)) ?? '';
+  const [first] = useState(() => open ?? (start && pathOf(start)) ?? '');
   const opened = useRef(start?.notification.request.identifier);
   useEffect(() => {
     if (!tapped || tapped.notification.request.identifier === opened.current) return;
@@ -112,6 +116,8 @@ export function ServerScreen({
         return null;
       case 'here':
         return here();
+      case 'approve-allow':
+        return { problem: await unlock(en.mobile.signIn.turnOn) };
       case 'settings':
         return Linking.openSettings();
       case 'change-server':

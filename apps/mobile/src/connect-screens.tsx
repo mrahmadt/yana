@@ -3,10 +3,10 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { BackHandler, Keyboard, Linking, Platform, TextInput, View } from 'react-native';
 import { type ConnectProblem, checkServer } from '../../desktop/src/connect';
-import { addressFromInput } from '../../desktop/src/rules';
 import en from '../../web/src/locales/en.json';
 import { phoneFetcher } from './fetcher';
 import { FONT, useLook } from './look';
+import { readCode } from './messages';
 import { Button, Frame, Notice, Words } from './ui';
 
 const words = en.desktop.connect;
@@ -18,7 +18,8 @@ export function ConnectScreen({
   onCancel,
 }: {
   current: string | null;
-  onConnect: (server: string) => void;
+  // `open`: the page that the QR code leads to, which signs this phone in.
+  onConnect: (server: string, open: string | null) => void;
   // Back to the server that is open; none on the first start.
   onCancel?: () => void;
 }) {
@@ -29,13 +30,13 @@ export function ConnectScreen({
   const [problem, setProblem] = useState<ConnectProblem | null>(null);
   useBack(onCancel);
 
-  const connect = async (typed: string) => {
+  const connect = async (typed: string, open: string | null = null) => {
     Keyboard.dismiss();
     setBusy(true);
     setProblem(null);
     const result = await checkServer(typed, phoneFetcher);
     setBusy(false);
-    if (result.ok) onConnect(result.server);
+    if (result.ok) onConnect(result.server, open);
     else setProblem(result.problem);
   };
 
@@ -43,10 +44,10 @@ export function ConnectScreen({
     return (
       <ScanScreen
         onCancel={() => setScanning(false)}
-        onScan={(server) => {
+        onScan={(server, open) => {
           setScanning(false);
           setAddress(server);
-          void connect(server);
+          void connect(server, open);
         }}
       />
     );
@@ -127,7 +128,13 @@ export function ConnectScreen({
   );
 }
 
-function ScanScreen({ onScan, onCancel }: { onScan: (server: string) => void; onCancel: () => void }) {
+function ScanScreen({
+  onScan,
+  onCancel,
+}: {
+  onScan: (server: string, open: string | null) => void;
+  onCancel: () => void;
+}) {
   const [permission, ask] = useCameraPermissions();
   const [wrong, setWrong] = useState(false);
   // The camera reads the same code many times a second.
@@ -147,11 +154,11 @@ function ScanScreen({ onScan, onCancel }: { onScan: (server: string) => void; on
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
             onBarcodeScanned={({ data }) => {
               if (read.current) return;
-              const server = /^https?:\/\//i.test(data) ? addressFromInput(data) : null;
-              setWrong(!server);
-              if (!server) return;
+              const code = readCode(data);
+              setWrong(!code);
+              if (!code) return;
               read.current = true;
-              onScan(server);
+              onScan(code.server, code.open);
             }}
           />
         </View>

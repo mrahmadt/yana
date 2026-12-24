@@ -29,6 +29,7 @@ export const PhoneApprovalsSchema = z.discriminatedUnion('on', [
   z.strictObject({ on: z.literal(true), password: z.string().min(1).max(200) }),
   z.strictObject({ on: z.literal(false) }),
 ]);
+export type PhoneApprovalsInput = z.output<typeof PhoneApprovalsSchema>;
 
 // POST /api/phone-links: a QR code of a signed-in computer. GET /api/phone-links/:id: what became of it; `phone`: the
 // one that read it and waits for Allow.

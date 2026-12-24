@@ -2,7 +2,7 @@ import { clarity } from '@app/design/native';
 import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, useColorScheme, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConnectScreen, UnreachableScreen } from './connect-screens';
 import { ThemeContext } from './look';
@@ -10,6 +10,7 @@ import { forgetPhone } from './phone';
 import { forgetPlaces } from './places';
 import { ServerScreen } from './server-screen';
 import { readSaved, type Saved, save } from './settings';
+import { SignInScreen, useSignInAsk } from './sign-in-screen';
 
 // The app shows the server's own web screens. Its own screens are only for choosing the server.
 void SplashScreen.preventAutoHideAsync();
@@ -45,28 +46,29 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   const typing = useKeyboardOpen();
   const [shown, setShown] = useState<Shown>(saved.server ? 'server' : 'enter');
   const [canCancel, setCanCancel] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [ask, endAsk] = useSignInAsk();
   const { server } = saved;
 
   useEffect(() => {
-    if (shown !== 'server') void SplashScreen.hideAsync();
-  }, [shown]);
+    if (shown !== 'server' || ask) void SplashScreen.hideAsync();
+  }, [shown, ask]);
+
+  const edges = {
+    paddingTop: insets.top,
+    paddingLeft: insets.left,
+    paddingRight: insets.right,
+    // The keyboard covers the phone's bottom edge.
+    paddingBottom: typing ? 0 : insets.bottom,
+  };
 
   return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: canvas,
-        paddingTop: insets.top,
-        paddingLeft: insets.left,
-        paddingRight: insets.right,
-        // The keyboard covers the phone's bottom edge.
-        paddingBottom: typing ? 0 : insets.bottom,
-      }}
-    >
+    <View style={{ flex: 1, backgroundColor: canvas, ...edges }}>
       {shown === 'server' && server ? (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <ServerScreen
             server={server}
+            open={open}
             onLoaded={() => void SplashScreen.hideAsync()}
             onUnreachable={() => setShown('unreachable')}
             onChangeServer={() => {
@@ -90,7 +92,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
       ) : (
         <ConnectScreen
           current={server}
-          onConnect={(next) => {
+          onConnect={(next, page) => {
             if (next !== server) {
               void forgetPhone();
               void forgetPlaces().catch(() => {});
@@ -98,10 +100,16 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
               Notifications.clearLastNotificationResponse();
             }
             onSave({ server: next });
+            setOpen(page);
             setShown('server');
           }}
           onCancel={server ? () => setShown(canCancel ? 'server' : 'unreachable') : undefined}
         />
+      )}
+      {ask && (
+        <View style={[StyleSheet.absoluteFill, edges, { backgroundColor: canvas }]} accessibilityViewIsModal>
+          <SignInScreen key={ask.id} ask={ask} onDone={endAsk} />
+        </View>
       )}
     </View>
   );

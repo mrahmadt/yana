@@ -85,6 +85,7 @@ const config: ExpoConfig = {
         isAndroidBackgroundLocationEnabled: true,
       },
     ],
+    ['expo-local-authentication', { faceIDPermission: reasons.faceId }],
     'expo-secure-store',
     [
       'expo-splash-screen',
