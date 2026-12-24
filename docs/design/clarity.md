@@ -196,6 +196,8 @@ Icons come from one family, Lucide, on every platform.
 | Assistant stack | `AssistantStack` in `apps/web/src/components/kite.tsx`. Who uses a thing, at the end of its row: up to three marks over one another. |
 | Bars | Usage: a bar for each day in `ink`, the last one, today, in `action`. The number they add up to stands above them, and a screen reader hears the first day and the highest one. |
 | List row | Identity, label, optional detail or status, one main tap target and a ⋯ menu. Long text wraps. |
+| Steps | `Step` in `apps/web/src/app/vault-ssh.tsx`. A few things to do in order on one page: a number that becomes a check mark, and only the current step shows what to do. What a step showed can be opened again. |
+| Names and values | `.vault-fields.lines`. Short names and values stand on one line, with the buttons for the value at the end. |
 | Notice | Information, success, warning or error, each with its own role colors. Says what to do next. |
 | Status and progress | Words plus a non-color sign. A percentage only with real progress data. |
 | Empty, loading, denied | Tell apart no items, unavailable, denied and failed. No fake success or activity. |

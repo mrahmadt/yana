@@ -1483,9 +1483,11 @@
       "placeholder": "[saved in the vault as “{{title}}”]"
     },
     "computerOffer": {
-      "off": "{{name}} needs its computer for this, and it is turned off.",
-      "turnOn": "Turn on computer",
-      "on": "{{name}}’s computer is on. Ask again, and it can use it."
+      "title": "Turn on {{name}}’s computer?",
+      "off": "{{name}} needs it for this. Then ask again.",
+      "turnOn": "Turn on",
+      "onTitle": "{{name}}’s computer is on",
+      "on": "Ask again, and {{name}} can use it."
     },
     "computerNote": {
       "rebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
@@ -2387,17 +2389,26 @@
     "showingRows_one": "Showing {{shown}} of {{count}} row",
     "showingRows_other": "Showing {{shown}} of {{count}} rows",
     "notices": {
-      "storage": "{{name}}’s files reached 100 MB.",
+      "storage": "{{name}}’s files reached 100 MB",
       "review": "Review files",
       "notNow": "Not now",
-      "unused": "{{name}} hasn’t used these files for 3 months. Keep them or delete them?",
-      "groupUnused": "The assistants in {{name}} haven’t used these files for 3 months. Keep them or delete them?",
       "groupUnusedHelp": "Keep: you will not be asked about it again. Delete: the file is deleted after you confirm.",
       "unusedHelp": "Keep: {{name}} will not ask about it again. Delete: the file is deleted after you confirm.",
       "keep": "Keep",
       "keepNamed": "Keep {{name}}",
       "fileUsed": "{{size}} · last used {{used}}",
-      "fileAdded": "{{size}} · added {{date}}"
+      "fileAdded": "{{size}} · added {{date}}",
+      "storageText": "Look through them and delete what you don’t need.",
+      "keepThese_one": "Keep this file?",
+      "keepThese_other": "Keep these {{count}} files?",
+      "unused_one": "{{name}} hasn’t used it for 3 months",
+      "unused_other": "{{name}} hasn’t used them for 3 months",
+      "groupUnused_one": "The assistants in {{name}} haven’t used it for 3 months",
+      "groupUnused_other": "The assistants in {{name}} haven’t used them for 3 months",
+      "andMore_one": "and 1 more",
+      "andMore_other": "and {{count}} more",
+      "look_one": "Look at it",
+      "look_other": "Look at them"
     },
     "describe": "Details",
     "describeTitle": "File details",
@@ -2953,10 +2964,16 @@
       "titleHint": "Such as “Passport, Omar”. Your assistants see this name.",
       "kept": "Saved",
       "removed": "Removed when you save",
-      "replace": "Replace",
       "keep": "Keep it",
       "more": "Issue date, authority, note",
-      "promise": "Your assistants can fill it in on websites. They see its name in the vault, type, country, expiry date and note, but never the other details."
+      "promise": "Your assistants can fill it in on websites. They see its name in the vault, type, country, expiry date and note, but never the other details.",
+      "endsOn": "Ends on {{date}}.",
+      "ended": "Ended on {{date}}.",
+      "sixMonths": "Many countries want 6 months left on a passport.",
+      "details": "Saved details",
+      "linesHint": "They stay as they are. Press the pencil to change or remove one.",
+      "change": "Change {{what}}",
+      "add": "Add {{what}}"
     },
     "contact": {
       "addTitle": "Add a contact",
@@ -3074,10 +3091,10 @@
       "publicKey": "Public key",
       "connection": "Connection",
       "untested": "Not connected yet",
-      "step1": "1. Let the key in",
+      "step1": "Let the key in",
       "step1Hint": "Sign in to {{address}} as {{user}} in your own way and run this command there. Skip this if the server already accepts the key.",
       "command": "Command",
-      "step2": "2. Test the connection",
+      "step2": "Test the connection",
       "step2Hint": "Yana signs in and out again. It runs nothing on the server.",
       "test": "Test connection",
       "testAgain": "Test again",
@@ -3085,7 +3102,7 @@
       "readyHint": "Yana signs in only to a server with this identity:",
       "trust": "Yes, this is my server",
       "trustNew": "Trust the new identity",
-      "newHint": "The connection works. One question, asked only once: is this your server’s identity?",
+      "newHint": "Yana asks only once. This is the identity that the server showed:",
       "changedHint": "This is normal after the server was reinstalled. Otherwise another machine may be answering in its place. Yana did not sign in.",
       "compare": "To compare it, run this on the server. One of its lines has the same identity:",
       "results": {
@@ -3097,7 +3114,15 @@
         "notFound": "No server named {{address}} was found. Check the name, or use the IP address.",
         "notAllowed": "{{address}} leads to Yana’s own machine or its internal services, which can’t be used here. If you mean the machine Yana runs on, use its address in your network.",
         "failed": "{{address}} answered on port {{port}}, but the SSH connection failed. Check the port."
-      }
+      },
+      "connect": "Connect it",
+      "step3": "Is this your server?",
+      "next": "Next",
+      "done": "(done)",
+      "showCommand": "Show the command again",
+      "hideCommand": "Hide the command",
+      "howToCheck": "How do I check?",
+      "hideCheck": "Hide how to check"
     },
     "groups": {
       "everyday": "Every day",
@@ -3278,8 +3303,8 @@
       "from": "From <name>{{name}}</name>",
       "title": "{{tool}} of {{name}}",
       "failed": "The plugin’s view could not be shown.",
-      "ask": "<name>{{name}}</name> wants to use {{tool}}",
-      "askOn": "<name>{{name}}</name> wants to use {{tool}} on {{account}}",
+      "ask": "Let <name>{{name}}</name> use “{{tool}}”?",
+      "askOn": "Let <name>{{name}}</name> use “{{tool}}” on {{account}}?",
       "alwaysText": "Always allow also lets your assistants use this tool without asking. You can change this in Plugins.",
       "again": "You allowed this tool. It asks again because it can change something and you have not just pressed anything in the view.",
       "linkTitle": "Open this link?",

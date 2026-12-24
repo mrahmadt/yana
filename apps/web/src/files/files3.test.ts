@@ -17,7 +17,7 @@ import {
 } from '../app/files-page';
 import { startI18n } from '../i18n';
 import { AttachChip, MessageFiles } from './files';
-import { deleteFromCard, FileNoticeCard, FileNotices, noticeAction } from './notices';
+import { deleteFromCard, FileNoticeCard, FileNotices, noticeAction, UnusedFiles } from './notices';
 
 beforeAll(() => startI18n(['en']));
 
@@ -243,14 +243,37 @@ describe('notices of Files', () => {
 
   it('says that the files reached 100 MB, with Review files and Not now', () => {
     const html = card(storage);
-    expect(html).toContain('Nora’s files reached 100 MB.');
+    expect(html).toContain('Nora’s files reached 100 MB');
     expect(html).toContain('>Review files</button>');
     expect(html).toContain('>Not now</button>');
   });
 
-  it('lists the unused files, each with Keep and Delete, and what each does', () => {
-    const html = card(unused, 'f2');
-    expect(html).toContain('Nora hasn’t used these files for 3 months. Keep them or delete them?');
+  it('asks about the unused files in one short card', () => {
+    const html = card(unused);
+    expect(html).toContain('Keep these 2 files?');
+    expect(html).toContain('Nora hasn’t used them for 3 months · ');
+    expect(html).toContain('<bdi>خطة-رمضان.md</bdi>, <bdi>old.txt</bdi>');
+    expect(html).toContain('>Look at them</button>');
+    expect(html).toContain('>Not now</button>');
+    expect(html).not.toContain('Keep old.txt');
+  });
+
+  it('names three files and counts the rest', () => {
+    const many = { ...unused, files: ['1', '2', '3', '4', '5'].map((n) => file({ id: n, name: `${n}.txt` })) };
+    expect(card(many)).toContain('<bdi>3.txt</bdi> and 2 more');
+  });
+
+  it('lists each unused file in the window with Keep and Delete, and what each does', () => {
+    const html = renderToStaticMarkup(
+      createElement(UnusedFiles, {
+        files: unused.kind === 'unused' ? unused.files : [],
+        name: 'Nora',
+        group: false,
+        busy: 'f2',
+        onKeep: nothing,
+        onDelete: nothing,
+      }),
+    );
     expect(html).toContain('<bdi class="file-name">خطة-رمضان.md</bdi>');
     expect(html).toMatch(/22 KB · last used [^<]*2026/);
     expect(html).toContain('aria-label="Keep old.txt"');
