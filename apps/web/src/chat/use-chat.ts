@@ -1,6 +1,7 @@
 import type { ChatMessage, ChatReset, ChatView, ResetPreview, SnoozeChoice } from '@app/contracts';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { api, chatSnapshot, errorText } from '../api';
+import { earlyChat } from '../app/early';
 import { chatFeed } from './chat-feed';
 import { emptyChat, reduceChat } from './chat-state';
 import { chatsStreamOpen, listenToChats } from './events';
@@ -9,7 +10,7 @@ import { onFileRemoved } from './removed-files';
 // The chat with one assistant, or a group's (`group`, with the group's id): its messages, kept up to date while the
 // page is open, and what the person can do in it.
 // Key its owner by user, space and assistant or group so a different chat starts from nothing.
-export function useChat(assistantId: string, spaceId: string, group = false) {
+export function useChat(assistantId: string, spaceId: string, userId: string, group = false) {
   const [state, dispatch] = useReducer(reduceChat, emptyChat);
   const [busy, setBusy] = useState(false);
   // Why the last send, stop or try again did not work.
@@ -18,7 +19,9 @@ export function useChat(assistantId: string, spaceId: string, group = false) {
   const path = group ? `/api/groups/${assistantId}/chat` : `/api/assistants/${assistantId}/chat?spaceId=${spaceId}`;
 
   useEffect(() => {
-    const feed = chatFeed({ load: () => chatSnapshot<ChatView>(path), dispatch });
+    // The first load may already be on its way: it left with the session and profile reads.
+    const load = () => earlyChat.take(path, userId, () => chatSnapshot<ChatView>(path));
+    const feed = chatFeed({ load, dispatch });
     reload.current = feed.load;
     const stop = listenToChats({ onOpen: feed.load, onEvent: feed.event });
     // Show the chat without waiting for the stream. On open, reload if that read might have missed changes.
@@ -27,7 +30,7 @@ export function useChat(assistantId: string, spaceId: string, group = false) {
       feed.close();
       stop();
     };
-  }, [path]);
+  }, [path, userId]);
 
   // A file deleted elsewhere on this page shows removed at once, in every message loaded.
   useEffect(() => onFileRemoved((fileId) => dispatch({ type: 'file-removed', fileId })), []);
