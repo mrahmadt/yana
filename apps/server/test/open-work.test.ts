@@ -1032,6 +1032,41 @@ describe('the window', () => {
     expect(systemOf()).not.toContain('Ordinary item number');
   });
 
+  it('runs a routine on a small model by the count that the model gave before', async () => {
+    const chat = await newChat();
+    const path = `/api/assistants/${chat.assistantId}/routines`;
+    const { id } = (await admin.post(path, { kind: 'work', name: 'News', message: 'Tell me something.' })).json;
+    const run = async () => {
+      expect((await admin.post(`${path}/${id}/runs`)).status).toBe(201);
+      return vi.waitFor(
+        async () => {
+          const newest = (await admin.get(`${path}/${id}/runs`)).json[0];
+          expect(newest.status).not.toBe('running');
+          return newest;
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+    };
+    // Below 32,000 tokens, where a run has fewer tools.
+    await windowIs(31_000);
+    expect(await run()).toMatchObject({ status: 'complete' });
+    const { rows } = await yana.db.pool.query(
+      `select estimate from ai_usage where kind = 'routine' and assistant_id = $1 and step = 0`,
+      [chat.assistantId],
+    );
+    // A window whose room is a little more than the run really takes, and less than twice that.
+    await windowIs(Math.ceil((rows[0].estimate * 1.3) / 0.75) + 100);
+    try {
+      await yana.db.pool.query('update ai_usage set input = null');
+      expect(await run()).toMatchObject({ failure: 'size' });
+      await yana.db.pool.query(`update ai_usage set input = estimate where kind = 'routine' and step = 0`);
+      expect(await run()).toMatchObject({ status: 'complete' });
+    } finally {
+      await windowIs(null);
+      await yana.db.pool.query('update ai_usage set input = estimate where step = 0');
+    }
+  });
+
   it('gives a model of exactly 32,000 tokens open work', async () => {
     const chat = await newChat();
     await fourteen(chat.assistantId);

@@ -80,7 +80,6 @@ import { ComputerJobs, type JobEnd, type JobRow } from '../computers/jobs';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
 import {
-  aiUsage,
   approvals,
   assistants,
   backgroundAsks,
@@ -228,7 +227,6 @@ import {
   rawTokens,
   roomOf,
   summaryBudget,
-  UNCALIBRATED,
   windowFor,
 } from './size';
 import { type SummaryJob, SummaryService } from './summary';
@@ -4989,30 +4987,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // The provider's count of the newest reply's first call in this chat on this model, with Yana's estimate of it. A chat
   // without one starts with the model's count in another chat, never above UNCALIBRATED.
   async multiplier(chatId: string, ref: ModelRef, db: Reader = this.db) {
-    const own = await this.countOf(ref, db, chatId);
-    return own ? multiplierOf(own) : Math.min(UNCALIBRATED, multiplierOf(await this.countOf(ref, db)));
-  }
-
-  private async countOf(ref: ModelRef, db: Reader, chatId?: string) {
-    const [row] = await db
-      .select({ estimate: aiUsage.estimate, input: aiUsage.input, images: aiUsage.images })
-      .from(aiUsage)
-      .where(
-        and(
-          // Of any chat, only the last 30 days: the table keeps every call.
-          chatId ? eq(aiUsage.chatId, chatId) : gt(aiUsage.createdAt, sql`now() - interval '30 days'`),
-          eq(aiUsage.connectionId, ref.connectionId),
-          eq(aiUsage.model, ref.model),
-          eq(aiUsage.kind, 'reply'),
-          eq(aiUsage.step, 0),
-          isNotNull(aiUsage.estimate),
-          isNotNull(aiUsage.input),
-        ),
-      )
-      .orderBy(desc(aiUsage.createdAt))
-      .limit(1);
-    // The pictures of that call are taken out of the provider's count: the multiplier is the text's alone.
-    return row && { estimate: row.estimate, input: row.input === null ? null : row.input - (row.images ?? 0) };
+    const own = await this.ai.countOf(ref, db, chatId);
+    return own ? multiplierOf(own) : this.ai.multiplierOn(ref, db);
   }
 
   // The address that a page read opens for the one the model asked for, or null: only an address that the person

@@ -423,6 +423,33 @@ describe('asking another assistant', () => {
     expect(added[0]?.routine).toMatchObject({ kind: 'ask', fromName: 'Nora', direct: true });
   });
 
+  it('asks an assistant on a small model by the count that the model gave before', async () => {
+    const windowIs = (tokens: number | null) =>
+      yana.db.pool.query(`update ai_connections set models = jsonb_set(models, '{0,contextWindow}', $1::jsonb)`, [
+        JSON.stringify(tokens),
+      ]);
+    // Only the ask counts here: Nora's own reply has more to send, and may not fit.
+    const line = async () => {
+      const { replyId } = await send(nora, '@Travel say hello.');
+      return (await ended(nora, replyId)).tools[0];
+    };
+    expect(await line()).toMatchObject({ status: 'done' });
+    const { rows } = await yana.db.pool.query(
+      `select estimate from ai_usage where kind = 'ask' and step = 0 order by created_at desc limit 1`,
+    );
+    // A window whose room is a little more than the ask really takes, and less than twice that.
+    await windowIs(Math.ceil((rows[0].estimate * 1.3) / 0.75) + 100);
+    try {
+      await yana.db.pool.query('update ai_usage set input = null');
+      expect(await line()).toMatchObject({ status: 'failed' });
+      await yana.db.pool.query(`update ai_usage set input = estimate where kind = 'ask' and step = 0`);
+      expect(await line()).toMatchObject({ status: 'done' });
+    } finally {
+      await windowIs(null);
+      await yana.db.pool.query('update ai_usage set input = null');
+    }
+  });
+
   it('leaves a message to Nora when its @ names no other assistant, or asks nothing', async () => {
     const travelRequests = requestsOf(TRAVEL).length;
     for (const text of ['@Trav find a flight', '@Travel', 'Tell @Travel hello']) {
