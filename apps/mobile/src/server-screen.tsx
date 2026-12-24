@@ -127,6 +127,6 @@ export function ServerScreen({
 
 async function shareFile({ name, type, data }: { name: string; type: string; data: string }) {
   const file = new File(Paths.cache, name);
-  file.write(data, { encoding: 'base64' });
+  file.writeSync(data, { encoding: 'base64' });
   await shareAsync(file.uri, { mimeType: type || undefined, dialogTitle: name });
 }

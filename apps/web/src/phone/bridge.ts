@@ -28,5 +28,9 @@ const subscribe = (changed: () => void) => {
 };
 
 export function usePhone(): PhoneBridge | undefined {
-  return useSyncExternalStore(subscribe, () => window.yanaPhone);
+  return useSyncExternalStore(
+    subscribe,
+    () => window.yanaPhone,
+    () => undefined,
+  );
 }
