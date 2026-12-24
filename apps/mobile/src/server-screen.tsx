@@ -161,6 +161,8 @@ export function ServerScreen({
           (error: unknown) => answer(message.id, false, error instanceof Error ? error.message : String(error)),
         );
       }}
+      // The page starts again: what it was listening to is over.
+      onLoadStart={() => void dictation.cancel().catch(() => {})}
       onLoadEnd={onLoaded}
       onNavigationStateChange={(state) => {
         canGoBack.current = state.canGoBack;

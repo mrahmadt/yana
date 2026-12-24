@@ -39,6 +39,8 @@ export function useVoiceTyping(model: string | null, onText: (text: string) => v
   const [kept, setKept] = useState<Blob | null>(null);
   // Counts the tries: an answer to one that was cancelled is left out.
   const run = useRef(0);
+  // The phone stopped by itself, perhaps before it said that it listens.
+  const ended = useRef(false);
 
   const failed = (cause: VoiceProblem) => {
     setState('off');
@@ -72,6 +74,7 @@ export function useVoiceTyping(model: string | null, onText: (text: string) => v
   const start = async () => {
     if (!phone || state !== 'off') return;
     const mine = ++run.current;
+    ended.current = false;
     const choice = voiceChoice.get();
     const way = model && choice.way !== 'device' ? 'model' : 'device';
     setState('starting');
@@ -79,9 +82,9 @@ export function useVoiceTyping(model: string | null, onText: (text: string) => v
     setKept(null);
     try {
       const answer = await phone.call('voice-start', { way, language: choice.language });
-      // Cancelled while the phone asked for permission.
-      if (run.current !== mine) return void phone.call('voice-cancel').catch(() => {});
+      if (run.current !== mine) return;
       if (answer.problem) failed(answer.problem);
+      else if (ended.current) await finish();
       else setState('listening');
     } catch (cause) {
       if (run.current !== mine) return;
@@ -92,7 +95,7 @@ export function useVoiceTyping(model: string | null, onText: (text: string) => v
   };
 
   const finish = async () => {
-    if (!phone || state !== 'listening') return;
+    if (!phone) return;
     const mine = ++run.current;
     setState('writing');
     try {
@@ -111,6 +114,17 @@ export function useVoiceTyping(model: string | null, onText: (text: string) => v
     setState('off');
     void phone?.call('voice-cancel').catch(() => {});
   }, [phone]);
+
+  const onEnded = useRef(() => {});
+  onEnded.current = () => {
+    ended.current = true;
+    if (state === 'listening') void finish();
+  };
+  useEffect(() => {
+    const news = ({ detail }: CustomEvent<VoiceNews>) => 'ended' in detail && onEnded.current();
+    window.addEventListener('yana-voice', news);
+    return () => window.removeEventListener('yana-voice', news);
+  }, []);
 
   // Another chat or page: the phone stops listening.
   const listening = useRef(false);
@@ -151,8 +165,7 @@ export function VoiceBar({ voice }: { voice: VoiceTyping }) {
       if (now >= LONGEST_S) finish.current();
     }, 500);
     const news = ({ detail }: CustomEvent<VoiceNews>) => {
-      if ('ended' in detail) return finish.current();
-      setLevels((old) => [...old.slice(1), Math.min(1, Math.max(0, detail.level))]);
+      if ('level' in detail) setLevels((old) => [...old.slice(1), Math.min(1, Math.max(0, detail.level))]);
     };
     window.addEventListener('yana-voice', news);
     return () => {
