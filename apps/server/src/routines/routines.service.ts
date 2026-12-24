@@ -198,6 +198,8 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
     model: draft.model === undefined ? row?.model : draft.model,
     // Left out keeps the setting: the chat never sets it.
     openWork: draft.openWork ?? row?.openWork ?? false,
+    // Leaving the address forgets it, as the key.
+    computer: webhook && (draft.computer ?? row?.computer ?? false),
   };
 }
 
@@ -440,6 +442,7 @@ export class RoutinesService {
         // Set by the controller, which knows what the connections offer.
         modelMissing: false,
         openWork: task.openWork,
+        computer: task.computer,
         hasGithub: !!task.hookGithub,
         hasStandard: !!task.hookStandard,
         refused: task.hookRefused,
