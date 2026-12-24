@@ -20,7 +20,13 @@ import {
 import { z } from 'zod';
 import { chatGptLanguageModel, listChatGptModels } from './chatgpt';
 import { copilotApi, copilotLanguageModel, listCopilotModels } from './copilot';
-import { compatibleBody, withAnthropicEffort, withGoogleEffort, withOpenAiEffort } from './effort';
+import {
+  compatibleBody,
+  withAnthropicEffort,
+  withAnthropicThinking,
+  withGoogleEffort,
+  withOpenAiEffort,
+} from './effort';
 import { AiError, isRecord, toAiError } from './errors';
 import {
   hasTranscription,
@@ -124,7 +130,7 @@ export async function languageModel(
       );
     case 'anthropic':
       return withParams(createAnthropic(settings)(modelId), (params) =>
-        withAnthropicEffort(withAnthropicCache(params), modelId, effort),
+        withAnthropicThinking(withAnthropicEffort(withAnthropicCache(params), modelId, effort), modelId),
       );
     case 'google':
       return withParams(createGoogle(settings)(modelId), (params) => withGoogleEffort(params, effort));
