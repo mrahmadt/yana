@@ -1000,7 +1000,13 @@ export async function* streamReply(
     // How each later model call is kept within `room` tokens (the instructions and the messages), as `size` counts a
     // text: the oldest messages are left out first, then the instructions become `shorter` (without the chat's
     // summary); a call that still does not fit is not sent (`context`).
-    fit?: { room: number; size: (text: string) => number; shorter?: string };
+    // `counted` is given the provider's count of the first call, once, and says how the calls after it are fitted.
+    fit?: {
+      room: number;
+      size: (text: string) => number;
+      shorter?: string;
+      counted?: (input: number) => { room: number; size: (text: string) => number } | null;
+    };
     // The effort limits; without them, at most `maxSteps` model calls.
     effort?: Effort;
     // A completed provider call may be followed by a long tool that the person stops.
@@ -1058,6 +1064,7 @@ export async function* streamReply(
         ? withOwnCallIds(reading as Parameters<typeof withOwnCallIds>[0], new Set(request.callIds))
         : reading;
       let current = 0;
+      let fitting = request.fit;
       let lastTurn = false;
       let handoff = false;
       const keep = new WeakSet<object>();
@@ -1094,7 +1101,9 @@ export async function* streamReply(
         ...((request.fit || effort || request.imageLimit) && {
           prepareStep: ({ stepNumber, messages, steps }) => {
             current = stepNumber;
-            const fit = request.fit;
+            const input = stepNumber === 1 ? steps[0]?.usage.inputTokens : undefined;
+            if (fitting && input) fitting = { ...fitting, ...fitting.counted?.(input) };
+            const fit = fitting;
             const system = tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system);
             // The last turn, at the limit or when stuck: no tool calls, and a message at the end that says so. The tools
             // are still sent, as Anthropic refuses earlier calls in a request that defines no tools; the instructions

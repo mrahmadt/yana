@@ -40,6 +40,8 @@ const bodyOf = async (request: IncomingMessage) => {
 // empty, "Done.". Every other request gets "ok".
 async function startFakeAi() {
   const state = {
+    // What it says a request took, as a share of the request's bytes ÷ 4; null: it says nothing.
+    counts: null as number | null,
     script: [] as ({ calls: { name: string; args: Record<string, unknown> }[] } | { text: string })[],
     requests: [] as {
       messages: { role: string; content: string }[];
@@ -75,6 +77,13 @@ async function startFakeAi() {
     } else {
       send(response, { role: 'assistant', content: next && 'text' in next ? next.text : reply ? 'Done.' : 'ok' });
       send(response, {}, 'stop');
+    }
+    if (state.counts !== null) {
+      const input = Math.round((Buffer.byteLength(JSON.stringify(parsed)) / 4) * state.counts);
+      const usage = { prompt_tokens: input, completion_tokens: 3, total_tokens: input + 3 };
+      response.write(
+        `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 0, model: 'test-model', choices: [], usage })}\n\n`,
+      );
     }
     response.end('data: [DONE]\n\n');
   });
@@ -473,6 +482,23 @@ describe('computer_run', () => {
         'This task got too long for test-model. What it did so far is kept. Ask for a smaller part of it, or choose a model with a larger context window.',
     });
     expect((await chat.ended(await chat.send('And now?'))).status).toBe('complete');
+
+    // A model that says what its first call took has room for the work already in the chat's first reply.
+    ai.counts = 1;
+    const counted = await newChat('Nora');
+    for (let n = 0; n < 6; n += 1)
+      ai.script.push({
+        calls: [{ name: 'computer_write', args: { path: `p${n}.md`, content: `${'word '.repeat(1200)}${n}` } }],
+      });
+    const book = await counted.ended(await counted.send('Write a book.'), 60_000);
+    ai.counts = null;
+    ai.script.length = 0;
+    expect(book).toMatchObject({ status: 'complete', text: 'Done.' });
+    expect(book.tools).toHaveLength(6);
+
+    // Another new chat starts with that count: a first message of about a page fits.
+    const next = await newChat('Omar');
+    expect((await next.ended(await next.send('word '.repeat(1600)))).status).toBe('complete');
     await window(128_000);
   }, 90_000);
 

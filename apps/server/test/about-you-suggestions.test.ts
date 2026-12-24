@@ -290,6 +290,9 @@ describe('the tool', () => {
     expect(
       (await admin.upload(`/api/assistants/${chat.assistantId}/files`, 'notes.txt', Buffer.from('Some notes.'))).status,
     ).toBe(201);
+    // The model's count is known from another chat.
+    await (await newChat()).say('Hello');
+    await yana.db.pool.query('update ai_usage set input = estimate where step = 0');
     await windowIs(8_192);
     try {
       expect((await chat.say('Hi')).status).toBe('complete');
