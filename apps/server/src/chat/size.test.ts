@@ -4,8 +4,10 @@ import {
   multiplierOf,
   newestLines,
   outputShare,
+  pagesOf,
   rawTokens,
   roomOf,
+  taskFit,
   thresholdOf,
   UNCALIBRATED,
   windowFor,
@@ -45,6 +47,20 @@ describe('size', () => {
       expect(roomOf(window, null)).toBeGreaterThanOrEqual(room);
       expect(roomOf(window - 100, null)).toBeLessThan(room);
     }
+  });
+
+  it('fits a task by the provider’s count once it is there, only when it is lower', () => {
+    const task = { room: 23_000, tools: 't'.repeat(16_000), estimate: 8000, multiplier: UNCALIBRATED };
+    let gained = 0;
+    const fit = taskFit(task, (more) => {
+      gained += more;
+    });
+    expect([fit.room, fit.size('a'.repeat(400))]).toEqual([15_000, 200]);
+    const real = fit.counted(8000);
+    expect([real?.room, real?.size('a'.repeat(400))]).toEqual([19_000, 100]);
+    expect(gained).toBe(pagesOf(23_000, 8000, 1) - pagesOf(23_000, 8000, 2));
+    expect(pagesOf(23_000, 8000, 1)).toBe(30_000);
+    expect(fit.counted(17_000)).toBeNull();
   });
 
   it('cuts a summary to its newest lines', () => {

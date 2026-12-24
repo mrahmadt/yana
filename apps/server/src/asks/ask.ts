@@ -7,7 +7,7 @@ import { AiService } from '../ai/ai.service';
 import { ChatEvents } from '../chat/events';
 import { ASK_MAX, answerToModel, dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import { messageView } from '../chat/message-view';
-import { outputShare, rawMessage, rawTokens, roomOf, UNCALIBRATED } from '../chat/size';
+import { outputShare, pagesOf, rawMessage, rawTokens, roomOf, taskFit } from '../chat/size';
 import { modelTools, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
 import { AllowedAddresses } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
@@ -41,7 +41,6 @@ const ASK_WAIT_MS = 5 * 60_000;
 // The earlier asks of the same assistant that go with a new one, and how much of each.
 const EARLIER_ASKS = 2;
 const EARLIER_CHARS = 2000;
-const cost = (text: string) => rawTokens(text) * UNCALIBRATED;
 const LAST_LINE =
   'This is your last step: give your finished answer now, and say plainly what you could not find or check.';
 const MISSING = 'Answer the person with what you have, and say what is missing.';
@@ -452,6 +451,7 @@ export class AskWork {
     if (!ref) throw new AskFailure('it has no AI model.');
     const { limits } = await this.settings.effectiveEffort(assistant.effortLevel);
     const { window, maxOutput } = await this.ai.windowOf(ref);
+    const multiplier = await this.ai.multiplierOn(ref);
     const now = new Date();
     const openWork =
       window >= OPEN_WORK_MIN_WINDOW
@@ -553,13 +553,12 @@ export class AskWork {
     let estimate = rawTokens(instructions) + rawMessage(content) + rawTokens(description);
     for (const turn of history.reverse()) {
       const withTurn = estimate + rawMessage(turn.content);
-      if (withTurn * UNCALIBRATED > room) break;
+      if (withTurn * multiplier > room) break;
       estimate = withTurn;
       kept.unshift(turn);
     }
-    const left = room - estimate * UNCALIBRATED;
-    if (left < 0) throw new AskFailure(`the task is too long for ${ref.model}.`);
-    pageRoom = Math.max(400, Math.floor(left / 2 / UNCALIBRATED) * 4);
+    if (estimate * multiplier > room) throw new AskFailure(`the task is too long for ${ref.model}.`);
+    pageRoom = pagesOf(room, estimate, multiplier);
     const hide = await this.vault.hider(space.id);
     const tools = modelTools(offered, {
       signal,
@@ -583,7 +582,9 @@ export class AskWork {
         tools,
         callIds: [],
         maxOutputTokens: outputShare(window, maxOutput),
-        fit: { room: room - cost(description), size: cost },
+        fit: taskFit({ room, tools: description, estimate, multiplier }, (more) => {
+          pageRoom += more;
+        }),
         ...(own && { ownSearch: { tools: own, replaces: ['web_search'], requireExplicitRefusal: true } }),
         effort: {
           turns: limits.routineTurns,

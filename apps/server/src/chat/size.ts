@@ -28,6 +28,31 @@ export function multiplierOf(pair: { estimate: number | null; input: number | nu
   return Math.min(HIGHEST, Math.max(LOWEST, pair.input / pair.estimate));
 }
 
+// What the page reads of a task may take together, in characters: half of what its first call leaves.
+export const pagesOf = (room: number, estimate: number, multiplier: number) =>
+  Math.max(400, Math.floor((room - estimate * multiplier) / 2 / multiplier) * 4);
+
+// How the later calls of a task, an ask or a routine's run, are fitted: by `multiplier` until the provider has counted
+// the first call, then by that count when it is lower. `more` is told how many characters the page reads gain by it.
+export function taskFit(
+  task: { room: number; tools: string; estimate: number; multiplier: number },
+  more: (characters: number) => void,
+) {
+  const by = (multiplier: number) => {
+    const size = (text: string) => Math.ceil(rawTokens(text) * multiplier);
+    return { room: task.room - size(task.tools), size };
+  };
+  return {
+    ...by(task.multiplier),
+    counted: (input: number) => {
+      const real = multiplierOf({ estimate: task.estimate, input });
+      if (real >= task.multiplier) return null;
+      more(pagesOf(task.room, task.estimate, real) - pagesOf(task.room, task.estimate, task.multiplier));
+      return by(real);
+    },
+  };
+}
+
 export function outputShare(window: number, maxOutput: number | null): number {
   return Math.max(256, Math.min(MAX_OUTPUT, Math.floor(window / 4), maxOutput ?? MAX_OUTPUT));
 }
