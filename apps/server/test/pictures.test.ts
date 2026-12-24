@@ -226,7 +226,7 @@ it('keeps a picture when a reply that failed after it is tried again, and tells 
   // The row says failed a moment before the server is done with the reply.
   await vi.waitFor(async () => {
     const again = await admin.post(`/api/chats/${chat}/messages/${failed.id}/retry`, { attempt: 1 });
-    expect(again.json).toMatchObject({ id: failed.id, attempt: 2 });
+    expect(again.json.reply).toMatchObject({ id: failed.id, attempt: 2 });
   });
   await vi.waitFor(async () => expect((await messages()).at(-1)?.status).toBe('complete'), { timeout: 10_000 });
   const reply = (await messages()).at(-1);
