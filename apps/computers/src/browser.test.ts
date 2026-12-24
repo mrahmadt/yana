@@ -539,6 +539,18 @@ describe('browser_act', () => {
     });
   });
 
+  it('a date box, listed by its parts without a value, has kept the date when the part shows one', async () => {
+    const tree = '- spinbutton "Month Month" [ref=e1]: 0\n- spinbutton "Nights" [ref=e2]: 0';
+    const act = (part: string, ref = 'e1', values = {}) =>
+      fake({ tree, values: { e1: '', ...values }, texts: { e1: part } }).browser.act([
+        { kind: 'fill', ref, text: '2027-03-10' },
+      ]);
+    expect(await act('03')).toMatchObject({ ok: true, completed: 1 });
+    expect(await act('mm')).toMatchObject({ ok: false, uncertain: false, error: NOT_KEPT });
+    // A number box has a value, and is compared as before.
+    expect(await act('', 'e2', { e2: '7' })).toMatchObject({ ok: false, error: NOT_KEPT });
+  });
+
   it('a step whose page did not answer may have been done: the model is told to read first', async () => {
     const clicked = fake({
       tree: FORM,
