@@ -38,6 +38,8 @@ export type Page = {
   front(): Promise<Front>;
   // Ends Chrome and starts it again on the same profile.
   restart(): Promise<Front>;
+  // Stops what the tab `targetId` is loading (secret.ts).
+  stop?(targetId: string): Promise<void>;
   // Runs agent-browser commands in order; with `bail`, stops at the first that fails.
   batch(commands: string[][], options?: { bail?: boolean }): Promise<AbResult[]>;
   files(paths?: string[]): Promise<Files>;
@@ -126,6 +128,11 @@ export const NOT_STARTED = 'The browser on the computer did not start. Try again
 export const BAD_URL = 'Only http and https addresses without a user name or password can be opened.';
 export const NOT_LOADED =
   'The page did not load: the browser shows its own error page. Check the address, or try again.';
+export const NO_ANSWER =
+  'The site did not answer, so opening it was stopped. The browser is fine: open another address, or try this one again later.';
+export const ASKS_PASSWORD =
+  'The site asks for a user name and password in a box of Chrome’s own, which the browser tools cannot fill. If the person gave them in this chat and you have the screen tools, type them on the screen; else call computer_needs_you.';
+const STOPPED_LOADING = 'The page was waiting for a site that did not answer, so its loading was stopped.';
 export const OUT_OF_TIME = 'The steps took too long, so the rest were not done. Read the page before going on.';
 export const NO_QUESTION = 'The page is not asking a question, so there is nothing to answer.';
 export const NOT_FILE_FIELD =
@@ -297,6 +304,9 @@ const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCas
 // box, so a part that shows more than its placeholder has kept it.
 const EMPTY_PART = /^(?:[-–—\s]*|mm|dd|yyyy)$/i;
 
+// agent-browser's words for a site that did not begin to answer, and for a tab that hangs while Chrome waits for one.
+const NO_START = /waiting for the page to start navigating/i;
+const HANGS = /page_wedged|did not recover after activation|response channel closed/i;
 const timedOut = (message: string) => /time(d)? ?out|did not answer|timeout/i.test(message);
 const sizeOf = (bytes: number) =>
   bytes < 1024
@@ -686,9 +696,22 @@ export function pageBrowser(page: Page) {
     const mine = tabs.find((tab) => tab.active);
     if (mine?.targetId !== shown.id) {
       const wanted = tabs.find((tab) => tab.targetId === shown.id);
-      if (wanted?.tabId) await batch([['tab', wanted.tabId]]);
+      if (wanted?.tabId) await unhung(shown.id, () => batch([['tab', String(wanted.tabId)]]));
     }
     return { id: shown.id, url: shown.url, title: shown.title, tabs, question: await question() };
+  }
+
+  // Does `work` on a tab. While Chrome waits for a site that does not answer, the tab hangs: its loading is stopped
+  // then, which brings back the page it showed, and the work is done again.
+  async function unhung<T>(id: string, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (!page.stop || !HANGS.test(error instanceof Error ? error.message : String(error))) throw error;
+      await page.stop(id);
+      said.notes.push(STOPPED_LOADING);
+      return work();
+    }
   }
 
   // The page's open question, after closing any alerts (each noted).
@@ -1035,7 +1058,10 @@ export function pageBrowser(page: Page) {
         else if (front.question) now = { ok: false, url: front.url, title: front.title, question: front.question };
         else {
           const calm = settleMs ? await settle(settleMs, typed ? TYPING_PAUSE_MS : 0) : true;
-          now = { ...(await readFront(undefined, 0)), ...(!calm && { loading: true as const }) };
+          now = {
+            ...(await unhung(front.id, () => readFront(undefined, 0))),
+            ...(!calm && { loading: true as const }),
+          };
         }
       } catch {
         now = {} as BrowserAnswer;
@@ -1206,17 +1232,25 @@ export function pageBrowser(page: Page) {
     noteFront(front);
     if (!front.answering) return { ok: false, error: NOT_STARTED, ...extra() };
     const downloadsBefore = await downloadsNow();
+    let failure = '';
     if (!front.front) await batch([['tab', 'new', url]], false);
     else {
       const attached = await attach();
       if (typeof attached !== 'string' && attached.question)
         return { ok: false, error: questionText(attached.question), question: attached.question, ...extra() };
       // A page that does not finish loading in time is still read, as it is.
-      await page.batch([['open', url]], { bail: false });
+      const [opened] = await page.batch([['open', url]], { bail: false });
+      failure = String(opened?.error ?? '');
     }
     // Leaving a page can make it ask ("Leave site?").
     const asked = await question();
     if (asked) return { ok: false, error: questionText(asked), question: asked, ...extra() };
+    if (failure.includes('ERR_INVALID_AUTH_CREDENTIALS')) return { ok: false, error: ASKS_PASSWORD, ...extra() };
+    if (NO_START.test(failure)) {
+      const waiting = (await page.front()).front;
+      if (waiting) await page.stop?.(waiting.id);
+      return { ok: false, error: NO_ANSWER, ...extra() };
+    }
     const answer = await readFront();
     if (answer.url?.startsWith('chrome-error:')) return { ok: false, error: NOT_LOADED, ...extra() };
     const downloads = answer.saved ? [] : await downloaded(downloadsBefore);
@@ -1237,7 +1271,7 @@ export function pageBrowser(page: Page) {
       };
     if (internal(attached.url)) return { ok: false, error: INTERNAL, ...extra() };
     try {
-      return { ...(await readFront(query?.trim() || undefined)), ...extra() };
+      return { ...(await unhung(attached.id, () => readFront(query?.trim() || undefined))), ...extra() };
     } catch (error) {
       // A page that does not answer: Chrome is restarted once and the page read again.
       const message = error instanceof Error ? error.message : String(error);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """yana-page: the assistant's browser tools reach the computer's Chrome through agent-browser, run as yana.
 
-yana-page front     Starts Chrome when it is not running (and waits for it, 10 seconds at most), and restarts a Chrome
+yana-page front     Starts Chrome when it is not running (and waits for it, 20 seconds at most), and restarts a Chrome
                     that runs but does not answer; then prints one JSON object: `started` (whether it was started),
                     `first` (that start was the first since the computer woke: Chrome is not started with the
                     computer), `restarted` (whether a Chrome that did not answer was restarted) and `front`, the tab
@@ -137,7 +137,7 @@ def ensure(restart):
         # is restarted.
         if not running():
             first = not os.path.exists(STARTED)
-            start(10)
+            start(20)
             started = True
         else:
             deadline = time.monotonic() + 10

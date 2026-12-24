@@ -355,6 +355,21 @@ export async function connect(tunnel: Duplex, targetId: string, timeoutMs: numbe
   return { call, sessions, close: () => socket.terminate() };
 }
 
+// Stops what the tab `targetId` is loading, as Chrome's own Stop button does.
+export async function stopLoading(open: () => Promise<Duplex>, targetId: string, timeoutMs = 10_000): Promise<void> {
+  const tunnel = await open();
+  try {
+    const tab = await connect(tunnel, targetId, timeoutMs);
+    try {
+      await tab.call('Page.stopLoading');
+    } finally {
+      tab.close();
+    }
+  } finally {
+    tunnel.destroy();
+  }
+}
+
 export type Remote = { result: { objectId?: string; value?: unknown; subtype?: string }; exceptionDetails?: unknown };
 
 // Fills the element that has the focus in the tab `targetId`, following the focus into frames. `http`: a test setting
