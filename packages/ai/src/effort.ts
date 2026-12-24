@@ -86,6 +86,19 @@ export function withAnthropicEffort(params: CallParams, modelId: string, effort:
   });
 }
 
+// Claude models that tie their thinking to everything sent before it: the first ones with it, and every later one
+// (platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks). They think unless told not to.
+const BOUND_THINKING = /^claude-(?:(?:fable|mythos)-5\.[1-9]|(?:opus|sonnet|haiku)-5\.[5-9]|[a-z]+-[6-9])/;
+
+// A reply sends only its newest pictures and what fits, so what came before a thought can change on purpose. Anthropic
+// refuses such a request unless it is asked to leave out the thinking that no longer fits.
+export function withAnthropicThinking(params: CallParams, modelId: string): CallParams {
+  if (!BOUND_THINKING.test(modelKey(modelId))) return params;
+  return withProviderOptions(params, 'anthropic', {
+    thinking: { type: 'adaptive', blockBinding: { prefixMismatchBehavior: 'drop_block' } },
+  });
+}
+
 export function withGoogleEffort(params: CallParams, effort: ReasoningEffort | undefined): CallParams {
   if (effort === undefined) return params;
   if (!GOOGLE_LEVELS.includes(effort)) throw new AiError('unsupported', UNSUPPORTED);
