@@ -4964,10 +4964,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         room: replay ? Number.POSITIVE_INFINITY : room - cost(toolsText),
         size: cost,
         shorter: instructions(true, ''),
-        // A chat's first reply counts double only until the provider's count of its first call. Not after a refusal
-        // (`window` is smaller then), nor with a PDF as itself, whose cost is a rough one.
-        ...(multiplier === UNCALIBRATED &&
-          !replay &&
+        // Once the provider has counted the first call, the calls after it go by that count when it is lower. Not after a
+        // refusal (`window` is smaller then), nor with a PDF as itself, whose cost is a rough one.
+        ...(!replay &&
           window >= run.model.window &&
           sentDocuments === 0 && {
             counted: (input: number) => {
@@ -4987,14 +4986,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     };
   }
 
-  // The provider's count of the newest reply's first call in this chat on this model, with Yana's estimate of it.
+  // The provider's count of the newest reply's first call in this chat on this model, with Yana's estimate of it. A chat
+  // without one starts with the model's count in another chat, never above UNCALIBRATED.
   async multiplier(chatId: string, ref: ModelRef, db: Reader = this.db) {
+    const own = await this.countOf(ref, db, chatId);
+    return own ? multiplierOf(own) : Math.min(UNCALIBRATED, multiplierOf(await this.countOf(ref, db)));
+  }
+
+  private async countOf(ref: ModelRef, db: Reader, chatId?: string) {
     const [row] = await db
       .select({ estimate: aiUsage.estimate, input: aiUsage.input, images: aiUsage.images })
       .from(aiUsage)
       .where(
         and(
-          eq(aiUsage.chatId, chatId),
+          chatId ? eq(aiUsage.chatId, chatId) : undefined,
           eq(aiUsage.connectionId, ref.connectionId),
           eq(aiUsage.model, ref.model),
           eq(aiUsage.kind, 'reply'),
@@ -5006,9 +5011,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .orderBy(desc(aiUsage.createdAt))
       .limit(1);
     // The pictures of that call are taken out of the provider's count: the multiplier is the text's alone.
-    return multiplierOf(
-      row && { estimate: row.estimate, input: row.input === null ? null : row.input - (row.images ?? 0) },
-    );
+    return row && { estimate: row.estimate, input: row.input === null ? null : row.input - (row.images ?? 0) };
   }
 
   // The address that a page read opens for the one the model asked for, or null: only an address that the person
