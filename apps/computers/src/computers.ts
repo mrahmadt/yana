@@ -479,10 +479,16 @@ export function computers(
       head = Buffer.concat([head, part]);
     }
     const line = head.indexOf(10);
-    const { size, error } = JSON.parse(head.subarray(0, line).toString()) as { size?: number; error?: string };
-    if (error || size === undefined) {
+    // The computer is the assistant's: what it says about the file is checked here again.
+    let said: { size?: unknown; error?: unknown } | null = null;
+    try {
+      said = JSON.parse(head.subarray(0, line).toString());
+    } catch {}
+    const size = Number(said?.size);
+    if (typeof said?.size !== 'number' || !Number.isInteger(size) || size < 0 || size > MAX_TAKEN_BYTES) {
       stream.destroy();
-      throw new ComputerError('file', error ?? 'It cannot be read.');
+      if (typeof said?.error === 'string') throw new ComputerError('file', said.error.slice(0, 5_000));
+      throw new ComputerError('docker', 'The computer did not give the file');
     }
     if (line + 1 < head.length) stream.unshift(head.subarray(line + 1));
     return { size, content: stream };

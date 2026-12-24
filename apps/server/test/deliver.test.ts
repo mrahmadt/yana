@@ -258,9 +258,24 @@ describe('file_from_computer', () => {
       'theirs.csv',
       Buffer.from('a,b\n'),
     );
-    await refused({ path: 'trip2.csv', replaces: theirs.json.id }, 'no longer exists');
+    await refused({ path: 'trip2.csv', replaces: theirs.json.id }, 'No file in Files has the id in replaces');
+    await refused({ path: 'trip2.csv', name: 'trip.xlsx' }, 'the same ending');
     expect(await textOf(theirs.json.id)).toBe('a,b\n');
     expect(await list()).toEqual(before);
+  });
+
+  it('is not offered in a group', async () => {
+    const [other] = (await owner.get(`/api/spaces/${spaceId}/assistants`)).json.filter(
+      (each: { id: string }) => each.id !== assistant,
+    );
+    const group = await owner.post(`/api/spaces/${spaceId}/groups`, {
+      name: 'Trip',
+      assistantIds: [assistant, other.id],
+    });
+    await say(group.json.chatId, { text: '@Nora Hello' }, `/api/groups/${group.json.id}/chat`);
+    expect(offered()).toContain('file_write');
+    expect(offered()).not.toContain('file_from_computer');
+    expect(lastAsked()).toContain('files cannot be made');
   });
 
   it('is not offered without a computer, and the guide is as before', async () => {
