@@ -10,24 +10,60 @@ import {
   offeredName,
   problemOf,
   resultOf,
-  schemaProblem,
   serverAddress,
   slugFor,
   toolChanges,
   toolHash,
+  toolInput,
 } from './mcp';
 import { type ChoiceAccount, chooseServerTools, FIND_TOOL, serverRunTools, USE_TOOL } from './server-tools';
 
 describe('server tools', () => {
-  it('leaves out an input a provider may refuse', () => {
-    expect(schemaProblem({ type: 'object', properties: { a: { type: 'string' } } })).toBeNull();
-    expect(schemaProblem({ type: 'array' })).toMatch(/not an object/);
-    expect(schemaProblem({ type: 'object', properties: { a: { $ref: '#/$defs/x' } } })).toMatch(/references/);
-    expect(schemaProblem({ type: 'object', description: 'x'.repeat(9_000) })).toMatch(/longer than/);
-    // A root oneOf converts to an allOf without a root object, which a provider may refuse.
-    expect(
-      schemaProblem({ type: 'object', oneOf: [{ properties: { a: { type: 'string' } } }, { properties: { b: {} } }] }),
-    ).not.toBeNull();
+  it('offers every input: written out, or open with the server’s description of it', () => {
+    const sent = (schema: Record<string, unknown>) =>
+      z.toJSONSchema(toolInput(schema), { io: 'input' }) as {
+        type?: string;
+        description?: string;
+        properties?: Record<string, unknown>;
+      };
+    const shared = (x: object) => ({
+      type: 'object',
+      $defs: { x },
+      properties: { a: { $ref: '#/$defs/x' }, b: { type: 'array', items: { $ref: '#/$defs/x' } } },
+    });
+    const file = { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] };
+    expect(sent(shared(file))).toMatchObject({ type: 'object', properties: { a: file, b: { items: file } } });
+    const text = { type: 'string', description: 'x'.repeat(9_000) };
+    expect(sent({ type: 'object', properties: { text } }).properties).toMatchObject({ text });
+    expect(sent({ properties: { a: { type: 'string' } } })).toMatchObject({ properties: { a: { type: 'string' } } });
+
+    // Each definition holds the one before twice: written out, a short schema would never end.
+    const doubled = Object.fromEntries(
+      Array.from({ length: 60 }, (_, n) => {
+        const before = n === 0 ? { type: 'string' } : { $ref: `#/$defs/d${n - 1}` };
+        return [`d${n}`, { type: 'object', properties: { a: before, b: before } }];
+      }),
+    );
+    for (const schema of [
+      shared({ type: 'object', properties: { in: { $ref: '#/$defs/x' } } }),
+      { type: 'object', $defs: doubled, properties: { a: { $ref: '#/$defs/d59' } } },
+      { type: 'object', properties: { a: { $ref: '#/$defs/none' } } },
+      { type: 'object', oneOf: [{ properties: { a: { type: 'string' } } }, { properties: { b: {} } }] },
+      { type: 'object', properties: { 'filter[name]': { type: 'string' } } },
+      { type: 'array' },
+    ]) {
+      const open = sent(schema);
+      expect(open.type).toBe('object');
+      expect(open.description).toContain(JSON.stringify(schema));
+      expect(JSON.stringify({ ...open, description: '' })).not.toContain('$ref');
+      expect(toolInput(schema).parse({ a: 1, more: [2] })).toEqual({ a: 1, more: [2] });
+    }
+    expect(sent({ type: 'object', properties: { a: { const: 'x'.repeat(90_000) } } }).description?.length).toBeLessThan(
+      41_000,
+    );
+    const account = toolInput({ type: 'array' }, { account: z.enum(['Work']) });
+    expect(account.safeParse({ a: 1 }).success).toBe(false);
+    expect(account.parse({ account: 'Work', a: 1 })).toEqual({ account: 'Work', a: 1 });
   });
 
   it('hashes a definition the same whatever the order of its keys', () => {
@@ -39,11 +75,12 @@ describe('server tools', () => {
 
   it('names a tool by its server’s slug, in the characters providers take, unique and at most 64', () => {
     expect(offeredName('linear', 'issues.create')).toBe('linear__issues_create');
+    expect(offeredName('git', 'repo/search [all]')).toBe('git__repo_search__all_');
     expect(offeredName('x', 'y'.repeat(100))).toHaveLength(64);
     expect(slugFor('Linear Issues!', [])).toBe('linearissues');
     expect(slugFor('Linear', ['linear', 'linear2'])).toBe('linear3');
     expect(slugFor('مهام', [])).toBe('server');
-    const rows = Array.from({ length: 205 }, (_, n) => ({
+    const rows = Array.from({ length: 2_005 }, (_, n) => ({
       id: `t${n}`,
       pluginId: 'p',
       plugin: 'P',
@@ -55,7 +92,7 @@ describe('server tools', () => {
       several: false,
     }));
     const chosen = chooseServerTools(rows);
-    expect(chosen).toHaveLength(200);
+    expect(chosen).toHaveLength(2_000);
     expect(chosen.slice(0, 2).map((each) => each.name)).toEqual(['p__same_name', 'p__same_name_2']);
   });
 
@@ -144,7 +181,6 @@ describe('server tools', () => {
       schema: {},
       readOnly: false,
       hash,
-      leftOut: null,
       view: null,
       callers: 'both' as const,
     });

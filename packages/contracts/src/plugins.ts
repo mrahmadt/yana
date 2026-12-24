@@ -50,7 +50,6 @@ export type OwnPluginInput = z.output<typeof OwnPluginSchema>;
 // `files`: the paths of the files beside the skill (from GitHub).
 export type PluginSkillView = { id: string; name: string; description: string; instructions: string; files: string[] };
 
-// A tool of a server, as the person added it. `leftOut`: why it is not offered to assistants, or null.
 // What a call of a server's tool does: asks on the card, runs without asking, or the tool is not offered.
 export const TOOL_RULES = ['ask', 'allow', 'block'] as const;
 export type ToolRule = (typeof TOOL_RULES)[number];
@@ -61,7 +60,6 @@ export type PluginToolView = {
   name: string;
   description: string;
   readOnly: boolean;
-  leftOut: string | null;
   // Only the server's own views call it, not an assistant.
   onlyViews?: true;
   id?: string;
@@ -263,12 +261,12 @@ export type ServerPreview = {
 // The server tools a reply offers directly, at most; above it, it finds and calls them through two tools, up to
 // SERVER_TOOLS_FOUND_MAX. Changing either changes the tools of a reply that runs across the upgrade: use a DBOS patch.
 export const SERVER_TOOLS_PER_REPLY = 20;
-export const SERVER_TOOLS_FOUND_MAX = 200;
+export const SERVER_TOOLS_FOUND_MAX = 2_000;
 
 // What reading a server again found, against its saved tools: new, changed and gone ones. `seen` names what was read,
 // for Accept to save exactly that.
 export type ServerCheck = {
-  changes: { name: string; change: 'new' | 'changed' | 'gone'; description: string; leftOut: string | null }[];
+  changes: { name: string; change: 'new' | 'changed' | 'gone'; description: string }[];
   seen: string;
   // A program's other version, which Accept takes; its tools are read then.
   version?: string;
@@ -389,7 +387,7 @@ export type PluginViewData = {
 // A tool that a view calls, on its own server and account (`POST /api/plugins/views/:id/call`). `pressed`: the person has
 // just pressed something. `allow`: their answer on the card, when the tool asks first.
 export const ViewCallSchema = z.object({
-  tool: z.string().min(1).max(64),
+  tool: z.string().min(1).max(500),
   arguments: z.record(z.string(), z.unknown()).default({}),
   pressed: z.boolean().default(false),
   allow: z.enum(['once', 'always']).optional(),
