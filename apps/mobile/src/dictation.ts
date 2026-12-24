@@ -6,6 +6,7 @@ import {
   useAudioRecorder,
 } from 'expo-audio';
 import { File } from 'expo-file-system';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import {
   type ExpoSpeechRecognitionErrorCode,
   ExpoSpeechRecognitionModule as Speech,
@@ -32,6 +33,8 @@ const RECORDING = {
   web: {},
 } as const;
 const LEVEL_MS = 100;
+// The screen stays on while the phone listens: locked, it would stop.
+const AWAKE = 'dictation';
 // The service's last words come a moment after it is told to stop.
 const LAST_WORDS_MS = 5000;
 
@@ -60,6 +63,8 @@ export function useDictation(tell: (news: News) => void) {
   const ended = useRef(true);
   const onEnd = useRef<(() => void) | null>(null);
   const meter = useRef<ReturnType<typeof setInterval>>(undefined);
+  // Counts starts and cancels: a start that waits for permission stops when another came after it.
+  const run = useRef(0);
 
   useSpeechRecognitionEvent('result', ({ results, isFinal }) => {
     if (way.current === 'device') heard.current = hear(heard.current, results[0]?.transcript ?? '', isFinal);
@@ -74,21 +79,31 @@ export function useDictation(tell: (news: News) => void) {
     else if (way.current === 'device') tell({ ended: true });
   });
 
+  // Sound plays through the loudspeaker again, at its usual loudness.
+  const quiet = useCallback(async () => {
+    void deactivateKeepAwake(AWAKE).catch(() => {});
+    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+  }, []);
+
   const stopRecording = useCallback(async () => {
     clearInterval(meter.current);
-    if (recorder.getStatus().isRecording) await recorder.stop();
-    // Sound plays through the loudspeaker again.
-    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-  }, [recorder]);
+    // Also when the system paused it, in the background: only a stopped recording is a whole file.
+    await recorder.stop();
+    await quiet();
+  }, [recorder, quiet]);
 
   const cancel = useCallback(async () => {
+    run.current += 1;
     const was = way.current;
     way.current = null;
-    if (was === 'device') Speech.abort();
+    if (was === 'device') {
+      Speech.abort();
+      await quiet();
+    }
     if (was !== 'model') return;
     await stopRecording();
     if (recorder.uri) new File(recorder.uri).delete();
-  }, [recorder, stopRecording]);
+  }, [recorder, stopRecording, quiet]);
 
   // The phone gives no sound to an app in the background: what was said until then counts.
   useEffect(() => {
@@ -100,20 +115,31 @@ export function useDictation(tell: (news: News) => void) {
 
   const start = async ({ way: wanted, language }: Start): Promise<{ problem: Problem | null }> => {
     await cancel();
+    const mine = run.current;
+    const cancelled = () => run.current !== mine;
     if (wanted === 'model') {
       if (!(await requestRecordingPermissionsAsync()).granted) return { problem: 'denied' };
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      if (cancelled()) return { problem: null };
       await recorder.prepareToRecordAsync();
+      way.current = wanted;
+      if (cancelled()) {
+        await cancel();
+        return { problem: null };
+      }
       recorder.record();
       meter.current = setInterval(() => tell({ level: ((recorder.getStatus().metering ?? -50) + 50) / 50 }), LEVEL_MS);
     } else {
       if (!(await Speech.requestPermissionsAsync()).granted) return { problem: 'denied' };
       if (!Speech.isRecognitionAvailable()) return { problem: 'unavailable' };
+      const lang = language ?? speechLanguage(phoneLanguage(), await offered());
+      if (cancelled()) return { problem: null };
+      way.current = wanted;
       heard.current = nothing;
       problem.current = null;
       ended.current = false;
       Speech.start({
-        lang: language ?? speechLanguage(phoneLanguage(), await offered()),
+        lang,
         interimResults: true,
         // Android 12 and older stop at the first silence.
         continuous: Platform.OS === 'ios' || Number(Platform.Version) >= 33,
@@ -121,7 +147,7 @@ export function useDictation(tell: (news: News) => void) {
         volumeChangeEventOptions: { enabled: true, intervalMillis: LEVEL_MS },
       });
     }
-    way.current = wanted;
+    void activateKeepAwakeAsync(AWAKE).catch(() => {});
     return { problem: null };
   };
 
@@ -147,6 +173,7 @@ export function useDictation(tell: (news: News) => void) {
       onEnd.current = null;
     }
     way.current = null;
+    await quiet();
     const text = wordsOf(heard.current);
     return !text && problem.current ? { problem: problem.current } : { text };
   };
