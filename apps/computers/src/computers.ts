@@ -19,7 +19,9 @@ export class ComputerError extends Error {
       | 'asleep'
       | 'lost'
       | 'network'
-      | 'gone',
+      | 'gone'
+      | 'office-kind'
+      | 'office-broken',
     message: string,
   ) {
     super(message);

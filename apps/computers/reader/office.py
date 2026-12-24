@@ -29,6 +29,10 @@ local function items(list)
   return blocks
 end
 
+local function inner(str)
+  if str.text == " | " then return pandoc.Str(" / ") end
+end
+
 function Table(table)
   local out = pandoc.Inlines{}
   local merged = {}  -- by column: a cell that goes on in the rows below
@@ -51,7 +55,7 @@ function Table(table)
         skip()
         local content = cell.contents:walk({BulletList = items, OrderedList = items})
         local inlines = pandoc.utils.blocks_to_inlines(content, {pandoc.Space()})
-        put(inlines:walk({SoftBreak = pandoc.Space, LineBreak = pandoc.Space}))
+        put(inlines:walk({SoftBreak = pandoc.Space, LineBreak = pandoc.Space, Str = inner}))
         merged[column] = {rows = cell.row_span - 1, width = cell.col_span}
         column = column + cell.col_span
       end
@@ -154,7 +158,7 @@ def excel(data):
         if cut:
             more = f" The sheet goes on to row {end}." if end and end > max(kept) else ""
             lines.append(f"[This sheet is cut: the text holds the first {MAX_ROWS} rows with content.{more}]")
-        lines += ["\t".join(map(shown, row)).rstrip("\t") for row in kept.values()]
+        lines += filter(None, ("\t".join(map(shown, row)).rstrip("\t") for row in kept.values()))
         parts.append("\n".join(lines))
         found = found or bool(kept)
         size += len(parts[-1])
@@ -196,7 +200,8 @@ def powerpoint(data):
             line = text(node).strip()
             return [line] if line else []
         if local(node) == "tr":
-            return [" | ".join(" ".join(paragraphs(cell)) for cell in node if local(cell) == "tc")]
+            cells = [" ".join(paragraphs(cell)) for cell in node if local(cell) == "tc"]
+            return [" | ".join(cells)] if any(cells) else []
         return [line for child in node if local(child) != "Fallback" for line in paragraphs(child)]
 
     main = "ppt/presentation.xml"

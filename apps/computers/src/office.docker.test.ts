@@ -1,13 +1,21 @@
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { IMAGE } from './names';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { json } from 'node:stream/consumers';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Computers } from './computers';
+import { docker } from './docker';
+import { handler } from './main';
+import { IMAGE, installationOf, LABEL } from './names';
+import { office } from './office';
 
 // Against the real Docker, as docker.test.ts.
 const on = process.env.COMPUTERS_DOCKER_TEST === '1';
 const fixture = (name: string) => readFileSync(new URL(`../../server/test/fixtures/office/${name}`, import.meta.url));
 
-describe.runIf(on)('the reader of Office files in the computer image', { timeout: 120_000 }, () => {
+describe.runIf(on)('the reader of Office files in the computer image', { timeout: 300_000 }, () => {
   const script = readFileSync(new URL('../reader/office.py', import.meta.url), 'utf8');
   const run = (input: Buffer) =>
     spawnSync(
@@ -65,5 +73,92 @@ describe.runIf(on)('the reader of Office files in the computer image', { timeout
     const contract = fixture('contract.docx');
     expect(run(contract.subarray(0, Math.floor(contract.length * 0.6))).status).toBe(1);
     expect(run(fixture('locked.docx')).status).toBe(1);
+  });
+});
+
+// A Word file of a few MB with one paragraph of 3 GB.
+const BOMB = `
+import sys, zipfile, io
+out = io.BytesIO()
+types = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+links = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as file:
+    file.writestr("[Content_Types].xml", types)
+    file.writestr("_rels/.rels", links)
+    with file.open("word/document.xml", "w", force_zip64=True) as part:
+        part.write(b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>')
+        for _ in range(3072): part.write(b"a" * 1048576)
+        part.write(b"</w:t></w:r></w:p></w:body></w:document>")
+sys.stdout.buffer.write(out.getvalue())
+`;
+
+describe.runIf(on)('the computer service reads Office files on the real Docker', { timeout: 300_000 }, () => {
+  const api = docker((process.env.DOCKER_HOST ?? 'unix:///var/run/docker.sock').replace('unix://', ''));
+  const installation = installationOf(`test-${randomUUID()}`);
+  const secret = 's'.repeat(32);
+  const server = http.createServer(handler({} as Computers, secret, undefined, office(api, installation)));
+  const readers = () =>
+    api.call<{ Id: string }[]>(
+      'GET',
+      `/containers/json?all=1&filters=${encodeURIComponent(JSON.stringify({ label: [`${LABEL.installation}=${installation}`] }))}`,
+    );
+  const noReaders = () => vi.waitUntil(async () => (await readers()).length === 0, { timeout: 120_000, interval: 200 });
+  const post = (body: Buffer) => {
+    const { port } = server.address() as AddressInfo;
+    const headers = { authorization: `Bearer ${secret}`, 'content-length': body.length };
+    const req = http.request({ port, method: 'POST', path: '/office', headers });
+    const answer = new Promise<{ status?: number; body: unknown }>((resolve, reject) => {
+      req.on('response', (res) => json(res).then((value) => resolve({ status: res.statusCode, body: value }), reject));
+      req.on('error', reject);
+    });
+    req.end(body);
+    return { req, answer };
+  };
+  beforeAll(() => new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve)));
+  afterAll(() => void server.close());
+
+  it('reads the three kinds', async () => {
+    for (const [name, kind] of [
+      ['contract.docx', 'word'],
+      ['budget.xlsx', 'excel'],
+      ['trip.pptx', 'powerpoint'],
+    ] as const)
+      expect(await post(fixture(name)).answer).toMatchObject({ status: 200, body: { kind } });
+  });
+
+  it('refuses a small file that unpacks to gigabytes, within its limits, and reads the next one', async () => {
+    const made = spawnSync('docker', ['run', '--rm', '-i', '--entrypoint=python3', IMAGE, '-c', BOMB], {
+      maxBuffer: 2 ** 26,
+    });
+    expect(made.stdout.length).toBeGreaterThan(1_000_000);
+    // Those of the test before are gone, which takes Docker some seconds.
+    await noReaders();
+    const bomb = post(made.stdout);
+    bomb.answer.catch(() => {});
+    // The limits, as the container itself sees them.
+    const limits = await vi.waitUntil(
+      async () => {
+        const reader = (await readers())[0];
+        if (!reader) return false;
+        const of = '/sys/fs/cgroup';
+        const cat = ['cat', ...['memory.max', 'memory.swap.max', 'cpu.max', 'pids.max'].map((each) => `${of}/${each}`)];
+        return api.exec(reader.Id, cat, { user: 'yana' }).then(
+          ({ code, output }) => code === 0 && output,
+          () => false,
+        );
+      },
+      { timeout: 120_000, interval: 200 },
+    );
+    expect(limits).toBe('1073741824\n0\n100000 100000\n64\n');
+    expect(await bomb.answer).toMatchObject({ status: 422, body: { error: 'office-broken' } });
+    expect(await post(fixture('trip.pptx')).answer).toMatchObject({ status: 200 });
+  });
+
+  it('ends the reader when its caller leaves, and leaves no container', async () => {
+    const { req, answer } = post(fixture('budget.xlsx'));
+    answer.catch(() => {});
+    await vi.waitUntil(async () => (await readers()).length > 0, { timeout: 120_000, interval: 50 });
+    req.destroy();
+    await noReaders();
   });
 });
