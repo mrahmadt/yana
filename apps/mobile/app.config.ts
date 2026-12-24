@@ -5,7 +5,7 @@ import en from '../web/src/locales/en.json';
 // The one ID of the app in both stores; it is also the topic of the push relay in Yana Cloud.
 const APP_ID = 'app.yana';
 const reasons = en.mobile.permissions;
-const FONTS = '../../packages/design/fonts';
+const FONT = '../../packages/design/fonts/RethinkSans-VF.ttf';
 const LOGO = '../../brand/logo/png';
 
 const config: ExpoConfig = {
@@ -21,7 +21,8 @@ const config: ExpoConfig = {
     supportsTablet: false,
     infoPlist: {
       // A Yana server is the person's own, at an address they type, and at home it is often on plain http.
-      NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true },
+      // NSAllowsLocalNetworking stays out: with it, iOS ignores NSAllowsArbitraryLoads.
+      NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
       NSLocalNetworkUsageDescription: reasons.localNetwork,
       NSPhotoLibraryAddUsageDescription: reasons.photos,
       ITSAppUsesNonExemptEncryption: false,
@@ -40,7 +41,22 @@ const config: ExpoConfig = {
   plugins: [
     ['expo-build-properties', { android: { usesCleartextTraffic: true } }],
     ['expo-camera', { cameraPermission: reasons.camera, microphonePermission: reasons.microphone }],
-    ['expo-font', { fonts: [`${FONTS}/RethinkSans-VF.ttf`] }],
+    [
+      'expo-font',
+      {
+        ios: { fonts: [FONT] },
+        // Android takes a weight from a variable font only when it is told where each one is.
+        android: {
+          fonts: [
+            {
+              fontFamily: 'Rethink Sans',
+              path: FONT,
+              fontDefinitions: [400, 500, 600].map((weight) => ({ weight, axes: { wght: weight } })),
+            },
+          ],
+        },
+      },
+    ],
     [
       'expo-splash-screen',
       {
