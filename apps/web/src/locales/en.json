@@ -881,6 +881,13 @@
         "openAndEnter": "Open <page>{{url}} ↗</page> and enter this code:",
         "waiting": "Waiting for GitHub…"
       },
+      "pictures": {
+        "label": "Pictures",
+        "hint": "Makes the pictures people ask for. The provider charges for each one.",
+        "none": "None of your connections can make pictures yet. OpenAI, Google and OpenRouter can.",
+        "automatic": "Automatic",
+        "off": "Off"
+      },
       "voice": {
         "title": "Voice",
         "sample": "Hello! This is how I sound when I read a reply aloud.",
@@ -2466,6 +2473,7 @@
       "describe": "File descriptions",
       "ask": "Asks from the main assistant",
       "select": "Choosing who answers in a group",
+      "image": "Making pictures",
       "judge": "Safety checks"
     },
     "route": {

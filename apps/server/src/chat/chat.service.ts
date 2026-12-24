@@ -188,6 +188,7 @@ import {
 import { ChatEvents } from './events';
 import { cannotSee, fileTools, fileWriteTool, noToolImages, pagePicture } from './file-tools';
 import { askedBy, askMemberTool, type GroupReply, groupQueue, groupRoom, type SavedTurn } from './group-asks';
+import { imageTool } from './image-tool';
 import {
   ABOUT_YOU_GUIDE,
   answersNotice,
@@ -323,6 +324,8 @@ type Run = {
     fileTools?: boolean;
     // Whether the reply can write files (file_write): with a window where the guide and the tool fit.
     writeFiles?: boolean;
+    // Whether it can make pictures (generate_image): the same, while a connection has a model for it.
+    pictures?: boolean;
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
@@ -4019,6 +4022,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.choices ??= await savedOnce('choices', async () => ({
       fileTools: hasFiles,
       writeFiles: run.model.window >= OPEN_WORK_MIN_WINDOW,
+      pictures: run.model.window >= OPEN_WORK_MIN_WINDOW && (await this.ai.pictureModel()) !== null,
       reminderAt: group ? undefined : startedBy?.createdAt.toISOString(),
       initialCallIds: run.tools.map((call) => call.id),
       images: sight,
@@ -4301,6 +4305,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             }),
         })),
       ...(run.choices.writeFiles && fileWriteTool({ userId: person.id, owner: filesOf(run), files: this.files })),
+      ...(run.choices.pictures &&
+        imageTool({
+          userId: person.id,
+          owner: filesOf(run),
+          files: this.files,
+          already: run.tools.filter((call) => call.name === 'generate_image' && call.status === 'done').length,
+          make: (request, signal) =>
+            this.ai.makePicture(request, signal, {
+              kind: 'image',
+              userId: person.id,
+              assistantId: assistant.id,
+              chatId: run.chatId,
+              messageId: run.id,
+              attempt: run.attempt,
+            }),
+        })),
       ...(run.choices.fileTools &&
         fileTools({
           userId: person.id,
@@ -4384,6 +4404,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         vault: withTools && Boolean(run.choices?.vault),
         files: withTools && Boolean(run.choices?.fileTools) && (group ? 'group' : true),
         writeFiles: withTools && Boolean(run.choices?.writeFiles) && (group ? 'group' : true),
+        pictures: withTools && Boolean(run.choices?.pictures),
         computer:
           withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
         computerOffer: withTools && run.choices?.noComputer === 'off',

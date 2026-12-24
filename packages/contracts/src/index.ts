@@ -76,6 +76,7 @@ export type Connection = {
   models: Model[];
   embeddingModels: Model[];
   transcriptionModels: Model[];
+  imageModels: Model[];
   // Whether the provider can read text aloud.
   speech: boolean;
 };
@@ -122,6 +123,14 @@ export const ReadAloudSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('device'), voice: VoiceChoiceSchema.nullable().optional() }),
 ]);
 
+// The model that makes the pictures people ask for.
+export const PicturesSchema = z.discriminatedUnion('kind', [
+  // The first connection that has one.
+  z.object({ kind: z.literal('automatic') }),
+  z.object({ kind: z.literal('off') }),
+  z.object({ kind: z.literal('model'), model: ModelRefSchema }),
+]);
+
 export const AiDefaultsSchema = z.object({
   assistantModel: ModelRefSchema,
   // null: the assistant model.
@@ -130,6 +139,7 @@ export const AiDefaultsSchema = z.object({
   judgeModel: ModelRefSchema.nullable(),
   dictation: DictationSchema,
   readAloud: ReadAloudSchema,
+  pictures: PicturesSchema.default({ kind: 'automatic' }),
 });
 export type AiDefaults = z.output<typeof AiDefaultsSchema>;
 export type AiDefaultsView = {
