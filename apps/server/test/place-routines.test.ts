@@ -196,6 +196,10 @@ describe('arrive and leave routines', () => {
     await expect(chat({ action: 'save', message: 'x', place: 'Moon', event: 'arrive' })).rejects.toThrow(
       'No saved place',
     );
+    const timed = await chat({ action: 'save', message: 'Call the bank', date: '2099-01-01', time: '09:00' });
+    await expect(
+      chat({ action: 'save', id: (timed.output as { id: string }).id, place: 'home', event: 'arrive' }),
+    ).rejects.toThrow('cannot move to a place');
 
     const { proposal } = await chat({ action: 'propose', message: 'Sum up my mail', place: 'Home', event: 'arrive' });
     expect(proposal?.after).toMatchObject({ schedule: null, place: { name: 'Home', event: 'arrive', once: false } });

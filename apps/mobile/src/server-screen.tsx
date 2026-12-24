@@ -53,18 +53,20 @@ export function ServerScreen({
   // An assistant may have saved a place meanwhile, also for a routine that starts there.
   useEffect(() => {
     const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'background') void followPlaces().catch(() => {});
+      if (state === 'background') void followPlaces({ again: false }).catch(() => {});
     });
     return () => listener.remove();
   }, []);
 
   // A tapped notification opens its chat: as the first page when it started the app.
   const tapped = Notifications.useLastNotificationResponse();
-  const [first] = useState(() => (tapped && pathOf(tapped)) ?? '');
-  const opened = useRef(first ? tapped : null);
+  // Read here: the hook knows it only after the first render, before there is a page to tell.
+  const [start] = useState(() => Notifications.getLastNotificationResponse());
+  const first = (start && pathOf(start)) ?? '';
+  const opened = useRef(start?.notification.request.identifier);
   useEffect(() => {
-    if (!tapped || tapped === opened.current) return;
-    opened.current = tapped;
+    if (!tapped || tapped.notification.request.identifier === opened.current) return;
+    opened.current = tapped.notification.request.identifier;
     const path = pathOf(tapped);
     if (path) web.current?.injectJavaScript(`window.yanaPhone && window.yanaPhone.go(${JSON.stringify(path)}); true;`);
   }, [tapped]);
@@ -128,6 +130,8 @@ export function ServerScreen({
       injectedJavaScriptBeforeContentLoaded={script}
       injectedJavaScript={script}
       onMessage={(event) => {
+        // Another site can get into the view for a moment (page-script.ts): the app does nothing for it.
+        if (linkTarget(event.nativeEvent.url, server) !== 'yana') return;
         const message = readMessage(event.nativeEvent.data, key);
         if (!message) return;
         run(message.name, message.args).then(

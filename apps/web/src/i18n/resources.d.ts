@@ -1441,7 +1441,7 @@ export default interface Resources {
         "every": "Every time",
         "leave": "When you leave",
         "leaveAt": "When you leave {{place}}",
-        "needsPhone": "Your phone notices this. It needs the Yana app, with your location always allowed.",
+        "needsPhone": "Your phone notices this. It needs the Yana app, with your location always allowed. Open the app once after you save a new place.",
         "none": "You have no saved places yet.",
         "once": "Once",
         "onlyOnce": "Only the next time",
