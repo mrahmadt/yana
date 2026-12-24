@@ -1183,7 +1183,8 @@ export default interface Resources {
           "self": "Needs a sign-in"
         },
         "open": "Open",
-        "read": "Read what these skills do before you give them to an assistant: their scripts can run on the assistant’s computer."
+        "read": "Read what these skills do before you give them to an assistant: their scripts can run on the assistant’s computer.",
+        "untried": "Nobody has tried this sign-in with Yana yet, so it may not work."
       },
       "github": {
         "add": "Add",

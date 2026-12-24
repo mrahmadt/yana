@@ -53,6 +53,9 @@ export function CatalogPage({ entry, back, base }: { entry: CatalogPlugin; back:
         <p className="supporting">
           {'server' in entry ? t(`plugins.catalog.how.${entry.signIn.kind}`) : holds.of(entry.holds)}
         </p>
+        {'server' in entry && entry.signIn.kind === 'self' && entry.signIn.untried && (
+          <p className="supporting">{t('plugins.catalog.untried')}</p>
+        )}
       </div>
       {added && <p className="supporting">{t('plugins.catalog.added')}</p>}
       <section className="stack-8">
