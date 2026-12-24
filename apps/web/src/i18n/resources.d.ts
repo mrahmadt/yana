@@ -548,6 +548,10 @@ export default interface Resources {
       "summarized": "Earlier messages are summarized for {{name}}.",
       "tooSlow": "Yana took too long to answer. Check your connection.",
       "tryAgain": "Try again",
+      "video": {
+        "failed": "Couldn’t make the video: {{name}}",
+        "stopLabel": "Stop making this video"
+      },
       "voice": {
         "cancel": "Cancel",
         "denied": "Yana may not use the microphone or speech recognition. Allow both in the phone’s settings.",
@@ -717,6 +721,7 @@ export default interface Resources {
       "uploading": "Uploading…",
       "useInChat": "Use in chat",
       "useNamedInChat": "Use {{name}} in chat",
+      "videoFailed": "Yana can’t play this video here. You can still download it.",
       "view": "View",
       "writtenBy": "Written by {{name}}",
       "writtenByAssistant": "Written by an assistant"
@@ -2659,6 +2664,13 @@ export default interface Resources {
           "title": "Test a model",
           "toolUse": "It can use tools, which assistants need to do work."
         },
+        "videos": {
+          "automatic": "Automatic",
+          "hint": "Makes the short videos people ask for in private chats. The provider charges for each one, several times more than for a picture.",
+          "label": "Videos",
+          "none": "None of your connections can make videos yet. Google and OpenRouter can.",
+          "off": "Off"
+        },
         "voice": {
           "automatic": "Automatic",
           "defaultVoice": "Default voice",
@@ -3147,7 +3159,8 @@ export default interface Resources {
         "reply": "Replies",
         "routine": "Routine runs",
         "select": "Choosing who answers in a group",
-        "summary": "Chat summaries"
+        "summary": "Chat summaries",
+        "video": "Making videos"
       },
       "lessThan": "Less than {{amount}}",
       "loadFailed": "Couldn’t load usage",
