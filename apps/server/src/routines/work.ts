@@ -1,9 +1,10 @@
 import { AiError } from '@app/ai';
-import type { ChatMessage, ModelRef, Personality, RoutineFailure } from '@app/contracts';
+import type { ChatMessage, ModelRef, Personality, RoutineFailure, ToolCall } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import { durableReply, patched, savedOnce } from '../chat/durable';
+import { imageTool } from '../chat/image-tool';
 import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import { outputShare, rawMessage, rawTokens, roomOf, UNCALIBRATED } from '../chat/size';
 import { addSource, modelTools, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
@@ -12,6 +13,7 @@ import { webTools } from '../chat/web-tools';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, chats, messages, places, routineEvents, type routines, spaces, user } from '../db/schema';
+import { FilesService } from '../files/files.service';
 import { memorySearch } from '../memory/advanced-tools';
 import { FactsService, factLine } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
@@ -76,6 +78,7 @@ export class RoutineWork {
     @Inject(RoutineAsks) private readonly asks: RoutineAsks,
     @Inject(PluginsService) private readonly plugins: PluginsService,
     @Inject(ProgramsService) private readonly programs: ProgramsService,
+    @Inject(FilesService) private readonly files: FilesService,
   ) {}
 
   // The tools of the assistant's plugins, as a reply offers them. A server cannot ask the person questions here, and no
@@ -167,6 +170,7 @@ export class RoutineWork {
     );
     // The vault's reads, as in chat only with a window where they fit.
     const vault = window >= OPEN_WORK_MIN_WINDOW;
+    const pictures = window >= OPEN_WORK_MIN_WINDOW && (await this.ai.pictureModel()) !== null;
     const system = (web: boolean) =>
       instructionsFor({
         assistant: {
@@ -184,6 +188,7 @@ export class RoutineWork {
         work: true,
         asks,
         vault: web && vault,
+        pictures: web && pictures,
         ...(openWork && { openWork: { canChange: false, items: openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         memory: !memory
@@ -269,6 +274,7 @@ export class RoutineWork {
       systemWithoutTools: system(false),
       advanced: memory?.kind === 'advanced',
       vault,
+      pictures,
       vaultAllows: vault ? await this.vault.allows(assistant.id) : [],
       outside: deliveries.length > 0,
       servers: asks && vault ? await this.serverChoices(task, roomOf(window, maxOutput)) : [],
@@ -365,6 +371,19 @@ export class RoutineWork {
           },
           allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
         }))),
+      ...(input.pictures &&
+        imageTool({
+          userId: task.userId,
+          owner: { assistantId: task.assistantId },
+          files: this.files,
+          make: (request, stop) =>
+            this.ai.makePicture(request, stop, {
+              kind: 'image',
+              userId: task.userId,
+              assistantId: task.assistantId,
+              ...run,
+            }),
+        })),
       ...servers.tools,
     };
     const description = toolsTextOf(offered);
@@ -381,6 +400,8 @@ export class RoutineWork {
     if (left < 0) throw new WorkFailure('size');
     pageRoom = Math.max(400, Math.floor(left / 2 / UNCALIBRATED) * 4);
     let failedCheck = false;
+    // The pictures it made, which go with its report.
+    const made: ToolCall[] = [];
     let started = false;
     const gate = this.asks.gate({ task, runId, workflowId, zone, outside: input.outside });
     const outcomes = new Map<string, ToolOutcome & { name: string }>();
@@ -430,6 +451,7 @@ export class RoutineWork {
     let called = false;
     let finished = false;
     const pending = new Set<string>();
+    const drawing = new Set<string>();
     try {
       for await (const part of stream) {
         signal.throwIfAborted();
@@ -437,10 +459,23 @@ export class RoutineWork {
         if (part.type === 'text') turn += part.text;
         else if (part.type === 'tool-call') {
           pending.add(part.id);
+          if (part.name === 'generate_image') drawing.add(part.id);
           if (!part.own) called = true;
         } else if (part.type === 'tool-result') {
           pending.delete(part.id);
-          await gate.ended(part.id, outcomes.get(part.id));
+          const outcome = outcomes.get(part.id);
+          await gate.ended(part.id, outcome);
+          // A run that goes on after a restart has the saved result only here.
+          const picture = outcome ?? (part.output as ToolOutcome | undefined);
+          if (drawing.has(part.id) && picture?.status === 'done' && picture.file)
+            made.push({
+              id: part.id,
+              name: 'generate_image',
+              offset: 0,
+              status: 'done',
+              summary: picture.summary,
+              file: picture.file,
+            });
         } else if (part.type === 'usage') {
           finished = !part.incomplete;
           text = called ? '' : turn;
@@ -467,6 +502,13 @@ export class RoutineWork {
     }
     if ((quiet || task.endAfterReport) && (failedCheck || !finished || pending.size > 0 || (!quiet && !matched)))
       throw new WorkFailure('check');
-    return { text, sources, quiet, end: matched && !!dueAt, openWork: 'openWork' in input && input.openWork === true };
+    return {
+      text,
+      sources,
+      tools: made,
+      quiet,
+      end: matched && !!dueAt,
+      openWork: 'openWork' in input && input.openWork === true,
+    };
   }
 }

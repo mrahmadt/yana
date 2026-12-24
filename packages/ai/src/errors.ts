@@ -7,6 +7,8 @@ export type AiErrorCode =
   | 'network'
   | 'provider'
   | 'unsupported'
+  // The provider would not make a picture for what it would show.
+  | 'refused'
   | 'context'
   // The model takes no pictures at all, as the provider said in so many words.
   | 'images'

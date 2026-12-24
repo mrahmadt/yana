@@ -10,6 +10,8 @@ export type Rates = { input: number; output?: number; cacheRead?: number; cacheW
 // multipliers scale the whole price (peak hours).
 export type PriceRow = {
   rates: Rates;
+  // A token of a picture that the model makes, where the catalog prices one.
+  picture?: number;
   overrides: { when: unknown; rates: Partial<Rates> }[];
   multipliers: { when: unknown; factor: number }[];
 };
@@ -21,6 +23,8 @@ export type PriceInput = {
   at: Date;
   // An embedding reports only input.
   embedding: boolean;
+  // A picture was made: its output counts at the price of a picture's tokens.
+  picture?: boolean;
   usage: Usage | null;
 };
 
@@ -85,7 +89,9 @@ export function modelsDevPrice(cost: unknown): PriceRow | undefined {
     if (typeof factor === 'number' && Number.isFinite(factor) && factor >= 0)
       multipliers.push({ when: item.when, factor });
   }
-  return { rates, overrides: byThreshold(overrides), multipliers };
+  const made = record(record(record(cost).image).output);
+  const picture = tokens(made) && !made.overrides ? price(made.price) : undefined;
+  return { rates, overrides: byThreshold(overrides), multipliers, ...(picture !== undefined && { picture }) };
 }
 
 // Overrides for a long input, smallest threshold first, so that the highest band that applies wins whatever the
@@ -143,7 +149,8 @@ export function litellmPrice(row: Record<string, unknown>): PriceRow | undefined
   // Prices that change with the hour, the date or the amount used follow rules that Yana does not read.
   const unread = ['off_peak_pricing', 'scheduled_pricing', 'tiered_pricing'].some((key) => row[key] !== undefined);
   const multipliers = unread ? [{ when: { unread: { equals: true } }, factor: 1 }] : [];
-  return { rates, overrides, multipliers };
+  const picture = perMillion(row.output_cost_per_image_token);
+  return { rates, overrides, multipliers, ...(picture !== undefined && { picture }) };
 }
 
 type Facts = { context: number; at: Date };
@@ -240,6 +247,9 @@ export function priceUsage(
   if (!catalog) return { status: 'no-catalog', usd: null };
   const row = catalog.priceOf(call.provider, call.model);
   if (!row) return NO_PRICE;
+  // Only OpenAI's output is all picture. Elsewhere it holds words too, at another price, and the count does not say how
+  // many: it is not priced, so never at the wrong rate.
+  if (call.picture && (call.provider !== 'openai' || row.picture === undefined)) return NO_PRICE;
   const { usage } = call;
   const input = usage?.input ?? null;
   const output = usage?.output ?? null;
@@ -250,7 +260,7 @@ export function priceUsage(
   if (![input, output, reads, writes, usage?.reasoning].every(count)) return MISSING;
   if (reads + writes > input || (usage?.reasoning ?? 0) > (output ?? 0)) return MISSING;
   const facts = { context: input, at: call.at };
-  const rates: Rates = { ...row.rates };
+  const rates: Rates = { ...row.rates, ...(call.picture && { output: row.picture }) };
   for (const override of row.overrides) {
     const applies = holds(override.when, facts);
     if (applies === null) return NO_PRICE;

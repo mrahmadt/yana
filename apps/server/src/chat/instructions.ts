@@ -7,6 +7,7 @@ import { VAULT_GUIDE, VAULT_WORK_ASKS_GUIDE, VAULT_WORK_GUIDE } from '../vault/t
 import { pdfResult, photoResult } from './attachments';
 import { computerGuide } from './computer-tools';
 import { FILES_GUIDE, fileWriteGuide, GROUP_FILES_GUIDE } from './file-tools';
+import { PICTURES_GUIDE } from './image-tool';
 import { webGuide } from './web-tools';
 
 // What an assistant is told before the conversation, and the conversation as the model is given it. The model reads
@@ -309,6 +310,8 @@ export function instructionsFor(input: {
   files?: boolean | 'group';
   // Whether the reply can write files; 'group': into the group's.
   writeFiles?: boolean | 'group';
+  // Whether it can make pictures (generate_image).
+  pictures?: boolean;
   // Whether the reply has the assistant's computer.
   // 'screen': with the screen tools.
   computer?: boolean | 'screen';
@@ -402,7 +405,8 @@ export function instructionsFor(input: {
     input.web ? webGuide(input.addressRule !== false) : '',
     input.vault ? (input.work ? (input.asks ? VAULT_WORK_ASKS_GUIDE : VAULT_WORK_GUIDE) : VAULT_GUIDE) : '',
     input.files ? (input.files === 'group' ? GROUP_FILES_GUIDE : FILES_GUIDE) : '',
-    input.writeFiles ? fileWriteGuide(input.writeFiles === 'group', Boolean(input.files)) : '',
+    input.writeFiles ? fileWriteGuide(input.writeFiles === 'group', Boolean(input.files), input.pictures) : '',
+    input.pictures ? PICTURES_GUIDE : '',
     input.computer ? computerGuide(input.computer === 'screen', input.vault, input.computerRestricted) : '',
     input.routines ? ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,

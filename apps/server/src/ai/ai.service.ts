@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  AiError,
   type ChatGptAttempt,
   type CopilotAttempt,
   type Credential,
@@ -11,8 +12,12 @@ import {
   type ListedModel,
   listModels,
   listVoices,
+  type MadePicture,
+  makePicture,
   modelKey,
   ownSearchTools,
+  PICTURE_MODELS,
+  type PictureShape,
   PROVIDERS,
   pollCopilotSignIn,
   priceUsage,
@@ -44,8 +49,15 @@ import {
   type Voice,
   type VoiceChoice,
 } from '@app/contracts';
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, asc, eq, gt, lt, sql } from 'drizzle-orm';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
+import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { aiConnections, aiUsage, assistants, speechCache, type UsageCost } from '../db/schema';
 import { kindOf } from '../quiet-errors';
@@ -104,7 +116,7 @@ const SAMPLE = 'Hello! This is how I sound when I read a reply aloud.';
 // A stable ID for this server, which OpenAI's sign-in asks for.
 const HOST_ID = 'chatgpt.hostId';
 
-type ModelList = 'models' | 'embeddingModels' | 'transcriptionModels';
+type ModelList = 'models' | 'embeddingModels' | 'transcriptionModels' | 'imageModels';
 
 const plain = (model: ListedModel): Model => ({
   id: model.id,
@@ -115,7 +127,7 @@ const plain = (model: ListedModel): Model => ({
 
 // The server's AI connections. Only the admin adds them, and every user's assistants use them.
 @Injectable()
-export class AiService {
+export class AiService implements OnApplicationBootstrap {
   private readonly chatgpt = new Map<string, Pending<ChatGptAttempt>>();
   private readonly copilot = new Map<string, Pending<CopilotAttempt>>();
   // Each connection's voices, which are long lists (Google's has some 2,000).
@@ -130,6 +142,24 @@ export class AiService {
     @Inject(SetupService) private readonly setup: SetupService,
     @Inject(ModelCatalogService) private readonly catalog: ModelCatalogService,
   ) {}
+
+  // Connections from before pictures get their image models once, in the background; one that does not answer is asked
+  // again at the next start.
+  onApplicationBootstrap(): void {
+    void this.fillImageModels().catch((error) => this.logger.warn(`Image models were not read: ${kindOf(error)}`));
+  }
+
+  private async fillImageModels(): Promise<void> {
+    const rows = await this.db
+      .select({ id: aiConnections.id })
+      .from(aiConnections)
+      .where(isNull(aiConnections.imageModels));
+    for (const { id } of rows) {
+      const { credential, save } = await this.credential(id);
+      const imageModels = await listModels(credential(), 'image', { onCredentialChange: save }).catch(() => null);
+      if (imageModels) await this.db.update(aiConnections).set({ imageModels }).where(eq(aiConnections.id, id));
+    }
+  }
 
   // A connection as the apps see it: its chat models with the effort levels that each accepts.
   private view(row: Row): Connection {
@@ -150,6 +180,7 @@ export class AiService {
       })),
       embeddingModels: (row.embeddingModels as ListedModel[]).map(plain),
       transcriptionModels: (row.transcriptionModels as ListedModel[]).map(plain),
+      imageModels: ((row.imageModels ?? []) as ListedModel[]).map(plain),
       speech: SPEECH_PROVIDERS.includes(row.provider),
     };
   }
@@ -193,6 +224,7 @@ export class AiService {
     if (models.length === 0) throw new BadRequestException('This connection works, but it offers no chat models.');
     const embeddingModels = await listModels(current, 'embedding', { onCredentialChange }).catch(() => []);
     const transcriptionModels = await listModels(current, 'transcription', { onCredentialChange }).catch(() => []);
+    const imageModels = await listModels(current, 'image', { onCredentialChange }).catch(() => null);
     const [row] = await this.db
       .insert(aiConnections)
       .values({
@@ -203,6 +235,7 @@ export class AiService {
         models,
         embeddingModels,
         transcriptionModels,
+        imageModels,
       })
       .returning();
     if (!row) throw new Error('The connection was not saved');
@@ -237,6 +270,10 @@ export class AiService {
             ? { kind: 'device' }
             : defaults.dictation,
         readAloud: await this.readAloudWithout(id, defaults.readAloud),
+        pictures:
+          defaults.pictures?.kind === 'model' && uses(defaults.pictures.model)
+            ? { kind: 'automatic' }
+            : defaults.pictures,
       },
     });
   }
@@ -274,6 +311,7 @@ export class AiService {
       const transcriptionModels = await listModels(credential(), 'transcription', { onCredentialChange: save }).catch(
         () => [],
       );
+      const imageModels = await listModels(credential(), 'image', { onCredentialChange: save }).catch(() => []);
       this.voices.delete(row.id);
       // What was learned about pictures is asked again: the list may say otherwise now.
       const limits = Object.fromEntries(
@@ -283,7 +321,7 @@ export class AiService {
       );
       const [updated] = await this.db
         .update(aiConnections)
-        .set({ models, embeddingModels, transcriptionModels, limits })
+        .set({ models, embeddingModels, transcriptionModels, imageModels, limits })
         .where(eq(aiConnections.id, row.id))
         .returning();
       return this.view(updated ?? row);
@@ -313,6 +351,7 @@ export class AiService {
             judgeModel: value.judgeModel ?? null,
             dictation: value.dictation ?? { kind: 'device' },
             readAloud: value.readAloud ?? { kind: 'automatic' },
+            pictures: value.pictures ?? { kind: 'automatic' },
           }
         : null,
       recommendedJudge: await this.recommendedJudge(),
@@ -343,6 +382,7 @@ export class AiService {
     if (input.backgroundModel) await this.requireModel(input.backgroundModel, 'models');
     if (input.judgeModel) await this.requireModel(input.judgeModel, 'models');
     if (input.dictation.kind === 'model') await this.requireModel(input.dictation.model, 'transcriptionModels');
+    if (input.pictures.kind === 'model') await this.requireModel(input.pictures.model, 'imageModels');
     const { readAloud } = input;
     if (readAloud.kind === 'connection' || readAloud.kind === 'automatic') {
       const speakers = (await this.list()).filter((item) => item.speech);
@@ -356,6 +396,38 @@ export class AiService {
     }
     await this.settings.update({ aiDefaults: input });
     await this.setup.mark('ai', 'done');
+  }
+
+  // The model that makes pictures: the admin's choice while its connection offers it; for Automatic, of the first
+  // connection that has image models, the one Yana prefers. Null: Off, or there is none.
+  async pictureModel(): Promise<ModelRef | null> {
+    const choice = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).pictures ?? { kind: 'automatic' };
+    if (choice.kind === 'off') return null;
+    const connections = await this.list();
+    if (choice.kind === 'model') {
+      const { connectionId, model } = choice.model;
+      const offered = connections.find((item) => item.id === connectionId)?.imageModels.some(({ id }) => id === model);
+      return offered ? choice.model : null;
+    }
+    const connection = connections.find((item) => item.imageModels.length > 0);
+    if (!connection) return null;
+    const known = PICTURE_MODELS.map((key) => connection.imageModels.find((item) => modelKey(item.id) === key));
+    const model = known.find(Boolean) ?? connection.imageModels[0];
+    return model ? { connectionId: connection.id, model: model.id } : null;
+  }
+
+  // Makes a picture with that model, and records what it took. Throws an AiError when the provider fails or refuses.
+  async makePicture(
+    request: { prompt: string; shape: PictureShape },
+    signal: AbortSignal,
+    meta: UsageMeta,
+  ): Promise<MadePicture> {
+    const ref = await this.pictureModel();
+    if (!ref) throw new AiError('unsupported', 'Making pictures is off, or no connection can make them now.');
+    const { row, credential, save } = await this.credential(ref.connectionId);
+    const made = await makePicture(credential(), ref.model, request, { onCredentialChange: save, signal });
+    await this.record(ref, row.provider, meta, 0, made.usage, undefined, made.usd);
+    return made;
   }
 
   // Whether one of `connections` (from `list()`) offers the chat model, with its effort level when one is chosen.
@@ -853,9 +925,13 @@ export class AiService {
     step: number,
     usage: Usage | null,
     estimate?: number,
+    // The price, when the provider said it.
+    usd?: string | null,
   ): Promise<void> {
     const at = new Date();
-    const cost = this.costOf(provider, ref.model, at, meta.kind === 'embed', usage);
+    const cost: UsageCost = usd
+      ? { provider, earlier: false, status: 'priced', usd }
+      : this.costOf(provider, ref.model, at, meta.kind, usage);
     const assistantId = meta.assistantId ?? null;
     const owner = sql`(select ${assistants.userId} from ${assistants} where ${assistants.id} = ${assistantId})`;
     const space = meta.userId
@@ -898,9 +974,16 @@ export class AiService {
   }
 
   // Before the catalog is read, the price waits for it.
-  private costOf(provider: string, model: string, at: Date, embedding: boolean, usage: Usage | null): UsageCost {
+  private costOf(provider: string, model: string, at: Date, kind: UsageMeta['kind'], usage: Usage | null): UsageCost {
     try {
-      const price = priceUsage(this.catalog.current(), { provider, model, at, embedding, usage });
+      const price = priceUsage(this.catalog.current(), {
+        provider,
+        model,
+        at,
+        embedding: kind === 'embed',
+        picture: kind === 'image',
+        usage,
+      });
       return {
         provider,
         earlier: false,

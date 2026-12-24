@@ -2456,6 +2456,13 @@ export default interface Resources {
           "title": "Your models"
         },
         "noConnections": "No AI connections yet.",
+        "pictures": {
+          "automatic": "Automatic",
+          "hint": "Makes the pictures people ask for. The provider charges for each one.",
+          "label": "Pictures",
+          "none": "None of your connections can make pictures yet. OpenAI, Google and OpenRouter can.",
+          "off": "Off"
+        },
         "remove": {
           "again": "To use it again later, connect it again.",
           "confirm": "Remove connection",
@@ -2941,6 +2948,7 @@ export default interface Resources {
         "describe": "File descriptions",
         "draft": "Assistant drafts",
         "embed": "Indexing and searching memories and chats",
+        "image": "Making pictures",
         "judge": "Safety checks",
         "learn": "Learning from chats",
         "memory-save": "Saving notes",
