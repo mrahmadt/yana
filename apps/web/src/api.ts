@@ -92,8 +92,12 @@ export async function api<T = void>(
 // locally edited list cannot stamp a different cache entry. No data is retained by this map.
 const revisions = new WeakMap<object, string>();
 
-export async function chatSnapshot<T extends object>(path: string, prepare?: (data: T) => T): Promise<T> {
-  const response = await request('GET', path, undefined, { 'chat-revision': '1' });
+export async function chatSnapshot<T extends object>(
+  path: string,
+  prepare?: (data: T) => T,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
+  const response = await request('GET', path, undefined, { 'chat-revision': '1', ...extraHeaders });
   const data = (await response.json()) as T;
   const result = prepare ? prepare(data) : data;
   const revision = response.headers.get('chat-revision');

@@ -76,3 +76,17 @@ it('discards a signed-out start when the session is subsequently verified', asyn
   reader.start();
   await expect(reader.read('sam')).resolves.toEqual(profile('sam'));
 });
+
+it('says whose the early read was: the verified person’s, or nobody’s', async () => {
+  const owners: (string | undefined)[] = [];
+  const read = async (first: Response, userId: string) => {
+    serve(first, Response.json(profile(userId)));
+    const reader = profileReader((owner) => owners.push(owner));
+    reader.start();
+    await reader.read(userId);
+  };
+  await read(Response.json(profile('sam')), 'sam');
+  await read(Response.json(profile('before')), 'after');
+  await read(Response.json({}, { status: 401 }), 'sam');
+  expect(owners).toEqual(['sam', undefined, undefined]);
+});

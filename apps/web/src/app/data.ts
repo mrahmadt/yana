@@ -4,10 +4,12 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { i18n } from '../i18n';
 import { readAssistants, readGroups } from './activity';
+import { earlyChat } from './early';
 
 // The server checks the session on /me too. Keep the first read local to this mount until
 // the session identifies its owner. A sign-in may have changed while either request was in flight.
-export function profileReader() {
+// `onEarly` hears whose the early read was: the verified person's, or nobody's that the session knows.
+export function profileReader(onEarly?: (userId: string | undefined) => void) {
   let first: Promise<Me | null> | undefined;
   return {
     start() {
@@ -17,7 +19,9 @@ export function profileReader() {
       const pending = first;
       first = undefined;
       const early = pending && (await pending);
-      if (early && early.user.id === userId) return early;
+      const verified = early && early.user.id === userId ? early : undefined;
+      if (pending) onEarly?.(verified?.user.id);
+      if (verified) return verified;
       const me = await api<Me>('GET', '/api/me');
       if (me.user.id !== userId) throw new Error(i18n.t('shell.loadFailed'));
       return me;
@@ -26,9 +30,11 @@ export function profileReader() {
 }
 
 export function useMe(userId: string | undefined, pending: boolean) {
-  const [profile] = useState(profileReader);
+  const [profile] = useState(() => profileReader(earlyChat.claim));
   useEffect(() => {
-    if (pending && !userId) profile.start();
+    if (!pending || userId) return;
+    profile.start();
+    earlyChat.start(location.pathname);
   }, [pending, userId, profile]);
   return useQuery({
     queryKey: ['me', userId],

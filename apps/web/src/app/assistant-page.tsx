@@ -36,6 +36,7 @@ import { Gone, LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { activityWords } from './activity';
 import { type AssistantTab, assistantTab, useAssistants } from './data';
+import { earlyChat } from './early';
 import { useSavedMarks } from './saved-replies';
 import type { ShellContext } from './shell';
 
@@ -105,14 +106,17 @@ function AssistantFrame({
   const { pathname } = useLocation();
   // Load both on the same visit, but show messages only once the assistant matches the space. The chat stays loaded
   // while another tab is open.
-  const chat = useChat(assistantId, space.id);
+  const chat = useChat(assistantId, space.id, context.me.user.id);
   // Where the chat was left when another tab was opened.
   const place = useRef<number | null>(null);
   // The screen panel: closed, open, or open for a Needs you (in control, with I'm done).
   const [screen, setScreen] = useState<null | { needsYou?: ScreenFor }>(null);
   const assistant = useQuery({
     queryKey: ['assistant', assistantId],
-    queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
+    queryFn: () => {
+      const path = `/api/assistants/${assistantId}`;
+      return earlyChat.take(path, context.me.user.id, () => api<AssistantView>('GET', path));
+    },
   });
   const base = `/s/${space.id}/a/${assistantId}`;
   const inChat = pathname.replace(/\/$/, '') === base;
