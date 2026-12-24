@@ -2551,7 +2551,7 @@ export default interface Resources {
           "automatic": "Automatic",
           "hint": "Makes the pictures people ask for. The provider charges for each one.",
           "label": "Pictures",
-          "none": "None of your connections can make pictures yet. OpenAI, Google and OpenRouter can.",
+          "none": "None of your connections can make pictures yet. OpenAI with an API key, Google and OpenRouter can. A ChatGPT plan can’t.",
           "off": "Off"
         },
         "remove": {
