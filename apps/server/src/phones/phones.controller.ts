@@ -126,7 +126,7 @@ export class PhoneController {
   async news(@Req() request: PhoneRequest, @Param('id', ParseUUIDPipe) id: string): Promise<PhoneNews> {
     const news = await this.phones.news(request.phone?.userId ?? '', id);
     if (!news) throw new NotFoundException('This is no longer news');
-    const { chatId: _chat, assistantId: _assistant, ...words } = news;
+    const { chatId: _chat, assistantId: _assistant, createdAt: _created, ...words } = news;
     return words;
   }
 
