@@ -74,7 +74,11 @@ export type Here = { lat: number; lng: number; accuracyM: number | null } | { pr
 export async function here(): Promise<Here> {
   if (!(await Location.requestForegroundPermissionsAsync()).granted) return { problem: 'denied' };
   try {
-    const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+    const { coords } = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.High,
+      // Without Google's own question about Location Accuracy: the phone's GPS is enough.
+      mayShowUserSettingsDialog: false,
+    });
     return { lat: coords.latitude, lng: coords.longitude, accuracyM: coords.accuracy };
   } catch {
     return { problem: 'failed' };

@@ -89,7 +89,7 @@ export function locationTool(
         status: 'done',
         output: { ...here, mapsUrl: mapsUrlOf(here.lat, here.lng) },
         // The place itself is not kept in the chat.
-        summary: 'You shared your location once.',
+        summary: 'You shared your location once. It is not kept in the chat.',
       };
     },
   };
