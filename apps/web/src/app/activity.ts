@@ -16,7 +16,7 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { api, chatSnapshot, snapshotRevision } from '../api';
 import { type AccessPause, listenToChats } from '../chat/events';
-import { playDone } from '../components/kite';
+import { kiteUrl, playDone } from '../components/kite';
 import { type News, tellNews } from '../desktop/news';
 import { useSession } from '../hooks';
 import { i18n } from '../i18n';
@@ -42,9 +42,10 @@ type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' 
 const known = new Map<string, Activity>();
 // As much of a message as the server gives for the side menu.
 const LAST_TEXT = 300;
-// The name and space of every assistant a list showed, for notifications once that list has left the cache.
-const named = new Map<string, { name: string; spaceId: string }>();
-// The same for groups.
+// The name, space and look of every assistant a list showed, for notifications once that list has left the cache.
+type Named = Pick<AssistantView, 'name' | 'spaceId' | 'kite' | 'photo'>;
+const named = new Map<string, Named>();
+// The same for groups, which have no look.
 const namedGroups = new Map<string, { name: string; spaceId: string }>();
 // The replies being written in groups, by their ids: several members can write at once.
 const groupReplies = new Map<string, { groupId: string; assistantId: string | null; mark: ReplyMark }>();
@@ -83,7 +84,8 @@ export function withEvents(list: AssistantView[], before: ReadonlyMap<string, Ac
         ? { ...assistant, ...mergeActivity(seen, assistant) }
         : withKnown(assistant);
     learn(merged.id, merged);
-    named.set(merged.id, { name: merged.name, spaceId: merged.spaceId });
+    const { name, spaceId, kite, photo } = merged;
+    named.set(merged.id, { name, spaceId, kite, photo });
     return merged;
   });
 }
@@ -252,7 +254,7 @@ function followGroupReply(
   if (!news) return;
   const group = namedGroups.get(groupId);
   const writer = assistantId ? (listed(queryClient, assistantId) ?? named.get(assistantId)) : undefined;
-  tellNews(
+  void tellNews(
     {
       assistantId,
       spaceId: group?.spaceId ?? writer?.spaceId ?? null,
@@ -260,10 +262,13 @@ function followGroupReply(
       group: { id: groupId, name: group?.name ?? null },
       news,
       text,
+      picture: pictureOf(writer),
     },
     notificationsOff(queryClient),
   );
 }
+
+const pictureOf = (assistant?: Named) => assistant && (assistant.photo ?? kiteUrl(assistant.kite));
 
 // The notifications the person turned off in Settings.
 function notificationsOff(queryClient: QueryClient): News[] {
@@ -275,8 +280,15 @@ function notificationsOff(queryClient: QueryClient): News[] {
 // A system notification in Yana Desktop, with the assistant's name and where its chat is.
 function tellAbout(queryClient: QueryClient, assistantId: string, news: News, text?: string) {
   const assistant = listed(queryClient, assistantId) ?? named.get(assistantId);
-  tellNews(
-    { assistantId, spaceId: assistant?.spaceId ?? null, name: assistant?.name ?? null, news, text },
+  void tellNews(
+    {
+      assistantId,
+      spaceId: assistant?.spaceId ?? null,
+      name: assistant?.name ?? null,
+      news,
+      text,
+      picture: pictureOf(assistant),
+    },
     notificationsOff(queryClient),
   );
 }
