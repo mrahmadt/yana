@@ -90,6 +90,8 @@ async function startFakeComputers() {
     files: [] as Record<string, unknown>[],
     screens: [] as unknown[][],
     browsers: [] as Record<string, unknown>[],
+    // What the next reads of the page show; "Hello" when empty.
+    pages: [] as string[],
     dropped: 0,
     holding: false,
     release: undefined as (() => void) | undefined,
@@ -203,7 +205,13 @@ async function startFakeComputers() {
         });
       }
       if (body.url) return send(200, { ok: true, url: body.url, title: 'Page', page: 'Hello', completed: 0 });
-      return send(200, { ok: true, url: 'https://example.com/', title: 'Example', page: 'Hello', completed: 0 });
+      return send(200, {
+        ok: true,
+        url: 'https://example.com/',
+        title: 'Example',
+        page: state.pages.shift() ?? 'Hello',
+        completed: 0,
+      });
     }
     if (action === 'run') {
       if (!found?.running) return send(409, { error: 'asleep', message: 'The computer is not running' });
@@ -408,6 +416,20 @@ describe('computer_run', () => {
     );
     await chat.ended(await chat.send('Look in project.'));
     expect(fake.runs.at(-1)).toMatchObject({ command: 'ls', cwd: '/home/yana/project' });
+  });
+
+  it('reads a page that changes as often as it must, and stops at a page that stays the same', async () => {
+    const chat = await newChat('Rima');
+    const read = { calls: [{ name: 'browser_read', args: {} }] };
+    fake.pages.push('Step 1', 'Step 2', 'Step 3', 'Step 4');
+    ai.script.push(read, read, read, read, { text: 'All four.' });
+    const going = await chat.ended(await chat.send('Follow the page.'));
+    expect(going.tools).toHaveLength(4);
+    expect(going.text).toBe('All four.');
+    ai.script.push(read, read, read, read);
+    const same = await chat.ended(await chat.send('Read it again and again.'));
+    expect(same.tools).toHaveLength(3);
+    expect(ai.script.splice(0)).toEqual([]);
   });
 
   it('writes a file and shows the start of it under the line', async () => {
