@@ -197,6 +197,9 @@ export function ServerDialog({
                 {keyField}
               </MoreOptions>
             )}
+            {how?.kind === 'self' && how.untried && needsSignIn && (
+              <p className="supporting">{t('plugins.catalog.untried')}</p>
+            )}
             {preview?.signIn && !signIn && (
               <SignInPanel
                 address={preview.address}

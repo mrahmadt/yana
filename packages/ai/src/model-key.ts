@@ -42,3 +42,11 @@ export const PICTURE_MODELS: readonly string[] = [
   'gpt-image-2',
   'gemini-3.1-flash-image',
 ];
+
+// The only video models that Automatic takes, by model key, cheap ones first: prices differ by more than ten times.
+export const VIDEO_MODELS: readonly string[] = [
+  'grok-imagine-video-1.5-lite',
+  'gemini-omni-1.2-flash',
+  'veo-3.1-lite',
+  'gemini-omni-1.1-flash',
+];

@@ -39,6 +39,7 @@ import {
   Eye,
   FilePen,
   FileText,
+  Film,
   FolderOpen,
   FolderSearch,
   Globe,
@@ -105,6 +106,7 @@ import {
   type FileRef,
   IMAGE_TYPES,
   MadePicture,
+  MadeVideo,
   MessageFiles,
   OpenFile,
   openView,
@@ -885,25 +887,26 @@ export function ChatView({
                                       message.tools.some((call) => call.name === 'ask_assistant') &&
                                       chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
                                     {/* A background ask's end: its answer is folded in its line, which has its own links. */}
-                                    {!['answered', 'job', 'asks'].includes(message.routine?.kind ?? '') && (
-                                      <ReplyActions
-                                        message={message}
-                                        scope={group ? null : { userId: me.user.id, spaceId }}
-                                        savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                                        timeZone={me.user.timeZone ?? undefined}
-                                        readAloud={!group && me.readAloud.mode !== 'off' ? readAloud : null}
-                                        announce={setAnnounce}
-                                        reply={
-                                          group && {
-                                            label: replyToLabel(message.assistantId),
-                                            start: () => {
-                                              setReplyingTo(message);
-                                              box.current?.focus();
-                                            },
+                                    {!['answered', 'job', 'asks'].includes(message.routine?.kind ?? '') &&
+                                      !(message.routine?.kind === 'video' && message.routine.failed) && (
+                                        <ReplyActions
+                                          message={message}
+                                          scope={group ? null : { userId: me.user.id, spaceId }}
+                                          savedId={saved ? (saved.get(message.id) ?? null) : undefined}
+                                          timeZone={me.user.timeZone ?? undefined}
+                                          readAloud={!group && me.readAloud.mode !== 'off' ? readAloud : null}
+                                          announce={setAnnounce}
+                                          reply={
+                                            group && {
+                                              label: replyToLabel(message.assistantId),
+                                              start: () => {
+                                                setReplyingTo(message);
+                                                box.current?.focus();
+                                              },
+                                            }
                                           }
-                                        }
-                                      />
-                                    )}
+                                        />
+                                      )}
                                   </>
                                 )}
                               </li>,
@@ -1215,7 +1218,9 @@ export function Reply({
   const answered = message.routine?.kind === 'answered' ? message.routine : null;
   // So does a background job, with its command and the end of its output.
   const job = message.routine?.kind === 'job' ? message.routine : null;
-  const pieces = answered || job ? [] : replyPieces(message.text, message.tools);
+  // A video that ended: what it shows and the video, or why there is none. Its call is no line of its own.
+  const video = message.routine?.kind === 'video' ? message.routine : null;
+  const pieces = answered || job ? [] : replyPieces(message.text, video ? [] : message.tools);
   const { shownWith, folded } = pictureGalleries(message);
   // For a Needs you card: the newest picture of the screen that the reply took before it.
   const shots = new Map<string, string>();
@@ -1226,7 +1231,7 @@ export function Reply({
   }
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
-  const madePictures = madeIn(message);
+  const madeHere = madeIn(message);
   const openFile = useContext(OpenFile);
   const chatAssistant = useContext(ChatAssistant);
   if (message.routine?.kind === 'vault') {
@@ -1424,6 +1429,20 @@ export function Reply({
           {job.waits && <li className="tool-line-query supporting">{t('chat.job.waits', { name })}</li>}
         </ul>
       )}
+      {video?.failed && (
+        <ul className="tool-lines">
+          <CallLine
+            call={{
+              id: video.videoId,
+              name: 'generate_video',
+              offset: 0,
+              status: 'failed',
+              summary: t('chat.video.failed', { name: video.name }),
+            }}
+          />
+          <li className="tool-line-query supporting">{video.failed}</li>
+        </ul>
+      )}
       {message.routine?.kind === 'work' && (
         <p className="message-note">
           <Play size={16} aria-hidden="true" />
@@ -1491,7 +1510,13 @@ export function Reply({
       {shared.length > 0 && (
         <div className="reply-files">
           {shared.map((file, index) => {
-            const Card = file.kind === 'image' && madePictures.has(file.id ?? '') ? MadePicture : FileCard;
+            const Card = !madeHere.has(file.id ?? '')
+              ? FileCard
+              : file.kind === 'image'
+                ? MadePicture
+                : file.kind === 'video'
+                  ? MadeVideo
+                  : FileCard;
             return (
               <Card
                 // biome-ignore lint/suspicious/noArrayIndexKey: a reply's calls only grow at the end.
@@ -1860,7 +1885,8 @@ function ReplyActions({
 
 // The files that a reply gave the person, each once, in the order it first gave them: the ones it shared, and the
 // ones it wrote or changed (under the name they have after the last of these).
-const GIVES = ['file_share', 'file_write', 'file_edit', 'file_from_computer', 'generate_image'];
+const MAKES = ['generate_image', 'generate_video'];
+const GIVES = ['file_share', 'file_write', 'file_edit', 'file_from_computer', ...MAKES];
 // Whether a reply that has ended offers to turn the assistant's computer on: its work needed it.
 export const offersComputer = (message: ChatMessage) =>
   message.status !== 'streaming' && message.tools.some((call) => call.computerOffer);
@@ -1873,9 +1899,9 @@ export function sharedFiles(message: ChatMessage): MessageFile[] {
   return [...given.values()];
 }
 
-// The files of a reply that it made as pictures: they show large.
+// The files of a reply that it made as pictures or videos: they show large.
 export const madeIn = (message: ChatMessage) =>
-  new Set(message.tools.flatMap((call) => (call.name === 'generate_image' && call.file?.id ? [call.file.id] : [])));
+  new Set(message.tools.flatMap((call) => (MAKES.includes(call.name) && call.file?.id ? [call.file.id] : [])));
 
 // The words of a call about a file ("Read handbook.txt"): the file's name keeps its own direction, so that an Arabic
 // name does not turn the line around.
@@ -1906,6 +1932,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   file_edit: FilePen,
   file_from_computer: FileText,
   generate_image: ImageIcon,
+  generate_video: Film,
   open_work_add: ListPlus,
   open_work_update: ListChecks,
   vault_ask_key: KeyRound,
@@ -2221,7 +2248,7 @@ function CallLine({
   // So is an assistant that the person chose not to wait for. A server may finish its call though the person declined
   // its question.
   const job = call.computer?.job;
-  const background = call.ask?.background ?? job;
+  const background = call.ask?.background ?? job ?? call.video;
   const refused = Boolean(
     (call.approval?.decision &&
       !(call.approval.question && call.status === 'done') &&
@@ -2303,7 +2330,9 @@ function CallLine({
     try {
       await api(
         'POST',
-        job ? `/api/computer-jobs/${job.id}/stop` : `/api/background-asks/${encodeURIComponent(background.id)}/stop`,
+        job
+          ? `/api/computer-jobs/${job.id}/stop`
+          : `/api/${call.video ? 'videos' : 'background-asks'}/${encodeURIComponent(background.id)}/stop`,
       );
     } catch (cause) {
       setStopProblem(errorText(cause));
@@ -2385,7 +2414,11 @@ function CallLine({
                 className="link-button"
                 disabled={stopping}
                 aria-label={
-                  job ? t('chat.job.stopLabel') : t('chat.background.stopLabel', { name: call.ask?.name ?? '' })
+                  job
+                    ? t('chat.job.stopLabel')
+                    : call.video
+                      ? t('chat.video.stopLabel')
+                      : t('chat.background.stopLabel', { name: call.ask?.name ?? '' })
                 }
                 onClick={() => void stopBackground()}
               >
@@ -2405,10 +2438,10 @@ function CallLine({
               {t('chat.background.stopped')}
             </>
           )}
-          {job && (job.state === 'done' || job.state === 'failed') && (
+          {(job ?? call.video) && (background?.state === 'done' || background?.state === 'failed') && (
             <>
               {' · '}
-              {t(job.state === 'done' ? 'chat.job.done' : 'chat.job.notDone')}
+              {t(background.state === 'done' ? 'chat.job.done' : 'chat.job.notDone')}
             </>
           )}
           {call.ask && !call.ask.left && spaceId && (

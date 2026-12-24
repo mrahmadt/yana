@@ -415,6 +415,12 @@ export function fileTools(options: {
             image: { fileId: row.id, name, width: row.width ?? 0, height: row.height ?? 0 },
           };
         }
+        if (row.kind === 'video')
+          return {
+            output: { error: 'This file is a video: you cannot watch it.' },
+            status: 'failed',
+            summary: `Couldn’t open ${shownName(row)}`,
+          };
         if (row.kind === 'pdf') {
           const read = await readPdf(row, input, callId);
           if (read) return read;
@@ -507,7 +513,7 @@ export function fileTools(options: {
         });
         const row = await own(input.id);
         if (!row) return failed(NOT_IN_FILES);
-        if (row.kind === 'image' || row.kind === 'pdf' || isOffice(row.kind)) return failed(NOT_REWRITTEN);
+        if (['image', 'pdf', 'video'].includes(row.kind) || isOffice(row.kind)) return failed(NOT_REWRITTEN);
         try {
           const text = await files.textOf(row);
           const count = text.split(input.find).length - 1;

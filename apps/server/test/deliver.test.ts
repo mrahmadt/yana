@@ -425,6 +425,19 @@ describe('the versions of a file', () => {
     expect((await owner.raw('GET', `/api/files/${id}/sized?version=2`)).status).toBe(200);
   });
 
+  it('plays each version of a video', async () => {
+    const video = (words: string) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftypisom\0\0\0${words}`)]);
+    computer.files.set('/home/yana/kite.mp4', video('one'));
+    computer.files.set('/home/yana/kite2.mp4', video('two'));
+    const id = (await save({ path: 'kite.mp4' })).file?.id ?? '';
+    expect((await save({ path: 'kite2.mp4', replaces: id })).file).toMatchObject({ kind: 'video', name: 'kite.mp4' });
+    const played = async (query = '') => (await owner.raw('GET', `/api/files/${id}/play${query}`)).body.toString();
+    expect([await played(), await played('?version=1')]).toEqual([
+      expect.stringContaining('two'),
+      expect.stringContaining('one'),
+    ]);
+  });
+
   it('refuses a Restore onto a file with the same name and content, and one of another person', async () => {
     const { id } = await upload('same.md', 'first');
     await reply(write(id, 'second'));

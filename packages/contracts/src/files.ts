@@ -11,8 +11,9 @@ export const PREVIEW_MAX_CHARS = 200_000;
 export const OFFICE_KINDS = ['word', 'excel', 'powerpoint'] as const;
 export type OfficeKind = (typeof OFFICE_KINDS)[number];
 
-// For the icon and the preview. An image is a JPEG, PNG, WebP or GIF picture, and a pdf a PDF, known by their bytes.
-export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code' | 'image' | 'pdf' | OfficeKind;
+// For the icon and the preview. An image is a JPEG, PNG, WebP or GIF picture, and a pdf a PDF, known by their bytes. A video is
+// an MP4 that an assistant made.
+export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code' | 'image' | 'pdf' | 'video' | OfficeKind;
 export const isOffice = (kind: string): kind is OfficeKind => (OFFICE_KINDS as readonly string[]).includes(kind);
 
 export type FileView = {

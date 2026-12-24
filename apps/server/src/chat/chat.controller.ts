@@ -219,6 +219,14 @@ export class ChatController {
     await this.chat.stopJob(userId(request), jobId);
   }
 
+  // Stop on the line of a video that is being made; 409 once it has ended.
+  @Post('videos/:videoId/stop')
+  @HttpCode(204)
+  async stopVideo(@Req() request: AuthedRequest, @Param('videoId') videoId: string): Promise<void> {
+    if (videoId.length > 300) throw new NotFoundException('No such video');
+    await this.chat.stopVideo(userId(request), videoId);
+  }
+
   // Keep going: the newest reply, stopped at its effort limit, goes on.
   @Post('chats/:id/messages/:messageId/continue')
   async keepGoing(

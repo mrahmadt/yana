@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import {
   type DescribingView,
   type FileNotice,
@@ -37,6 +38,17 @@ export const UPLOAD_PATH = /^\/api\/(?:(?:assistants|groups)\/[0-9a-f-]{36}\/fil
 // A name for Content-Disposition: plain ASCII for old clients, and the whole name in UTF-8 (RFC 5987).
 const disposition = (name: string) =>
   `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+
+// The one part of a file that a Range header asks for. Null: all of it, as for a header that names several parts or
+// cannot be read; 'none': the part is past the file's end.
+export function partOf(range: string | undefined, size: number): { start: number; end: number } | 'none' | null {
+  const [, from = '', to = ''] = /^bytes=(\d*)-(\d*)$/.exec(range ?? '') ?? [];
+  if (!from && !to) return null;
+  const start = from ? Number(from) : Math.max(0, size - Number(to));
+  const end = from && to ? Math.min(Number(to), size - 1) : size - 1;
+  if (start >= size) return 'none';
+  return end < start ? null : { start, end };
+}
 
 // An uploaded file: the body, and its name from X-File-Name.
 function sent(request: AuthedRequest): { name: string; bytes: Buffer } {
@@ -137,6 +149,25 @@ export class FilesController {
       .header('cache-control', 'private, no-store')
       .header('content-security-policy', "frame-ancestors 'none'")
       .send(bytes);
+  }
+
+  // A video to play: inline, whole or the one part that a player asks for (Safari plays nothing without parts).
+  @Get('files/:id/play')
+  async play(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Res() reply: FastifyReply) {
+    const { path, size } = await this.files.video(userId(request), id, versionIn(request));
+    const part = partOf(request.headers.range, size);
+    reply
+      .header('content-type', 'video/mp4')
+      .header('accept-ranges', 'bytes')
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', 'private, no-store');
+    if (part === 'none') return reply.status(416).header('content-range', `bytes */${size}`).send();
+    if (!part) return reply.header('content-length', size).send(createReadStream(path));
+    return reply
+      .status(206)
+      .header('content-range', `bytes ${part.start}-${part.end}/${size}`)
+      .header('content-length', part.end - part.start + 1)
+      .send(createReadStream(path, part));
   }
 
   private async sendCopy(request: AuthedRequest, id: string, which: 'sized' | 'thumbnail', reply: FastifyReply) {
