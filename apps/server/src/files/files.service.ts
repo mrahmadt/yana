@@ -65,6 +65,7 @@ type KeptRow = typeof fileVersions.$inferSelect;
 // A file as one of its versions has it: `kept`, its text, when that is not the present one.
 type VersionRow = FileRow & { kept?: { text: string | null; pages: number[] | null } };
 // The assistant that writes a file, and the reply it writes it in: all that one reply writes counts as one change.
+// `replyId`: a reply, or a routine's run.
 export type Writer = { assistantId: string; replyId: string };
 // What a file holds, as it is kept: its columns, its text (a PDF's with where its pages start), and its copies.
 type Content = {
