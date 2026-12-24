@@ -461,6 +461,13 @@
       "assistantPlain": "Assistant’s model",
       "failed": "Couldn’t load the models."
     },
+    "computer": {
+      "title": "Can it use the computer?",
+      "label": "Can use the computer",
+      "hint": "Turn this on only if you trust everyone who can send to this address. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to, as requests ask.",
+      "on": "Yes",
+      "off": "No"
+    },
     "openWork": {
       "label": "Can read open work",
       "hint": "Each run gets a read-only copy of {{name}}’s open work and sends it to the task’s model.",
