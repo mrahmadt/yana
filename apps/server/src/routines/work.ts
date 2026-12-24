@@ -1,5 +1,5 @@
 import { AiError } from '@app/ai';
-import type { ChatMessage, ModelRef, Personality, RoutineFailure, ToolCall } from '@app/contracts';
+import type { ChatMessage, ModelRef, Personality, PlaceEvent, RoutineFailure, ToolCall } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
@@ -38,6 +38,20 @@ const MATCH = 'MATCH\n';
 // the tag.
 const request = (body: string, at: string, event: string | null) =>
   `<request received="${at}"${event ? ` event="${event}"` : ''}>\n${body.replaceAll('</request>', '<\\/request>')}\n</request>`;
+
+// What started a run of a routine at a place. `at`: when the phone last saw it, which says nothing about a run started
+// by hand.
+export function placeStart(
+  { event, at }: { event: PlaceEvent; at: Date | null },
+  name: string | undefined,
+  manual: boolean,
+  zone: string,
+): string {
+  const place = name === undefined ? 'a saved place' : `their place “${name}”`;
+  if (manual)
+    return `The person started this run by hand. It normally starts when their phone ${event === 'arrive' ? 'arrives at' : 'leaves'} ${place}: do not take it that they are there or have just left.`;
+  return `Started because the person's phone ${event === 'arrive' ? 'arrived at' : 'left'} ${place}${at ? ` at ${stampOf(at, zone)}` : ''}.`;
+}
 
 // A safe reason for the owner. Only an unavailable service before the first response may be retried.
 export class WorkFailure extends Error {
@@ -122,6 +136,7 @@ export class RoutineWork {
     signal: AbortSignal,
     dueAt: Date | undefined,
     asks: boolean,
+    manual: boolean,
   ) {
     if (looksLikeSecret(`${task.name ?? ''} ${task.message}`)) throw new WorkFailure('sensitive');
     const [owner] = await this.db
@@ -250,8 +265,7 @@ export class RoutineWork {
       ? await this.db.select({ name: places.name }).from(places).where(eq(places.id, task.placeId))
       : [];
     const arrived =
-      task.placeEvent &&
-      `Started because the person's phone ${task.placeEvent === 'arrive' ? 'arrived at' : 'left'} ${place ? `their place “${place.name}”` : 'a saved place'}${task.placeFiredAt ? ` at ${stampOf(task.placeFiredAt, zone)}` : ''}.`;
+      task.placeEvent && placeStart({ event: task.placeEvent, at: task.placeFiredAt }, place?.name, manual, zone);
     const content = [
       stampOf(now, zone),
       task.message,
@@ -308,6 +322,8 @@ export class RoutineWork {
     signal: AbortSignal,
     dueAt?: Date,
     workflowId = runId,
+    // Started by the person with Run now.
+    manual = false,
   ) {
     // A run that began before routines could ask goes on as it began.
     const asks = await patched('routine-asks');
@@ -316,7 +332,7 @@ export class RoutineWork {
     let own: Record<string, unknown> | null = null;
     const input = await savedOnce('task', async () => {
       try {
-        const prepared = await this.input(task, runId, now, zone, signal, dueAt, asks);
+        const prepared = await this.input(task, runId, now, zone, signal, dueAt, asks, manual);
         if (settings?.useModelSearch)
           own = await this.ai.ownSearchFor(prepared.ref, prepared.effort.callsPerTurn).catch(() => null);
         return { ...prepared, engine: !!settings, nativeSearch: own !== null };
