@@ -4,11 +4,11 @@ import type { AddressInfo } from 'node:net';
 import type { CatalogSignIn, ChatMessage, PluginView } from '@app/contracts';
 import { NodeStreamableHTTPServerTransport, toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, inputRequired, McpServer } from '@modelcontextprotocol/server';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { Config } from '../src/config';
-import { pluginCatalog } from '../src/db/schema';
+import { pluginCatalog, plugins } from '../src/db/schema';
 import { PluginCatalogService } from '../src/plugins/catalog';
 import { PluginsController } from '../src/plugins/plugins.controller';
 import { PluginsService } from '../src/plugins/plugins.service';
@@ -467,6 +467,23 @@ describe('servers by address', () => {
     expect(JSON.stringify(added.json)).not.toContain('secret-key-123');
     // Sara does not see it.
     expect((await sara.get('/api/plugins')).json.some((plugin: PluginView) => plugin.id === added.json.id)).toBe(false);
+  });
+
+  it('calls a server of the catalog by the catalog’s name, also for its tools', async () => {
+    const named = vi
+      .spyOn(yana.app.get(PluginCatalogService), 'serverName')
+      .mockImplementation((address) => (address === notes.url ? 'Acme Notes' : undefined));
+    try {
+      const preview = await admin.post('/api/plugins/servers/preview', { address: notes.url });
+      expect(preview.json.name).toBe('Acme Notes');
+      const added = await admin.post('/api/plugins/servers', { address: notes.url });
+      expect(added.json).toMatchObject({ name: 'Acme Notes', server: { serverName: 'Notes Service' } });
+      const [row] = await yana.db.db.select().from(plugins).where(eq(plugins.id, added.json.id));
+      expect(row?.slug).toMatch(/^acme/);
+      expect((await admin.request('DELETE', `/api/plugins/${added.json.id}`)).status).toBe(204);
+    } finally {
+      named.mockRestore();
+    }
   });
 
   it('offers the server’s tools, asks before each call, runs it once allowed, and hides the key', async () => {
