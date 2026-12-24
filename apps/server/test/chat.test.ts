@@ -3732,6 +3732,12 @@ describe('webhook routine work', () => {
 
   it('limits size, text, rate and runs an hour, and notes refused requests', async () => {
     const { routineId, key, send, settled, row, runs, history } = await create();
+    const windowIs = (tokens: number | null) =>
+      yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m) where id = $1`,
+        [connectionId, tokens],
+      );
+    await windowIs(20_000);
     const exact = Buffer.alloc(64 * 1024, 'a');
     expect((await send(exact, { 'content-type': 'text/plain' })).status).toBe(202);
     expect((await send(Buffer.alloc(64 * 1024 + 1, 'a'), { 'content-type': 'text/plain' })).status).toBe(413);
@@ -3744,8 +3750,9 @@ describe('webhook routine work', () => {
       .inject({ method: 'POST', url: `/api/hooks/${routineId}`, headers: { authorization: `Bearer ${key}` } });
     expect(empty.statusCode).toBe(202);
     await settled(2);
-    // 64 KiB alone is more than the fallback model window holds: the run says so.
+    // 64 KiB alone is more than this window holds: the run says so.
     expect((await history()).map((r) => r.failure)).toContain('size');
+    await windowIs(null);
     // A chunked body through a real connection, past the limit.
     const chunked = await new Promise<number>((resolve, reject) => {
       const sent = request(
