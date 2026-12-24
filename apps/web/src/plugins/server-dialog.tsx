@@ -197,11 +197,11 @@ export function ServerDialog({
                 {keyField}
               </MoreOptions>
             )}
-            {how?.kind === 'app' && needsSignIn && <Help url={how.url} i18nKey="plugins.catalog.appHelp" />}
             {preview?.signIn && !signIn && (
               <SignInPanel
                 address={preview.address}
                 selfRegister={preview.signIn.selfRegister}
+                guide={how?.kind === 'app' ? <AppGuide how={how} /> : undefined}
                 onSignedIn={(finished) => {
                   // Its tools are read now, with the sign-in.
                   setSignIn(finished);
@@ -261,8 +261,32 @@ export function keyFor(how: CatalogSignIn | undefined, value: string): string {
   return value.toLowerCase().startsWith(prefix.toLowerCase()) ? value : `${prefix}${value}`;
 }
 
+// How to make the app: the catalog's steps, or only the page that explains it.
+export function AppGuide({ how }: { how: Extract<CatalogSignIn, { kind: 'app' }> }) {
+  if (!how.steps?.length) return <Help url={how.url} i18nKey="plugins.catalog.appHelp" />;
+  return (
+    <>
+      <Help url={how.url} i18nKey="plugins.catalog.appSteps" />
+      <ol className="app-steps supporting">
+        {how.steps.map((step, n) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the steps never change place.
+          <li key={n} dir="auto">
+            {step}
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
 // Where the person makes the key or the app that the server needs.
-function Help({ url, i18nKey }: { url: string; i18nKey: 'plugins.catalog.keyHelp' | 'plugins.catalog.appHelp' }) {
+function Help({
+  url,
+  i18nKey,
+}: {
+  url: string;
+  i18nKey: 'plugins.catalog.keyHelp' | 'plugins.catalog.appHelp' | 'plugins.catalog.appSteps';
+}) {
   return (
     <p className="supporting">
       <Trans

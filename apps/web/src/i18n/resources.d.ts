@@ -1120,6 +1120,7 @@ export default interface Resources {
         "added": "Added",
         "again": "Try again",
         "appHelp": "Make your app first: <page>open the guide at <host>{{host}}</host></page>.",
+        "appSteps": "<page>Open <host>{{host}}</host></page>, then:",
         "asks": "Its tools ask you first each time, until you allow them.",
         "how": {
           "app": "You connect it with the client ID of an app that you make there, then sign in.",
@@ -1303,6 +1304,8 @@ export default interface Resources {
       "signIn": {
         "action": "Sign in to {{host}}",
         "againTitle": "Sign in again to {{host}}",
+        "anotherApp": "Another app",
+        "anotherAppHint": "For example for another account, when the service lets an app sign in only the account that made it.",
         "backDone": "You’re signed in",
         "backDoneAt": "You’re signed in to {{host}}",
         "backDoneText": "You can close this tab and go back to Yana.",
@@ -1327,8 +1330,12 @@ export default interface Resources {
         "pasteAction": "Finish the sign-in",
         "pasteHint": "After you allow access, the tab may end on a page that doesn’t open. This is normal. Copy its whole address from the address bar and paste it here.",
         "returnAddress": "Return address",
+        "returnChanged": "Yana’s return address has changed since you made this app. Add the new one to the app first.",
+        "savedApp": "The app you used for {{plugin}}",
+        "savedAppLabel": "The app you used for {{plugin}}, {{label}}",
         "text": "{{host}} asks you to sign in. Yana opens its page in a new tab; after you sign in there, come back here.",
-        "waiting": "Waiting for you to sign in to {{host}} in the other tab."
+        "waiting": "Waiting for you to sign in to {{host}} in the other tab.",
+        "which": "Which app"
       },
       "skill": {
         "add": "Add",
