@@ -1082,6 +1082,10 @@ export class RoutinesService {
   ): Promise<ToolOutcome> {
     if (before?.kind === 'work') throw missing();
     if (input.item) throw new BadRequestException('A reminder for an open item needs a time, not a place.');
+    if (input.id && !before)
+      throw new BadRequestException(
+        'A reminder with a time cannot move to a place. Save a new one without an ID, then delete the old one.',
+      );
     call.signal.throwIfAborted();
     let saved = before;
     if (input.action === 'delete') {

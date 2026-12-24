@@ -28,6 +28,11 @@ export function watchPlaces(watch: Watch, places: Area[]): Watch {
   };
 }
 
+export function sameAreas(a: Watch, b: Watch): boolean {
+  const ids = Object.keys(a.places);
+  return ids.length === Object.keys(b.places).length && ids.every((id) => a.places[id]?.area === b.places[id]?.area);
+}
+
 // The phone's word that it is inside or outside a place. It says so also when it only starts to watch, so an arrival or
 // a departure is a change from what was known before.
 export function noticed(watch: Watch, id: string, inside: boolean, at: { eventId: string; time: Date }): Watch {

@@ -12,6 +12,8 @@ import { askServer, readPhone } from './phone';
 const RELAY = 'https://push.yana-assistants.com/v1/register';
 const CHANNEL = 'news';
 const TASK = 'yana-news';
+// Without a token in this time the server still gets to know the phone, for its places; the next time tries again.
+const TOKEN_MS = 10_000;
 const words = pushWords(en.desktop.news, en.mobile.news);
 
 // While Yana is open on the phone, its own screens show what is new.
@@ -80,11 +82,16 @@ export async function pushToken(server: string): Promise<string | null> {
     let allowed = await Notifications.getPermissionsAsync();
     if (!allowed.granted && allowed.canAskAgain) allowed = await Notifications.requestPermissionsAsync();
     if (!allowed.granted) return null;
-    const { data: token } = await Notifications.getDevicePushTokenAsync();
+    const stop = AbortSignal.timeout(TOKEN_MS);
+    const { data: token } = await Promise.race([
+      Notifications.getDevicePushTokenAsync(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('No push token')), TOKEN_MS)),
+    ]);
     // Which of Apple's two push services this build belongs to (app.config.ts).
     const environment = Platform.OS === 'ios' && Constants.expoConfig?.extra?.apns;
     const response = await fetch(RELAY, {
       method: 'POST',
+      signal: stop,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ platform: Platform.OS, token, install: server, ...(environment && { environment }) }),
     });

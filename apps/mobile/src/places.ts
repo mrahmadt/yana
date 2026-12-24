@@ -3,8 +3,8 @@ import { randomUUID } from 'expo-crypto';
 import { File, Paths } from 'expo-file-system';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { askServer, type Phone, readPhone, ServerRefused } from './phone';
-import { NO_WATCH, noticed, sent, type Watch, watchPlaces } from './place-state';
+import { askServer, forgetOldPhone, type Phone, readPhone, ServerRefused } from './phone';
+import { NO_WATCH, noticed, sameAreas, sent, type Watch, watchPlaces } from './place-state';
 
 // Arrivals at and departures from the person's saved places. The phone's system watches the places, also when the app
 // is closed, and starts the app for each change; the app tells the server.
@@ -32,17 +32,26 @@ TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Locati
 
 let reporting: Promise<void> | null = null;
 
+// A phone that arrives often changes networks at that moment.
+const TRIES = 3;
+const TRY_AGAIN_MS = 8_000;
+
 // Sends what waits. Without an answer it stays for the next change or the next start of the app.
 function report(): Promise<void> {
   reporting ??= (async () => {
     const phone = await readPhone();
+    let tries = 0;
     for (let next = read().waiting[0]; phone && next; next = read().waiting[0]) {
       const { eventId } = next;
       try {
         await askServer(phone, 'POST', '/api/phone/places/events', next);
       } catch (cause) {
         // The server will not take it later either, as when the person signed out.
-        if (!(cause instanceof ServerRefused) || cause.status >= 500) return;
+        if (!(cause instanceof ServerRefused) || cause.status >= 500) {
+          if (++tries >= TRIES) return;
+          await new Promise((resolve) => setTimeout(resolve, TRY_AGAIN_MS));
+          continue;
+        }
       }
       write(sent(read(), eventId));
     }
@@ -53,18 +62,24 @@ function report(): Promise<void> {
 }
 
 // Watches the places the person has now. Each time the app opens, after a place changes, and once the person allows
-// it: without "Always" the phone tells nothing while the app is closed, so nothing is watched.
-export async function followPlaces(): Promise<void> {
+// it: without "Always" the phone tells nothing while the app is closed, so nothing is watched. `again`: also start
+// anew when the places are the same, as Android forgets them when its location is turned off. Each start asks the phone
+// where it is, which it may get wrong, so not more often than needed.
+export async function followPlaces({ again = true } = {}): Promise<void> {
+  void forgetOldPhone();
   const phone = await readPhone();
   const { granted } = await Location.getBackgroundPermissionsAsync();
   const places = phone && granted ? await savedPlaces(phone) : [];
-  write(watchPlaces(read(), places));
-  if (places.length > 0)
+  const before = read();
+  const watch = watchPlaces(before, places);
+  write(watch);
+  const started = await Location.hasStartedGeofencingAsync(TASK);
+  if (places.length > 0 && (again || !started || !sameAreas(before, watch)))
     await Location.startGeofencingAsync(
       TASK,
       places.map(({ id, lat, lng, radiusM }) => ({ identifier: id, latitude: lat, longitude: lng, radius: radiusM })),
     );
-  else if (await Location.hasStartedGeofencingAsync(TASK)) await Location.stopGeofencingAsync(TASK);
+  else if (places.length === 0 && started) await Location.stopGeofencingAsync(TASK);
   await report();
 }
 

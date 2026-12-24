@@ -5,12 +5,16 @@ import * as SecureStore from 'expo-secure-store';
 export type Phone = { server: string; secret: string };
 
 const KEY = 'yana.phone';
+// A server that the app left while it did not answer: it is told later, or it would go on notifying this phone.
+const OLD = 'yana.phone.old';
 // Read also while the phone is locked, once it was unlocked after a start: a push or a place comes at any time.
 const OPTIONS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 
-export async function readPhone(): Promise<Phone | null> {
+export const readPhone = () => readKept(KEY);
+
+async function readKept(key: string): Promise<Phone | null> {
   try {
-    const { server, secret } = JSON.parse((await SecureStore.getItemAsync(KEY, OPTIONS)) ?? '') as Partial<Phone>;
+    const { server, secret } = JSON.parse((await SecureStore.getItemAsync(key, OPTIONS)) ?? '') as Partial<Phone>;
     return typeof server === 'string' && typeof secret === 'string' ? { server, secret } : null;
   } catch {
     return null;
@@ -23,7 +27,21 @@ export const savePhone = (phone: Phone) => SecureStore.setItemAsync(KEY, JSON.st
 export async function forgetPhone(): Promise<void> {
   const phone = await readPhone();
   await SecureStore.deleteItemAsync(KEY, OPTIONS);
-  if (phone) await askServer(phone, 'DELETE', '/api/phone').catch(() => {});
+  if (!phone) return;
+  await SecureStore.setItemAsync(OLD, JSON.stringify(phone), OPTIONS);
+  await forgetOldPhone();
+}
+
+export async function forgetOldPhone(): Promise<void> {
+  const phone = await readKept(OLD);
+  if (!phone) return;
+  try {
+    await askServer(phone, 'DELETE', '/api/phone');
+  } catch (cause) {
+    // Refused: the server does not know this phone any more.
+    if (!(cause instanceof ServerRefused) || cause.status >= 500) return;
+  }
+  await SecureStore.deleteItemAsync(OLD, OPTIONS);
 }
 
 // Throws when the server does not answer, or refuses.

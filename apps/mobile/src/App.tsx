@@ -1,4 +1,5 @@
 import { clarity } from '@app/design/native';
+import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, useColorScheme, View } from 'react-native';
@@ -93,6 +94,8 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
             if (next !== server) {
               void forgetPhone();
               void forgetPlaces().catch(() => {});
+              // A notification of the old server has no page here.
+              Notifications.clearLastNotificationResponse();
             }
             onSave({ server: next });
             setShown('server');
