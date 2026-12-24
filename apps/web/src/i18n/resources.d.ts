@@ -665,6 +665,7 @@ export default interface Resources {
         "unused": "{{name}} hasn’t used these files for 3 months. Keep them or delete them?",
         "unusedHelp": "Keep: {{name}} will not ask about it again. Delete: the file is deleted after you confirm."
       },
+      "officeText": "This is the text that Yana reads from this file. Download it to see it as it looks. Page headers, comments and text inside pictures are not in it.",
       "openPdf": "Open {{name}} in a new tab",
       "opening": "Opening {{name}}…",
       "pastedName": "Pasted image {{date}} {{time}}.{{ext}}",
