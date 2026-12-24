@@ -114,7 +114,22 @@ describe('reasoning effort in requests', () => {
     await testModel({ provider: 'anthropic', apiKey: 'k' }, 'claude-haiku-5-5', { fetch, reasoningEffort: 'low' });
     const body = bodyOf(calls[0]);
     expect(body.output_config).toMatchObject({ effort: 'low' });
-    expect(body.thinking).toEqual({ type: 'adaptive' });
+    expect(body.thinking).toMatchObject({ type: 'adaptive' });
+  });
+
+  it('asks Anthropic to leave out thinking whose start changed, only on the models that check it', async () => {
+    const sent = async (model: string, reasoningEffort?: 'low') => {
+      const { fetch, calls } = stubFetch(() => json({ error: { message: 'stop' } }, 500));
+      await testModel({ provider: 'anthropic', apiKey: 'k' }, model, { fetch, reasoningEffort });
+      const beta = new Headers(calls[0]?.headers).get('anthropic-beta') ?? '';
+      return [bodyOf(calls[0]).thinking, beta.includes('thinking-binding-controls-2026-08-01')];
+    };
+    const drops = { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
+    expect(await sent('claude-sonnet-5-6')).toEqual([drops, true]);
+    expect(await sent('claude-haiku-5-5', 'low')).toEqual([drops, true]);
+    expect(await sent('claude-fable-5-2')).toEqual([drops, true]);
+    expect(await sent('claude-opus-5')).toEqual([undefined, false]);
+    expect(await sent('claude-sonnet-4-6', 'low')).toEqual([{ type: 'adaptive' }, false]);
   });
 
   it('sends Google its thinking level, and refuses a level that Google cannot take', async () => {
