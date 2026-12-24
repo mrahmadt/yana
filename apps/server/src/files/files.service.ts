@@ -111,7 +111,7 @@ const VERSION_GONE = 'This version of the file is no longer kept. Open the file 
 const NOT_AS_SHOWN = 'This file changed meanwhile. Look at it again.';
 const RESTORE_SAME = 'Another file here has the same name and content as the version to restore. Nothing was changed.';
 export const RESTORED =
-  'The person restored another version of this file since it was last changed, so your copy may hold what they undid. Read the file with file_read before you change it again.';
+  'The person restored another version of this file since it was last changed, so your copy may hold what they undid. Work from the file as it is in Files now: read it with file_read if you have not since, then save again.';
 const NO_LONGER_UNUSED = 'This file is no longer on the list: it was used or kept since.';
 // Folders without a row are deleted when they are older than this: an upload in progress has no row yet.
 const SWEEP_AFTER_MS = 60 * 60_000;
@@ -462,7 +462,6 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
               changedBy: writer.assistantId,
               changedIn: writer.replyId,
               restoredAt: null,
-              restoreUntold: false,
             }),
             lastUsedAt: new Date(),
           })

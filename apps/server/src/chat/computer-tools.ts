@@ -18,7 +18,7 @@ import { DOCUMENT_PARTS, isDate, PART_WORDS } from '../vault/documents';
 import type { PayBook } from '../vault/payments';
 import { CARD_WORDS, type LoginFill, type LoginFills, vaultStep } from '../vault/tools';
 import { clean, cutOutput } from './cut-output';
-import { BEFORE_KEPT, cardOf, errorOf, SECRET_DESCRIPTION } from './file-tools';
+import { beforeKept, cardOf, errorOf, SECRET_DESCRIPTION } from './file-tools';
 import { hiddenIn, type RunTool, type ToolOutcome } from './tools';
 
 const HOME = '/home/yana';
@@ -412,7 +412,7 @@ export function computerTools(options: {
         output: {
           id: file.id,
           name: file.name,
-          ...(result === 'replaced' && { replaced: true, note: BEFORE_KEPT }),
+          ...(result === 'replaced' && { replaced: true, ...beforeKept(file) }),
           ...(result === 'same' && { note: 'Files had this very file already; its card shows under your answer.' }),
         },
         status: 'done',
