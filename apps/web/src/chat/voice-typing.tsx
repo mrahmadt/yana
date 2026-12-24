@@ -26,7 +26,8 @@ export const voiceChoice = {
 // A recording is at most this long: the phone's own service and the models both take it.
 const LONGEST_S = 10 * 60;
 
-type State = 'off' | 'listening' | 'writing';
+// `starting`: until the phone listens, such as while it asks for permission.
+type State = 'off' | 'starting' | 'listening' | 'writing';
 
 // Speaking a message in the phone app. Null in a browser and in Yana Desktop. `model`: the server's model, if any.
 export function useVoiceTyping(model: string | null, onText: (text: string) => void) {
@@ -73,7 +74,7 @@ export function useVoiceTyping(model: string | null, onText: (text: string) => v
     const mine = ++run.current;
     const choice = voiceChoice.get();
     const way = model && choice.way !== 'device' ? 'model' : 'device';
-    setState('listening');
+    setState('starting');
     setProblem(null);
     setKept(null);
     try {
@@ -81,6 +82,7 @@ export function useVoiceTyping(model: string | null, onText: (text: string) => v
       // Cancelled while the phone asked for permission.
       if (run.current !== mine) return void phone.call('voice-cancel').catch(() => {});
       if (answer.problem) failed(answer.problem);
+      else setState('listening');
     } catch (cause) {
       if (run.current !== mine) return;
       setState('off');
@@ -112,7 +114,7 @@ export function useVoiceTyping(model: string | null, onText: (text: string) => v
 
   // Another chat or page: the phone stops listening.
   const listening = useRef(false);
-  listening.current = state === 'listening';
+  listening.current = state === 'starting' || state === 'listening';
   useEffect(() => () => void (listening.current && cancel()), [cancel]);
 
   if (!phone) return null;
@@ -139,7 +141,9 @@ export function VoiceBar({ voice }: { voice: VoiceTyping }) {
   const finish = useRef(voice.finish);
   finish.current = voice.finish;
 
+  const listening = voice.state === 'listening';
   useEffect(() => {
+    if (!listening) return;
     const began = Date.now();
     const clock = setInterval(() => {
       const now = Math.floor((Date.now() - began) / 1000);
@@ -155,7 +159,7 @@ export function VoiceBar({ voice }: { voice: VoiceTyping }) {
       clearInterval(clock);
       window.removeEventListener('yana-voice', news);
     };
-  }, []);
+  }, [listening]);
 
   const writing = voice.state === 'writing';
   return (
@@ -190,7 +194,7 @@ export function VoiceBar({ voice }: { voice: VoiceTyping }) {
         variant="primary"
         aria-label={t('chat.voice.finish')}
         title={t('chat.voice.finish')}
-        disabled={writing}
+        disabled={!listening}
         onClick={voice.finish}
       >
         <Check size={16} aria-hidden="true" />
