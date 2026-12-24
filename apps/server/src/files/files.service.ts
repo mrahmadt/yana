@@ -22,7 +22,7 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import type { More } from '../chat/attachments';
 import { ChatEvents } from '../chat/events';
 import { type ComputerClient, computerClient } from '../computers/client';
@@ -108,6 +108,18 @@ export const fileView = (row: FileRow): FileView => ({
   pages: row.pages ?? null,
   descriptionBy: row.description ? (row.descriptionBy ?? 'person') : null,
 });
+
+const extensionOf = (name: string) => /\.[^./\\]+$/.exec(name)?.[0].toLowerCase() ?? '';
+
+// Another of the owner's files has the name of the file that an assistant delivers.
+export class NameTaken extends Error {
+  constructor(
+    readonly fileId: string,
+    readonly fileName: string,
+  ) {
+    super(`${fileName} is already in Files`);
+  }
+}
 
 // What files_find gives for one file. `matchAt`: where in its text a word of the query first occurs; `page`: on which
 // page of a PDF.
@@ -346,6 +358,73 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const name = await this.freeName(userId, owner, `${stem}.${type === 'image/jpeg' ? 'jpg' : type.slice(6)}`);
     const saved = await this.upload(userId, owner, name, bytes, 'assistant');
     return this.update(userId, saved.id, { description }, owner, 'assistant');
+  }
+
+  // A file that an assistant made or downloaded on its computer, with its description: a new file, or, with `replaces`,
+  // the new content of one of the owner's files, which keeps its id, folder and name (a new name when its ending
+  // changes). `NameTaken` when another file has the name; the same bytes under it are that file again.
+  async deliver(
+    userId: string,
+    owner: FileOwner,
+    rawName: string,
+    bytes: Buffer,
+    description: string,
+    replaces?: string,
+  ): Promise<{ file: FileView; result: 'saved' | 'same' | 'replaced' }> {
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const current = replaces === undefined ? null : await this.row(userId, replaces, owner);
+    const wanted = cleanName(rawName);
+    const kept = current && extensionOf(shownName(current)) === extensionOf(wanted);
+    const name = kept ? shownName(current) : wanted;
+    if (current && kept && current.sha256 === sha256) return { file: fileView(current), result: 'same' };
+    const taken = kept ? undefined : await this.named(userId, owner, name, current?.id);
+    if (taken && taken.sha256 === sha256 && !current) return { file: fileView(taken), result: 'same' };
+    if (taken) throw new NameTaken(taken.id, shownName(taken));
+    if (!current) {
+      const saved = await this.upload(userId, owner, name, bytes, 'assistant');
+      return { file: await this.update(userId, saved.id, { description }, owner, 'assistant'), result: 'saved' };
+    }
+    // Read and kept as an upload is, under a name of its own, then put in the place of the file.
+    const made = await this.upload(userId, owner, `${randomUUID()}${extensionOf(name)}`, bytes, 'assistant');
+    const from = await this.row(userId, made.id, owner);
+    try {
+      await rename(this.pathOf(from), this.pathOf({ id: from.id, name }));
+      await this.db.transaction(async (tx) => {
+        await tx.delete(fileTexts).where(eq(fileTexts.fileId, current.id));
+        await tx.update(fileTexts).set({ fileId: current.id }).where(eq(fileTexts.fileId, from.id));
+        await tx.delete(files).where(eq(files.id, from.id));
+        const { kind, mediaType, size, chars, width, height, pages } = from;
+        const [updated] = await tx
+          .update(files)
+          .set({ name, displayName: null, kind, mediaType, size, sha256, chars, width, height, pages })
+          .where(and(eq(files.id, current.id), eq(files.userId, userId)))
+          .returning({ id: files.id });
+        if (!updated) throw new NotFoundException(GONE);
+      });
+    } catch (error) {
+      await this.remove(userId, from.id).catch(() => undefined);
+      throw error;
+    }
+    await rm(this.folderOf(current.id), { recursive: true, force: true });
+    await rename(this.folderOf(from.id), this.folderOf(current.id));
+    return { file: await this.update(userId, current.id, { description }, owner, 'assistant'), result: 'replaced' };
+  }
+
+  // Another file of the owner that is shown with this name.
+  private async named(userId: string, owner: FileOwner, name: string, except?: string): Promise<FileRow | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(files)
+      .where(
+        and(
+          eq(files.userId, userId),
+          ownedBy(owner),
+          sql`lower(coalesce(${files.displayName}, ${files.name})) = lower(${name})`,
+          except === undefined ? undefined : ne(files.id, except),
+        ),
+      )
+      .limit(1);
+    return row;
   }
 
   private async freeName(userId: string, owner: FileOwner, rawName: string): Promise<string> {

@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import type { Readable } from 'node:stream';
 import { type BrowserAnswer, type BrowserStep, pageBrowser, type SavedPdf } from './browser';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
@@ -21,7 +23,8 @@ export class ComputerError extends Error {
       | 'network'
       | 'gone'
       | 'office-kind'
-      | 'office-broken',
+      | 'office-broken'
+      | 'file',
     message: string,
   ) {
     super(message);
@@ -82,6 +85,10 @@ export type JobState = { id: string; state: RunEnd | 'lost'; code: number; outpu
 export type JobRequest = { op: 'state' | 'read' | 'stop' | 'remove'; ids: string[] };
 // The end of a job's output that a read gives.
 const JOB_READ_BYTES = 100_000;
+
+// The largest file that a computer gives.
+export const MAX_TAKEN_BYTES = 10 * 1024 * 1024;
+const takeScript = readFileSync(new URL('../reader/take.py', import.meta.url), 'utf8');
 
 const GIB = 1024 ** 3;
 // Memory kept back for Yana itself and the system.
@@ -447,6 +454,40 @@ export function computers(
     }
   }
 
+  // One ordinary file of the assistant's home or the shared folder: its size, and its bytes as they are read. Destroying
+  // the stream ends the read. The size is what the file had when it was opened: the caller counts the bytes.
+  async function take(assistantId: string, path: string): Promise<{ size: number; content: Readable }> {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const { stream, ended } = await docker.command(computerName(assistantId), [
+      'python3',
+      '-I',
+      '-c',
+      takeScript,
+      path,
+      String(MAX_TAKEN_BYTES),
+    ]);
+    const timer = setTimeout(() => stream.destroy(), 60_000);
+    stream.once('close', () => clearTimeout(timer));
+    let head: Buffer = Buffer.alloc(0);
+    while (!head.includes(10)) {
+      const part = await nextPart(stream);
+      if (!part || head.length > 100_000) {
+        stream.destroy();
+        const problem = part ? 'no first line' : (await ended()).problem;
+        throw new ComputerError('docker', `The computer did not give the file: ${problem.slice(-300)}`);
+      }
+      head = Buffer.concat([head, part]);
+    }
+    const line = head.indexOf(10);
+    const { size, error } = JSON.parse(head.subarray(0, line).toString()) as { size?: number; error?: string };
+    if (error || size === undefined) {
+      stream.destroy();
+      throw new ComputerError('file', error ?? 'It cannot be read.');
+    }
+    if (line + 1 < head.length) stream.unshift(head.subarray(line + 1));
+    return { size, content: stream };
+  }
+
   // Chrome is not started with the computer: whoever looks at a screen with no window in front finds Chrome there,
   // started now (and given a moment to draw). With a window in front (a program the assistant opened, or Chrome
   // itself) nothing is started, so that Chrome does not cover it. A failure is left to the call that follows.
@@ -613,6 +654,7 @@ export function computers(
     removeSpace,
     run,
     file,
+    take,
     screen,
     program,
     jobs,
@@ -645,6 +687,21 @@ export function parseRun(text: string): RunResult {
     cwd: cwd || null,
     ended: ended as RunEnd,
   };
+}
+
+// What the stream gives next; null when it has ended.
+async function nextPart(stream: Readable): Promise<Buffer | null> {
+  for (;;) {
+    const part = stream.read() as Buffer | null;
+    if (part || stream.readableEnded || stream.destroyed) return part;
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        for (const event of ['readable', 'end', 'close']) stream.off(event, done);
+        resolve();
+      };
+      for (const event of ['readable', 'end', 'close']) stream.on(event, done);
+    });
+  }
 }
 
 function sleep(ms: number) {

@@ -112,26 +112,44 @@ const NOT_WRITTEN =
   /\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|png|jpe?g|gif|webp|bmp|svgz|heic|zip|gz|tar|7z|rar|exe|dmg|mp3|mp4|mov|wav)$/i;
 const TEXT_ONLY =
   'Only text files can be written: Markdown (.md), HTML (.html), CSV (.csv), plain text and the like. Write it as one of these, and tell the person when they asked for another kind.';
+const TEXT_ONLY_HERE =
+  'file_write writes only text files. Make this kind of file on your computer, then save it with file_from_computer.';
 export const errorOf = (error: unknown) =>
   error instanceof Error && 'getStatus' in error ? error.message : 'The file could not be saved. Try once more.';
 
+const EDIT_LINE = '- Change a text file with file_edit (a part of it), or file_write with its id (all of it).';
+const DELIVER_GUIDE = [
+  'Giving the person files:',
+  '- The person sees Files, not your computer: a file that is only on your computer has not reached them. file_from_computer saves a copy of a file of your computer in Files, and its card shows under your answer: say in a line or two what it holds, without repeating it.',
+  '- Save what the person asked for (a document, a sheet, a picture, a download, a conversion), and a record of something you did for them (a receipt, a ticket, a confirmation), also when they did not mention the file.',
+  '- Another file that may be useful to them: do not save it. Say in one line what it is and that it is on your computer, and save it when they ask.',
+  '- Leave working files on your computer: scripts, pages and files you only read to answer, drafts.',
+  '- A changed version of a file you saved before: save it with replaces, the id of that file, so that the person has one file and not two.',
+  '- Use the shared folder only when the person asks for it. The person’s words win over these rules: “send it to me”, “keep it on your computer”.',
+  '- Make Word, Excel, PDF and other files with the programs of your computer. A text file (Markdown, HTML, CSV) you can also save straight to Files with file_write. When the person asks for a kind of file, give that kind.',
+].join('\n');
+
 // What the guide says when a reply can write files. `group`: they go to the group's files; `edit`: file_edit is
 // offered too; `pictures`: generate_image is.
-export const fileWriteGuide = (group: boolean, edit: boolean, pictures = false) =>
-  [
-    'Writing files:',
-    `- When the person asks for a file, a report or a long document to keep, save it with file_write as Markdown, HTML or CSV. It goes to ${group ? "this group's files" : 'your Files'} and its card shows under your answer: say in a line or two what it holds, without repeating it.`,
-    `- Word, Excel${pictures ? ' and PDF' : ', PDF and picture'} files cannot be made: say so, and offer Markdown or HTML.`,
-    edit ? '- Change a text file with file_edit (a part of it), or file_write with its id (all of it).' : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+// `computer`: the assistant can save files from its computer (file_from_computer).
+export const fileWriteGuide = (group: boolean, edit: boolean, pictures = false, computer = false) =>
+  computer
+    ? `${DELIVER_GUIDE}${edit ? `\n${EDIT_LINE}` : ''}`
+    : [
+        'Writing files:',
+        `- When the person asks for a file, a report or a long document to keep, save it with file_write as Markdown, HTML or CSV. It goes to ${group ? "this group's files" : 'your Files'} and its card shows under your answer: say in a line or two what it holds, without repeating it.`,
+        `- Word, Excel${pictures ? ' and PDF' : ', PDF and picture'} files cannot be made: say so, and offer Markdown or HTML.`,
+        edit ? EDIT_LINE : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
 
 // The tool that writes a text file for the person: a new one, or the whole content of one that exists.
 export function fileWriteTool(options: {
   userId: string;
   owner: FileOwner;
   files: FilesService;
+  computer?: boolean;
 }): Record<string, RunTool> {
   return {
     file_write: {
@@ -159,7 +177,7 @@ export function fileWriteTool(options: {
             };
           }
           if (!input.name || !input.description) return failed('A new file needs a name and a description.');
-          if (NOT_WRITTEN.test(input.name)) return failed(TEXT_ONLY);
+          if (NOT_WRITTEN.test(input.name)) return failed(options.computer ? TEXT_ONLY_HERE : TEXT_ONLY);
           if (describeSecret(input.description)) return failed(SECRET_DESCRIPTION);
           const saved = await options.files.write(
             options.userId,
