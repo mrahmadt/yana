@@ -47,6 +47,7 @@ export const ROUTINE_GUIDE = [
   '- Make the task self-contained: resolve references, include subject, source and condition. Say what to report. Set onlyWhenNeeded for conditional updates and specify silence otherwise. For “let me know when” once, repeat and set endAfterReport. Choose daily 09:00 if left open.',
   '- Use minutes for a delay or a local date and time. For repeats use repeat; intervals need every and unit (at least 5 minutes). Omit date and time to start after one interval. Ask if the target or one-time date is unclear. No passwords, PINs or codes.',
   '- For work that another service starts (a shop, an alarm, a script), propose with webhook and no schedule. Say what to do with each request. The person sets up how callers prove themselves (a key, a GitHub secret or the signing secret of a service) on the Routines page; never ask for, invent or repeat a key or secret.',
+  '- A task has the web, the vault and, when you have a computer, its commands, files and browser with the saved logins; it cannot pay, and what needs the person is left for its report. One with webhook uses the computer only when the person turns on “Can use the computer” on the Routines page, which you cannot do.',
 ].join('\n');
 // With it, where the place tools are there too.
 export const PLACE_ROUTINE_GUIDE =

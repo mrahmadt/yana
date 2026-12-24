@@ -5,7 +5,7 @@ import { type SkillList, skillsBlock } from '../plugins/skills';
 import { PLACE_ROUTINE_GUIDE, ROUTINE_GUIDE } from '../routines/tool';
 import { VAULT_GUIDE, VAULT_WORK_ASKS_GUIDE, VAULT_WORK_GUIDE } from '../vault/tools';
 import { pdfResult, photoResult } from './attachments';
-import { computerGuide } from './computer-tools';
+import { computerGuide, computerRunGuide } from './computer-tools';
 import { FILES_GUIDE, fileWriteGuide, GROUP_FILES_GUIDE } from './file-tools';
 import { picturesGuide } from './image-tool';
 import { VIDEOS_GUIDE } from './video-tool';
@@ -395,7 +395,7 @@ export function instructionsFor(input: {
       (input.asked
         ? `- Give ${input.asked.direct ? person : input.asked.by} the finished result as your answer, complete in itself. Do not wait for a reply. You cannot save notes, set reminders, open files, use apps, ask other assistants or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web for this task.'}\n- When you need something that only ${person} knows, do not guess: do what you can, then end your answer with the question.`
         : input.work
-          ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot save notes, set reminders${input.asks ? ' or open files. Of what a tool can change or send elsewhere, do only what the task asks for' : ', open files, use apps or send anything elsewhere'}. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
+          ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot save notes, set reminders${input.asks ? ` or open ${input.computer ? 'the files in their Files' : 'files'}. Of what a tool can change or send elsewhere, do only what the task asks for` : ', open files, use apps or send anything elsewhere'}. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
           : limits(Boolean(memory), Boolean(input.web), Boolean(input.files), input.routines, Boolean(input.computer)) +
             (input.computerOffer
               ? ' Your computer is turned off: when the work needs it, call computer_offer, and the person can turn it on.'
@@ -416,7 +416,11 @@ export function instructionsFor(input: {
       : '',
     input.pictures ? picturesGuide(!input.work) : '',
     input.videos ? VIDEOS_GUIDE : '',
-    input.computer ? computerGuide(input.computer === 'screen', input.vault, input.computerRestricted) : '',
+    !input.computer
+      ? ''
+      : input.work
+        ? computerRunGuide(Boolean(input.computerRestricted))
+        : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted),
     input.routines ? ROUTINE_GUIDE : '',
     input.routines && input.places ? PLACE_ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,

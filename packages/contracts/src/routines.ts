@@ -79,6 +79,8 @@ export const WorkInputSchema = z
     model: ModelRefSchema.nullable().optional(),
     // Each run gets a read-only copy of the assistant's open work; left out keeps the task's. Set in the form only.
     openWork: z.boolean().optional(),
+    // With `webhook`: its runs may use the assistant's computer; left out keeps the task's. Set in the form only.
+    computer: z.boolean().optional(),
     version: z.uuid().optional(),
   })
   .refine((work) => !work.webhook || !work.schedule, 'Choose a schedule or an address, not both.');
@@ -123,6 +125,8 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   modelMissing: boolean;
   // Its runs read the assistant's open work.
   openWork: boolean;
+  // Whether runs that a request starts may use the assistant's computer.
+  computer: boolean;
   // Started by requests to its address; `enabled` says whether it accepts them.
   webhook: boolean;
   enabled: boolean;
