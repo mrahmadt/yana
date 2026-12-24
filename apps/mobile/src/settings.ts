@@ -19,5 +19,5 @@ export function readSaved(): Saved {
 }
 
 export function save(saved: Saved) {
-  file.write(JSON.stringify(saved));
+  file.writeSync(JSON.stringify(saved));
 }
