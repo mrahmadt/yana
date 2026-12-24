@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ComputersService } from '../computers/computers.service';
+import type { ComputersService, WorkState } from '../computers/computers.service';
 
 // Where a loaded skill's files are put on the assistant's computer.
 export const skillFolder = (name: string) => `/home/yana/skills/${name}`;
@@ -24,7 +24,7 @@ export async function copySkillFiles(
   show?: (line: string) => void,
 ): Promise<{ folder: string; skipped: string[] } | { error: string }> {
   const folder = skillFolder(name);
-  const state = (now: string) =>
+  const state = (now: WorkState) =>
     show?.(now === 'starting' ? 'Starting the computer…' : `Putting the files of skill ${name} on the computer…`);
   try {
     const command = async (line: string) => {

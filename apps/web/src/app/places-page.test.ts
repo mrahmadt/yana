@@ -2,9 +2,9 @@ import type { Place } from '@app/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startI18n } from '../i18n';
-import { lookupOutcome, PlacesPage } from './places-page';
+import { canLocate, lookupOutcome, PlacesPage } from './places-page';
 
 beforeAll(() => startI18n(['en']));
 
@@ -25,6 +25,17 @@ describe('lookupOutcome', () => {
     const two = [at, { lat: 3, lng: 4, address: 'B' }];
     expect(lookupOutcome({ source: 'google', found: two }, 'x')).toEqual({ matches: two });
     expect(lookupOutcome({ source: 'google', found: [] }, 'x')).toEqual({ none: true });
+  });
+});
+
+describe('canLocate', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('offers the current location in a browser, and not in Yana Desktop, which refuses it', () => {
+    vi.stubGlobal('navigator', { geolocation: {} });
+    vi.stubGlobal('window', { isSecureContext: true });
+    expect(canLocate()).toBe(true);
+    vi.stubGlobal('window', { isSecureContext: true, yanaShell: { notify: async () => false } });
+    expect(canLocate()).toBe(false);
   });
 });
 

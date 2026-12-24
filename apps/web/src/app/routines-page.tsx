@@ -34,6 +34,7 @@ import {
   KeyRound,
   type LucideIcon,
   MessageCircle,
+  Monitor,
   Pencil,
   Play,
   Plus,
@@ -85,8 +86,8 @@ const formatDay = (at: Date, timeZone: string) =>
 const titleOf = (r: Routine | PlaceRoutine) => r.name || r.message;
 
 // The editor's views, and the summary lines that open one of them.
-type View = 'type' | 'what' | 'when' | 'messages' | 'model' | 'summary';
-type Line = 'message' | 'name' | 'when' | 'messages' | 'model' | 'openWork';
+type View = 'type' | 'what' | 'when' | 'messages' | 'model' | 'computer' | 'summary';
+type Line = 'message' | 'name' | 'when' | 'messages' | 'model' | 'openWork' | 'computer';
 type SummaryLine = { line: Line; Icon: LucideIcon; label: string; value: ReactNode };
 const STEPS: View[] = ['type', 'what', 'when'];
 const LINE_VIEW: Record<Line, View> = {
@@ -96,6 +97,7 @@ const LINE_VIEW: Record<Line, View> = {
   messages: 'messages',
   model: 'model',
   openWork: 'model',
+  computer: 'computer',
 };
 const sameModel = (a: ModelRef | null, b: ModelRef | null) =>
   a?.connectionId === b?.connectionId && a?.model === b?.model && (a?.effort ?? null) === (b?.effort ?? null);
@@ -112,6 +114,7 @@ function editingVersion(opened: Routine, latest: Routine | undefined) {
     opened.endAfterReport === latest.endAfterReport &&
     opened.webhook === latest.webhook &&
     opened.openWork === latest.openWork &&
+    opened.computer === latest.computer &&
     sameModel(opened.model, latest.model) &&
     original.enabled === current.enabled &&
     original.done === current.done &&
@@ -1052,6 +1055,8 @@ function Editor({
   const [onlyWhenNeeded, setOnlyWhenNeeded] = useState(!!(task ? task.onlyWhenNeeded : start?.onlyWhenNeeded));
   const [openWork, setOpenWork] = useState(!!(task ? task.openWork : start?.openWork));
   const openWorkHint = useId();
+  const [computer, setComputer] = useState(!!task?.computer);
+  const computerHint = useId();
   const [endAfterReport, setEndAfterReport] = useState(!!task?.endAfterReport);
   const [model, setModel] = useState<ModelRef | null>(task?.model ?? null);
   const choices = useModelChoices(work);
@@ -1087,6 +1092,7 @@ function Editor({
         onlyWhenNeeded === task.onlyWhenNeeded &&
         endAfterReport === task.endAfterReport &&
         openWork === task.openWork &&
+        computer === task.computer &&
         sameModel(model, task.model)));
   const { date, time, repeat } = draft;
   const staysEnded =
@@ -1176,6 +1182,7 @@ function Editor({
         webhook: trigger === 'webhook',
         schedule: scheduled ? { ...schedule, expectedNext } : null,
         ...(openWork !== !!task?.openWork && { openWork }),
+        ...(trigger === 'webhook' && computer !== !!task?.computer && { computer }),
         // Sent only when changed: an edit never re-sends a model that may have gone meanwhile.
         ...(!sameModel(model, task?.model ?? null) && { model }),
       });
@@ -1407,6 +1414,16 @@ function Editor({
                   t('routines.summary.openWorkOff')
                 ),
               },
+              ...(trigger === 'webhook'
+                ? [
+                    {
+                      line: 'computer' as const,
+                      Icon: Monitor,
+                      label: t('routines.computer.label'),
+                      value: t(computer ? 'routines.computer.on' : 'routines.computer.off'),
+                    },
+                  ]
+                : []),
             ],
       ];
   const leavesAddress = !!task?.webhook && trigger !== 'webhook' && (task.hasKey || task.hasGithub || task.hasStandard);
@@ -1418,6 +1435,7 @@ function Editor({
     when: t(work ? 'routines.steps.whenWork' : 'routines.steps.whenReminder'),
     messages: t('routines.steps.messagesTitle'),
     model: t(from === 'openWork' ? 'routines.steps.openWorkTitle' : 'routines.steps.modelTitle'),
+    computer: t('routines.computer.title'),
     // An edit's lines need no title of their own: the dialog has the routine's name.
     summary: fresh && t('routines.summary.check'),
   }[view];
@@ -1583,6 +1601,23 @@ function Editor({
             </div>
           )}
         </>
+      )}
+      {view === 'computer' && (
+        <div className="tight">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={computer}
+              disabled={busy}
+              aria-describedby={computerHint}
+              onChange={(e) => setComputer(e.target.checked)}
+            />
+            {t('routines.computer.label')}
+          </label>
+          <p className="supporting" id={computerHint}>
+            {t('routines.computer.hint', { name: assistantName })}
+          </p>
+        </div>
       )}
       {view === 'summary' && (
         <>

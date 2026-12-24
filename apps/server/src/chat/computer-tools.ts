@@ -10,7 +10,7 @@ import {
   DATE_FORMATS,
   type RunResult,
 } from '../computers/client';
-import type { ComputersService } from '../computers/computers.service';
+import type { ComputersService, WorkState } from '../computers/computers.service';
 import type { JobRow } from '../computers/jobs';
 import { type FilesService, NameTaken, NOT_TEXT } from '../files/files.service';
 import { describeSecret } from '../files/secrets';
@@ -29,6 +29,30 @@ const SHOWN = 4_000;
 // The line of a computer call while the person has control of the screen.
 const WAITING = 'Waiting: you are using the computer…';
 const QUEUED = 'Waiting for the screen…';
+// The line of a call that does not run yet; undefined when it runs.
+const stateLine = (state: WorkState) =>
+  typeof state === 'object'
+    ? `Waiting: ${clean(state.usedBy)} is using the browser…`
+    : state === 'starting'
+      ? 'Starting the computer…'
+      : state === 'waiting'
+        ? WAITING
+        : state === 'queued'
+          ? QUEUED
+          : undefined;
+// Tools whose same call may be right again and again, while its result changes: a page or a screen that was used
+// meanwhile, a command that checks on progress.
+export const REPEATS_BY_RESULT = [
+  'computer_run',
+  'computer_read',
+  'computer_list',
+  'computer_search',
+  'browser_open',
+  'browser_read',
+  'browser_act',
+  'screen_look',
+  'screen_act',
+];
 // The screen's size, as the pictures show it.
 const SCREEN = { width: 1280, height: 800 };
 const KEY_NAMES: Record<string, string> = { ctrl: 'Ctrl', control: 'Ctrl', alt: 'Alt', shift: 'Shift', super: 'Super' };
@@ -40,6 +64,22 @@ const keyLine = (key: string) =>
     .join('+');
 
 // What the model reads about its computer; `screen`: it has the screen tools.
+// In a routine's run no one is there: what needs the person is left, and said in the report.
+export const computerRunGuide = (restricted: boolean) =>
+  [
+    ...COMPUTER_GUIDE.replace(ASK_FIRST, '.')
+      .split('\n')
+      .filter((line) => !CHAT_ONLY.some((start) => line.startsWith(start))),
+    '- A command ends after 2 minutes, or after timeoutSeconds, up to 600. Nothing goes on after this run.',
+    '- You cannot see its screen, and no one is at the computer now. When a step needs the person (a CAPTCHA, a code sent to them, a choice, a login that asks each time), leave it, go on with the rest, and say in the report what is left and where: the page stays open for them.',
+    '- You do not pay or place orders in this run. A press that pays is stopped before it is done: say in the report what is ready, where, and its total.',
+    '- Never run what could harm the person, their data or other people, and do not change, delete or send anything that the task does not ask for.',
+    '- When a page’s question matters and the task does not answer it, choose Cancel and say so in the report.',
+    '- Another try may work after a step on a page failed: read the page again first. Say in the report what could not be checked in the end.',
+    ...(restricted ? [RESTRICTED_GUIDE] : []),
+    '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.',
+    '- To sign in to a site, find its login with vault_list and fill its fields with fill_login steps of browser_act: Yana types the saved user name and password, which you never see. Type a one-time code with a fill_code step: from authenticator for a login that has one, or from email when one of your tools reads that mailbox. If a fill is refused, or there is no saved login, do not sign in another way: say it in the report.',
+  ].join('\n');
 export const computerGuide = (screen: boolean, vault = false, restricted = false) =>
   (screen
     ? COMPUTER_GUIDE.replace(NO_SCREEN, vault ? SCREEN_GUIDE.replace(' a code sent to their phone,', '') : SCREEN_GUIDE)
@@ -67,6 +107,15 @@ const COMPUTER_GUIDE = [
   '- For files use computer_read, computer_write, computer_edit, computer_list and computer_search rather than cat, sed or echo. Read a file in this reply before you write over it or edit it. Paths may start with ~, or be relative to the folder of your last command.',
   '- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. Never run what could harm the person, their data or other people, and ask before changing or deleting something you did not make.',
 ].join('\n');
+
+const ASK_FIRST =
+  '; ask the person first when the answer matters, as before deleting, sending or paying for something they did not ask for.';
+// The lines of the guide that are for a chat only.
+const CHAT_ONLY = [
+  '- A command that is not done after 2 minutes',
+  '- A press that pays',
+  '- You cannot see its screen',
+];
 
 // One line: the command, at most 80 characters.
 const short = (command: string) => {
@@ -179,6 +228,10 @@ export function computerTools(options: {
   computers: ComputersService;
   assistantId: string;
   workflowId: string;
+  // How other work that waits for the browser names this one.
+  name?: string;
+  // A routine's run: no one is there for a step that needs the person, and it does not pay.
+  alone?: boolean;
   // The room left for outside material, in characters, and what a result takes from it.
   maxChars: () => number;
   used: (text: string) => void;
@@ -195,6 +248,7 @@ export function computerTools(options: {
   // The screen tools, for a model that sees pictures in a tool's result: keeps a picture with the reply, by its id.
   screen?: { save: (png: Buffer, width: number, height: number) => Promise<string> };
 }): Record<string, RunTool> {
+  const holder = { id: options.workflowId, name: options.name ?? 'the chat' };
   let cwd = HOME;
   let queue: Promise<unknown> = Promise.resolve();
   const input = z.object({
@@ -213,6 +267,14 @@ export function computerTools(options: {
       .optional()
       .describe('Whether it goes on in the background at once, for long work: you get a new turn when it ends.'),
   });
+  // Without jobs a command ends at its limit, and there is nothing to put in the background.
+  const offeredInput = options.jobs
+    ? input
+    : input.omit({ background: true }).extend({
+        timeoutSeconds: input.shape.timeoutSeconds.describe(
+          'When the command is ended, in seconds: 120 if not given, 600 at most.',
+        ),
+      });
   const lineOf = (command: string) => short(options.hide(command));
 
   async function runOne(value: unknown, context: Parameters<RunTool['run']>[1]): Promise<ToolOutcome> {
@@ -251,10 +313,7 @@ export function computerTools(options: {
         options.assistantId,
         { runId, command, cwd, timeoutSeconds, ...(options.jobs && { job: true }), ...(env && { env }) },
         signal,
-        (state) =>
-          show?.(
-            state === 'starting' ? 'Starting the computer…' : state === 'waiting' ? WAITING : `Running \`${line}\`…`,
-          ),
+        (state) => show?.(stateLine(state) ?? `Running \`${line}\`…`),
       );
     } catch (error) {
       const code = error instanceof ComputerServiceError ? error.code : '';
@@ -375,7 +434,7 @@ export function computerTools(options: {
     let answer: Record<string, unknown>;
     try {
       answer = await options.computers.file(options.assistantId, { ...request, cwd }, context.signal, (state) =>
-        context.show?.(state === 'starting' ? 'Starting the computer…' : state === 'waiting' ? WAITING : line.pending),
+        context.show?.(stateLine(state) ?? line.pending),
       );
     } catch (error) {
       return failed(error instanceof Error ? error.message : String(error));
@@ -403,7 +462,7 @@ export function computerTools(options: {
       );
     try {
       const bytes = await options.computers.take(options.assistantId, at(path), signal, (state) =>
-        show?.(state === 'starting' ? 'Starting the computer…' : state === 'waiting' ? WAITING : line),
+        show?.(stateLine(state) ?? line),
       );
       const saved = await options.deliver?.(name, bytes, description.replace(/\s+/g, ' '), replaces);
       if (!saved) return failed('Files cannot be used now.');
@@ -576,25 +635,15 @@ export function computerTools(options: {
           ...(action.action === 'drag' && { to: { x: toX, y: toY } }),
         })),
         context.signal,
-        (state) =>
-          context.show?.(
-            state === 'starting'
-              ? 'Starting the computer…'
-              : state === 'waiting'
-                ? WAITING
-                : state === 'queued'
-                  ? QUEUED
-                  : look
-                    ? 'Looking at the screen…'
-                    : `${line}…`,
-          ),
+        (state) => context.show?.(stateLine(state) ?? (look ? 'Looking at the screen…' : `${line}…`)),
+        holder,
       );
     } catch (error) {
       const code = error instanceof ComputerServiceError ? error.code : '';
       if (context.signal.aborted || code === 'stopped') return failed('The reply was stopped.');
       return failed(error instanceof Error ? error.message : String(error));
     }
-    const { answer, handedBack } = result;
+    const { answer, handedBack, byWork } = result;
     if (!answer.ok)
       return failed(answer.done > 0 ? `${answer.message} (after ${answer.done} of the actions)` : answer.message);
     const save = options.screen?.save;
@@ -605,12 +654,16 @@ export function computerTools(options: {
         screen: `${answer.width}x${answer.height}`,
         activeWindow: clean(answer.title),
         ...(handedBack && {
-          note: 'The person used the screen, so your actions were not done. Here is how it looks now; act again if still needed.',
+          note: `${byWork ? 'Other work of yours' : 'The person'} used the screen, so your actions were not done. Here is how it looks now; act again if still needed.`,
         }),
       },
       images: [{ fileId: `screen:${id}`, name: 'the screen', width: answer.width, height: answer.height }],
       status: 'done',
-      summary: handedBack ? 'Looked at the screen after you used it' : line,
+      summary: !handedBack
+        ? line
+        : byWork
+          ? 'Looked at the screen again: it was used'
+          : 'Looked at the screen after you used it',
       screenPicture: id,
     };
   }
@@ -863,7 +916,7 @@ export function computerTools(options: {
     request: BrowserRequest,
     context: Parameters<RunTool['run']>[1],
     lines: { pending: string; failed: string },
-    done: (answer: BrowserAnswer, handedBack: boolean) => ToolOutcome | Promise<ToolOutcome>,
+    done: (answer: BrowserAnswer, handedBack: boolean, byWork?: boolean) => ToolOutcome | Promise<ToolOutcome>,
     // Just before the request is sent, and when it brought no answer: whether it may have been done.
     hooks?: { sending: () => Promise<void>; failed: (maybe: boolean) => Promise<void> },
   ): Promise<ToolOutcome> {
@@ -886,16 +939,12 @@ export function computerTools(options: {
     let result: Awaited<ReturnType<ComputersService['browser']>>;
     await hooks?.sending();
     try {
-      result = await options.computers.browser(options.assistantId, request, context.signal, (state) =>
-        context.show?.(
-          state === 'starting'
-            ? 'Starting the computer…'
-            : state === 'waiting'
-              ? WAITING
-              : state === 'queued'
-                ? QUEUED
-                : lines.pending,
-        ),
+      result = await options.computers.browser(
+        options.assistantId,
+        request,
+        context.signal,
+        (state) => context.show?.(stateLine(state) ?? lines.pending),
+        holder,
       );
     } catch (error) {
       const code = error instanceof ComputerServiceError ? error.code : '';
@@ -906,7 +955,7 @@ export function computerTools(options: {
       return failed(error instanceof Error ? error.message : String(error));
     }
     if (result.answer.url && URL.canParse(result.answer.url)) page = result.answer.url;
-    return done(result.answer, result.handedBack);
+    return done(result.answer, result.handedBack, result.byWork);
   }
   // A page's question, for the model; the computer service names it too when steps were left.
   const QUESTION = (asked: { type: string; message: string }) =>
@@ -1151,17 +1200,19 @@ export function computerTools(options: {
             { tool: 'act', steps: sent as BrowserStep[] },
             context,
             { pending: 'Working on the page…', failed: stepsLine(steps, []) },
-            async (answer, handedBack) => {
+            async (answer, handedBack, byWork) => {
               if (handedBack) await settle(0, false);
               else await settle(answer.completed ?? 0, answer.uncertain === true, answer.url);
               if (handedBack)
                 return {
                   output: {
-                    note: 'The person used the computer, so your steps were not done. Here is the page now; act again if still needed.',
+                    note: `${byWork ? 'Other work of yours used the browser' : 'The person used the computer'}, so your steps were not done. Here is the page now; ${byWork ? 'open yours again if it is another, and ' : ''}act again if still needed.`,
                     ...pageOutput(answer),
                   },
                   status: 'done',
-                  summary: 'Read the page after you used the computer',
+                  summary: byWork
+                    ? 'Read the page again: the browser was used'
+                    : 'Read the page after you used the computer',
                   links: pageLink(answer),
                 };
               const targets = answer.targets ?? [];
@@ -1181,7 +1232,7 @@ export function computerTools(options: {
                 return {
                   output: {
                     completed,
-                    notDone: `Step ${completed + 1} pays${answer.payment.total ? ` (${clean(answer.payment.total.shown)})` : ''}, so it was not done and nothing was paid. Check the page’s total, then call browser_pay: the person allows it, and then the press is done.${completed + 1 < steps.length ? ' The steps after it were not done.' : ''}`,
+                    notDone: `Step ${completed + 1} pays${answer.payment.total ? ` (${clean(answer.payment.total.shown)})` : ''}, so it was not done and nothing was paid. ${options.alone ? 'A routine does not pay: stop here, and say in the report what is ready to be paid, where, and its total.' : 'Check the page’s total, then call browser_pay: the person allows it, and then the press is done.'}${completed + 1 < steps.length ? ' The steps after it were not done.' : ''}`,
                     ...pageOutput(answer),
                   },
                   status: 'done',
@@ -1325,17 +1376,17 @@ export function computerTools(options: {
           { tool: 'act', steps: [{ ...step, pay: payment } as BrowserStep] },
           context,
           { pending: `Paying on ${host}…`, failed: `Couldn’t press ${quote(payment.button)} on ${host}` },
-          async (answer, handedBack) => {
+          async (answer, handedBack, byWork) => {
             const pressed = answer.ok || (answer.question && answer.completed);
             if (handedBack || answer.payment || (!pressed && !answer.uncertain)) await options.payments.putBack(key);
             if (handedBack)
               return {
                 output: {
-                  note: 'The person used the computer, so the press was not done. Here is the page now; press again if still needed.',
+                  note: `${byWork ? 'Other work of yours used the browser' : 'The person used the computer'}, so the press was not done. Here is the page now; press again if still needed.`,
                   ...pageOutput(answer),
                 },
                 status: 'done',
-                summary: 'Didn’t pay: you used the computer',
+                summary: `Didn’t pay: ${byWork ? 'the browser was used by other work' : 'you used the computer'}`,
               };
             if (answer.payment)
               return {
@@ -1448,9 +1499,8 @@ export function computerTools(options: {
       }),
   };
 
-  return {
-    ...browserTools,
-    ...screenTools,
+  if (options.alone) delete browserTools.browser_pay;
+  const needsYou: Record<string, RunTool> = {
     computer_needs_you: {
       description:
         'Asks the person to do one step on your computer’s screen that you cannot or should not do: a CAPTCHA, a code sent to their phone, a payment, a sign-in with their password, a choice only they can make. They see a card with your reason, can take control of the screen, and answer I’m done or Skip; you wait until then.',
@@ -1479,6 +1529,12 @@ export function computerTools(options: {
           };
         }),
     },
+  };
+
+  return {
+    ...browserTools,
+    ...screenTools,
+    ...(!options.alone && needsYou),
     computer_read: {
       description:
         'Reads a file on your computer: a text file by lines, with their numbers; a PDF as text by pages; for another kind, what it is.',
@@ -1686,7 +1742,7 @@ export function computerTools(options: {
     computer_run: {
       description:
         'Runs a bash command on your own computer and gives back its exit code, its output (stdout and stderr together) and the folder it ended in.',
-      input,
+      input: offeredInput,
       pending: (value) => `Running \`${lineOf(String((value as { command?: unknown })?.command ?? ''))}\`…`,
       completed(outcome) {
         const folder = (outcome.output as { folder?: unknown } | null)?.folder;

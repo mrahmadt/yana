@@ -47,7 +47,14 @@ const LASTING = new Set(['image', 'docker', 'network', 'not-ready', 'not-ours'])
 
 // What the assistant's work on its computer is doing now, for its line in the chat: starting the computer, waiting
 // while the person has control of it, or running.
-export type WorkState = 'starting' | 'waiting' | 'queued' | 'running';
+export type WorkState = 'starting' | 'waiting' | 'queued' | 'running' | { usedBy: string };
+// The work that uses the browser and the screen: a reply or a routine's run, by its workflow, and how others name it.
+export type Holder = { id: string; name: string };
+// The browser and the screen are one work's until it ends, or until it has not used them for this long, as while it
+// waits for the person.
+const HELD_IDLE_MS = 10 * MINUTE_MS;
+// How long other work waits for them.
+const HELD_WAIT_MS = 15 * MINUTE_MS;
 // How long a screen call waits for another one on the same computer.
 const SCREEN_TURN_MS = 120_000;
 const PICTURES_KEPT_MS = 30 * 24 * 3_600_000;
@@ -74,6 +81,12 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   // Computers whose screen the person used since the assistant's last screen call: its next actions are not done, it
   // gets the screen as it is now instead.
   private readonly handedBack = new Set<string>();
+  // The work that has each computer's browser and screen, how many of its calls run, and when others may take them.
+  private readonly held = new Map<string, Holder & { calls: number; freeAt: number }>();
+  // Work that lost them to other work: its next steps are not done, it gets the page as it is now instead.
+  private readonly lost = new Set<string>();
+  // Told when a computer's browser and screen may be free.
+  private readonly waiters = new Map<string, Set<() => void>>();
   // The screen's turns, one call at a time on each computer: the end of the last call in line.
   private readonly screenTurns = new Map<string, Promise<void>>();
   // Always on computers that found no room: logged once until one starts.
@@ -411,18 +424,21 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     actions: ScreenAction[],
     signal: AbortSignal,
     state: (now: WorkState) => void,
-  ): Promise<{ answer: ScreenAnswer; handedBack: boolean }> {
-    return this.screenTurn(assistantId, signal, state, async (started) => {
-      const handedBack = this.handedBack.delete(assistantId) && actions.length > 0;
+    holder?: Holder,
+  ): Promise<{ answer: ScreenAnswer; handedBack: boolean; byWork?: boolean }> {
+    return this.screenTurn(assistantId, signal, state, holder, async (started, lost) => {
+      const person = this.handedBack.delete(assistantId);
+      const handedBack = (person || lost) && actions.length > 0;
       try {
         const answer = await this.need().screenAct(assistantId, {
           actions: handedBack ? [] : actions,
           ...(started && { settleMs: 4000 }),
         });
-        return { answer, handedBack };
+        return { answer, handedBack, byWork: !person };
       } catch (error) {
         // Not looked at after all: the next call looks first.
-        if (handedBack) this.handedBack.add(assistantId);
+        if (person && handedBack) this.handedBack.add(assistantId);
+        if (lost && holder) this.lost.add(holder.id);
         throw error;
       }
     });
@@ -435,24 +451,107 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     request: BrowserRequest,
     signal: AbortSignal,
     state: (now: WorkState) => void,
-  ): Promise<{ answer: BrowserAnswer; handedBack: boolean }> {
-    return this.screenTurn(assistantId, signal, state, async () => {
+    holder?: Holder,
+  ): Promise<{ answer: BrowserAnswer; handedBack: boolean; byWork?: boolean }> {
+    return this.screenTurn(assistantId, signal, state, holder, async (_started, lost) => {
       // Any browser call is the fresh look; an act's steps are then not done.
-      const looked = this.handedBack.delete(assistantId);
-      const handedBack = looked && request.tool === 'act';
+      const person = this.handedBack.delete(assistantId);
+      const handedBack = (person || lost) && request.tool === 'act';
       try {
         const answer = await this.need().browser(assistantId, handedBack ? { tool: 'read' } : request);
-        return { answer, handedBack };
+        return { answer, handedBack, byWork: !person };
       } catch (error) {
-        if (looked) this.handedBack.add(assistantId);
+        if (person) this.handedBack.add(assistantId);
+        if (lost && holder) this.lost.add(holder.id);
         throw error;
       }
     });
   }
 
+  // The browser and the screen for one work, a reply or a routine's run: other work waits until it ends. True when
+  // other work had them since this one's last call.
+  private async takeScreen(
+    assistantId: string,
+    holder: Holder,
+    signal: AbortSignal,
+    state: (now: WorkState) => void,
+  ): Promise<boolean> {
+    const until = Date.now() + HELD_WAIT_MS;
+    for (;;) {
+      const now = this.held.get(assistantId);
+      const free = !now || now.id === holder.id || (now.calls === 0 && now.freeAt <= Date.now());
+      if (free) {
+        if (now && now.id !== holder.id) this.lost.add(now.id);
+        const calls = now?.id === holder.id ? now.calls : 0;
+        this.held.set(assistantId, { ...holder, calls: calls + 1, freeAt: 0 });
+        return this.lost.delete(holder.id);
+      }
+      if (signal.aborted) throw new ComputerServiceError('stopped', 'Stopped');
+      if (Date.now() >= until)
+        throw new ComputerServiceError('busy', `The browser and the screen are still used by ${now.name}`);
+      state({ usedBy: now.name });
+      if (signal.aborted) continue;
+      await new Promise<void>((resolve) => {
+        const waiting = this.waiters.get(assistantId) ?? new Set();
+        this.waiters.set(assistantId, waiting);
+        const wait = Math.min(until, now.calls ? until : now.freeAt) - Date.now();
+        const go = () => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', go);
+          waiting.delete(go);
+          resolve();
+        };
+        const timer = setTimeout(go, Math.max(50, wait));
+        signal.addEventListener('abort', go, { once: true });
+        waiting.add(go);
+      });
+    }
+  }
+
+  private wake(assistantId: string) {
+    for (const go of [...(this.waiters.get(assistantId) ?? [])]) go();
+  }
+
+  // The work has ended: the browser and the screen are free.
+  letGo(assistantId: string, id: string) {
+    this.lost.delete(id);
+    if (this.held.get(assistantId)?.id !== id) return;
+    this.held.delete(assistantId);
+    this.wake(assistantId);
+  }
+
+  // The work waits for the person's answer on a card: other work may take them meanwhile.
+  lend(assistantId: string, id: string) {
+    const now = this.held.get(assistantId);
+    if (now?.id !== id) return;
+    now.freeAt = 0;
+    this.wake(assistantId);
+  }
+
+  private async screenTurn<T>(
+    assistantId: string,
+    signal: AbortSignal,
+    state: (now: WorkState) => void,
+    holder: Holder | undefined,
+    work: (started: boolean, lost: boolean) => Promise<T>,
+  ): Promise<T> {
+    if (!holder) return this.oneTurn(assistantId, signal, state, (started) => work(started, false));
+    const lost = await this.takeScreen(assistantId, holder, signal, state);
+    try {
+      return await this.oneTurn(assistantId, signal, state, (started) => work(started, lost));
+    } finally {
+      const now = this.held.get(assistantId);
+      if (now?.id === holder.id) {
+        now.calls--;
+        now.freeAt = Date.now() + HELD_IDLE_MS;
+        this.wake(assistantId);
+      }
+    }
+  }
+
   // One screen or browser call at a time on each computer: another waits for its turn, two minutes at most. `work` is
   // told whether this call started the computer (its desktop draws for a few seconds).
-  private async screenTurn<T>(
+  private async oneTurn<T>(
     assistantId: string,
     signal: AbortSignal,
     state: (now: WorkState) => void,

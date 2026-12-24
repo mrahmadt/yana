@@ -38,8 +38,9 @@ export function lookupOutcome(
   return { point: { ...first, address: first.address ?? kept } };
 }
 
-// The browser gives the device's location only on a secure page (HTTPS or this computer).
-const canLocate = () => typeof window !== 'undefined' && window.isSecureContext && 'geolocation' in navigator;
+// The browser gives the device's location only on a secure page (HTTPS or this computer). Yana Desktop never gives it.
+export const canLocate = () =>
+  typeof window !== 'undefined' && window.isSecureContext && 'geolocation' in navigator && !window.yanaShell;
 
 export function PlacesPage() {
   const { t } = useTranslation();

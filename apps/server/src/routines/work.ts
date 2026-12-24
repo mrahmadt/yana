@@ -1,8 +1,9 @@
 import { AiError } from '@app/ai';
-import type { ChatMessage, ModelRef, Personality, RoutineFailure, ToolCall } from '@app/contracts';
+import type { ChatMessage, ModelRef, Personality, PlaceEvent, RoutineFailure, ToolCall } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
+import { computerTools, REPEATS_BY_RESULT } from '../chat/computer-tools';
 import { durableReply, patched, savedOnce } from '../chat/durable';
 import { imageTool } from '../chat/image-tool';
 import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
@@ -10,6 +11,7 @@ import { outputShare, pagesOf, rawMessage, rawTokens, roomOf, startOf, taskFit, 
 import { addSource, modelTools, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
 import { AllowedAddresses, addressesIn } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
+import { ComputersService } from '../computers/computers.service';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, chats, messages, places, routineEvents, type routines, spaces, user } from '../db/schema';
@@ -26,6 +28,7 @@ import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins
 import { kindOf } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { CONFIG, DB } from '../tokens';
+import { VaultPaymentsService } from '../vault/payments';
 import { hidden, VaultTools } from '../vault/tools';
 import { notAllowed, RoutineAsks } from './asks';
 import { githubEvent, githubShort } from './signatures';
@@ -37,6 +40,20 @@ const MATCH = 'MATCH\n';
 // the tag.
 const request = (body: string, at: string, event: string | null) =>
   `<request received="${at}"${event ? ` event="${event}"` : ''}>\n${body.replaceAll('</request>', '<\\/request>')}\n</request>`;
+
+// What started a run of a routine at a place. `at`: when the phone last saw it, which says nothing about a run started
+// by hand.
+export function placeStart(
+  { event, at }: { event: PlaceEvent; at: Date | null },
+  name: string | undefined,
+  manual: boolean,
+  zone: string,
+): string {
+  const place = name === undefined ? 'a saved place' : `their place “${name}”`;
+  if (manual)
+    return `The person started this run by hand. It normally starts when their phone ${event === 'arrive' ? 'arrives at' : 'leaves'} ${place}: do not assume that they are there or have just left.`;
+  return `Started because the person's phone ${event === 'arrive' ? 'arrived at' : 'left'} ${place}${at ? ` at ${stampOf(at, zone)}` : ''}.`;
+}
 
 // A safe reason for the owner. Only an unavailable service before the first response may be retried.
 export class WorkFailure extends Error {
@@ -78,6 +95,8 @@ export class RoutineWork {
     @Inject(PluginsService) private readonly plugins: PluginsService,
     @Inject(ProgramsService) private readonly programs: ProgramsService,
     @Inject(FilesService) private readonly files: FilesService,
+    @Inject(ComputersService) private readonly computers: ComputersService,
+    @Inject(VaultPaymentsService) private readonly payments: VaultPaymentsService,
   ) {}
 
   // The tools of the assistant's plugins, as a reply offers them. A server cannot ask the person questions here, and no
@@ -121,6 +140,7 @@ export class RoutineWork {
     signal: AbortSignal,
     dueAt: Date | undefined,
     asks: boolean,
+    manual: boolean,
   ) {
     if (looksLikeSecret(`${task.name ?? ''} ${task.message}`)) throw new WorkFailure('sensitive');
     const [owner] = await this.db
@@ -171,6 +191,8 @@ export class RoutineWork {
     // The vault's reads, as in chat only with a window where they fit.
     const vault = window >= OPEN_WORK_MIN_WINDOW;
     const pictures = window >= OPEN_WORK_MIN_WINDOW && (await this.ai.pictureModel()) !== null;
+    // One that others can start by a request gets the computer only when the person turned that on.
+    const computer = asks && vault && assistant.computer && this.computers.on && (!task.webhook || task.computer);
     const system = (web: boolean) =>
       instructionsFor({
         assistant: {
@@ -189,6 +211,8 @@ export class RoutineWork {
         asks,
         vault: web && vault,
         pictures: web && pictures,
+        computer: web && computer,
+        computerRestricted: this.computers.restricted,
         ...(openWork && { openWork: { canChange: false, items: openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         memory: !memory
@@ -250,8 +274,7 @@ export class RoutineWork {
       ? await this.db.select({ name: places.name }).from(places).where(eq(places.id, task.placeId))
       : [];
     const arrived =
-      task.placeEvent &&
-      `Started because the person's phone ${task.placeEvent === 'arrive' ? 'arrived at' : 'left'} ${place ? `their place “${place.name}”` : 'a saved place'}${task.placeFiredAt ? ` at ${stampOf(task.placeFiredAt, zone)}` : ''}.`;
+      task.placeEvent && placeStart({ event: task.placeEvent, at: task.placeFiredAt }, place?.name, manual, zone);
     const content = [
       stampOf(now, zone),
       task.message,
@@ -275,6 +298,7 @@ export class RoutineWork {
       advanced: memory?.kind === 'advanced',
       vault,
       pictures,
+      computer,
       vaultAllows: vault ? await this.vault.allows(assistant.id) : [],
       outside: deliveries.length > 0,
       servers: asks && vault ? await this.serverChoices(task, roomOf(window, maxOutput), multiplier) : [],
@@ -293,7 +317,7 @@ export class RoutineWork {
       multiplier,
       maxOutputTokens: outputShare(window, maxOutput),
       effort: {
-        turns: limits.routineTurns,
+        turns: computer ? Math.max(limits.computerTurns, limits.routineTurns) : limits.routineTurns,
         callsPerTurn: limits.callsPerTurn,
         stuckRepeats: limits.stuckRepeats,
         stuckFailedTurns: limits.stuckFailedTurns,
@@ -309,6 +333,8 @@ export class RoutineWork {
     signal: AbortSignal,
     dueAt?: Date,
     workflowId = runId,
+    // Started by the person with Run now.
+    manual = false,
   ) {
     // A run that began before routines could ask goes on as it began.
     const asks = await patched('routine-asks');
@@ -317,7 +343,7 @@ export class RoutineWork {
     let own: Record<string, unknown> | null = null;
     const input = await savedOnce('task', async () => {
       try {
-        const prepared = await this.input(task, runId, now, zone, signal, dueAt, asks);
+        const prepared = await this.input(task, runId, now, zone, signal, dueAt, asks, manual);
         if (settings?.useModelSearch)
           own = await this.ai.ownSearchFor(prepared.ref, prepared.effort.callsPerTurn).catch(() => null);
         return { ...prepared, engine: !!settings, nativeSearch: own !== null };
@@ -347,6 +373,13 @@ export class RoutineWork {
       },
     });
     const hide = (text: string) => servers.hide(vaultHide(text));
+    const fits = {
+      maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+      used: (text: string) => {
+        pageRoom = Math.max(0, pageRoom - rawTokens(text) * 4);
+      },
+    };
+    const assistantName = `${input.assistantName} (routine)`;
     const offered = {
       ...webTools({
         settings: input.engine ? settings : null,
@@ -363,7 +396,8 @@ export class RoutineWork {
           userId: task.userId,
           spaceId: input.spaceId,
           assistantId: task.assistantId,
-          assistantName: `${input.assistantName} (routine)`,
+          assistantName,
+          computer: input.computer === true,
           asks,
           allows: input.vaultAllows,
           maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
@@ -372,6 +406,30 @@ export class RoutineWork {
           },
           allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
         }))),
+      ...(input.computer &&
+        computerTools({
+          computers: this.computers,
+          assistantId: task.assistantId,
+          workflowId,
+          name: `the routine “${hide(task.name || input.assistantName)}”`,
+          alone: true,
+          logins: await this.vault.logins({
+            userId: task.userId,
+            spaceId: input.spaceId,
+            assistantId: task.assistantId,
+            assistantName,
+            hide: vaultHide,
+            allows: input.vaultAllows,
+          }),
+          payments: this.payments.book(input.spaceId, task.assistantId),
+          env: async () => {
+            const env = await this.vault.commandEnv(task.userId, input.spaceId, task.assistantId);
+            vaultHide.add(Object.values(env));
+            return env;
+          },
+          hide,
+          ...fits,
+        })),
       ...(input.pictures &&
         imageTool({
           userId: task.userId,
@@ -402,10 +460,19 @@ export class RoutineWork {
     if (estimate * multiplier > room) throw new WorkFailure('size');
     pageRoom = pagesOf(room, estimate, multiplier);
     let failedCheck = false;
+    // On the computer a step often works at the second try: only the last one counts.
+    let failedStep = false;
     // The pictures it made, which go with its report.
     const made: ToolCall[] = [];
     let started = false;
-    const gate = this.asks.gate({ task, runId, workflowId, zone, outside: input.outside });
+    const gate = this.asks.gate({
+      task,
+      runId,
+      workflowId,
+      zone,
+      outside: input.outside,
+      waits: () => this.computers.lend(task.assistantId, workflowId),
+    });
     const outcomes = new Map<string, ToolOutcome & { name: string }>();
     const tools = modelTools(offered, {
       signal,
@@ -417,9 +484,11 @@ export class RoutineWork {
         started = true;
       },
       // Called when giving a result back to the model, including a replayed search.
-      read: (outcome) => {
+      read: (outcome, name) => {
         started = true;
-        if (outcome.status === 'failed' && !notAllowed(outcome)) failedCheck = true;
+        const failed = outcome.status === 'failed' && !notAllowed(outcome);
+        if (/^(browser|computer)_/.test(name)) failedStep = failed;
+        else if (failed) failedCheck = true;
         if (outcome.status === 'done') for (const link of outcome.links ?? []) cite(link);
       },
     });
@@ -443,6 +512,7 @@ export class RoutineWork {
         effort: {
           ...effort,
           failed: toolFailed,
+          ...(input.computer && { repeatsByResult: REPEATS_BY_RESULT }),
           lastLine: 'This is the final step. Give the finished result now. Say plainly what could not be verified.',
         },
       },
@@ -493,6 +563,7 @@ export class RoutineWork {
       if (error instanceof AiError) throw providerFailure(error, started);
       throw error;
     } finally {
+      this.computers.letGo(task.assistantId, workflowId);
       await servers.close();
     }
     if (!text.trim()) throw new WorkFailure('check');
@@ -504,7 +575,10 @@ export class RoutineWork {
       if (!text || text.split('\n').some((line) => line.trim() === QUIET || line.trim() === MATCH.trim()))
         throw new WorkFailure('check');
     }
-    if ((quiet || task.endAfterReport) && (failedCheck || !finished || pending.size > 0 || (!quiet && !matched)))
+    if (
+      (quiet || task.endAfterReport) &&
+      (failedCheck || failedStep || !finished || pending.size > 0 || (!quiet && !matched))
+    )
       throw new WorkFailure('check');
     return {
       text,

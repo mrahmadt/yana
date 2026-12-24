@@ -160,6 +160,7 @@ export class ManualRuns implements OnModuleDestroy {
         controller.signal,
         dueAt,
         workflowId,
+        run.manual,
       );
       if (this.closing) return new Promise<never>(() => {});
       const event = await this.db.transaction(async (tx) => {
