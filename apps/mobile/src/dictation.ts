@@ -45,8 +45,16 @@ const phoneLanguage = () =>
   (Platform.OS === 'ios' && (Settings.get('AppleLanguages') as string[] | undefined)?.[0]) ||
   Intl.DateTimeFormat().resolvedOptions().locale;
 
-const offered = async () =>
-  (await Speech.getSupportedLocales({}).catch(() => null))?.locales.map((tag) => tag.replace(/_/g, '-')) ?? [];
+// Android's service names only the languages it can have on the phone. Google's also knows these, online.
+const ONLINE =
+  'ar-AE ar-EG ar-SA bg-BG bn-BD ca-ES cs-CZ da-DK el-GR fa-IR fi-FI fil-PH he-IL hr-HR hu-HU id-ID ms-MY nb-NO nl-NL pl-PL pt-PT ro-RO ru-RU sk-SK sr-RS sv-SE sw-KE ta-IN th-TH tr-TR uk-UA ur-PK vi-VN'.split(
+    ' ',
+  );
+
+const offered = async () => {
+  const known = (await Speech.getSupportedLocales({}).catch(() => null))?.locales ?? [];
+  return [...new Set([...known.map((tag) => tag.replace(/_/g, '-')), ...(Platform.OS === 'android' ? ONLINE : [])])];
+};
 
 export async function speechLanguages() {
   const languages = await offered();
