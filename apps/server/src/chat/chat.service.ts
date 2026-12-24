@@ -3961,7 +3961,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               ? `${call.summary} (${JOB_STATES[call.computer.job.state]})`
               : call.ask?.question
                 ? `${call.summary}: ${JSON.stringify(call.ask.question)}`
-                : call.summary;
+                : // With its id, so that the person can ask to change it.
+                  call.name === 'generate_image' && call.file?.id
+                  ? `${call.summary} (id ${call.file.id})`
+                  : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
@@ -4330,6 +4333,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           userId: person.id,
           owner: filesOf(run),
           files: this.files,
+          change: true,
           already: run.tools.filter((call) => call.name === 'generate_image' && call.status === 'done').length,
           make: (request, signal) =>
             this.ai.makePicture(request, signal, {
