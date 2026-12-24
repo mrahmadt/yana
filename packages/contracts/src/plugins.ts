@@ -330,11 +330,11 @@ const HttpsSchema = z.url({ protocol: /^https$/ }).max(500);
 
 // How a person connects a server of the catalog: `self`: by signing in, as Yana registers itself there; `app`: with the
 // client ID of an app they make as `url` tells, in `steps` when it has them; `key`: with a key they make at `url`, sent in `header` after `prefix`;
-// `none`: nothing. `link`: what the sign-in link needs besides the standard, as some services give a lasting sign-in only
+// `none`: nothing. `untried`: nobody has tried the sign-in with Yana yet. `link`: what the sign-in link needs besides the standard, as some services give a lasting sign-in only
 // when asked for one.
 const LinkSchema = z.record(z.string().regex(/^[a-z_]{1,40}$/), z.string().max(200)).optional();
 const CatalogSignInSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('self'), link: LinkSchema }),
+  z.object({ kind: z.literal('self'), link: LinkSchema, untried: z.boolean().optional() }),
   z.object({
     kind: z.literal('app'),
     url: HttpsSchema,
