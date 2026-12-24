@@ -1,0 +1,132 @@
+import Constants from 'expo-constants';
+import { randomUUID } from 'expo-crypto';
+import { File, Paths } from 'expo-file-system';
+import { shareAsync } from 'expo-sharing';
+import { useEffect, useMemo, useRef } from 'react';
+import { Alert, BackHandler, Linking, Platform } from 'react-native';
+import { WebView } from 'react-native-webview';
+import { linkTarget } from '../../desktop/src/rules';
+import en from '../../web/src/locales/en.json';
+import { useLook } from './look';
+import { readFile, readMessage } from './messages';
+import { pageScript } from './page-script';
+
+// The web screens of the person's own server. The view stays on that server; any other link opens in the phone's
+// browser, and what the page may ask of the app is the list in `onMessage`.
+export function ServerScreen({
+  server,
+  onLoaded,
+  onUnreachable,
+  onChangeServer,
+  onTheme,
+}: {
+  server: string;
+  onLoaded: () => void;
+  onUnreachable: () => void;
+  onChangeServer: () => void;
+  onTheme: (theme: 'light' | 'dark' | null) => void;
+}) {
+  const { colors } = useLook();
+  const web = useRef<WebView<object>>(null);
+  const canGoBack = useRef(false);
+  const { key, script } = useMemo(() => {
+    const key = randomUUID();
+    const version = Constants.expoConfig?.version ?? '';
+    return { key, script: pageScript({ key, platform: Platform.OS, version }) };
+  }, []);
+
+  useEffect(() => {
+    // The page says whether it closed something; if not, one page back, and from the first page out of the app.
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      web.current?.injectJavaScript(
+        `window.yanaPhone && !window.yanaPhone.back() && window.yanaPhone.call('back'); true;`,
+      );
+      return true;
+    });
+    return () => listener.remove();
+  }, []);
+
+  const outside = (address: string) => {
+    if (linkTarget(address, server) !== 'refuse') void Linking.openURL(address).catch(() => {});
+  };
+
+  const answer = (id: number | null, ok: boolean, value: unknown) => {
+    if (id === null) return;
+    const json = JSON.stringify(value ?? null);
+    web.current?.injectJavaScript(`window.yanaPhone && window.yanaPhone.answer(${id}, ${ok}, ${json}); true;`);
+  };
+
+  const run = async (name: string, args: unknown): Promise<unknown> => {
+    switch (name) {
+      case 'theme':
+        return onTheme(args === 'light' || args === 'dark' ? args : null);
+      case 'open':
+        return typeof args === 'string' ? outside(args) : undefined;
+      case 'file': {
+        const file = readFile(args);
+        return file ? shareFile(file) : undefined;
+      }
+      case 'file-failed':
+        return Alert.alert(en.mobile.downloadFailed);
+      case 'back':
+        return canGoBack.current ? web.current?.goBack() : BackHandler.exitApp();
+      case 'change-server':
+        return onChangeServer();
+      default:
+        throw new Error(`This version of the app does not know ${name}`);
+    }
+  };
+
+  return (
+    // The library's types need the extra props named: without `<object>` every prop is refused.
+    <WebView<object>
+      ref={web}
+      source={{ uri: server }}
+      style={{ flex: 1, backgroundColor: colors.canvas }}
+      injectedJavaScriptBeforeContentLoaded={script}
+      injectedJavaScript={script}
+      onMessage={(event) => {
+        const message = readMessage(event.nativeEvent.data, key);
+        if (!message) return;
+        run(message.name, message.args).then(
+          (value) => answer(message.id, true, value),
+          (error: unknown) => answer(message.id, false, error instanceof Error ? error.message : String(error)),
+        );
+      }}
+      onLoadEnd={onLoaded}
+      onNavigationStateChange={(state) => {
+        canGoBack.current = state.canGoBack;
+      }}
+      onError={onUnreachable}
+      // A proxy or Yana Cloud answers for a server that is off.
+      onHttpError={({ nativeEvent }) => {
+        if (nativeEvent.statusCode >= 502 && nativeEvent.statusCode <= 504) onUnreachable();
+      }}
+      // The system ended the page to free memory: it loads again.
+      onContentProcessDidTerminate={() => web.current?.reload()}
+      onRenderProcessGone={() => web.current?.reload()}
+      onShouldStartLoadWithRequest={(request) => {
+        if (!request.isTopFrame || linkTarget(request.url, server) === 'yana') return true;
+        outside(request.url);
+        return false;
+      }}
+      // The server's own page may use the microphone and camera once the phone allows them to Yana; a frame of another
+      // site may not.
+      mediaCapturePermissionGrantType="grantIfSameHostElseDeny"
+      sharedCookiesEnabled
+      allowsInlineMediaPlayback
+      mediaPlaybackRequiresUserAction={false}
+      setSupportMultipleWindows={false}
+      allowsBackForwardNavigationGestures
+      hideKeyboardAccessoryView
+      overScrollMode="never"
+      bounces={false}
+    />
+  );
+}
+
+async function shareFile({ name, type, data }: { name: string; type: string; data: string }) {
+  const file = new File(Paths.cache, name);
+  file.write(data, { encoding: 'base64' });
+  await shareAsync(file.uri, { mimeType: type || undefined, dialogTitle: name });
+}
