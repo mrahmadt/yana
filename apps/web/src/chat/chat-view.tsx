@@ -42,6 +42,7 @@ import {
   FolderSearch,
   Globe,
   Hand,
+  ImageIcon,
   KeyRound,
   ListChecks,
   ListPlus,
@@ -100,6 +101,7 @@ import {
   FilePreview,
   type FileRef,
   IMAGE_TYPES,
+  MadePicture,
   MessageFiles,
   OpenFile,
   openView,
@@ -1182,6 +1184,7 @@ export function Reply({
   }
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
+  const madePictures = madeIn(message);
   const openFile = useContext(OpenFile);
   const chatAssistant = useContext(ChatAssistant);
   if (message.routine?.kind === 'vault') {
@@ -1445,14 +1448,17 @@ export function Reply({
       )}
       {shared.length > 0 && (
         <div className="reply-files">
-          {shared.map((file, index) => (
-            <FileCard
-              // biome-ignore lint/suspicious/noArrayIndexKey: a reply's calls only grow at the end.
-              key={index}
-              file={file}
-              onOpen={() => file.id && openFile?.({ id: file.id, name: file.name, kind: file.kind })}
-            />
-          ))}
+          {shared.map((file, index) => {
+            const Card = file.kind === 'image' && madePictures.has(file.id ?? '') ? MadePicture : FileCard;
+            return (
+              <Card
+                // biome-ignore lint/suspicious/noArrayIndexKey: a reply's calls only grow at the end.
+                key={index}
+                file={file}
+                onOpen={() => file.id && openFile?.({ id: file.id, name: file.name, kind: file.kind })}
+              />
+            );
+          })}
         </div>
       )}
       {current && offersComputer(message) && chatAssistant && <ComputerOffer assistantId={chatAssistant} name={name} />}
@@ -1809,7 +1815,7 @@ function ReplyActions({
 
 // The files that a reply gave the person, each once, in the order it first gave them: the ones it shared, and the
 // ones it wrote or changed (under the name they have after the last of these).
-const GIVES = ['file_share', 'file_write', 'file_edit'];
+const GIVES = ['file_share', 'file_write', 'file_edit', 'generate_image'];
 // Whether a reply that has ended offers to turn the assistant's computer on: its work needed it.
 export const offersComputer = (message: ChatMessage) =>
   message.status !== 'streaming' && message.tools.some((call) => call.computerOffer);
@@ -1821,6 +1827,10 @@ export function sharedFiles(message: ChatMessage): MessageFile[] {
     if (GIVES.includes(call.name) && call.status === 'done' && call.file) given.set(call.file.id ?? call.id, call.file);
   return [...given.values()];
 }
+
+// The files of a reply that it made as pictures: they show large.
+export const madeIn = (message: ChatMessage) =>
+  new Set(message.tools.flatMap((call) => (call.name === 'generate_image' && call.file?.id ? [call.file.id] : [])));
 
 // The words of a call about a file ("Read handbook.txt"): the file's name keeps its own direction, so that an Arabic
 // name does not turn the line around.
@@ -1849,6 +1859,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   file_share: FileText,
   file_write: FilePen,
   file_edit: FilePen,
+  generate_image: ImageIcon,
   open_work_add: ListPlus,
   open_work_update: ListChecks,
   vault_ask_key: KeyRound,

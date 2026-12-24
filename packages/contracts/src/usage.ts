@@ -20,6 +20,7 @@ export const USAGE_KINDS = [
   'describe',
   'ask',
   'select',
+  'image',
 ] as const;
 export type UsageKind = (typeof USAGE_KINDS)[number];
 
