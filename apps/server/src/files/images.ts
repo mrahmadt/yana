@@ -57,8 +57,8 @@ let pending = 0;
 // frame of an animation, without its metadata (sharp writes none unless told).
 export const makeCopies = (bytes: Buffer): Promise<Copies> => heavy(() => copiesOf(bytes), BUSY);
 
-// The work of a heavy file, a picture or a PDF as it arrives: one at a time; a 503 when too many wait. `hold` keeps the
-// queue's slot for work that goes on after the answer, as a PDF still opening when its time ran out.
+// The work of a heavy file, a picture, a PDF or an Office file as it arrives: one at a time; a 503 when too many wait.
+// `hold` keeps the queue's slot for work that goes on after the answer, as a PDF still opening when its time ran out.
 export async function heavy<T>(
   work: (hold: (more: Promise<unknown>) => void) => Promise<T>,
   busyLine: string,
@@ -83,6 +83,18 @@ export async function heavy<T>(
 
 // The queue, once what is in it is done: for a test that nothing made is held.
 export const queueEnd = () => busy;
+
+// A picture as a JPEG, for one that is too large to keep as it came.
+export async function asJpeg(bytes: Buffer): Promise<Buffer> {
+  try {
+    return await sharp(bytes, { limitInputPixels: MAX_PIXELS, autoOrient: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+  } catch {
+    throw new BadRequestException(UNREADABLE);
+  }
+}
 
 async function copiesOf(bytes: Buffer): Promise<Copies> {
   try {

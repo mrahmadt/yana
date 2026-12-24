@@ -30,6 +30,7 @@ export async function deliver(
   text: string,
   routine: RoutineMessage,
   sources: ChatMessage['sources'] = [],
+  tools: ChatMessage['tools'] = [],
 ): Promise<Extract<ChatEvent, { type: 'message' }>> {
   const { userId, assistantId } = owner;
   await tx.insert(chats).values({ userId, assistantId }).onConflictDoNothing();
@@ -41,7 +42,7 @@ export async function deliver(
   if (!chat) throw new Error('No chat for this assistant');
   const [row] = await tx
     .insert(messages)
-    .values({ chatId: chat.id, role: 'assistant', text, routine, sources, createdAt: sql`clock_timestamp()` })
+    .values({ chatId: chat.id, role: 'assistant', text, routine, sources, tools, createdAt: sql`clock_timestamp()` })
     .returning();
   if (!row) throw new Error('Could not deliver the message');
   await tx.update(chats).set({ routineSeq: row.seq }).where(eq(chats.id, chat.id));

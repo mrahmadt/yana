@@ -32,3 +32,13 @@ export const TRUSTED_JUDGE_MODELS: readonly string[] = [
   'gemini-4-argon',
   'gpt-5',
 ];
+
+// The image models that Automatic takes first, by model key: good and not the dearest. With none of them, the first
+// of the connection's list.
+export const PICTURE_MODELS: readonly string[] = [
+  'gpt-image-2.6-flare',
+  'gemini-nano-banana-3',
+  'gpt-image-2.5-flare',
+  'gpt-image-2',
+  'gemini-3.1-flash-image',
+];

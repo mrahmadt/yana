@@ -38,6 +38,7 @@ export async function priceWaitingUsage(db: Db, catalog: ModelCatalog): Promise<
             model: row.model,
             at: row.createdAt,
             embedding: row.kind === 'embed',
+            picture: row.kind === 'image',
             usage: row,
           })
         : ({ status: 'no-price', usd: null } as const);

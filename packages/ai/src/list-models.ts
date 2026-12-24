@@ -3,7 +3,7 @@ import { AiError, isRecord } from './errors';
 import { getModelList } from './http';
 import type { AiOptions, ListedModel } from './types';
 
-export type ModelKind = 'chat' | 'embedding' | 'transcription';
+export type ModelKind = 'chat' | 'embedding' | 'transcription' | 'image';
 
 export type ListRequest = {
   provider: string;
@@ -23,8 +23,8 @@ function listed(id: string, name: unknown, contextWindow: unknown, efforts?: Rea
   };
 }
 
-function modelsUrl(baseUrl: string, query: Record<string, string> = {}): string {
-  const url = new URL(`${baseUrl.replace(/\/+$/, '')}/models`);
+function modelsUrl(baseUrl: string, query: Record<string, string> = {}, path = 'models'): string {
+  const url = new URL(`${baseUrl.replace(/\/+$/, '')}/${path}`);
   for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
   return url.toString();
 }
@@ -51,7 +51,7 @@ const NOT_CHAT_TYPES = new Set([
 // Words of a model id that mark a model which cannot chat. A word sits between separators, so that a chat model whose
 // name only holds one of them inside a longer word stays.
 const NOT_CHAT_NAME =
-  /(?:^|[-_/.:])(?:embed|embedding|embeddings|tts|whisper|transcribe|moderation|dall-e|image|video|flux|stable-diffusion|sdxl|realtime|audio|live|search-api|search-preview|rerank|reranker|babbage|davinci|sora|guard|bge|minilm|computer-use)(?=[-_/.:]|$)/i;
+  /(?:^|[-_/.:])(?:embed|embedding|embeddings|tts|whisper|transcribe|moderation|dall-e|image|nano-banana|video|flux|stable-diffusion|sdxl|realtime|audio|live|search-api|search-preview|rerank|reranker|babbage|davinci|sora|guard|bge|minilm|computer-use)(?=[-_/.:]|$)/i;
 
 const EMBEDDING_NAME = /(?:^|[-_/.:])(?:embed|embedding|embeddings|bge|e5|gte|nomic)(?=[-_/.:]|$)/i;
 
@@ -106,6 +106,21 @@ export function hasTranscription(provider: string): boolean {
   return provider === 'google' || provider === 'openai-compatible' || Object.hasOwn(HOSTED_TRANSCRIPTION, provider);
 }
 
+// Whether a model makes a picture from words alone. OpenRouter says what each takes and gives: one that must be given a
+// picture, or that gives a drawing in SVG, is left out. Elsewhere its type or its name says it.
+const IMAGE_NAME = /(?:^|[-_/.:])(?:dall-e|image|flux|stable-diffusion|sdxl)(?=[-_/.:]|$)/i;
+function isImage(provider: string, item: Record<string, unknown>, id: string): boolean {
+  if (provider === 'openai') return /^gpt-image-/.test(id);
+  if (provider !== 'openrouter') return String(item.type).toLowerCase() === 'image' || IMAGE_NAME.test(id);
+  const architecture = isRecord(item.architecture) ? item.architecture : {};
+  const parameters = isRecord(item.supported_parameters) ? item.supported_parameters : {};
+  const references = isRecord(parameters.input_references) ? parameters.input_references.min : undefined;
+  const formats = isRecord(parameters.output_format) ? parameters.output_format.values : undefined;
+  const takesWords = !Array.isArray(architecture.input_modalities) || architecture.input_modalities.includes('text');
+  const drawing = Array.isArray(formats) && formats.every((format) => format === 'svg');
+  return takesWords && !(Number(references) > 0) && !drawing;
+}
+
 // OpenAI and every provider that copies its API: GET {base}/models. Together AI answers with a bare array. Context
 // windows come as OpenRouter's `context_length`, Groq's `context_window` or Mistral's `max_context_length`.
 export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKind): Promise<ListedModel[]> {
@@ -116,13 +131,16 @@ export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKin
   // Listing models also checks the key, but OpenRouter's list is open to anyone: it is asked about the key itself.
   if (kind === 'chat' && request.provider === 'openrouter')
     await getModelList(`${request.baseUrl}/key`, headers, request.label, request.options);
-  const body = await getModelList(modelsUrl(request.baseUrl, query), headers, request.label, request.options);
+  // OpenRouter keeps its image models in a list of their own.
+  const path = kind === 'image' && request.provider === 'openrouter' ? 'images/models' : 'models';
+  const body = await getModelList(modelsUrl(request.baseUrl, query, path), headers, request.label, request.options);
   const items = Array.isArray(body) ? body : isRecord(body) ? body.data : undefined;
   if (!Array.isArray(items)) throw unreadable(request.label);
   const hosted = HOSTED_TRANSCRIPTION[request.provider];
   const wanted = (item: Record<string, unknown>, id: string) => {
     if (kind === 'chat') return canChat(item, id);
     if (kind === 'embedding') return isEmbedding(item, id);
+    if (kind === 'image') return isImage(request.provider, item, id);
     return hosted ? hosted.includes(id) : isTranscription(item, id);
   };
   return items.flatMap((item) => {
@@ -182,6 +200,7 @@ export async function listGoogleModels(request: ListRequest, kind: ModelKind): P
     if (id === '' || !Array.isArray(methods) || !methods.includes(method)) return [];
     // Google's speech and picture models also generate content, but they cannot chat.
     if (kind === 'chat' && NOT_CHAT_NAME.test(id)) return [];
+    if (kind === 'image' && !/(?:^|-)(?:image|nano-banana)(?=-|$)/i.test(id)) return [];
     const efforts = kind === 'chat' && item.thinking === false ? [] : undefined;
     return [listed(id, item.displayName, item.inputTokenLimit, efforts)];
   });

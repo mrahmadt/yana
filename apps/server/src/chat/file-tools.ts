@@ -112,16 +112,16 @@ const NOT_WRITTEN =
   /\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|png|jpe?g|gif|webp|bmp|svgz|heic|zip|gz|tar|7z|rar|exe|dmg|mp3|mp4|mov|wav)$/i;
 const TEXT_ONLY =
   'Only text files can be written: Markdown (.md), HTML (.html), CSV (.csv), plain text and the like. Write it as one of these, and tell the person when they asked for another kind.';
-const errorOf = (error: unknown) =>
+export const errorOf = (error: unknown) =>
   error instanceof Error && 'getStatus' in error ? error.message : 'The file could not be saved. Try once more.';
 
 // What the guide says when a reply can write files. `group`: they go to the group's files; `edit`: file_edit is
-// offered too.
-export const fileWriteGuide = (group: boolean, edit: boolean) =>
+// offered too; `pictures`: generate_image is.
+export const fileWriteGuide = (group: boolean, edit: boolean, pictures = false) =>
   [
     'Writing files:',
     `- When the person asks for a file, a report or a long document to keep, save it with file_write as Markdown, HTML or CSV. It goes to ${group ? "this group's files" : 'your Files'} and its card shows under your answer: say in a line or two what it holds, without repeating it.`,
-    '- Word, Excel, PDF and picture files cannot be made: say so, and offer Markdown or HTML.',
+    `- Word, Excel${pictures ? ' and PDF' : ', PDF and picture'} files cannot be made: say so, and offer Markdown or HTML.`,
     edit ? '- Change a text file with file_edit (a part of it), or file_write with its id (all of it).' : '',
   ]
     .filter(Boolean)
@@ -183,7 +183,7 @@ export function fileWriteTool(options: {
   };
 }
 
-const SECRET_DESCRIPTION =
+export const SECRET_DESCRIPTION =
   'A description must not hold a password, PIN, code or key. Write one that says what the file is, without it.';
 
 const OFFICE_LINE =

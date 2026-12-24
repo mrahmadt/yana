@@ -30,7 +30,19 @@ import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, fileNotices, files, fileTexts, groupMembers, groups, messageFiles } from '../db/schema';
 import { CONFIG, DB } from '../tokens';
-import { HEIC, heavy, imageTypeOf, isHeic, makeCopies, SIZED_JPEG, SIZED_PNG, THUMBNAIL } from './images';
+import {
+  asJpeg,
+  BUSY,
+  HEIC,
+  heavy,
+  imageTypeOf,
+  isHeic,
+  makeCopies,
+  SIZED_JPEG,
+  SIZED_PNG,
+  THUMBNAIL,
+  UNREADABLE,
+} from './images';
 import { OFFICE_BROKEN, OFFICE_MEDIA, OFFICE_PASSWORD, officeHint, readOffice } from './office';
 import { isPdf, keptText, readPdf, shownPdf } from './pdf';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
@@ -314,6 +326,29 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   // A text file that an assistant wrote for the person, with its description: a new file of the owner. A name that
   // one of the owner's files has gets a number, so that nothing is replaced by its name alone.
   async write(userId: string, owner: FileOwner, rawName: string, text: string, description: string): Promise<FileView> {
+    const name = await this.freeName(userId, owner, rawName);
+    const saved = await this.upload(userId, owner, name, writtenBytes(name, text), 'assistant');
+    return this.update(userId, saved.id, { description }, owner, 'assistant');
+  }
+
+  // A picture that an assistant made, the same way, with the ending of its type. One too large to keep becomes a JPEG.
+  async keepPicture(
+    userId: string,
+    owner: FileOwner,
+    rawName: string,
+    made: Buffer,
+    description: string,
+  ): Promise<FileView> {
+    const bytes = made.length > FILE_MAX_BYTES ? await heavy(() => asJpeg(made), BUSY) : made;
+    const type = imageTypeOf(bytes);
+    if (!type) throw new BadRequestException(UNREADABLE);
+    const stem = rawName.replace(/\.(png|jpe?g|webp|gif|svg)$/i, '');
+    const name = await this.freeName(userId, owner, `${stem}.${type === 'image/jpeg' ? 'jpg' : type.slice(6)}`);
+    const saved = await this.upload(userId, owner, name, bytes, 'assistant');
+    return this.update(userId, saved.id, { description }, owner, 'assistant');
+  }
+
+  private async freeName(userId: string, owner: FileOwner, rawName: string): Promise<string> {
     const wanted = cleanName(rawName);
     const taken = new Set(
       (
@@ -327,8 +362,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     let name = wanted;
     for (let count = 2; taken.has(name.toLowerCase()) && count < 1000; count += 1)
       name = `${stem} (${count})${extension}`;
-    const saved = await this.upload(userId, owner, name, writtenBytes(name, text), 'assistant');
-    return this.update(userId, saved.id, { description }, owner, 'assistant');
+    return name;
   }
 
   // New content for one of the owner's text files, written by an assistant: the same file, with its name, folder
