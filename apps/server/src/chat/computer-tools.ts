@@ -398,7 +398,7 @@ export function computerTools(options: {
     if (signal.aborted) return failed('The reply was stopped, so this did not run.');
     if (describeSecret(description)) return failed(SECRET_DESCRIPTION);
     if (posix.extname(name).toLowerCase() !== posix.extname(path).toLowerCase())
-      return failed('The name must have the same ending as the file. To give another kind, convert the file first.');
+      return failed('The name must have the same ending as the file. For another kind, convert the file first; if only the ending is missing or wrong, rename the file on your computer.');
     try {
       const bytes = await options.computers.take(options.assistantId, at(path), signal, (state) =>
         show?.(state === 'starting' ? 'Starting the computer…' : state === 'waiting' ? WAITING : line),
@@ -451,7 +451,7 @@ export function computerTools(options: {
       .trim()
       .min(1)
       .max(300)
-      .describe('One line that says what the file is, without any code, number or password in it.'),
+      .describe('One line that says what the file is, without any password, PIN or secret code in it.'),
     name: z.string().trim().min(1).max(255).optional().describe('Its name in Files, when not that of the path.'),
     replaces: z
       .uuid()
