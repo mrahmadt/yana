@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
+import { NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import {
   type BrowserAnswer,
@@ -395,6 +396,8 @@ export function computerTools(options: {
     });
     if (signal.aborted) return failed('The reply was stopped, so this did not run.');
     if (describeSecret(description)) return failed(SECRET_DESCRIPTION);
+    if (posix.extname(name).toLowerCase() !== posix.extname(path).toLowerCase())
+      return failed('The name must have the same ending as the file. To give another kind, convert the file first.');
     try {
       const bytes = await options.computers.take(options.assistantId, at(path), signal, (state) =>
         show?.(state === 'starting' ? 'Starting the computer…' : state === 'waiting' ? WAITING : line),
@@ -419,6 +422,8 @@ export function computerTools(options: {
           `Files has a file named ${error.fileName} (id ${error.fileId}). If yours is a new version of it, call again with replaces set to that id. If it is another file, give yours another name.`,
         );
       if (error instanceof ComputerServiceError) return failed(options.hide(error.message));
+      if (error instanceof NotFoundException)
+        return failed('No file in Files has the id in replaces. Find it with files_find, or leave replaces out.');
       const message = errorOf(error);
       return failed(
         message === NOT_TEXT
@@ -440,7 +445,12 @@ export function computerTools(options: {
     .describe('The path: absolute, from ~, or relative to the folder of your last command.');
   const deliverInput = z.object({
     path: pathInput,
-    description: z.string().trim().min(1).max(300).describe('One line that says what the file is.'),
+    description: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .describe('One line that says what the file is, without any code, number or password in it.'),
     name: z.string().trim().min(1).max(255).optional().describe('Its name in Files, when not that of the path.'),
     replaces: z
       .uuid()

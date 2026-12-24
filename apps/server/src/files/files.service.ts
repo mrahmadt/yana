@@ -396,7 +396,19 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         const { kind, mediaType, size, chars, width, height, pages } = from;
         const [updated] = await tx
           .update(files)
-          .set({ name, displayName: null, kind, mediaType, size, sha256, chars, width, height, pages })
+          .set({
+            name,
+            displayName: null,
+            kind,
+            mediaType,
+            size,
+            sha256,
+            chars,
+            width,
+            height,
+            pages,
+            lastUsedAt: new Date(),
+          })
           .where(and(eq(files.id, current.id), eq(files.userId, userId)))
           .returning({ id: files.id });
         if (!updated) throw new NotFoundException(GONE);

@@ -2,7 +2,6 @@
 # computer, with the path and the most bytes as its arguments.
 import json
 import os
-import shutil
 import stat
 import sys
 
@@ -35,4 +34,8 @@ if info.st_size > most:
     refuse(f"{path} is {info.st_size / 1048576:.1f} MB; Files takes at most {most // 1048576} MB.")
 sys.stdout.buffer.write(json.dumps({"size": info.st_size}).encode() + b"\n")
 with os.fdopen(handle, "rb") as source:
-    shutil.copyfileobj(source, sys.stdout.buffer)
+    left = info.st_size
+    # No more than was said, when the file grows meanwhile.
+    while left > 0 and (part := source.read(min(left, 1 << 20))):
+        sys.stdout.buffer.write(part)
+        left -= len(part)

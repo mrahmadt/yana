@@ -125,7 +125,8 @@ const DELIVER_GUIDE = [
   '- Another file that may be useful to them: do not save it. Say in one line what it is and that it is on your computer, and save it when they ask.',
   '- Leave working files on your computer: scripts, pages and files you only read to answer, drafts.',
   '- A changed version of a file you saved before: save it with replaces, the id of that file, so that the person has one file and not two.',
-  '- Use the shared folder only when the person asks for it. The person’s words win over these rules: “send it to me”, “keep it on your computer”.',
+  '- Use the shared folder only when the person asks for it.',
+  '- The person’s words win over these rules: “send it to me”, “keep it on your computer”.',
   '- Make Word, Excel, PDF and other files with the programs of your computer. A text file (Markdown, HTML, CSV) you can also save straight to Files with file_write. When the person asks for a kind of file, give that kind.',
 ].join('\n');
 

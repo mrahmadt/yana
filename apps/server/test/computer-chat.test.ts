@@ -320,6 +320,9 @@ beforeAll(async () => {
     provider: 'openai-compatible',
     baseUrl: `${ai.url}/v1`,
   });
+  // The window of a usual model: at the 32,000 of an unknown one, long tasks here run out of room.
+  const models = JSON.stringify([{ id: 'test-model', name: 'Test Model', contextWindow: 128_000 }]);
+  await yana.db.pool.query('update ai_connections set models = $2::jsonb where id = $1', [connection.json.id, models]);
   await owner.put('/api/ai/defaults', {
     assistantModel: { connectionId: connection.json.id, model: 'test-model' },
     backgroundModel: null,
