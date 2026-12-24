@@ -49,6 +49,7 @@ export { modelKey, PICTURE_MODELS, TRUSTED_JUDGE_MODELS, VIDEO_MODELS } from './
 export { type MadePicture, makePicture, PICTURE_SHAPES, type PictureShape } from './pictures';
 export { PROVIDERS } from './providers';
 export { listVoices, SPEECH_PROVIDERS, speak, type Voice } from './speech';
+export { transcribe } from './transcribe';
 export type {
   AiOptions,
   ChatGptCredential,
