@@ -32,6 +32,7 @@ import {
   uploadFile,
   viewAddress,
 } from '../files/files';
+import { DeleteFileBody, FileVersionsLine } from '../files/versions';
 import { formatBytes, formatDate } from '../i18n/format';
 import { useGroups } from './data';
 
@@ -270,6 +271,10 @@ export function FilesPage() {
         file={describing}
         assistantName={groupId ? undefined : name}
         onClose={() => setDescribing(null)}
+        onView={(file) => {
+          setDescribing(null);
+          setPreviewing(file);
+        }}
         onSave={async (file, description) => {
           await change(file, { description });
           setDescribing(null);
@@ -296,7 +301,7 @@ export function FilesPage() {
       <ConfirmDialog
         open={deleting !== null}
         title={t('files.deleteTitle', { name: deleting?.name ?? '' })}
-        body={<p>{groupId ? t('files.groupDeleteBody') : t('files.deleteBody', { assistant: name })}</p>}
+        body={<DeleteFileBody assistantName={groupId ? undefined : name} changed={deleting?.changed} />}
         confirmLabel={t('files.deleteConfirm')}
         busy={removing}
         onClose={() => setDeleting(null)}
@@ -328,7 +333,7 @@ export function FileTile({
   const { name } = file;
   const download = () => {
     const link = document.createElement('a');
-    link.href = downloadAddress(file.id);
+    link.href = downloadAddress(file.id, file.version);
     link.download = name;
     link.click();
   };
@@ -343,7 +348,7 @@ export function FileTile({
         {file.kind === 'pdf' ? (
           <a
             className="file-tile-name"
-            href={viewAddress(file.id)}
+            href={viewAddress(file.id, file.version)}
             {...NEW_TAB}
             aria-label={t('files.openPdf', { name })}
             title={name}
@@ -368,7 +373,7 @@ export function FileTile({
         label={t('files.moreActions', { name })}
         items={[
           { label: t('files.useInChat'), onSelect: onUse },
-          { label: t('files.view'), onSelect: file.kind === 'pdf' ? () => openView(file.id) : onView },
+          { label: t('files.view'), onSelect: file.kind === 'pdf' ? () => openView(file.id, file.version) : onView },
           { label: t('files.download'), onSelect: download },
           { label: t('files.describe'), onSelect: onDescribe },
           { label: t('files.move'), onSelect: onMove },
@@ -385,12 +390,15 @@ export function DescribeDialog({
   file,
   assistantName,
   onClose,
+  onView,
   onSave,
 }: {
   file: FileView | null;
   // Whose description it may be: "Written by {{name}}". Left out in a group, where it may be any of its assistants.
   assistantName?: string;
   onClose: () => void;
+  // Opens the preview of one of its versions.
+  onView?: (file: FileRef) => void;
   // Saves the description; a refusal throws with the server's words.
   onSave: (file: FileView, description: string) => Promise<void>;
 }) {
@@ -398,7 +406,10 @@ export function DescribeDialog({
   return (
     <Dialog open={file !== null} title={t('files.describeTitle')} onClose={onClose}>
       {file && (
-        <DescribeForm key={file.id} file={file} assistantName={assistantName} onClose={onClose} onSave={onSave} />
+        <>
+          <DescribeForm key={file.id} file={file} assistantName={assistantName} onClose={onClose} onSave={onSave} />
+          {onView && file.changed && <FileVersionsLine file={file} onView={onView} />}
+        </>
       )}
     </Dialog>
   );
