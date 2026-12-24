@@ -16,7 +16,32 @@ export type SecretFill = {
   // A detail of a payment card: the page itself must be on the sites, and the box may also be in a frame of a payment
   // company. The expiry comes as MM/YY, the month as MM and the year as YYYY; the box gets it as it wants it.
   card?: CardDetail;
+  // A detail of an identity document. With `date`, the value is a day as YYYY-MM-DD, typed in that form.
+  document?: { date?: DateFormat };
 };
+export const DATE_FORMATS = [
+  'DD/MM/YYYY',
+  'MM/DD/YYYY',
+  'YYYY/MM/DD',
+  'DD-MM-YYYY',
+  'MM-DD-YYYY',
+  'YYYY-MM-DD',
+  'DD.MM.YYYY',
+  'DD MMM YYYY',
+  'DD',
+  'MM',
+  'YYYY',
+] as const;
+export type DateFormat = (typeof DATE_FORMATS)[number];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function dateText(iso: string, format: DateFormat): string {
+  const [year = '', month = '', day = ''] = iso.split('-');
+  return format
+    .replace('YYYY', year)
+    .replace('MMM', MONTHS[Number(month) - 1] ?? '')
+    .replace('MM', month)
+    .replace('DD', day);
+}
 export const CARD_DETAILS = ['number', 'expiry', 'month', 'year', 'cvc', 'name', 'postal_code'] as const;
 export type CardDetail = (typeof CARD_DETAILS)[number];
 // The companies whose frames hold the card boxes of other sites: a frame on one of these, or on a host under it.
@@ -163,8 +188,51 @@ const FILL_CARD = `function (value, card, events) {
   return { ok: false, reason: 'notKept' };
 }`;
 
+// Types a detail of a document into a box, or picks it in a dropdown; `iso` is the whole day when it is a date. All of it
+// is drawn as dots.
+const FILL_DOCUMENT = `function (value, date, iso, events) {
+  if (this.disabled || this.readOnly) return { ok: false, reason: 'locked' };
+  const part = date.length < 5 ? date : '';
+  const dots = () => this.style.setProperty('-webkit-text-security', 'disc', 'important');
+  if (this.tagName === 'SELECT') {
+    const at = (text) => text.trim().toLowerCase();
+    const names = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+    const name = part === 'MM' ? names[Number(value) - 1] : '';
+    const fits = (text) => {
+      if (!part) return at(text) === at(value);
+      const words = at(text).split(/[^\\p{L}\\p{N}]+/u).filter(Boolean);
+      return words.some((one) => (/^\\d+$/.test(one) && Number(one) === Number(value)) || (name && (one === name || one === name.slice(0, 3) || (one === 'sept' && value === '09'))));
+    };
+    const options = Array.from(this.options).filter((one) => !one.disabled);
+    const option = options.find((one) => fits(one.text)) || options.find((one) => fits(one.value));
+    if (!option) return { ok: false, reason: 'option' };
+    dots();
+    this.value = option.value;
+    events(this);
+    return { ok: true };
+  }
+  const type = String(this.type).toLowerCase();
+  // Chrome's own date box: its day, month and year are parts of one field, so any of them sets the whole day.
+  const day = type === 'date';
+  if (day ? !iso : this.tagName !== 'TEXTAREA' && (this.tagName !== 'INPUT' || !['text', 'tel', 'number', 'password', 'search'].includes(type)))
+    return { ok: false, reason: 'kind' };
+  const plain = (one) => one.replace(/[^\\p{L}\\p{N}]/gu, '').toLowerCase();
+  let text = day ? iso : value;
+  if (this.maxLength > 0 && text.length > this.maxLength) text = text.replace(/[^\\p{L}\\p{N}]/gu, '');
+  if (this.maxLength > 0 && text.length > this.maxLength) return { ok: false, reason: 'short' };
+  const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement;
+  const set = Object.getOwnPropertyDescriptor(proto.prototype, 'value').set;
+  dots();
+  set.call(this, text);
+  events(this);
+  if (plain(this.value) === plain(text)) return { ok: true };
+  set.call(this, '');
+  events(this);
+  return { ok: false, reason: 'notKept' };
+}`;
+
 // Runs in the field's frame, with the focused element as \`this\`. One step: the site, the field, the value.
-const FILL = `async function (sites, value, hidden, http, code, card) {
+const FILL = `async function (sites, value, hidden, http, code, card, date, iso) {
   const host = location.host;
   if (!(${SECURE})(http)) return { ok: false, reason: 'https', host };
   if (!(${ON_SITE})(location.href, sites)) return { ok: false, reason: 'site', host };
@@ -173,6 +241,7 @@ const FILL = `async function (sites, value, hidden, http, code, card) {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
   if (card) return (${FILL_CARD}).call(this, value, card, events);
+  if (date !== null) return (${FILL_DOCUMENT}).call(this, value, date, iso, events);
   if (code) return (${FILL_CODE}).call(this, value, events);
   if (this.tagName === 'SELECT') {
     if (hidden) return { ok: false, reason: 'kind' };
@@ -297,6 +366,7 @@ export async function fillFocused(
   options: { http?: boolean; timeoutMs?: number } = {},
 ): Promise<SecretResult> {
   const http = options.http === true;
+  const date = fill.document?.date;
   const tunnel = await open();
   let tab: Awaited<ReturnType<typeof connect>>;
   try {
@@ -325,7 +395,7 @@ export async function fillFocused(
         );
         const { secure, url } = (top.result.value ?? {}) as { secure?: boolean; url?: string };
         if (secure !== true) return { ok: false, reason: 'https' };
-        if (fill.card && !onSite(url ?? '', fill.sites))
+        if ((fill.card || fill.document) && !onSite(url ?? '', fill.sites))
           return { ok: false, reason: 'page', host: URL.parse(url ?? '')?.host };
       }
       const focused = await call<Remote>('Runtime.evaluate', { expression: FOCUSED, contextId }, sessionId);
@@ -350,11 +420,13 @@ export async function fillFocused(
           functionDeclaration: FILL,
           arguments: [
             { value: fill.card ? [...fill.sites, ...PAYMENT_FRAMES] : fill.sites },
-            { value: fill.value },
+            { value: date ? dateText(fill.value, date) : fill.value },
             { value: fill.hidden },
             { value: http },
             { value: fill.code === true },
             { value: fill.card ?? null },
+            { value: fill.document ? (date ?? '') : null },
+            { value: date ? fill.value : null },
           ],
           returnByValue: true,
           awaitPromise: true,

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 // The vault of a space: what the person saves for its assistants. The API never returns a saved value.
 
-export const VAULT_KINDS = ['login', 'apiKey', 'ssh', 'card', 'contact', 'variable', 'note'] as const;
+export const VAULT_KINDS = ['login', 'apiKey', 'ssh', 'card', 'document', 'contact', 'variable', 'note'] as const;
 export type VaultKind = (typeof VAULT_KINDS)[number];
 export const VAULT_LIMIT = 1000;
 export const VAULT_HEADERS = 10;
@@ -107,7 +107,28 @@ export type SshItem = VaultBase & {
   // The server's identity as the person confirmed it, or null: then nobody uses the key yet.
   fingerprint: string | null;
 };
-export type VaultItem = ApiKeyItem | SshItem | LoginItem | CardItem | ContactItem | VariableItem | NoteItem;
+export const DOCUMENT_TYPES = ['passport', 'id', 'residence', 'driving', 'other'] as const;
+export type DocumentType = (typeof DOCUMENT_TYPES)[number];
+// The details of an identity document that are sealed. Dates are YYYY-MM-DD.
+export const DOCUMENT_SEALED = ['number', 'given', 'family', 'birth', 'issued', 'authority'] as const;
+export type DocumentSealed = (typeof DOCUMENT_SEALED)[number];
+export type DocumentItem = VaultBase & {
+  kind: 'document';
+  type: DocumentType;
+  // The country it is from, an ISO 3166 two-letter code, or ''.
+  country: string;
+  // Which sealed details are saved; their values are never sent.
+  saved: DocumentSealed[];
+};
+export type VaultItem =
+  | ApiKeyItem
+  | SshItem
+  | LoginItem
+  | CardItem
+  | DocumentItem
+  | ContactItem
+  | VariableItem
+  | NoteItem;
 export type VaultList = { items: VaultItem[]; limit: number };
 
 const text = (max: number) => z.string().trim().max(max);
@@ -218,6 +239,38 @@ export const ContactInputSchema = z.object({
     .default(''),
 });
 export type ContactInput = z.input<typeof ContactInputSchema>;
+
+const day = z.union([z.literal(''), z.iso.date()]);
+export const DocumentInputSchema = z.object({
+  title: text(100),
+  note: text(1000).default(''),
+  type: z.enum(DOCUMENT_TYPES),
+  country: z
+    .string()
+    .regex(/^([A-Z]{2})?$/)
+    .default(''),
+  // Each missing or empty when an edit keeps the saved one.
+  number: text(50).default(''),
+  given: text(200).default(''),
+  family: text(200).default(''),
+  birth: day.default(''),
+  issued: day.default(''),
+  authority: text(200).default(''),
+  // What an edit removes.
+  clear: z.array(z.enum(DOCUMENT_SEALED).exclude(['number'])).default([]),
+});
+export type DocumentInput = z.input<typeof DocumentInputSchema>;
+
+export function documentProblems(input: z.output<typeof DocumentInputSchema>, editing: boolean): VaultProblems {
+  const problems: VaultProblems = {};
+  if (!input.title) problems.title = 'titleMissing';
+  if (!input.number && !editing) problems.number = 'documentNumberMissing';
+  // A day ahead of UTC is today somewhere.
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  for (const field of ['birth', 'issued'] as const)
+    if (input[field] && (input[field] > tomorrow || input[field] < '1900')) problems[field] = 'dateNotPast';
+  return problems;
+}
 
 // The digits of a card number, or null when the check digit (Luhn) is wrong.
 export function cardDigits(raw: string): string | null {
@@ -340,6 +393,9 @@ export function daysUntil(day: string, today: string): number {
 }
 
 export const VAULT_SOON_DAYS = 14;
+// The days before its end when an item is marked in the list: a document's as its reminder comes.
+export const vaultSoonDays = (item: VaultItem) =>
+  item.kind !== 'document' ? VAULT_SOON_DAYS : item.type === 'passport' ? 184 : 31;
 
 // Copy an item to another space of the same person.
 export const VaultCopySchema = z.object({ spaceId: z.uuid() });
@@ -443,6 +499,8 @@ export type VaultProblem =
   | 'backupNotValid'
   | 'numberMissing'
   | 'numberNotValid'
+  | 'documentNumberMissing'
+  | 'dateNotPast'
   | 'expiryNotValid'
   | 'cvcNotValid'
   | 'contactNotFound'
@@ -481,6 +539,8 @@ export type VaultProblems = Partial<
     | 'expiry'
     | 'cvc'
     | 'contactId'
+    | 'birth'
+    | 'issued'
     | 'name'
     | 'email'
     | 'phone'
@@ -620,11 +680,11 @@ export const VaultUnlockSchema = z.object({ password: z.string().min(1).max(1000
 // `until`: an ISO time, or null when locked.
 export type VaultUnlock = { until: string | null };
 // `field`: a login's hidden field; without it, the item's own value (the key, the password).
-// `field` may also be `totp` (the current code), `backup` (the backup codes) a card's `cvc` or an SSH key's `passphrase`. `again`: the code shown is renewed, which
-// the history does not list again.
+// `field` may also be `totp` (the current code), `backup` (the backup codes), a card's `cvc`, an SSH key's `passphrase` or
+// a sealed detail of a document. `again`: the code shown is renewed, which the history does not list again.
 export const VaultValueSchema = z.object({
   for: z.enum(['show', 'copy']),
-  field: z.union([z.uuid(), z.enum(['totp', 'backup', 'cvc', 'passphrase'])]).optional(),
+  field: z.union([z.uuid(), z.enum(['totp', 'backup', 'cvc', 'passphrase', ...DOCUMENT_SEALED])]).optional(),
   again: z.boolean().optional(),
 });
 // `left`: for a code, the seconds before it changes.
