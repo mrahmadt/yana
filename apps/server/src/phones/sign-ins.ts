@@ -44,8 +44,10 @@ type Link = {
 
 const token = () => randomBytes(32).toString('base64url');
 const twoDigits = () => String(randomInt(10, 100));
+// A yes in the last second still reaches the other device, which asks every 2 seconds.
+const GRACE_MS = 10_000;
 const stateOf = ({ state, until }: { state: SignInState; until: number }): SignInState =>
-  until > Date.now() ? state : 'ended';
+  until + (state === 'allowed' ? GRACE_MS : 0) > Date.now() ? state : 'ended';
 
 // Sign-ins that wait for a yes on another device. In memory: after a restart the person starts over.
 @Injectable()
@@ -113,7 +115,7 @@ export class SignIns {
   }
 
   link(userId: string): PhoneLink {
-    for (const link of this.links.values()) if (link.until <= Date.now()) this.links.delete(link.id);
+    for (const link of this.links.values()) if (stateOf(link) === 'ended') this.links.delete(link.id);
     const mine = [...this.links.values()].filter((link) => link.userId === userId);
     for (const old of mine.slice(0, Math.max(0, mine.length - LINKS + 1))) this.links.delete(old.id);
     const link: Link = {
@@ -143,10 +145,11 @@ export class SignIns {
     return { state: stateOf(link), phone: phone && { ...phone.device, number: phone.number } };
   }
 
-  answerLink(userId: string, id: string, allow: boolean): void {
+  answerLink(userId: string, id: string, allow: boolean): { state: SignInState } {
     const link = this.links.get(id);
-    if (link?.userId !== userId || !link.phone || stateOf(link) !== 'waiting') return;
+    if (link?.userId !== userId || !link.phone || stateOf(link) !== 'waiting') return { state: 'ended' };
     link.state = allow ? 'allowed' : 'refused';
+    return { state: link.state };
   }
 
   // The answer for the phone that read the code; whom it signs in is told once.

@@ -69,7 +69,11 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
           <ServerScreen
             server={server}
             open={open}
-            onLoaded={() => void SplashScreen.hideAsync()}
+            onLoaded={() => {
+              void SplashScreen.hideAsync();
+              // The code that led there is used up.
+              setOpen(null);
+            }}
             onUnreachable={() => setShown('unreachable')}
             onChangeServer={() => {
               setCanCancel(true);

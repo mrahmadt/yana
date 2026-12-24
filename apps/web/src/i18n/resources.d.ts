@@ -927,6 +927,7 @@ export default interface Resources {
         "endedTitle": "This sign-in has ended",
         "failed": "Your server did not answer. Try again.",
         "notMe": "This wasn’t me",
+        "notNow": "Not now",
         "number": "Number shown there",
         "refusedText": "Someone may know your password. Change it in Settings › Sign-in and security.",
         "refusedTitle": "Sign-in refused",

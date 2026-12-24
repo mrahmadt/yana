@@ -132,6 +132,9 @@ describe('a phone approves a sign-in', () => {
     const thief = yana.browser();
     expect((await check(thief, asked.secret)).status).toBe(401);
     expect(await signedIn(thief)).toBe(false);
+    // Two-step sign-in cannot be set up without an authenticator app.
+    const enable = await app.post('/api/auth/two-factor/enable', { password: SAM.password, method: 'otp' });
+    expect(enable.status).toBe(400);
     // Better Auth's own addresses for the one-time code are closed.
     expect((await browser.post('/api/auth/two-factor/send-otp')).status).toBe(404);
     expect((await browser.post('/api/auth/two-factor/verify-otp', { code: '123456' })).status).toBe(404);
@@ -187,7 +190,7 @@ describe('a QR code signs a phone in', () => {
     });
     expect((await linked(phone, mine.secret)).json).toEqual({ state: 'waiting' });
     expect(await signedIn(phone)).toBe(false);
-    expect((await app.post(`/api/phone-links/${id}/answer`, { allow: true })).status).toBe(204);
+    expect((await app.post(`/api/phone-links/${id}/answer`, { allow: true })).json).toEqual({ state: 'allowed' });
     expect((await linked(phone, mine.secret)).json).toEqual({ state: 'allowed' });
     expect(await signedIn(phone)).toBe(true);
     expect((await linked(yana.browser(), mine.secret)).json).toEqual({ state: 'ended' });

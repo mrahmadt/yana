@@ -85,7 +85,10 @@ export class PhoneController {
   @UseGuards(SignedInGuard)
   async setApprovals(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PhoneApprovals> {
     const input = parseBody(PhoneApprovalsSchema, body);
-    if (input.on) await this.sessions.confirm(request, input.password);
+    if (input.on) {
+      if (!request.user?.twoFactorEnabled) throw new BadRequestException('Turn on two-step sign-in first.');
+      await this.sessions.confirm(request, input.password);
+    }
     if (!(await this.phones.setApproves(await this.sessions.sessionId(request), input.on)))
       throw new BadRequestException('This phone is not connected yet. Close Yana, open it again, then try again.');
     return { on: input.on };
