@@ -104,13 +104,14 @@ function EditLine({
 }) {
   const { t } = useTranslation();
   const line = useRef<HTMLLIElement>(null);
-  const was = useRef(open || removed);
+  const state = open ? 'open' : removed ? 'removed' : 'kept';
+  const was = useRef(state);
   // The pressed button is gone: the field, or the line's button, takes its place.
   useEffect(() => {
-    if (was.current === open) return;
-    was.current = open;
-    line.current?.querySelector<HTMLElement>(open ? 'input' : 'button')?.focus();
-  }, [open]);
+    if (was.current === state) return;
+    was.current = state;
+    line.current?.querySelector<HTMLElement>(state === 'open' ? 'input' : 'button')?.focus();
+  }, [state]);
   if (open)
     return (
       <li ref={line} className="document-line open">
@@ -335,6 +336,7 @@ export function DocumentForm({
                       onOpen={() => choose(field, 'replace')}
                       onKeep={() => {
                         set({ [field]: '' });
+                        form.setProblems({ ...problems, [field]: undefined });
                         choose(field);
                       }}
                       onRemove={

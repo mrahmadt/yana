@@ -78,6 +78,12 @@ export function SshConnection({ item, path, spaceId }: { item: SshItem; path: st
   const [failed, setFailed] = useState<string | null>(null);
   // The person says that the server lets the key in.
   const [added, setAdded] = useState(false);
+  // The button that confirmed the server is gone: the keyboard and a screen reader go on from what took its place.
+  const [trusted, setTrusted] = useState(false);
+  const ready = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (trusted) ready.current?.focus();
+  }, [trusted]);
   // An answer about the item as it was before an edit says nothing now.
   const found = test?.of === item.updatedAt ? test.found : null;
   const run = async (what: 'test' | 'trust', work: () => Promise<void>) => {
@@ -91,19 +97,22 @@ export function SshConnection({ item, path, spaceId }: { item: SshItem; path: st
       setBusy(null);
     }
   };
+  const unknown = found?.result === 'new' || found?.result === 'changed' ? found.fingerprint : undefined;
   const check = () =>
     run('test', async () => {
-      setTest(null);
+      // An identity that waits for a yes stays on the screen meanwhile.
+      if (!unknown) setTest(null);
       setTest({ of: item.updatedAt, found: await api<SshTest>('POST', `${path}/${item.id}/test`) });
     });
   const trust = (fingerprint: string) =>
     run('trust', async () => {
+      setTrusted(false);
       await api<SshItem>('PUT', `${path}/${item.id}/fingerprint`, { fingerprint });
       await queryClient.invalidateQueries({ queryKey: ['vault', spaceId] });
       setTest(null);
+      setTrusted(true);
       void queryClient.invalidateQueries({ queryKey: ['vault-history', item.id] });
     });
-  const unknown = found?.result === 'new' || found?.result === 'changed' ? found.fingerprint : undefined;
   const values = { address: item.address, port: String(item.port), user: item.username };
   const command = letIn(item.publicKey);
   const testButton = (
@@ -161,7 +170,9 @@ export function SshConnection({ item, path, spaceId }: { item: SshItem; path: st
           <div className="ssh-ready">
             <ShieldCheck size={18} aria-hidden="true" />
             <div className="stack-4">
-              <p className="label">{t('vault.ssh.ready')}</p>
+              <p ref={ready} tabIndex={-1} className="label">
+                {t('vault.ssh.ready')}
+              </p>
               <p className="supporting">{t('vault.ssh.readyHint')}</p>
               <p className="supporting vault-mono ssh-print" dir="ltr">
                 {item.fingerprint}
