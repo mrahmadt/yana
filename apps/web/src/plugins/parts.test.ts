@@ -12,28 +12,23 @@ const tool = (name: string, over: Partial<PluginToolView> = {}): PluginToolView 
   name,
   description: `Does ${name}`,
   readOnly: false,
-  leftOut: null,
   rules: { work: 'ask' },
   ...over,
 });
-const tools = [
-  tool('delete'),
-  tool('search', { readOnly: true, rules: { work: 'allow' } }),
-  tool('odd', { leftOut: 'Its input is not described.' }),
-];
+const tools = [tool('delete'), tool('search', { readOnly: true, rules: { work: 'allow' } })];
 const page = (some: PluginToolView[], account?: { id: string }) =>
   renderToStaticMarkup(createElement(ToolRules, { tools: some, account, onRule: async () => {} }));
 
 describe('a plugin’s tools', () => {
-  it('stand in groups: only read, can change things, not offered', () => {
+  it('stand in groups: only read, can change things', () => {
     const html = page(tools, { id: 'work' });
-    const order = ['Say they only read', 'search', 'Can change things', 'delete', 'Not offered to assistants', 'odd'];
+    const order = ['Say they only read', 'search', 'Can change things', 'delete'];
     const places = order.map((words) => html.indexOf(words));
     expect(places).toEqual([...places].sort((a, b) => a - b));
     expect(places).not.toContain(-1);
   });
 
-  it('have a rule each, but not one that is not offered or without an account', () => {
+  it('have a rule each, but none without an account', () => {
     expect(page(tools, { id: 'work' }).match(/<fieldset/g)).toHaveLength(2);
     expect(page(tools)).not.toContain('<fieldset');
   });
@@ -46,6 +41,5 @@ describe('a plugin’s tools', () => {
   it('say how many of each a plugin brings before it is added', () => {
     const html = renderToStaticMarkup(createElement(ToolSummary, { tools }));
     expect(html).toContain('Does search.');
-    expect(html).toContain('Its input is not described.');
   });
 });

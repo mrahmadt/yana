@@ -1313,7 +1313,6 @@ export default interface Resources {
         "headerName": "Key header",
         "headerValue": "Key",
         "lastError": "Last problem, {{when}}:",
-        "leftOut": "Not offered to assistants:",
         "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
         "needsKey": "It needs a key",
         "needsKeyWhat": "Only if the server asks for one",
@@ -1327,7 +1326,7 @@ export default interface Resources {
           "block": "Block"
         },
         "ruleLabel": "What {{name}} does",
-        "rules": "An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
+        "rules": "An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all.",
         "title": "Server by address",
         "tools": "What it may do"
       },
@@ -1432,7 +1431,6 @@ export default interface Resources {
         "more": "Show more",
         "moreOf": "Show more about {{name}}",
         "none": "No tools match. Try another word.",
-        "out": "Not offered to assistants",
         "reads": "Say they only read",
         "search": "Search {{count}} tools"
       },
