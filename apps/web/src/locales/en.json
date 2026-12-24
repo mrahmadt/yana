@@ -3477,10 +3477,9 @@
       "notReviewed": "Yana has not reviewed this server. Its tools ask you first each time, until you allow them.",
       "noTools": "This server has no tools.",
       "onlyViews": "Only the plugin’s own views use it.",
-      "leftOut": "Not offered to assistants:",
       "tools": "What it may do",
       "lastError": "Last problem, {{when}}:",
-      "rules": "An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
+      "rules": "An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all.",
       "ruleLabel": "What {{name}} does",
       "rule": {
         "ask": "Ask",
@@ -3707,7 +3706,6 @@
     "tools": {
       "reads": "Say they only read",
       "changes": "Can change things",
-      "out": "Not offered to assistants",
       "more": "Show more",
       "less": "Show less",
       "moreOf": "Show more about {{name}}",

@@ -1465,7 +1465,6 @@ export const pluginServers = pgTable('plugin_servers', {
 });
 
 // A tool of a server, as it was when the person added it: replies offer this definition, never the server's live one.
-// `leftOut`: why it is not offered (a schema a provider may refuse), or null.
 export const pluginTools = pgTable(
   'plugin_tools',
   {
@@ -1478,7 +1477,6 @@ export const pluginTools = pgTable(
     schema: jsonb('schema').$type<Record<string, unknown>>().notNull(),
     readOnly: boolean('read_only').notNull().default(false),
     hash: text('hash').notNull(),
-    leftOut: text('left_out'),
     // The address of its view on the server (`ui://…`), or null.
     view: text('view'),
     // Who may call it, as the server says: an assistant, its views, or both.

@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, request, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { brotliDecompressSync } from 'node:zlib';
 import { AiError, ownSearchTools, type ReplyPart } from '@app/ai';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread, type RoutineRun } from '@app/contracts';
 import sharp from 'sharp';
@@ -4755,11 +4756,25 @@ describe('summaries', () => {
     await admin.put('/api/settings/memory', { mode: 'off' });
   });
 
+  it('sends a long chat compressed to a client that takes it, with its revision', async () => {
+    await fresh();
+    await fill(5, 300);
+    const path = `/api/assistants/${assistant}/chat`;
+    const packed = await admin.raw('GET', path, undefined, { 'accept-encoding': 'gzip, br', 'chat-revision': '1' });
+    expect(packed.headers).toMatchObject({ 'content-encoding': 'br', 'chat-revision': expect.any(String) });
+    expect(JSON.parse(brotliDecompressSync(packed.body).toString())).toEqual((await admin.get(path)).json);
+  });
+
   it('shows earlier messages a page at a time', async () => {
     await fresh();
-    await fill(130, 10);
-    const view = (await admin.get(`/api/assistants/${assistant}/chat`)).json;
-    expect(view.messages).toHaveLength(200);
+    const open = async () => (await admin.get(`/api/assistants/${assistant}/chat`)).json;
+    await fill(25, 10);
+    const all = await open();
+    expect(all.messages).toHaveLength(50);
+    expect(all.hasEarlier).toBe(false);
+    await fill(30, 10, 25);
+    const view = await open();
+    expect(view.messages).toHaveLength(50);
     expect(view.hasEarlier).toBe(true);
     const earlier = (await admin.get(`/api/assistants/${assistant}/chat?before=${view.messages[0].seq}`)).json;
     expect(earlier.messages).toHaveLength(60);

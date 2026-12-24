@@ -497,7 +497,8 @@ type Block = { fileId: string; name: string; start: number; end: number; gone: s
 type Built = Awaited<ReturnType<ChatService['kept']>>;
 
 // How many of a chat's newest messages a page is given, and how many earlier ones each Show earlier messages adds.
-const SHOWN_MESSAGES = 200;
+// A page draws all it is given before the person can write, so it opens with few.
+const SHOWN_MESSAGES = 50;
 const EARLIER_MESSAGES = 100;
 // How often ended replies' workflows are deleted.
 const SWEEP_MS = 30_000;
