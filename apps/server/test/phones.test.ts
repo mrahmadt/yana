@@ -10,7 +10,7 @@ import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 // The phone app's own endpoints, and the pushes a person's phones get through Yana Cloud's relay.
 
-type Push = { token: string; message: { kind: string; badge?: number; ids?: { message: string } } };
+type Push = { token: string; message: { kind: string; badge?: number; ids?: { message: string; assistant?: string } } };
 
 let yana: Yana;
 let relay: Server;
@@ -116,7 +116,7 @@ describe('phones', () => {
     expect(news()).toEqual([
       {
         token: 'sealed',
-        message: { kind: 'replied', id: row.id, thread: chat.id, badge: 1, ids: { message: row.id } },
+        message: { kind: 'replied', id: row.id, thread: chat.id, badge: 1, ids: { message: row.id, assistant } },
       },
     ]);
     expect((await yana.browser().get(`/api/phone/news/${row.id}`, phone)).json).toEqual({
