@@ -907,6 +907,9 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       hidden: true,
       document: { ...(date && { date }) },
     });
+    // An ordinary fill sets a whole date box too, by any of its parts, and says so.
+    const trip = { kind: 'fill' as const, ref: ref('Month Month'), text: '2027-03-10' };
+    expect(await service.browser(a, { tool: 'act', steps: [trip] })).toMatchObject({ ok: true, completed: 1 });
     const birth = '1990-03-17';
     const filled = await service.browser(a, {
       tool: 'act',
