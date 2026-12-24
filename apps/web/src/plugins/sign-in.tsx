@@ -1,7 +1,7 @@
 import type { PluginView, SignInReturn, SignInStart, SignInStatus } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Copy, ExternalLink } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
@@ -14,21 +14,30 @@ const hostOf = (address: string) => URL.parse(address)?.host ?? address;
 
 // A sign-in to a server: opens the service's page in a new tab and waits until it sends the person back (or they paste
 // the address the page ended on). `selfRegister` false: the service only knows apps registered there, so the person
-// gives their own app's client ID; with `undefined` that choice is offered, closed. Calls `onSignedIn` with the
+// gives their own app's client ID; with `undefined` that choice is offered, closed, unless the catalog says the same. An
+// app they gave before for the same service is offered first; `account`: the one that signs in again. `guide`: how to
+// make an app. Calls `onSignedIn` with the
 // finished sign-in.
 export function SignInPanel({
   address,
   selfRegister,
+  account,
+  guide,
   busy,
   onSignedIn,
 }: {
   address: string;
   selfRegister?: boolean;
+  account?: string;
+  guide?: ReactNode;
   busy?: boolean;
   onSignedIn: (signIn: string) => void;
 }) {
   const { t } = useTranslation();
-  const [own, setOwn] = useState(selfRegister === false);
+  const group = useId();
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  // The account whose app is used again, or `new` for an app they give now; null until they choose.
+  const [chosen, setChosen] = useState<string | null>(null);
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [started, setStarted] = useState<SignInStart | null>(null);
@@ -38,10 +47,17 @@ export function SignInPanel({
   const [pasting, setPasting] = useState(false);
   const [copied, setCopied] = useState<boolean | null>(null);
   const back = useQuery({
-    queryKey: ['plugins', 'sign-in', 'return'],
-    queryFn: () => api<SignInReturn>('GET', '/api/plugins/sign-in/return'),
-    enabled: own,
+    queryKey: ['plugins', 'sign-in', 'return', address, account],
+    queryFn: () =>
+      api<SignInReturn>(
+        'GET',
+        `/api/plugins/sign-in/return?${new URLSearchParams({ address, ...(account && { account }) })}`,
+      ),
   });
+  const apps = back.data?.apps ?? [];
+  const needsApp = selfRegister === false || back.data?.needsApp === true;
+  const own = needsApp || (toggled ?? apps.some((app) => app.accountId === account));
+  const saved = own && chosen !== 'new' ? (apps.find((app) => app.accountId === chosen) ?? apps[0]) : undefined;
   const status = useQuery({
     queryKey: ['plugins', 'sign-in', started?.id],
     queryFn: () => api<SignInStatus>('GET', `/api/plugins/sign-in/${started?.id}`),
@@ -64,7 +80,7 @@ export function SignInPanel({
   }, [state, status.data?.error, t]);
 
   const start = async () => {
-    if (own && !clientId.trim()) return setFailed(t('plugins.signIn.clientIdNeeded'));
+    if (own && !saved && !clientId.trim()) return setFailed(t('plugins.signIn.clientIdNeeded'));
     // Opened now, while the click still counts, so that the browser does not block it; the page is set once known.
     const tab = window.open('about:blank', '_blank');
     setStarting(true);
@@ -72,9 +88,11 @@ export function SignInPanel({
     try {
       const begun = await api<SignInStart>('POST', '/api/plugins/sign-in', {
         address,
-        ...(own && {
-          client: { id: clientId.trim(), ...(clientSecret.trim() && { secret: clientSecret.trim() }) },
-        }),
+        ...(saved && { appOf: saved.accountId }),
+        ...(own &&
+          !saved && {
+            client: { id: clientId.trim(), ...(clientSecret.trim() && { secret: clientSecret.trim() }) },
+          }),
       });
       setStarted(begun);
       if (tab) {
@@ -157,42 +175,89 @@ export function SignInPanel({
       </section>
     );
 
+  const returnAddress = back.data && (
+    <div className="stack-4">
+      <span>{t('plugins.signIn.returnAddress')}</span>
+      <span className="row">
+        <bdi dir="ltr" className="grow">
+          {back.data.address}
+        </bdi>
+        <Button
+          variant="quiet"
+          aria-label={t('plugins.signIn.copyReturn')}
+          onClick={async () => setCopied(await copyText(back.data.address))}
+        >
+          <Copy size={16} aria-hidden="true" />
+        </Button>
+      </span>
+      {copied !== null && (
+        <span className="supporting" role="status">
+          {t(copied ? 'plugins.signIn.copied' : 'plugins.signIn.copyFailed')}
+        </span>
+      )}
+    </div>
+  );
   return (
     <section className="stack-8">
       <p className="supporting">{t('plugins.signIn.text', { host })}</p>
-      {selfRegister !== false && (
+      {!back.isPending && !needsApp && (
         <label className="row">
-          <input type="checkbox" checked={own} disabled={starting} onChange={(event) => setOwn(event.target.checked)} />
+          <input
+            type="checkbox"
+            checked={own}
+            disabled={starting}
+            onChange={(event) => setToggled(event.target.checked)}
+          />
           {t('plugins.signIn.ownToggle')}
         </label>
       )}
-      {own && (
-        <div className="stack-8">
-          <p className="supporting">
-            {t(selfRegister === false ? 'plugins.signIn.ownNeeded' : 'plugins.signIn.ownText', { host })}
-          </p>
-          {back.data && (
-            <div className="stack-4">
-              <span>{t('plugins.signIn.returnAddress')}</span>
-              <span className="row">
-                <bdi dir="ltr" className="grow">
-                  {back.data.address}
-                </bdi>
-                <Button
-                  variant="quiet"
-                  aria-label={t('plugins.signIn.copyReturn')}
-                  onClick={async () => setCopied(await copyText(back.data.address))}
-                >
-                  <Copy size={16} aria-hidden="true" />
-                </Button>
-              </span>
-              {copied !== null && (
-                <span className="supporting" role="status">
-                  {t(copied ? 'plugins.signIn.copied' : 'plugins.signIn.copyFailed')}
+      {own && apps.length > 0 && (
+        <fieldset className="plain-fieldset stack-8">
+          <legend className="label">{t('plugins.signIn.which')}</legend>
+          {apps.map((app) => (
+            <label key={app.accountId} className="choice">
+              <input
+                type="radio"
+                name={group}
+                disabled={starting}
+                checked={saved === app}
+                onChange={() => setChosen(app.accountId)}
+              />
+              <span className="tight">
+                <span className="label">
+                  {app.label
+                    ? t('plugins.signIn.savedAppLabel', { plugin: app.plugin, label: app.label })
+                    : t('plugins.signIn.savedApp', { plugin: app.plugin })}
                 </span>
-              )}
-            </div>
+                <span className="supporting">
+                  <bdi dir="ltr">{app.clientId}</bdi>
+                </span>
+              </span>
+            </label>
+          ))}
+          <label className="choice">
+            <input type="radio" name={group} disabled={starting} checked={!saved} onChange={() => setChosen('new')} />
+            <span className="tight">
+              <span className="label">{t('plugins.signIn.anotherApp')}</span>
+              <span className="supporting">{t('plugins.signIn.anotherAppHint')}</span>
+            </span>
+          </label>
+        </fieldset>
+      )}
+      {own && saved && !saved.returnKnown && (
+        <div className="stack-8">
+          <p className="supporting">{t('plugins.signIn.returnChanged')}</p>
+          {returnAddress}
+        </div>
+      )}
+      {own && !saved && !back.isPending && (
+        <div className="stack-8">
+          {guide ?? (
+            <p className="supporting">
+              {t(needsApp ? 'plugins.signIn.ownNeeded' : 'plugins.signIn.ownText', { host })}
+            </p>
           )}
+          {returnAddress}
           <Field label={t('plugins.signIn.clientId')}>
             {(props) => (
               <input
@@ -232,7 +297,7 @@ export function SignInPanel({
         </Notice>
       )}
       <div className="row">
-        <Button variant="primary" busy={starting || busy} onClick={() => void start()}>
+        <Button variant="primary" busy={starting || busy} disabled={back.isPending} onClick={() => void start()}>
           {t('plugins.signIn.action', { host })}
         </Button>
       </div>
@@ -263,6 +328,7 @@ export function SignInAgain({
         <SignInPanel
           key={round}
           address={address}
+          account={accountId}
           busy={busy}
           onSignedIn={(signIn) => {
             setBusy(true);
