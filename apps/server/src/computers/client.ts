@@ -149,15 +149,16 @@ export function computerClient(url: string, secret: string) {
     // A request that may have done its work before it broke off (a command): `lost` unless it never reached the service.
     work = false,
   ): Promise<T> {
+    const bytes = body instanceof Uint8Array ? new Uint8Array(body) : null;
     let response: Response;
     try {
       response = await fetch(`${url}${path}`, {
         method,
         headers: {
           authorization: `Bearer ${secret}`,
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(body === undefined ? {} : { 'content-type': bytes ? 'application/octet-stream' : 'application/json' }),
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: bytes ?? (body === undefined ? undefined : JSON.stringify(body)),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
@@ -267,6 +268,8 @@ export function computerClient(url: string, secret: string) {
       done(volume('PUT', ref, 'loaded', from, signal)),
     swapVolume: (ref: VolumeRef) => done(volume('POST', ref, 'swap')),
     discardVolume: (ref: VolumeRef) => done(volume('POST', ref, 'discard')),
+    // The text of a Word, Excel or PowerPoint file. The service itself stops after 60 seconds.
+    readOffice: (bytes: Buffer) => call<{ kind: string; text: string }>('POST', '/office', bytes, 90_000),
     status: () => call<ComputerStatus>('GET', '/status', undefined, 5_000),
     list: () => call<ComputerListed[]>('GET', '/computers'),
     one: (assistantId: string) => call<{ exists: boolean; running: boolean }>('GET', `/computers/${assistantId}`),

@@ -7,7 +7,9 @@ import {
   type FileNotice,
   type FileText,
   type FileView,
+  isOffice,
   type MessageFile,
+  OFFICE_KINDS,
   PREVIEW_MAX_CHARS,
 } from '@app/contracts';
 import {
@@ -20,9 +22,10 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import type { More } from '../chat/attachments';
 import { ChatEvents } from '../chat/events';
+import { type ComputerClient, computerClient } from '../computers/client';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, fileNotices, files, fileTexts, groupMembers, groups, messageFiles } from '../db/schema';
@@ -40,6 +43,7 @@ import {
   THUMBNAIL,
   UNREADABLE,
 } from './images';
+import { OFFICE_BROKEN, OFFICE_MEDIA, OFFICE_PASSWORD, officeHint, readOffice } from './office';
 import { isPdf, keptText, readPdf, shownPdf } from './pdf';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
@@ -69,15 +73,15 @@ const lockOf = (row: { assistantId: string | null; groupId: string | null }) => 
 export type Reader = Pick<Db, 'select' | 'insert'>;
 
 export const NOT_TEXT =
-  'Only text files, pictures (JPEG, PNG, WebP and GIF) and PDFs can be attached for now. Other files come later.';
-const BUSY_PDF = 'Yana is busy with other files. Try again in a moment.';
+  'Only text files, pictures (JPEG, PNG, WebP and GIF), PDFs and Word, Excel and PowerPoint files (.docx, .xlsx and .pptx) can be attached for now.';
+const BUSY_FILES = 'Yana is busy with other files. Try again in a moment.';
 const NOT_PDF = 'This file is not a PDF.';
 const NO_TEXT = 'This file is a picture: it has no text.';
 export const NOT_UTF8 =
   'This file is not in a text encoding Yana reads. Save it as UTF-8 text (in most editors: Save as, Encoding, UTF-8) and attach it again.';
 export const TOO_LARGE = 'This file is larger than 10 MB.';
 const GONE = 'This file no longer exists';
-export const NOT_REWRITTEN = 'Only a text file can be changed: not a picture or a PDF.';
+export const NOT_REWRITTEN = 'Only a text file can be changed: not a picture, a PDF or an Office file.';
 const NO_LONGER_UNUSED = 'This file is no longer on the list: it was used or kept since.';
 // Folders without a row are deleted when they are older than this: an upload in progress has no row yet.
 const SWEEP_AFTER_MS = 60 * 60_000;
@@ -125,12 +129,16 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   private readonly logger = new Logger('Files');
   private sweeper: NodeJS.Timeout | null = null;
   private checking = false;
+  // Reads Office files; null on a server without computers.
+  private readonly computers: ComputerClient | null;
 
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(ChatEvents) private readonly events: ChatEvents,
-  ) {}
+  ) {
+    this.computers = config.COMPUTERS_SECRET ? computerClient(config.COMPUTERS_URL, config.COMPUTERS_SECRET) : null;
+  }
 
   onApplicationBootstrap(): void {
     void this.sweep();
@@ -230,19 +238,25 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const imageType = imageTypeOf(bytes);
     const pdf = !imageType && isPdf(bytes);
     const decoded = imageType || pdf ? null : textOf(bytes);
-    if (!imageType && !pdf && !decoded)
-      throw new BadRequestException(isHeic(bytes) ? HEIC : looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
     const name = cleanName(rawName);
+    const hint = imageType || pdf || decoded || isHeic(bytes) ? null : officeHint(name, bytes);
+    if (hint === 'locked') throw new BadRequestException(OFFICE_PASSWORD);
+    if (hint === 'broken') throw new BadRequestException(OFFICE_BROKEN);
+    if (!imageType && !pdf && !decoded && !hint)
+      throw new BadRequestException(isHeic(bytes) ? HEIC : looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const same = await this.same(userId, whose, name, sha256);
     if (same) return fileView(same);
     const copies = imageType ? await makeCopies(bytes) : null;
     // A PDF: its text by page and its thumbnail, read from a copy of the bytes (the original stays as it came).
-    const read = pdf ? await heavy((hold) => readPdf(bytes, {}, hold), BUSY_PDF) : null;
+    const read = pdf ? await heavy((hold) => readPdf(bytes, {}, hold), BUSY_FILES) : null;
     const kept = read && keptText(read.pages);
+    const office = hint ? await heavy(() => readOffice(this.computers, name, bytes, NOT_TEXT), BUSY_FILES) : null;
+    // What the model reads of it, as it is kept (a PDF's text is kept by its pages).
+    const text = office?.text ?? decoded?.text ?? null;
     const id = randomUUID();
     const textKind = kindOf(name);
-    const kind = imageType ? 'image' : pdf ? 'pdf' : textKind;
+    const kind = imageType ? 'image' : pdf ? 'pdf' : (office?.kind ?? textKind);
     const folder = this.folderOf(id);
     await mkdir(folder, { recursive: true });
     let saved: FileRow | undefined;
@@ -264,10 +278,16 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
             ...whose,
             name,
             kind,
-            mediaType: imageType ?? (pdf ? 'application/pdf' : mediaTypeOf(textKind, decoded?.encoding ?? 'utf-8')),
+            mediaType:
+              imageType ??
+              (pdf
+                ? 'application/pdf'
+                : office
+                  ? OFFICE_MEDIA[office.kind]
+                  : mediaTypeOf(textKind, decoded?.encoding ?? 'utf-8')),
             size: bytes.length,
             sha256,
-            chars: kept ? shownPdf(kept.text, kept.starts).text.length : (decoded?.text.length ?? 0),
+            chars: kept ? shownPdf(kept.text, kept.starts).text.length : (text?.length ?? 0),
             width: copies?.width ?? null,
             height: copies?.height ?? null,
             pages: read?.pages.length ?? null,
@@ -278,7 +298,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
           })
           .onConflictDoNothing()
           .returning();
-        if (inserted && decoded) await tx.insert(fileTexts).values({ fileId: inserted.id, text: decoded.text });
+        if (inserted && text !== null) await tx.insert(fileTexts).values({ fileId: inserted.id, text });
         if (inserted && kept)
           await tx.insert(fileTexts).values({ fileId: inserted.id, text: kept.text, pages: kept.starts });
         return inserted;
@@ -349,7 +369,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   // and description.
   async rewrite(userId: string, fileId: string, owner: FileOwner, text: string): Promise<FileView> {
     const current = await this.row(userId, fileId, owner);
-    if (current.kind === 'image' || current.kind === 'pdf') throw new BadRequestException(NOT_REWRITTEN);
+    if (current.kind === 'image' || current.kind === 'pdf' || isOffice(current.kind))
+      throw new BadRequestException(NOT_REWRITTEN);
     if (text.includes('\0')) throw new BadRequestException(NOT_TEXT);
     const bytes = writtenBytes(current.name, text);
     if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
@@ -451,6 +472,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     if (row.kind === 'pdf') return (await this.pdfText(row, db)).text;
     const [kept] = await db.select({ text: fileTexts.text }).from(fileTexts).where(eq(fileTexts.fileId, row.id));
     if (kept) return kept.text;
+    if (isOffice(row.kind)) throw new NotFoundException(GONE);
     const decoded = textOf(await this.bytesOf(row));
     if (!decoded) throw new NotFoundException(GONE);
     await db.insert(fileTexts).values({ fileId: row.id, text: decoded.text }).onConflictDoNothing();
@@ -485,7 +507,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         .select()
         .from(files)
         .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
-        .where(and(isNull(fileTexts.fileId), ne(files.kind, 'image'), ne(files.kind, 'pdf')));
+        .where(and(isNull(fileTexts.fileId), notInArray(files.kind, ['image', 'pdf', ...OFFICE_KINDS])));
       for (const { files: row } of missing) await this.textOf(row).catch(() => undefined);
     } catch (error) {
       this.logger.warn(
