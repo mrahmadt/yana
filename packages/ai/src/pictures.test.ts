@@ -90,6 +90,60 @@ describe('makePicture', () => {
     expect(JSON.parse(calls[0]?.body ?? '')).toMatchObject({ aspect_ratio: '3:2' });
   });
 
+  const source = { bytes: new Uint8Array(PNG), type: 'image/png' };
+  const change = { prompt: 'Make it night', images: [source, source] };
+
+  it('gives OpenAI the pictures to change, with no shape of its own, and says how much of the input they were', async () => {
+    const seen: { url: string; form: FormData }[] = [];
+    const answer = {
+      data: [{ b64_json: b64 }],
+      usage: { input_tokens: 1567, output_tokens: 1353, input_tokens_details: { image_tokens: 1550, text_tokens: 17 } },
+    };
+    const fetch = (async (url, init) => {
+      seen.push({ url: String(url), form: init?.body as FormData });
+      return json(answer);
+    }) as typeof globalThis.fetch;
+    const made = await makePicture({ provider: 'openai', apiKey: 'k' }, 'gpt-image-2', change, { fetch });
+    expect(made).toMatchObject({ usage: { input: 1567, output: 1353 }, sourceTokens: 1550 });
+    expect(seen[0]?.url).toBe('https://api.openai.com/v1/images/edits');
+    const fields = [...(seen[0]?.form.entries() ?? [])];
+    expect(fields.filter(([name]) => name.startsWith('image'))).toHaveLength(2);
+    expect(fields.map(([name]) => name)).not.toContain('size');
+  });
+
+  it('gives OpenRouter the pictures as references in the ordinary request', async () => {
+    const { fetch, calls } = stubFetch(() => json({ data: [{ b64_json: b64 }], usage: { cost: 0.02 } }));
+    const made = await makePicture({ provider: 'openrouter', apiKey: 'k' }, 'bfl/flux', change, { fetch });
+    expect(made.usd).toBe('0.02');
+    expect(calls[0]?.url).toBe('https://openrouter.ai/api/v1/images/generations');
+    const body = JSON.parse(calls[0]?.body ?? '');
+    const reference = { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}` } };
+    expect(body).toMatchObject({ prompt: 'Make it night', input_references: [reference, reference] });
+    expect(body).not.toHaveProperty('aspect_ratio');
+  });
+
+  it('gives Google the pictures beside the words', async () => {
+    const { fetch, calls } = stubFetch(() =>
+      json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: b64 } }] } }] }),
+    );
+    await makePicture({ provider: 'google', apiKey: 'k' }, 'gemini-nano-banana-3', change, { fetch });
+    expect(calls[0]?.body.split(b64)).toHaveLength(3);
+    expect(calls[0]?.body).not.toContain('aspectRatio');
+  });
+
+  it('says that the model may not change pictures when they are not taken, and not when the key is wrong', async () => {
+    const failing = (status: number, message: string) => {
+      const { fetch } = stubFetch(() => json({ error: { message } }, status));
+      return makePicture({ provider: 'openrouter', apiKey: 'k' }, 'recraft', change, { fetch });
+    };
+    await expect(failing(400, 'input_references is not supported')).rejects.toMatchObject({
+      code: 'unsupported',
+      message: expect.stringContaining('choose another'),
+    });
+    await expect(failing(401, 'No')).rejects.toMatchObject({ code: 'auth' });
+    await expect(failing(400, 'Blocked by content policy')).rejects.toMatchObject({ code: 'refused' });
+  });
+
   it('tells a refusal for what the picture shows from other failures, and tries once', async () => {
     const failing = (status: number, message: string) => {
       const { fetch, calls } = stubFetch(() => json({ error: { message, code: 'x' } }, status));
@@ -114,7 +168,7 @@ describe('makePicture', () => {
 it('prices OpenAI’s picture tokens at their own rate, and guesses no other', () => {
   const row = modelsDevPrice({
     text: { input: { price: 5 }, output: { price: 10 } },
-    image: { output: { price: 30 } },
+    image: { input: { price: 8 }, output: { price: 30 } },
   });
   const usage = { input: 1000, output: 1000, cacheRead: null, cacheWrite: null, reasoning: null };
   const call = { model: 'm', at: new Date(), embedding: false, picture: true, usage };
@@ -123,4 +177,9 @@ it('prices OpenAI’s picture tokens at their own rate, and guesses no other', (
     usd: '0.035',
   });
   expect(priceUsage({ priceOf: () => row }, { ...call, provider: 'google' }).status).toBe('no-price');
+  // Pictures to change: 900 of the input at their rate; no price when how many is not known.
+  expect(priceUsage({ priceOf: () => row }, { ...call, provider: 'openai', pictureInput: 900 }).usd).toBe('0.0377');
+  expect(priceUsage({ priceOf: () => row }, { ...call, provider: 'openai', pictureInput: null }).status).toBe(
+    'no-price',
+  );
 });
