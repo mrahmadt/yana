@@ -2392,6 +2392,7 @@
     "removedCard": "<name>{{name}}</name> · File removed",
     "opening": "Opening {{name}}…",
     "truncated": "This preview shows the start of the file. Download it to see all of it.",
+    "officeText": "This is the text that Yana reads from this file. Download it to see it as it looks. Page headers, comments and text inside pictures are not in it.",
     "deleted": "This file was deleted.",
     "imageFailed": "This picture could not be shown. It may have been deleted.",
     "showingRows_one": "Showing {{shown}} of {{count}} row",

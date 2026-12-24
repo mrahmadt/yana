@@ -7,8 +7,13 @@ export const FILE_MAX_BYTES = 10 * 1024 * 1024;
 // The most of a file's text that a preview shows.
 export const PREVIEW_MAX_CHARS = 200_000;
 
+// Word, Excel and PowerPoint files (.docx, .xlsx, .pptx): kept as they came, with their text beside them.
+export const OFFICE_KINDS = ['word', 'excel', 'powerpoint'] as const;
+export type OfficeKind = (typeof OFFICE_KINDS)[number];
+
 // For the icon and the preview. An image is a JPEG, PNG, WebP or GIF picture, and a pdf a PDF, known by their bytes.
-export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code' | 'image' | 'pdf';
+export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code' | 'image' | 'pdf' | OfficeKind;
+export const isOffice = (kind: string): kind is OfficeKind => (OFFICE_KINDS as readonly string[]).includes(kind);
 
 export type FileView = {
   id: string;

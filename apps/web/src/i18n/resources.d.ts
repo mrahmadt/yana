@@ -679,6 +679,7 @@ export default interface Resources {
         "unused_other": "<name>{{name}}</name> hasn’t used them for 3 months",
         "withSize": "<what/> · {{size}}"
       },
+      "officeText": "This is the text that Yana reads from this file. Download it to see it as it looks. Page headers, comments and text inside pictures are not in it.",
       "openPdf": "Open {{name}} in a new tab",
       "opening": "Opening {{name}}…",
       "pastedName": "Pasted image {{date}} {{time}}.{{ext}}",

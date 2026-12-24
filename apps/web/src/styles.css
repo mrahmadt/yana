@@ -4714,6 +4714,7 @@ button.file-card:hover {
   align-items: baseline;
   column-gap: var(--space-8);
   min-inline-size: 0;
+  padding-block: var(--space-8);
 }
 
 .attach-chip.failed {

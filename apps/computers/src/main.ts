@@ -12,6 +12,7 @@ import {
 } from './computers';
 import { docker } from './docker';
 import { installationOf, isId } from './names';
+import { MAX_OFFICE_BYTES, type Office, office } from './office';
 import { isKind, type Volumes, volumes } from './volumes';
 
 // The computer service: the only part of Yana that holds Docker's socket. The main server calls it on Yana's
@@ -23,6 +24,8 @@ const STATUS = {
   'not-ours': 409,
   asleep: 409,
   gone: 404,
+  'office-kind': 422,
+  'office-broken': 422,
   lost: 502,
   image: 503,
   network: 503,
@@ -35,7 +38,7 @@ const MAX_BODY = 700_000;
 
 type Answer = { status: number; body?: unknown };
 
-export function handler(service: Computers, secret: string, folders?: Volumes) {
+export function handler(service: Computers, secret: string, folders?: Volumes, reader?: Office) {
   const expected = Buffer.from(`Bearer ${secret}`);
   const allowed = (header: string | undefined) => {
     const given = Buffer.from(header ?? '');
@@ -178,7 +181,7 @@ export function handler(service: Computers, secret: string, folders?: Volumes) {
       if (!response.writableFinished) dropped.abort();
     });
     try {
-      // The two calls that carry a whole volume: their bodies are streams, never held here.
+      // The calls that carry files: their bodies are streams, never held here.
       const [root, kind, id, action] = (request.url ?? '').split('/').filter(Boolean);
       if (folders && root === 'volumes' && isKind(kind) && isId(id)) {
         // Finds out when the caller is gone without a sign.
@@ -188,6 +191,12 @@ export function handler(service: Computers, secret: string, folders?: Volumes) {
           await folders.load(kind, id, request);
           return send({ status: 204 });
         }
+      }
+      if (reader && root === 'office' && !kind && request.method === 'POST') {
+        const length = request.headers['content-length'];
+        if (length === undefined) return send({ status: 411 });
+        if (Number(length) > MAX_OFFICE_BYTES) return send({ status: 413 });
+        return send({ status: 200, body: await reader.read(request, dropped.signal) });
       }
       let text = '';
       for await (const part of request) {
@@ -342,7 +351,7 @@ function main() {
   const service = computers(docker(socket), installation, undefined, {
     restricted: process.env.COMPUTERS_NETWORK === 'restricted',
   });
-  const server = http.createServer(handler(service, secret, folders));
+  const server = http.createServer(handler(service, secret, folders, office(docker(socket), installation)));
   // The files of a computer may take hours to come in.
   server.requestTimeout = 0;
   server.on('upgrade', streamUpgrade(service, secret));

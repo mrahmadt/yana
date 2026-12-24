@@ -57,8 +57,8 @@ let pending = 0;
 // frame of an animation, without its metadata (sharp writes none unless told).
 export const makeCopies = (bytes: Buffer): Promise<Copies> => heavy(() => copiesOf(bytes), BUSY);
 
-// The work of a heavy file, a picture or a PDF as it arrives: one at a time; a 503 when too many wait. `hold` keeps the
-// queue's slot for work that goes on after the answer, as a PDF still opening when its time ran out.
+// The work of a heavy file, a picture, a PDF or an Office file as it arrives: one at a time; a 503 when too many wait.
+// `hold` keeps the queue's slot for work that goes on after the answer, as a PDF still opening when its time ran out.
 export async function heavy<T>(
   work: (hold: (more: Promise<unknown>) => void) => Promise<T>,
   busyLine: string,
