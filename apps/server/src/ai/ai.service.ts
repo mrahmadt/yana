@@ -998,7 +998,12 @@ export class AiService implements OnApplicationBootstrap {
         provider,
         earlier: false,
         // The row does not keep how much of the input was pictures, so such a call cannot be priced later.
-        status: price.status !== 'no-catalog' ? price.status : pictureInput ? 'no-price' : 'pending',
+        status:
+          price.status !== 'no-catalog'
+            ? price.status
+            : pictureInput === undefined || pictureInput === 0
+              ? 'pending'
+              : 'no-price',
         usd: price.usd,
       };
     } catch (error) {
