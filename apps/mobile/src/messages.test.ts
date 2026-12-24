@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fileName, readFile, readMessage } from './messages';
+import { fileName, readCode, readFile, readMessage } from './messages';
 
 it('takes only messages that carry the key of the page', () => {
   const message = JSON.stringify({ key: 'k', id: 1, name: 'change-server', args: null });
@@ -16,4 +16,13 @@ it('gives a download a name that stays in its folder', () => {
   expect(fileName(`${'a'.repeat(300)}.pdf`)).toHaveLength(120);
   expect(fileName(`${'a'.repeat(300)}.pdf`)).toMatch(/\.pdf$/);
   expect(readFile({ name: 'a.txt', type: 'text/plain' })).toBeNull();
+});
+
+it('a QR code gives the server, and the page that signs the phone in', () => {
+  const code = 'a'.repeat(43);
+  const open = `/connect-phone#${code}`;
+  expect(readCode(`https://yana.home:8443${open}`)).toEqual({ server: 'https://yana.home:8443', open });
+  expect(readCode('http://192.168.1.5:3000')).toEqual({ server: 'http://192.168.1.5:3000', open: null });
+  expect(readCode(`https://yana.home/s/1#${code}`)).toEqual({ server: 'https://yana.home', open: null });
+  expect(readCode('WIFI:S:home;;')).toBeNull();
 });
