@@ -870,6 +870,31 @@ export default interface Resources {
       },
       "title": "What {{name}} remembers"
     },
+    "mobile": {
+      "connect": {
+        "scan": "Scan a QR code",
+        "text": "The app opens the Yana server that you or your admin set up.",
+        "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this phone can reach it."
+      },
+      "downloadFailed": "The file could not be downloaded. Try again.",
+      "localNetwork": "Also check Settings › Apps › Yana › Local Network on this iPhone, and turn it on.",
+      "logo": "Yana",
+      "openSettings": "Open Settings",
+      "permissions": {
+        "camera": "Yana uses the camera to scan your server’s QR code and to take photos that you send to an assistant.",
+        "localNetwork": "Yana connects to your Yana server on your network.",
+        "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
+        "photos": "Yana saves a picture to your photos when you choose to."
+      },
+      "scan": {
+        "allow": "Allow the camera",
+        "notAddress": "This QR code is not the address of a Yana server.",
+        "refused": "Yana needs the camera to scan. You can also type the address.",
+        "text": "On your computer, open Yana, then Settings › Phone app.",
+        "title": "Scan the QR code"
+      },
+      "unreachableText": "Check that the server is on and that this phone can reach it, then try again."
+    },
     "needsSetup": {
       "newLink": "To get a new link, run this in the Yana folder on the server:",
       "text": "This server has no admin account yet. Open the private setup link that the installer printed.",
@@ -2237,6 +2262,7 @@ export default interface Resources {
           "aboutYou": "About you",
           "approvals": "Approvals",
           "notifications": "Notifications",
+          "phone": "Phone app",
           "places": "Places",
           "profile": "Profile",
           "security": "Sign-in and security"
@@ -2303,6 +2329,16 @@ export default interface Resources {
         "resetPassword": "Reset password",
         "twoStepOff": "Two-step off",
         "twoStepOn": "Two-step on"
+      },
+      "phone": {
+        "changeServer": "Change server",
+        "changeText": "You can come back to this server later; you may need to sign in again.",
+        "connectText": "Install the Yana app, choose Scan a QR code, and point the phone at this code. Then sign in.",
+        "connectTitle": "Connect your phone",
+        "intro": "Yana on your iPhone or Android phone.",
+        "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
+        "qrTitle": "QR code of this server’s address",
+        "server": "Server"
       },
       "profile": {
         "admin": "Admin of this server",
@@ -2893,6 +2929,7 @@ export default interface Resources {
       "yourSpaces": "Your spaces"
     },
     "signIn": {
+      "changeServer": "Change server",
       "codeHint": "Open your authenticator app and enter the 6-digit code for Yana.",
       "codeLabel": "Code",
       "codeTitle": "Enter your code",

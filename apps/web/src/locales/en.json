@@ -67,6 +67,7 @@
     "useRecovery": "Use a recovery code instead",
     "useApp": "Use the authenticator app instead",
     "to": "Sign in to {{server}}",
+    "changeServer": "Change server",
     "forgotTitle": "Forgot your password?"
   },
   "kite": {
@@ -1669,6 +1670,7 @@
         "aboutYou": "About you",
         "approvals": "Approvals",
         "notifications": "Notifications",
+        "phone": "Phone app",
         "places": "Places"
       },
       "space": {
@@ -1741,6 +1743,16 @@
       "couldntFinishText": "An assistant could not finish a reply.",
       "waiting": "Waiting for you",
       "waitingText": "A background job ended, and the assistant goes on when you write."
+    },
+    "phone": {
+      "intro": "Yana on your iPhone or Android phone.",
+      "connectTitle": "Connect your phone",
+      "connectText": "Install the Yana app, choose Scan a QR code, and point the phone at this code. Then sign in.",
+      "qrTitle": "QR code of this server’s address",
+      "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
+      "server": "Server",
+      "changeServer": "Change server",
+      "changeText": "You can come back to this server later; you may need to sign in again."
     },
     "space": {
       "photo": "Space photo",
@@ -3633,6 +3645,31 @@
       "waiting": "{{name}} is waiting for you",
       "waitingText": "A background job ended. Write to continue.",
       "someone": "Your assistant"
+    }
+  },
+  "mobile": {
+    "connect": {
+      "text": "The app opens the Yana server that you or your admin set up.",
+      "scan": "Scan a QR code",
+      "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this phone can reach it."
+    },
+    "scan": {
+      "title": "Scan the QR code",
+      "text": "On your computer, open Yana, then Settings › Phone app.",
+      "refused": "Yana needs the camera to scan. You can also type the address.",
+      "allow": "Allow the camera",
+      "notAddress": "This QR code is not the address of a Yana server."
+    },
+    "unreachableText": "Check that the server is on and that this phone can reach it, then try again.",
+    "localNetwork": "Also check Settings › Apps › Yana › Local Network on this iPhone, and turn it on.",
+    "openSettings": "Open Settings",
+    "downloadFailed": "The file could not be downloaded. Try again.",
+    "logo": "Yana",
+    "permissions": {
+      "localNetwork": "Yana connects to your Yana server on your network.",
+      "camera": "Yana uses the camera to scan your server’s QR code and to take photos that you send to an assistant.",
+      "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
+      "photos": "Yana saves a picture to your photos when you choose to."
     }
   }
 }

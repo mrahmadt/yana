@@ -15,6 +15,7 @@ import { MemoryPage } from './app/memory-page';
 import { NotificationsPage } from './app/notifications-page';
 import { OpenWorkPage } from './app/open-work-page';
 import { NewAssistantPage, SpaceHome } from './app/pages';
+import { PhonePage } from './app/phone-page';
 import { PlacesPage, ServerPlacesPage } from './app/places-page';
 import { RoutinesPage } from './app/routines-page';
 import { SavedRepliesPage } from './app/saved-replies-page';
@@ -110,6 +111,7 @@ function App() {
             <Route path="places" element={<PlacesPage />} />
             <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="phone" element={<PhonePage />} />
           </Route>
           <Route path="server">
             <Route path="people" element={<PeoplePage />} />
