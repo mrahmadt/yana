@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, request, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { brotliDecompressSync } from 'node:zlib';
 import { AiError, ownSearchTools, type ReplyPart } from '@app/ai';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread, type RoutineRun } from '@app/contracts';
 import sharp from 'sharp';
@@ -4753,6 +4754,15 @@ describe('summaries', () => {
     const asked = JSON.parse(ai.summaryRequests.at(-1)?.messages.at(-1)?.content ?? '{}');
     expect(asked.laterMessages).toContain('Learn B');
     await admin.put('/api/settings/memory', { mode: 'off' });
+  });
+
+  it('sends a long chat compressed to a client that takes it, with its revision', async () => {
+    await fresh();
+    await fill(5, 300);
+    const path = `/api/assistants/${assistant}/chat`;
+    const packed = await admin.raw('GET', path, undefined, { 'accept-encoding': 'gzip, br', 'chat-revision': '1' });
+    expect(packed.headers).toMatchObject({ 'content-encoding': 'br', 'chat-revision': expect.any(String) });
+    expect(JSON.parse(brotliDecompressSync(packed.body).toString())).toEqual((await admin.get(path)).json);
   });
 
   it('shows earlier messages a page at a time', async () => {
