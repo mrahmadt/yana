@@ -46,7 +46,7 @@ export const picturesGuide = (change: boolean) =>
     '- When the person asks for a picture, a drawing, a logo or the like, make it with generate_image. Make one only when they ask, and one unless they ask for more: each costs money.',
     '- It shows large under your answer and is kept in Files: say in a line what it is, and do not link it. You do not see it yourself, so do not claim how it turned out.',
     change
-      ? '- To change a picture that exists, one the person attached or one made earlier, give its id in from, and say in the prompt what changes and what stays. Several ids combine pictures. The result is a new file; the original stays as it was.'
+      ? '- To change a picture that exists, one the person attached or one made earlier, give its id in from (files_find finds an id that is not in the conversation), and say in the prompt what changes and what stays. Several ids combine pictures. The result is a new file; the original stays as it was.'
       : '- It makes new pictures only: it cannot change one that exists.',
     '- When the provider refuses what was asked, tell the person and do not try the same again.',
   ].join('\n');

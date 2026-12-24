@@ -7,7 +7,10 @@ import { AiService } from '../src/ai/ai.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
-type Request = { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] };
+type Request = {
+  messages: { role: string; content: unknown }[];
+  tools?: { function: { name: string; parameters?: { properties?: object } } }[];
+};
 
 const kite = (count = 1) =>
   Array.from({ length: count }, () => ({
@@ -325,11 +328,13 @@ it('starts only from pictures of its own Files, and pays for nothing else', asyn
 
 it('counts made and changed pictures together', async () => {
   const id = await upload('house.jpg', await photo('#fff'));
-  const before = ai.edits.length;
+  const paid = () => ai.pictures.length + ai.edits.length;
+  const before = paid();
   ai.calls = [...kite(2), ...change(id), ...change(id), ...change(id)];
   const reply = await say('Two kites and three changes');
   expect(reply.tools.filter((call) => call.status === 'done')).toHaveLength(4);
-  expect(ai.edits.length - before).toBeLessThanOrEqual(3);
+  expect(paid() - before).toBe(4);
+  expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('One reply makes at most 4 pictures');
 });
 
 it('keeps one made in a group with the group’s files', async () => {
@@ -375,6 +380,11 @@ it('shows one that a routine made with its report', async () => {
   });
   // It has no files to open there, so it is not told of changing pictures.
   expect(String(ai.requests.at(-1)?.messages[0]?.content)).toContain('It makes new pictures only');
+  const fields = (request?: Request) =>
+    Object.keys(
+      request?.tools?.find((tool) => tool.function.name === 'generate_image')?.function.parameters?.properties ?? {},
+    );
+  expect(fields(ai.requests.at(-1))).toEqual(['prompt', 'name', 'description', 'shape']);
 });
 
 it('follows the admin’s choice, and goes back to Automatic when its connection is gone', async () => {
