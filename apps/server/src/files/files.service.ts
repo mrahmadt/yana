@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { VIDEO_MAX_BYTES } from '@app/ai';
 import {
   FILE_MAX_BYTES,
   type FileKind,
@@ -74,9 +75,13 @@ export type Reader = Pick<Db, 'select' | 'insert'>;
 
 export const NOT_TEXT =
   'Only text files, pictures (JPEG, PNG, WebP and GIF), PDFs and Word, Excel and PowerPoint files (.docx, .xlsx and .pptx) can be attached for now.';
+// An MP4 begins with the size of its first box, then the box's name.
+const isMp4 = (bytes: Buffer) => bytes.toString('latin1', 4, 8) === 'ftyp';
 const BUSY_FILES = 'Yana is busy with other files. Try again in a moment.';
 const NOT_PDF = 'This file is not a PDF.';
+const NOT_VIDEO = 'This file is not a video.';
 const NO_TEXT = 'This file is a picture: it has no text.';
+const NO_VIDEO_TEXT = 'This file is a video: it cannot be read or attached to a message.';
 export const NOT_UTF8 =
   'This file is not in a text encoding Yana reads. Save it as UTF-8 text (in most editors: Save as, Encoding, UTF-8) and attach it again.';
 export const TOO_LARGE = 'This file is larger than 10 MB.';
@@ -234,15 +239,17 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       'groupId' in whose
         ? await this.groupOf(userId, whose.groupId)
         : await this.assistantOf(userId, whose.assistantId);
-    if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
+    // Only a video that an assistant made is kept as one; a person's own is refused below.
+    const video = origin === 'assistant' && isMp4(bytes);
+    if (bytes.length > (video ? VIDEO_MAX_BYTES : FILE_MAX_BYTES)) throw new BadRequestException(TOO_LARGE);
     const imageType = imageTypeOf(bytes);
     const pdf = !imageType && isPdf(bytes);
-    const decoded = imageType || pdf ? null : textOf(bytes);
+    const decoded = imageType || pdf || video ? null : textOf(bytes);
     const name = cleanName(rawName);
-    const hint = imageType || pdf || decoded || isHeic(bytes) ? null : officeHint(name, bytes);
+    const hint = imageType || pdf || video || decoded || isHeic(bytes) ? null : officeHint(name, bytes);
     if (hint === 'locked') throw new BadRequestException(OFFICE_PASSWORD);
     if (hint === 'broken') throw new BadRequestException(OFFICE_BROKEN);
-    if (!imageType && !pdf && !decoded && !hint)
+    if (!imageType && !pdf && !video && !decoded && !hint)
       throw new BadRequestException(isHeic(bytes) ? HEIC : looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const same = await this.same(userId, whose, name, sha256);
@@ -256,7 +263,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const text = office?.text ?? decoded?.text ?? null;
     const id = randomUUID();
     const textKind = kindOf(name);
-    const kind = imageType ? 'image' : pdf ? 'pdf' : (office?.kind ?? textKind);
+    const kind = imageType ? 'image' : pdf ? 'pdf' : video ? 'video' : (office?.kind ?? textKind);
     const folder = this.folderOf(id);
     await mkdir(folder, { recursive: true });
     let saved: FileRow | undefined;
@@ -282,9 +289,11 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
               imageType ??
               (pdf
                 ? 'application/pdf'
-                : office
-                  ? OFFICE_MEDIA[office.kind]
-                  : mediaTypeOf(textKind, decoded?.encoding ?? 'utf-8')),
+                : video
+                  ? 'video/mp4'
+                  : office
+                    ? OFFICE_MEDIA[office.kind]
+                    : mediaTypeOf(textKind, decoded?.encoding ?? 'utf-8')),
             size: bytes.length,
             sha256,
             chars: kept ? shownPdf(kept.text, kept.starts).text.length : (text?.length ?? 0),
@@ -348,6 +357,20 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return this.update(userId, saved.id, { description }, owner, 'assistant');
   }
 
+  // A video that an assistant made, the same way.
+  async keepVideo(
+    userId: string,
+    owner: FileOwner,
+    rawName: string,
+    bytes: Buffer,
+    description: string,
+  ): Promise<FileView> {
+    if (!isMp4(bytes)) throw new BadRequestException(NOT_VIDEO);
+    const name = await this.freeName(userId, owner, `${rawName.replace(/\.(mp4|mov|webm)$/i, '')}.mp4`);
+    const saved = await this.upload(userId, owner, name, bytes, 'assistant');
+    return this.update(userId, saved.id, { description }, owner, 'assistant');
+  }
+
   private async freeName(userId: string, owner: FileOwner, rawName: string): Promise<string> {
     const wanted = cleanName(rawName);
     const taken = new Set(
@@ -369,7 +392,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   // and description.
   async rewrite(userId: string, fileId: string, owner: FileOwner, text: string): Promise<FileView> {
     const current = await this.row(userId, fileId, owner);
-    if (current.kind === 'image' || current.kind === 'pdf' || isOffice(current.kind))
+    if (['image', 'pdf', 'video'].includes(current.kind) || isOffice(current.kind))
       throw new BadRequestException(NOT_REWRITTEN);
     if (text.includes('\0')) throw new BadRequestException(NOT_TEXT);
     const bytes = writtenBytes(current.name, text);
@@ -426,6 +449,16 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return { row, bytes: await this.bytesOf(row) };
   }
 
+  // Where a video's file is, and its size, to play it in parts.
+  async video(userId: string, fileId: string): Promise<{ path: string; size: number }> {
+    const row = await this.row(userId, fileId);
+    if (row.kind !== 'video') throw new NotFoundException(NOT_VIDEO);
+    const path = this.pathOf(row);
+    const found = await stat(path).catch(() => null);
+    if (!found) throw new NotFoundException(GONE);
+    return { path, size: found.size };
+  }
+
   // A PDF's original for a model, or null when it can no longer be read, as a file deleted meanwhile.
   async pdfBytes(row: FileRow): Promise<Buffer | null> {
     return row.kind === 'pdf' ? this.bytesOf(row).catch(() => null) : null;
@@ -469,6 +502,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   // A PDF's is its pages, each under its line (`[Page N]`).
   async textOf(row: FileRow, db: Reader = this.db): Promise<string> {
     if (row.kind === 'image') throw new BadRequestException(NO_TEXT);
+    if (row.kind === 'video') throw new BadRequestException(NO_VIDEO_TEXT);
     if (row.kind === 'pdf') return (await this.pdfText(row, db)).text;
     const [kept] = await db.select({ text: fileTexts.text }).from(fileTexts).where(eq(fileTexts.fileId, row.id));
     if (kept) return kept.text;
@@ -507,7 +541,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         .select()
         .from(files)
         .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
-        .where(and(isNull(fileTexts.fileId), notInArray(files.kind, ['image', 'pdf', ...OFFICE_KINDS])));
+        .where(and(isNull(fileTexts.fileId), notInArray(files.kind, ['image', 'pdf', 'video', ...OFFICE_KINDS])));
       for (const { files: row } of missing) await this.textOf(row).catch(() => undefined);
     } catch (error) {
       this.logger.warn(

@@ -178,6 +178,8 @@ export type ToolCall = {
   screenPicture?: string;
   // The view of a server's tool, by its id (GET /api/plugins/views/:id): the server's own page with what the call gave.
   pluginView?: string;
+  // A video that is being made (`generate_video`): its id, for Stop, and how far it is. It comes in a message of its own.
+  video?: { id: string; state: BackgroundState };
 };
 
 export type BackgroundState = 'running' | 'done' | 'failed' | 'stopped';
@@ -301,6 +303,14 @@ export type RoutineMessage =
       startedAt: string;
       // No follow-up: the assistant replied to job after job with nothing new from the person, who writes next.
       waits?: true;
+    }
+  | {
+      // A video that the assistant started has ended. When it is done, the message's one call holds its file, and its
+      // text says what it shows; else `failed` says why, and the text is empty.
+      kind: 'video';
+      videoId: string;
+      name: string;
+      failed?: string;
     }
   | {
       kind: 'work';
@@ -531,22 +541,25 @@ function mergeTools(current: ToolCall[], next: ToolCall[]): ToolCall[] {
 // Answers and events reach a page in any order, so a page never replaces what it has with what arrives: it keeps the
 // one that says more. A later try wins; within a try an ended reply wins, and of two that are still being written the
 // longer text, with the calls of both.
-// A background ask or job only ends, never runs again: its line takes an ended state from either copy.
+// A background ask, job or video only ends, never runs again: its line takes an ended state from either copy.
 export function withBackgroundState(call: ToolCall, state: BackgroundState): ToolCall {
   if (call.ask?.background) return { ...call, ask: { ...call.ask, background: { ...call.ask.background, state } } };
   if (call.computer?.job) return { ...call, computer: { ...call.computer, job: { ...call.computer.job, state } } };
+  if (call.video) return { ...call, video: { ...call.video, state } };
   return call;
 }
+
+const backgroundState = (call: ToolCall) => (call.ask?.background ?? call.computer?.job ?? call.video)?.state;
 
 function withEndedAsks(kept: ChatMessage, other: ChatMessage): ChatMessage {
   const ended = new Map(
     other.tools.flatMap((call) =>
-      [call.ask?.background?.state ?? call.computer?.job?.state ?? 'running']
+      [backgroundState(call) ?? 'running']
         .filter((state) => state !== 'running')
         .map((state): [string, BackgroundState] => [call.id, state]),
     ),
   );
-  const runs = (call: ToolCall) => call.ask?.background?.state === 'running' || call.computer?.job?.state === 'running';
+  const runs = (call: ToolCall) => backgroundState(call) === 'running';
   if (!kept.tools.some((call) => runs(call) && ended.has(call.id))) return kept;
   return {
     ...kept,

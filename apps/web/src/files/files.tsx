@@ -7,6 +7,7 @@ import {
   FileText,
   FileType,
   FileX,
+  Film,
   Image as ImageIcon,
   Loader2,
   MessageCircle,
@@ -67,6 +68,8 @@ export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'
 
 export const thumbnailAddress = (id: string) => `/api/files/${id}/thumbnail`;
 export const sizedAddress = (id: string) => `/api/files/${id}/sized`;
+// A video to play: the server gives it in the parts that the player asks for.
+export const playAddress = (id: string) => `/api/files/${id}/play`;
 // A PDF as itself, in the browser's own viewer: it opens in a new tab, with nothing of this page going along.
 export const viewAddress = (id: string) => `/api/files/${id}/view`;
 export const NEW_TAB = { target: '_blank', rel: 'noopener noreferrer' } as const;
@@ -121,7 +124,9 @@ export function FileIcon({ kind, size = 18 }: { kind: FileKind; size?: number })
             ? ImageIcon
             : kind === 'pdf'
               ? FileType
-              : FileText;
+              : kind === 'video'
+                ? Film
+                : FileText;
   return <Icon size={size} className="file-icon" aria-hidden="true" />;
 }
 
@@ -190,6 +195,44 @@ export function MadePicture({
         onError={() => setFailed(true)}
       />
     </button>
+  );
+}
+
+// A video that the assistant made, in its message: the browser's own player, which plays only when it is pressed, and
+// Download. One that cannot be loaded shows as its card.
+export function MadeVideo({
+  file,
+  onOpen,
+}: {
+  file: { id: string | null; name: string; kind: FileKind };
+  onOpen?: () => void;
+}) {
+  const { t } = useTranslation();
+  const [failed, setFailed] = useState(false);
+  if (file.id === null || failed) return <FileCard file={file} onOpen={onOpen} />;
+  return (
+    <div className="made-video">
+      <Player id={file.id} name={file.name} onError={() => setFailed(true)} />
+      <a className="file-card" href={downloadAddress(file.id)} download={file.name}>
+        <Download size={18} className="file-icon" aria-hidden="true" />
+        <span>{t('files.downloadNamed', { name: file.name })}</span>
+      </a>
+    </div>
+  );
+}
+
+function Player({ id, name, onError }: { id: string; name: string; onError: () => void }) {
+  return (
+    // biome-ignore lint/a11y/useMediaCaption: the video is made on request, and no captions come with it.
+    <video
+      className="reply-picture"
+      src={playAddress(id)}
+      aria-label={name}
+      controls
+      playsInline
+      preload="metadata"
+      onError={onError}
+    />
   );
 }
 
@@ -370,9 +413,9 @@ export function FileBody({ file }: { file: FileTextView }) {
   );
 }
 
-// How a preview reads a file's text: never for a picture, which has none (its /text answers 400).
+// How a preview reads a file's text: never for a picture or a video, which have none (their /text answers 400).
 export const previewText = (file: FileRef | null) => ({
-  enabled: file !== null && file.kind !== 'image',
+  enabled: file !== null && file.kind !== 'image' && file.kind !== 'video',
   queryKey: ['file-text', file?.id],
   queryFn: () => api<FileTextView>('GET', `/api/files/${file?.id}/text`),
 });
@@ -391,6 +434,7 @@ export function FilePreview({
   const { t } = useTranslation();
   // A picture is shown from its resized copy; it has no text.
   const image = file?.kind === 'image';
+  const video = file?.kind === 'video';
   const [broken, setBroken] = useState<string | null>(null);
   const text = useQuery(previewText(file));
   const name = file?.name ?? '';
@@ -410,7 +454,7 @@ export function FilePreview({
         file &&
         !gone && (
           <>
-            {onUse && (
+            {onUse && !video && (
               <>
                 <Button variant="tonal" className="wide-only" onClick={() => onUse(file)}>
                   <MessageCircle size={16} aria-hidden="true" />
@@ -440,7 +484,7 @@ export function FilePreview({
         )
       }
     >
-      <div className={`file-preview-body ${image ? 'image' : ''}`}>
+      <div className={`file-preview-body ${image || video ? 'image' : ''}`}>
         {file && image ? (
           broken === file.id ? (
             <Notice>{t('files.imageFailed')}</Notice>
@@ -454,7 +498,14 @@ export function FilePreview({
             />
           )
         ) : null}
-        {!image && text.isPending && <Loading label={t('files.opening', { name })} />}
+        {file && video ? (
+          broken === file.id ? (
+            <Notice>{t('files.videoFailed')}</Notice>
+          ) : (
+            <Player key={file.id} id={file.id} name={name} onError={() => setBroken(file.id)} />
+          )
+        ) : null}
+        {!image && !video && text.isPending && <Loading label={t('files.opening', { name })} />}
         {gone && <Notice>{t('files.deleted')}</Notice>}
         {text.isError && !gone && <Notice tone="error">{text.error.message}</Notice>}
         {text.data && !text.isError && <FileBody file={text.data} />}

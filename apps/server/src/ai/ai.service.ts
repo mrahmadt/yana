@@ -6,10 +6,12 @@ import {
   type Credential,
   effortLevelsFor,
   embedTexts,
+  fetchVideo,
   finishChatGptSignIn,
   type GeneratedReply,
   generateReply,
   type ListedModel,
+  leaveVideo,
   listModels,
   listVoices,
   type MadePicture,
@@ -26,6 +28,7 @@ import {
   speak,
   startChatGptSignIn,
   startCopilotSignIn,
+  startVideo,
   streamReply,
   TRUSTED_JUDGE_MODELS,
   takesPdf,
@@ -33,7 +36,11 @@ import {
   testEmbedding,
   testModel,
   type Usage,
+  VIDEO_MODELS,
+  type VideoRequest,
+  type VideoState,
   vendorRoute,
+  videoState,
 } from '@app/ai';
 import {
   type AddConnection,
@@ -59,7 +66,7 @@ import {
 } from '@nestjs/common';
 import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { aiConnections, aiUsage, assistants, speechCache, type UsageCost } from '../db/schema';
+import { aiConnections, aiUsage, assistants, messages, speechCache, type UsageCost } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import type { SecretBox } from '../secret-box';
 import { SettingsStore } from '../settings/settings-store';
@@ -116,7 +123,7 @@ const SAMPLE = 'Hello! This is how I sound when I read a reply aloud.';
 // A stable ID for this server, which OpenAI's sign-in asks for.
 const HOST_ID = 'chatgpt.hostId';
 
-type ModelList = 'models' | 'embeddingModels' | 'transcriptionModels' | 'imageModels';
+type ModelList = 'models' | 'embeddingModels' | 'transcriptionModels' | 'imageModels' | 'videoModels';
 
 const plain = (model: ListedModel): Model => ({
   id: model.id,
@@ -143,21 +150,30 @@ export class AiService implements OnApplicationBootstrap {
     @Inject(ModelCatalogService) private readonly catalog: ModelCatalogService,
   ) {}
 
-  // Connections from before pictures get their image models once, in the background; one that does not answer is asked
-  // again at the next start.
+  // Connections from before pictures, or from before videos, get those models once, in the background; one that does not
+  // answer is asked again at the next start.
   onApplicationBootstrap(): void {
-    void this.fillImageModels().catch((error) => this.logger.warn(`Image models were not read: ${kindOf(error)}`));
+    void this.fillMakers().catch((error) => this.logger.warn(`Image and video models were not read: ${kindOf(error)}`));
   }
 
-  private async fillImageModels(): Promise<void> {
-    const rows = await this.db
-      .select({ id: aiConnections.id })
-      .from(aiConnections)
-      .where(isNull(aiConnections.imageModels));
-    for (const { id } of rows) {
-      const { credential, save } = await this.credential(id);
-      const imageModels = await listModels(credential(), 'image', { onCredentialChange: save }).catch(() => null);
-      if (imageModels) await this.db.update(aiConnections).set({ imageModels }).where(eq(aiConnections.id, id));
+  private async fillMakers(): Promise<void> {
+    for (const [kind, list] of [
+      ['image', 'imageModels'],
+      ['video', 'videoModels'],
+    ] as const) {
+      const rows = await this.db
+        .select({ id: aiConnections.id })
+        .from(aiConnections)
+        .where(isNull(aiConnections[list]));
+      for (const { id } of rows) {
+        const { credential, save } = await this.credential(id);
+        const models = await listModels(credential(), kind, { onCredentialChange: save }).catch(() => null);
+        if (models)
+          await this.db
+            .update(aiConnections)
+            .set({ [list]: models })
+            .where(eq(aiConnections.id, id));
+      }
     }
   }
 
@@ -181,6 +197,7 @@ export class AiService implements OnApplicationBootstrap {
       embeddingModels: (row.embeddingModels as ListedModel[]).map(plain),
       transcriptionModels: (row.transcriptionModels as ListedModel[]).map(plain),
       imageModels: ((row.imageModels ?? []) as ListedModel[]).map(plain),
+      videoModels: ((row.videoModels ?? []) as ListedModel[]).map(plain),
       speech: SPEECH_PROVIDERS.includes(row.provider),
     };
   }
@@ -225,6 +242,7 @@ export class AiService implements OnApplicationBootstrap {
     const embeddingModels = await listModels(current, 'embedding', { onCredentialChange }).catch(() => []);
     const transcriptionModels = await listModels(current, 'transcription', { onCredentialChange }).catch(() => []);
     const imageModels = await listModels(current, 'image', { onCredentialChange }).catch(() => null);
+    const videoModels = await listModels(current, 'video', { onCredentialChange }).catch(() => null);
     const [row] = await this.db
       .insert(aiConnections)
       .values({
@@ -236,6 +254,7 @@ export class AiService implements OnApplicationBootstrap {
         embeddingModels,
         transcriptionModels,
         imageModels,
+        videoModels,
       })
       .returning();
     if (!row) throw new Error('The connection was not saved');
@@ -274,6 +293,8 @@ export class AiService implements OnApplicationBootstrap {
           defaults.pictures?.kind === 'model' && uses(defaults.pictures.model)
             ? { kind: 'automatic' }
             : defaults.pictures,
+        videos:
+          defaults.videos?.kind === 'model' && uses(defaults.videos.model) ? { kind: 'automatic' } : defaults.videos,
       },
     });
   }
@@ -312,6 +333,7 @@ export class AiService implements OnApplicationBootstrap {
         () => [],
       );
       const imageModels = await listModels(credential(), 'image', { onCredentialChange: save }).catch(() => []);
+      const videoModels = await listModels(credential(), 'video', { onCredentialChange: save }).catch(() => []);
       this.voices.delete(row.id);
       // What was learned about pictures is asked again: the list may say otherwise now.
       const limits = Object.fromEntries(
@@ -321,7 +343,7 @@ export class AiService implements OnApplicationBootstrap {
       );
       const [updated] = await this.db
         .update(aiConnections)
-        .set({ models, embeddingModels, transcriptionModels, imageModels, limits })
+        .set({ models, embeddingModels, transcriptionModels, imageModels, videoModels, limits })
         .where(eq(aiConnections.id, row.id))
         .returning();
       return this.view(updated ?? row);
@@ -352,6 +374,7 @@ export class AiService implements OnApplicationBootstrap {
             dictation: value.dictation ?? { kind: 'device' },
             readAloud: value.readAloud ?? { kind: 'automatic' },
             pictures: value.pictures ?? { kind: 'automatic' },
+            videos: value.videos ?? { kind: 'automatic' },
           }
         : null,
       recommendedJudge: await this.recommendedJudge(),
@@ -383,6 +406,7 @@ export class AiService implements OnApplicationBootstrap {
     if (input.judgeModel) await this.requireModel(input.judgeModel, 'models');
     if (input.dictation.kind === 'model') await this.requireModel(input.dictation.model, 'transcriptionModels');
     if (input.pictures.kind === 'model') await this.requireModel(input.pictures.model, 'imageModels');
+    if (input.videos.kind === 'model') await this.requireModel(input.videos.model, 'videoModels');
     const { readAloud } = input;
     if (readAloud.kind === 'connection' || readAloud.kind === 'automatic') {
       const speakers = (await this.list()).filter((item) => item.speech);
@@ -428,6 +452,63 @@ export class AiService implements OnApplicationBootstrap {
     const made = await makePicture(credential(), ref.model, request, { onCredentialChange: save, signal });
     await this.record(ref, row.provider, meta, 0, made.usage, undefined, made.usd, made.sourceTokens);
     return made;
+  }
+
+  // The model that makes videos: as for pictures, but Automatic takes only a model that Yana knows, never just any of a
+  // connection's, whose prices differ by more than ten times.
+  async videoModel(): Promise<ModelRef | null> {
+    const choice = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).videos ?? { kind: 'automatic' };
+    if (choice.kind === 'off') return null;
+    const connections = await this.list();
+    if (choice.kind === 'model') {
+      const { connectionId, model } = choice.model;
+      const offered = connections.find((item) => item.id === connectionId)?.videoModels.some(({ id }) => id === model);
+      return offered ? choice.model : null;
+    }
+    for (const connection of connections)
+      for (const key of VIDEO_MODELS) {
+        const model = connection.videoModels.find((item) => modelKey(item.id) === key);
+        if (model) return { connectionId: connection.id, model: model.id };
+      }
+    return null;
+  }
+
+  // Starts a video with `ref` and gives the provider's id of it. These throw an AiError when the provider fails or
+  // refuses, and a NotFoundException once the connection is gone.
+  async startVideo(ref: ModelRef, request: VideoRequest, signal: AbortSignal): Promise<string> {
+    const { credential } = await this.credential(ref.connectionId);
+    return startVideo(credential(), ref.model, request, { signal });
+  }
+
+  async videoState(ref: ModelRef, job: string, signal: AbortSignal): Promise<VideoState> {
+    const { credential } = await this.credential(ref.connectionId);
+    return videoState(credential(), job, { signal });
+  }
+
+  async video(ref: ModelRef, url: string, signal: AbortSignal): Promise<Buffer> {
+    const { credential } = await this.credential(ref.connectionId);
+    return fetchVideo(credential(), url, { signal });
+  }
+
+  async leaveVideo(ref: ModelRef, job: string, stop: boolean): Promise<void> {
+    const { credential } = await this.credential(ref.connectionId);
+    await leaveVideo(credential(), job, stop);
+  }
+
+  // Records what a finished video took, for the reply that started it.
+  async recordVideo(
+    ref: ModelRef,
+    job: { userId: string; assistantId: string; replyId: string; attempt: number },
+    done: Extract<VideoState, { state: 'done' }>,
+  ): Promise<void> {
+    const { row } = await this.credential(ref.connectionId);
+    const [reply] = await this.db
+      .select({ chatId: messages.chatId })
+      .from(messages)
+      .where(eq(messages.id, job.replyId));
+    const { userId, assistantId, replyId: messageId, attempt } = job;
+    const meta = { kind: 'video' as const, userId, assistantId, chatId: reply?.chatId, messageId, attempt };
+    await this.record(ref, row.provider, meta, 0, done.usage, undefined, done.usd);
   }
 
   // Whether one of `connections` (from `list()`) offers the chat model, with its effort level when one is chosen.
@@ -991,6 +1072,7 @@ export class AiService implements OnApplicationBootstrap {
         at,
         embedding: kind === 'embed',
         picture: kind === 'image',
+        video: kind === 'video',
         pictureInput,
         usage,
       });
