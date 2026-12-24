@@ -1058,7 +1058,7 @@ export default interface Resources {
           "ios": "If arrivals are still missed, turn on Background App Refresh for Yana in the phone’s settings."
         },
         "notPrecise": "This phone gives Yana only an approximate location, so arrivals are missed. In the phone’s settings, turn on the precise location for Yana.",
-        "off": "Yana can use your location to notice when you arrive at or leave these places, also when the app is closed or not in use. Your server is told only the place and the time.",
+        "off": "Yana collects location data to start your routines when you arrive at or leave your saved places, even when the app is closed or not in use. Your server is told only the place and the time.",
         "on": "This phone notices when you arrive at or leave these places, also when Yana is closed.",
         "openSettings": "Open Settings",
         "settings": {
