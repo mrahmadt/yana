@@ -1,6 +1,6 @@
 import type { ImageRef, PdfRef } from '@app/ai';
 import { AiError } from '@app/ai';
-import type { DescribingView, ModelRef } from '@app/contracts';
+import { type DescribingView, isOffice, type ModelRef } from '@app/contracts';
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -332,8 +332,10 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     } else {
       const text = await this.files.textOf(file);
       sample = text.slice(0, SAMPLE);
+      // Of an Office file, more than its text may be in it: pictures, comments, page headers.
+      if (isOffice(file.kind)) seen = 'text taken from the file';
       if (sample.length < text.length)
-        seen = `the first ${SAMPLE.toLocaleString('en')} of ${text.length.toLocaleString('en')} characters`;
+        seen = `the first ${SAMPLE.toLocaleString('en')} of ${text.length.toLocaleString('en')} characters${isOffice(file.kind) ? ' of the text taken from the file' : ''}`;
     }
     if (!sample && pictures.length === 0) return this.skip(file);
     // The person's words of the message that carried it.
