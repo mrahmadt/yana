@@ -434,6 +434,11 @@ afterAll(async () => {
   await yana?.close();
 });
 
+// A new chat starts with the count that its model gave in another chat: a made-up count stays in its own test.
+afterEach(async () => {
+  await yana.db.pool.query('update ai_usage set input = null where step = 0');
+});
+
 // The names of the tools that a request offered.
 const offeredIn = (request: { tools?: unknown[] } | undefined) =>
   ((request?.tools ?? []) as { function: { name: string } }[]).map((tool) => tool.function.name).sort();
@@ -4379,8 +4384,17 @@ describe('long chats', () => {
     expect(sentMessages().length).toBeGreaterThan(before + 4);
   });
 
+  // The long chat has a provider's count, lower than Yana's estimate, as a chat in use does.
+  const countKnown = async () => {
+    await say('Hello');
+    await yana.db.pool.query('update ai_usage set input = round(estimate * 0.6) where chat_id = $1 and step = 0', [
+      longChat,
+    ]);
+  };
+
   it('sends a refused request once more, smaller, and keeps the limit the provider named', async () => {
     await windowIs(50_000);
+    await countKnown();
     // Earlier messages to leave out of the retry, also when this test runs alone.
     await fill(10, 400);
     ai.refuse = [
@@ -4420,6 +4434,7 @@ describe('long chats', () => {
 
   it('fails plainly when the chat or the message is too long, and never sends again after a tool ran', async () => {
     await windowIs(50_000);
+    await countKnown();
     ai.refuse = [
       'prompt is too long: 60000 tokens > 50000 maximum',
       'prompt is too long: 30000 tokens > 20000 maximum',
