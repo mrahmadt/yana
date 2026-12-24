@@ -55,6 +55,18 @@ it.each([
   expect(await early.take(CHAT, 'sam', usual())).toEqual({ from: 'usual' });
 });
 
+it.each([PAGE, '/settings'])('forgets unused answers when the page starts again at %s', async (next) => {
+  const early = earlyReads();
+  early.start(PAGE);
+  // Nobody took them: the session could not be read, and another person signed in on this page.
+  vi.stubGlobal('fetch', async () => Response.json({ from: 'second start' }));
+  early.start(next);
+  early.claim('kim');
+  const expected = next === PAGE ? 'second start' : 'usual';
+  expect(await early.take(CHAT, 'kim', usual())).toEqual({ from: expected });
+  expect(await early.take(DETAILS, 'kim', usual())).toEqual({ from: expected });
+});
+
 it('reads as usual when the early read failed', async () => {
   status = 401;
   const early = earlyReads();

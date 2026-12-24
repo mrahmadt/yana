@@ -13,9 +13,12 @@ export function earlyReads() {
   const answers = new Map<string, Promise<unknown>>();
   let owner: string | undefined;
   return {
+    // Leaves with an early profile read. Answers of an earlier start may be another person's, so they go first.
     start(pathname: string) {
+      answers.clear();
+      owner = undefined;
       const [, space, assistant] = CHAT_PAGE.exec(pathname) ?? [];
-      if (!space || !assistant || answers.size) return;
+      if (!space || !assistant) return;
       const chat = `/api/assistants/${assistant}/chat?spaceId=${space}`;
       const details = `/api/assistants/${assistant}`;
       answers.set(
