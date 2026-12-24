@@ -195,6 +195,7 @@ export class ManualRuns implements OnModuleDestroy {
             ...(result.openWork && { openWork: true }),
           },
           result.sources,
+          result.tools,
         );
       });
       await this.asks.close(runId);

@@ -33,7 +33,7 @@ import { StepFooter, type StepProps } from './footer';
 // The name of a reasoning effort, in the interface's language.
 const effortName = (effort: ReasoningEffort) => i18n.t(`setup.ai.effort.names.${effort}`);
 
-type List = 'models' | 'embeddingModels' | 'transcriptionModels';
+type List = 'models' | 'embeddingModels' | 'transcriptionModels' | 'imageModels';
 
 const key = (ref: { connectionId: string; model: string } | null) => (ref ? `${ref.connectionId}::${ref.model}` : '');
 
@@ -237,6 +237,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
     judgeModel: draft.judgeModel !== undefined ? draft.judgeModel : (stored?.judgeModel ?? null),
     dictation: draft.dictation ?? stored?.dictation ?? { kind: 'device' },
     readAloud: draft.readAloud ?? stored?.readAloud ?? { kind: 'automatic' },
+    pictures: draft.pictures ?? stored?.pictures ?? { kind: 'automatic' },
   };
   const edit = (change: Partial<AiDefaults>) => {
     setDraft({ ...draft, ...change });
@@ -274,7 +275,8 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
       stored.backgroundModel ||
       stored.judgeModel ||
       stored.dictation.kind !== 'device' ||
-      !same(stored.readAloud, { kind: 'automatic' })
+      !same(stored.readAloud, { kind: 'automatic' }) ||
+      stored.pictures.kind !== 'automatic'
     );
   const recommended = saved.data?.recommendedJudge;
   const recommendedName = recommended && findModel(list, recommended)?.name;
@@ -371,6 +373,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                 value={current.judgeModel}
                 onChange={(value) => edit({ judgeModel: value })}
               />
+              <PicturesField connections={list} value={current.pictures} onChange={(pictures) => edit({ pictures })} />
               <VoiceSection connections={list} value={current} onChange={edit} />
             </div>
           </Disclosure>
@@ -982,6 +985,52 @@ function CopilotSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
       )}
       {error && <Notice tone="error">{error}</Notice>}
     </div>
+  );
+}
+
+function PicturesField({
+  connections,
+  value,
+  onChange,
+}: {
+  connections: Connection[];
+  value: AiDefaults['pictures'];
+  onChange: (value: AiDefaults['pictures']) => void;
+}) {
+  const { t } = useTranslation();
+  const makers = connections.filter((connection) => connection.imageModels.length > 0);
+  // As for the other models: a saved one that is no longer offered shows by its id.
+  const gone = value.kind === 'model' && !findModel(connections, value.model, 'imageModels') ? value.model : null;
+  return (
+    <Field
+      label={t('setup.ai.pictures.label')}
+      hint={makers.length === 0 ? t('setup.ai.pictures.none') : t('setup.ai.pictures.hint')}
+    >
+      {(props) => (
+        <select
+          {...props}
+          className="select"
+          value={value.kind === 'model' ? key(value.model) : value.kind}
+          onChange={(event) => {
+            const model = parseKey(event.target.value);
+            onChange(model ? { kind: 'model', model } : { kind: event.target.value === 'off' ? 'off' : 'automatic' });
+          }}
+        >
+          <option value="automatic">{t('setup.ai.pictures.automatic')}</option>
+          {gone && <option value={key(gone)}>{t('setup.ai.effort.unavailable', { name: gone.model })}</option>}
+          {makers.map((connection) => (
+            <optgroup key={connection.id} label={connection.label}>
+              {connection.imageModels.map((model) => (
+                <option key={model.id} value={key({ connectionId: connection.id, model: model.id })}>
+                  {model.name} · {connection.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+          <option value="off">{t('setup.ai.pictures.off')}</option>
+        </select>
+      )}
+    </Field>
   );
 }
 

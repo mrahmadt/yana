@@ -84,6 +84,18 @@ export async function heavy<T>(
 // The queue, once what is in it is done: for a test that nothing made is held.
 export const queueEnd = () => busy;
 
+// A picture as a JPEG, for one that is too large to keep as it came.
+export async function asJpeg(bytes: Buffer): Promise<Buffer> {
+  try {
+    return await sharp(bytes, { limitInputPixels: MAX_PIXELS, autoOrient: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+  } catch {
+    throw new BadRequestException(UNREADABLE);
+  }
+}
+
 async function copiesOf(bytes: Buffer): Promise<Copies> {
   try {
     const input = () => sharp(bytes, { failOn: 'warning', limitInputPixels: MAX_PIXELS, autoOrient: true });
