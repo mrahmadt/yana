@@ -1,5 +1,5 @@
 import type { CatalogPlugin, PluginToolView, PluginView, ToolRule } from '@app/contracts';
-import { BadgeCheck, Ban, ChevronDown, ChevronUp, Eye, GitBranch, Pencil, Server, Terminal, Users } from 'lucide-react';
+import { BadgeCheck, ChevronDown, ChevronUp, Eye, GitBranch, Pencil, Server, Terminal, Users } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { errorText } from '../api';
@@ -46,17 +46,16 @@ export function useHolds() {
     of,
     plugin: (plugin: PluginView) =>
       plugin.tools
-        ? t('plugins.toolCount', { count: plugin.tools.filter((tool) => !tool.leftOut).length })
+        ? t('plugins.toolCount', { count: plugin.tools.length })
         : of({ skills: plugin.skills.length, servers: plugin.servers?.length ?? 0 }),
   };
 }
 
-// The tools that say they only read, the ones that can change things, and the ones that assistants are not offered.
+// The tools that say they only read, and the ones that can change things.
 const groupsOf = (tools: PluginToolView[]) =>
   [
-    { id: 'reads' as const, Icon: Eye, tools: tools.filter((tool) => !tool.leftOut && tool.readOnly) },
-    { id: 'changes' as const, Icon: Pencil, tools: tools.filter((tool) => !tool.leftOut && !tool.readOnly) },
-    { id: 'out' as const, Icon: Ban, tools: tools.filter((tool) => tool.leftOut) },
+    { id: 'reads' as const, Icon: Eye, tools: tools.filter((tool) => tool.readOnly) },
+    { id: 'changes' as const, Icon: Pencil, tools: tools.filter((tool) => !tool.readOnly) },
   ].filter((group) => group.tools.length > 0);
 
 // A tool's name and what it says it does. Long words show two lines until they are pressed.
@@ -83,11 +82,6 @@ function ToolAbout({ tool }: { tool: PluginToolView }) {
         </span>
       )}
       {tool.onlyViews && <span className="supporting">{t('plugins.server.onlyViews')}</span>}
-      {tool.leftOut && (
-        <span className="supporting" dir="auto">
-          {tool.leftOut}
-        </span>
-      )}
     </div>
   );
 }
@@ -194,7 +188,7 @@ export function ToolRules({
                 {group.tools.map((tool) => (
                   <li key={tool.name}>
                     <ToolAbout tool={tool} />
-                    {account && tool.rules && !tool.leftOut && (
+                    {account && tool.rules && (
                       <RuleChoice key={account.id} tool={tool} accountId={account.id} onRule={onRule} />
                     )}
                   </li>

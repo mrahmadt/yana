@@ -3,28 +3,33 @@ import { randomUUID } from 'expo-crypto';
 import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import { shareAsync } from 'expo-sharing';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, BackHandler, Linking, Platform } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { linkTarget } from '../../desktop/src/rules';
 import en from '../../web/src/locales/en.json';
+import { speechLanguages, useDictation } from './dictation';
 import { useLook } from './look';
 import { readFile, readMessage } from './messages';
 import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
 import { pathOf, pushToken } from './push';
+import { unlock } from './sign-in-screen';
 
 // The web screens of the person's own server. The view stays on that server; any other link opens in the phone's
 // browser, and what the page may ask of the app is the list in `onMessage`.
 export function ServerScreen({
   server,
+  open,
   onLoaded,
   onUnreachable,
   onChangeServer,
   onTheme,
 }: {
   server: string;
+  // The page to begin with: where a QR code led.
+  open: string | null;
   onLoaded: () => void;
   onUnreachable: () => void;
   onChangeServer: () => void;
@@ -62,7 +67,7 @@ export function ServerScreen({
   const tapped = Notifications.useLastNotificationResponse();
   // Read here: the hook knows it only after the first render, before there is a page to tell.
   const [start] = useState(() => Notifications.getLastNotificationResponse());
-  const first = (start && pathOf(start)) ?? '';
+  const [first] = useState(() => open ?? (start && pathOf(start)) ?? '');
   const opened = useRef(start?.notification.request.identifier);
   useEffect(() => {
     if (!tapped || tapped.notification.request.identifier === opened.current) return;
@@ -70,6 +75,13 @@ export function ServerScreen({
     const path = pathOf(tapped);
     if (path) web.current?.injectJavaScript(`window.yanaPhone && window.yanaPhone.go(${JSON.stringify(path)}); true;`);
   }, [tapped]);
+
+  const dictation = useDictation(
+    useCallback((news) => {
+      const event = `new CustomEvent('yana-voice', { detail: ${JSON.stringify(news)} })`;
+      web.current?.injectJavaScript(`window.dispatchEvent(${event}); true;`);
+    }, []),
+  );
 
   const outside = (address: string) => {
     if (linkTarget(address, server) !== 'refuse') void Linking.openURL(address).catch(() => {});
@@ -112,6 +124,16 @@ export function ServerScreen({
         return null;
       case 'here':
         return here();
+      case 'approve-allow':
+        return { problem: await unlock(en.mobile.signIn.turnOn) };
+      case 'voice-start':
+        return dictation.start(args as Parameters<typeof dictation.start>[0]);
+      case 'voice-finish':
+        return dictation.finish();
+      case 'voice-cancel':
+        return dictation.cancel();
+      case 'voice-languages':
+        return speechLanguages();
       case 'settings':
         return Linking.openSettings();
       case 'change-server':
@@ -139,6 +161,8 @@ export function ServerScreen({
           (error: unknown) => answer(message.id, false, error instanceof Error ? error.message : String(error)),
         );
       }}
+      // The page starts again: what it was listening to is over.
+      onLoadStart={() => void dictation.cancel().catch(() => {})}
       onLoadEnd={onLoaded}
       onNavigationStateChange={(state) => {
         canGoBack.current = state.canGoBack;
@@ -161,6 +185,8 @@ export function ServerScreen({
       mediaCapturePermissionGrantType="grantIfSameHostElseDeny"
       sharedCookiesEnabled
       allowsInlineMediaPlayback
+      // Android: the full-screen button of a video, which the phone closes on Back. An iPhone has it by itself.
+      allowsFullscreenVideo
       mediaPlaybackRequiresUserAction={false}
       setSupportMultipleWindows={false}
       allowsBackForwardNavigationGestures

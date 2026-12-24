@@ -16,6 +16,7 @@ import type {
   ChatMessage,
   ChatView,
   EffortLevel,
+  FileView,
   MemorySettings,
   MessageFile,
   MessageQuote,
@@ -105,6 +106,7 @@ import {
   spaces,
   user,
   vaultPayLimits,
+  videoJobs,
 } from '../db/schema';
 import { DescribeService } from '../files/describe';
 import { type FileOwner, FilesService, type Reader, shownName } from '../files/files.service';
@@ -143,6 +145,7 @@ import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import { VaultPaymentsService } from '../vault/payments';
 import { allowKey, asksCode, CODE_ON_COMPUTER, hidden, takesCode, VaultTools } from '../vault/tools';
+import { type VideoEnd, VideoJobs, type VideoRow } from '../videos/jobs';
 import {
   cutAtLeast,
   documentsSent,
@@ -240,6 +243,7 @@ import {
   toolsTextOf,
   wholeOf,
 } from './tools';
+import { videoTool } from './video-tool';
 import { AllowedAddresses, addressesIn } from './web-addresses';
 import { searchLine, webTools } from './web-tools';
 
@@ -328,6 +332,8 @@ type Run = {
     writeFiles?: boolean;
     // Whether it can make pictures (generate_image): the same, while a connection has a model for it.
     pictures?: boolean;
+    // Whether it can make videos (generate_video): the same, but not in a group.
+    videos?: boolean;
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
@@ -491,7 +497,8 @@ type Block = { fileId: string; name: string; start: number; end: number; gone: s
 type Built = Awaited<ReturnType<ChatService['kept']>>;
 
 // How many of a chat's newest messages a page is given, and how many earlier ones each Show earlier messages adds.
-const SHOWN_MESSAGES = 200;
+// A page draws all it is given before the person can write, so it opens with few.
+const SHOWN_MESSAGES = 50;
 const EARLIER_MESSAGES = 100;
 // How often ended replies' workflows are deleted.
 const SWEEP_MS = 30_000;
@@ -516,6 +523,9 @@ const UNEXPECTED = 'Something went wrong while this reply was being written.';
 const CUT_SHORT = 'Stopped before it finished.';
 const tooLong = (model: string) =>
   `This chat is too long for ${model}. Try again, or choose a model with a larger context window.`;
+// The same once the reply has worked: what it did is there, and trying it again would end the same way.
+const taskTooLong = (model: string) =>
+  `This task got too long for ${model}. What it did so far is kept. Ask for a smaller part of it, or choose a model with a larger context window.`;
 const fileTooLong = (name: string, model: string) =>
   `${name} is too long for ${model} to read at once. Attach a shorter part of it, or choose a model with a larger context window.`;
 // What the instructions, the tools and the reply's first steps take, at most, before a file is counted.
@@ -578,6 +588,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.computerNote && { computerNote: outcome.computerNote }),
   ...(outcome.screenPicture && { screenPicture: outcome.screenPicture }),
   ...(outcome.pluginView && { pluginView: outcome.pluginView }),
+  ...(outcome.video && { video: outcome.video }),
   ...(outcome.ask && { ask: outcome.ask }),
 });
 
@@ -673,6 +684,13 @@ const JOB_STATES: Record<BackgroundState, string> = {
   failed: 'it failed or was lost; a notice said how',
   stopped: 'it was stopped; no result will come',
 };
+// The same of a video.
+const VIDEO_STATES: Record<BackgroundState, string> = {
+  running: 'still being made; it comes into the chat by itself',
+  done: 'it came into the chat',
+  failed: 'it could not be made',
+  stopped: 'the person stopped it; it will not come',
+};
 // Replies in a row that ends of jobs may start: a job's end starts a reply, which may start the next job. After these,
 // the assistant waits for the person's next message.
 const JOB_REPLIES_MAX = 10;
@@ -711,7 +729,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(PluginsService) private readonly plugins: PluginsService,
     @Inject(ProgramsService) private readonly programs: ProgramsService,
     @Inject(ComputerJobs) private readonly jobs: ComputerJobs,
+    @Inject(VideoJobs) private readonly videos: VideoJobs,
   ) {
+    videos.ended = (row, end) => this.videoEnded(row, end);
     jobs.ended = (row, end) => this.jobEnded(row, end);
     background.ended = (row, end) => this.backgroundEnded(row, end);
     // What the reply that started a background ask may open, as for an ask that it waits for: an address the person
@@ -804,18 +824,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .where(and(eq(messages.chatId, chat.id), eq(messages.id, activeId), eq(messages.status, 'streaming')))
         : [];
     const cards = await this.files.cards(rows.filter((row) => row.role === 'user').map((row) => row.id));
-    // A file that a reply read or handed back, and that was deleted since: its card says so.
+    // A file that a reply read or handed back, and that was deleted or changed since: its card says so.
     const tools = (active ? [...rows, active] : rows).flatMap((row) => row.tools as ToolCall[]);
     const named = tools.flatMap((call) => (call.file?.id ? [call.file.id] : []));
-    const existing = await this.files.existing(named);
+    const asNow = await this.files.asNow(named);
     const undone = assistantId ? await this.routines.undone(userId, assistantId, tools) : new Set<string>();
     const decided = await this.suggestions.decisions(userId, tools);
     const marked = (tools: ToolCall[]) =>
       withDecisions(tools, decided).map((call) =>
         call.reminder?.receiptId && undone.has(call.reminder.receiptId)
           ? { ...call, reminder: { ...call.reminder, undone: true } }
-          : call.file?.id && !existing.has(call.file.id)
-            ? { ...call, file: { ...call.file, id: null } }
+          : call.file?.id
+            ? { ...call, file: asNow(call.file) }
             : call,
       );
     // Whether the chat's model sees pictures, for the notice above the message box (the first page only).
@@ -882,13 +902,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         fileId: row.id,
         name: shownName(row),
         kind: row.kind,
+        version: row.version,
         end: plan[position]?.end ?? null,
         included: plan[position]?.included ?? true,
         form: plan[position]?.form ?? null,
       }));
     const card =
       attached.length > 0
-        ? attached.map((row) => ({ id: row.id, name: shownName(row), kind: row.kind as MessageFile['kind'] }))
+        ? attached.map((row) => ({
+            id: row.id,
+            name: shownName(row),
+            kind: row.kind as MessageFile['kind'],
+            version: row.version,
+          }))
         : undefined;
     await this.settleOrphan(chat);
     const run = this.register(chat, randomUUID(), model);
@@ -1575,6 +1601,94 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return now?.status === 'stopped';
   }
 
+  // A video has ended: its file is kept, then its row, its line and its message, in one transaction. False when it had
+  // stopped already.
+  async videoEnded(row: VideoRow, result: VideoEnd): Promise<boolean> {
+    const owner = { assistantId: row.assistantId };
+    let failed = 'failed' in result ? result.failed : undefined;
+    let file: FileView | undefined;
+    if ('bytes' in result) {
+      // Stopped while it was fetched: nothing is kept.
+      const [now] = await this.db.select({ status: videoJobs.status }).from(videoJobs).where(eq(videoJobs.id, row.id));
+      if (now?.status !== 'running') return false;
+      try {
+        file = await this.files.keepVideo(row.userId, owner, row.name, result.bytes, row.description);
+      } catch (error) {
+        this.logger.warn(`A video was not saved: ${kindOf(error)}`);
+        failed = 'It was made, but Yana could not save it.';
+      }
+    }
+    const ended = await this.db.transaction(async (tx) => {
+      const chat = await this.endVideo(tx, row, failed === undefined ? 'done' : 'failed');
+      if (!chat) return null;
+      const [message] = await tx
+        .insert(messages)
+        .values({
+          chatId: chat.id,
+          role: 'assistant',
+          text: file ? row.description : '',
+          routine: { kind: 'video', videoId: row.id, name: row.name, ...(failed !== undefined && { failed }) },
+          tools: file
+            ? [
+                {
+                  id: row.callId,
+                  name: 'generate_video',
+                  offset: 0,
+                  status: 'done',
+                  summary: `Made ${file.name}`,
+                  file: { id: file.id, name: file.name, kind: file.kind },
+                },
+              ]
+            : [],
+          createdAt: sql`clock_timestamp()`,
+        })
+        .returning();
+      if (!message) throw new Error('The message of a video could not be saved');
+      // No reply follows it, so the message itself is what is unread.
+      await tx.update(chats).set({ routineSeq: message.seq }).where(eq(chats.id, chat.id));
+      return { chat, rows: [...chat.line, message] };
+    });
+    if (!ended) {
+      if (file) await this.files.remove(row.userId, file.id);
+      return false;
+    }
+    for (const each of ended.rows) this.publish(ended.chat, each);
+    return true;
+  }
+
+  // The end of a video's row and of its line, under its chat's lock. Null when it had ended already.
+  private async endVideo(
+    tx: Pick<Db, 'execute' | 'select' | 'update'>,
+    row: VideoRow,
+    state: Exclude<BackgroundState, 'running'>,
+  ) {
+    const [found] = await tx
+      .select()
+      .from(chats)
+      .where(and(eq(chats.assistantId, row.assistantId), eq(chats.userId, row.userId)))
+      .for('update');
+    const chat = found && turnOf(found);
+    if (!chat) return null;
+    const [ended] = await tx
+      .update(videoJobs)
+      .set({ status: state, endedAt: new Date() })
+      .where(and(eq(videoJobs.id, row.id), eq(videoJobs.status, 'running')))
+      .returning();
+    return ended ? { ...chat, line: await this.markLine(tx, row, 'video', state) } : null;
+  }
+
+  // Stop on a video's line: it ends without a message.
+  async stopVideo(userId: string, videoId: string): Promise<void> {
+    const [row] = await this.db
+      .select()
+      .from(videoJobs)
+      .where(and(eq(videoJobs.id, videoId), eq(videoJobs.userId, userId)));
+    const chat = row && (await this.db.transaction((tx) => this.endVideo(tx, row, 'stopped')));
+    if (!chat) throw new ConflictException('This video has already ended.');
+    for (const each of chat.line) this.publish(chat, each);
+    await this.videos.leave(row, true);
+  }
+
   // Stop on a background ask's line: it ends without a notice, and its item leaves the open work.
   async stopBackground(userId: string, askId: string): Promise<void> {
     const stopped = await this.db.transaction(async (tx) => {
@@ -1615,7 +1729,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private async markLine(
     tx: Pick<Db, 'execute' | 'select'>,
     row: { replyId: string; callId: string },
-    at: 'ask,background' | 'computer,job',
+    at: 'ask,background' | 'computer,job' | 'video',
     state: BackgroundState,
   ) {
     const result = await tx.execute(sql`
@@ -1742,8 +1856,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             error: null,
             // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you,
             // which waits until the person answers it.
-            // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for.
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or (t->>'name' = 'generate_image' and t->>'status' = 'done')), '[]'::jsonb)`,
+            // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for, and a
+            // video goes on.
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done')), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -1948,7 +2063,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await client.query('begin');
       const tx = drizzle(client, { schema });
       await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
-      // Its background asks and jobs that ended while it was written: their lines say so.
+      // Its background asks, jobs and videos that ended while it was written: their lines say so.
       const ended = end.tools
         ? await tx
             .select({ callId: backgroundAsks.callId, status: backgroundAsks.status })
@@ -1959,6 +2074,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 .select({ callId: computerJobs.callId, status: computerJobs.status })
                 .from(computerJobs)
                 .where(and(eq(computerJobs.replyId, run.id), ne(computerJobs.status, 'running'))),
+            )
+            .union(
+              tx
+                .select({ callId: videoJobs.callId, status: videoJobs.status })
+                .from(videoJobs)
+                .where(and(eq(videoJobs.replyId, run.id), ne(videoJobs.status, 'running'))),
             )
         : [];
       const tools = ended.length
@@ -2796,7 +2917,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         if (error.limit) await this.ai.learnLimit(run.model.ref, error.limit);
         // An ask with "@Name" ran before the request and is not asked again: the smaller one goes with it.
         if (run.text !== '' || run.tools.some((call) => call.id !== DIRECT_CALL) || run.toolStarted)
-          throw new AiError('context', tooLong(run.model.ref.model));
+          throw new AiError(
+            'context',
+            run.tools.length > 0 ? taskTooLong(run.model.ref.model) : tooLong(run.model.ref.model),
+          );
         // A window whose room is at most three quarters of what was refused, and within a limit the provider named.
         const smaller = Math.min(
           error.limit ?? Number.POSITIVE_INFINITY,
@@ -3959,9 +4083,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             ? `${call.summary} (${BACKGROUND_STATES[call.ask.background.state]})`
             : call.computer?.job
               ? `${call.summary} (${JOB_STATES[call.computer.job.state]})`
-              : call.ask?.question
-                ? `${call.summary}: ${JSON.stringify(call.ask.question)}`
-                : call.summary;
+              : call.video
+                ? `${call.summary} (${VIDEO_STATES[call.video.state]})`
+                : call.ask?.question
+                  ? `${call.summary}: ${JSON.stringify(call.ask.question)}`
+                  : // With its id, so that the person can ask to change it.
+                    call.name === 'generate_image' && call.file?.id
+                    ? `${call.summary} (id ${call.file.id})`
+                    : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
@@ -4033,6 +4162,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       fileTools: hasFiles,
       writeFiles: run.model.window >= OPEN_WORK_MIN_WINDOW,
       pictures: run.model.window >= OPEN_WORK_MIN_WINDOW && (await this.ai.pictureModel()) !== null,
+      videos: !group && run.model.window >= OPEN_WORK_MIN_WINDOW && (await this.ai.videoModel()) !== null,
       reminderAt: group ? undefined : startedBy?.createdAt.toISOString(),
       initialCallIds: run.tools.map((call) => call.id),
       images: sight,
@@ -4089,6 +4219,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const triedBefore = run.from ? [] : run.tools.filter((call) => initialCallIds.includes(call.id));
     const askedBefore = triedBefore.filter((call) => call.ask?.background);
     const jobsBefore = triedBefore.filter((call) => call.computer?.job);
+    const videosBefore = triedBefore.filter((call) => call.video);
     const madeBefore = triedBefore.filter((call) => call.name === 'generate_image' && call.status === 'done');
     // Only the reminder note limits the routine tool; both go with the request.
     const retry = committed.length
@@ -4100,6 +4231,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           `Asks from the earlier attempt (do not ask again): ${askedBefore.map(outcome).join('; ')}.`,
         jobsBefore.length &&
           `Background jobs from the earlier attempt (do not start them again): ${jobsBefore.map(outcome).join('; ')}.`,
+        videosBefore.length &&
+          `Videos from the earlier attempt (do not start them again): ${videosBefore.map(outcome).join('; ')}.`,
         madeBefore.length &&
           `Pictures from the earlier attempt, which show under this answer (do not make them again, only what is still missing): ${madeBefore.map(outcome).join('; ')}.`,
       ]
@@ -4115,6 +4248,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // What all of the reply's page reads may fill together, in characters; each read takes at most a quarter of what is
     // still free, so that many reads still leave room for the answer.
     let pageRoom = 32_000;
+    const writer = { assistantId: assistant.id, replyId: run.id };
     // The space's vault values, taken out of whatever a tool gives the model.
     const vaultHide = await this.vault.hider(space.id);
     // And the keys of the servers this assistant uses, with what the person types for a server during the reply.
@@ -4288,6 +4422,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           }),
           computers: this.computers,
           assistantId: assistant.id,
+          ...(run.choices.writeFiles && {
+            deliver: (name, bytes, description, replaces) =>
+              this.files.deliver(person.id, filesOf(run), name, bytes, description, writer, replaces),
+          }),
           payments: this.payments.book(space.id, assistant.id),
           jobs: {
             started: (job) =>
@@ -4324,12 +4462,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               },
             }),
         })),
-      ...(run.choices.writeFiles && fileWriteTool({ userId: person.id, owner: filesOf(run), files: this.files })),
+      ...(run.choices.writeFiles &&
+        fileWriteTool({
+          userId: person.id,
+          owner: filesOf(run),
+          writer,
+          files: this.files,
+          computer: Boolean(run.choices.computer),
+        })),
       ...(run.choices.pictures &&
         imageTool({
           userId: person.id,
           owner: filesOf(run),
+          writer,
           files: this.files,
+          change: true,
           already: run.tools.filter((call) => call.name === 'generate_image' && call.status === 'done').length,
           make: (request, signal) =>
             this.ai.makePicture(request, signal, {
@@ -4341,10 +4488,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               attempt: run.attempt,
             }),
         })),
+      ...(run.choices.videos &&
+        videoTool({
+          userId: person.id,
+          owner: filesOf(run),
+          files: this.files,
+          start: async (job, request, signal) => {
+            // Names the call once: a step that DBOS runs again after a restart finds the video that it started.
+            const id = `${run.workflowId}:${job.callId}`;
+            const { id: replyId, attempt } = run;
+            const row = { ...job, id, userId: person.id, assistantId: assistant.id, replyId, attempt };
+            return { id, state: await this.videos.start(row, request, signal) };
+          },
+        })),
       ...(run.choices.fileTools &&
         fileTools({
           userId: person.id,
           owner: filesOf(run),
+          writer,
           files: this.files,
           images: run.images,
           // A PDF as itself counts as its pages do, and fits when that leaves the page reads' room (in tokens).
@@ -4425,6 +4586,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         files: withTools && Boolean(run.choices?.fileTools) && (group ? 'group' : true),
         writeFiles: withTools && Boolean(run.choices?.writeFiles) && (group ? 'group' : true),
         pictures: withTools && Boolean(run.choices?.pictures),
+        videos: withTools && Boolean(run.choices?.videos),
         computer:
           withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
         computerOffer: withTools && run.choices?.noComputer === 'off',

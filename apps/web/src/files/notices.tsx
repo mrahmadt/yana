@@ -14,6 +14,7 @@ import { Button, Notice } from '../components/ui';
 import { i18n } from '../i18n';
 import { formatBytes, formatDate } from '../i18n/format';
 import { FileThumb } from './files';
+import { DeleteFileBody } from './versions';
 
 // What Files tells the person at the end of an assistant's chat, or of a group's: its files reached 100 MB, or which
 // it has not used for 3 months. Read when the chat opens, when the server says they changed, and when the event
@@ -21,13 +22,13 @@ import { FileThumb } from './files';
 export function FileNotices({
   assistant,
   group = false,
-  onFileDeleted,
+  onFilesChanged,
 }: {
   // Whose files: the assistant, or the group (`group`).
   assistant: Pick<AssistantView | GroupView, 'id' | 'name' | 'spaceId'>;
   group?: boolean;
-  // A file was deleted: the chat reads its messages again, so that their cards show it removed.
-  onFileDeleted?: () => void;
+  // A file was deleted or changed: the chat reads its messages again, so that their cards say so.
+  onFilesChanged?: () => void;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -47,8 +48,10 @@ export function FileNotices({
     return listenToChats({
       onOpen: reload,
       onEvent: (event) => {
-        if (event.type === 'notices' && event.assistantId === assistant.id) reload();
-        if (event.type === 'group-files' && event.groupId === assistant.id) reload();
+        const own = event.type === 'notices' && event.assistantId === assistant.id;
+        const ofGroup = event.type === 'group-files' && event.groupId === assistant.id;
+        if (own || ofGroup) reload();
+        if ((own && event.files) || ofGroup) onFilesChanged?.();
       },
     });
   }, [assistant.id]);
@@ -92,7 +95,7 @@ export function FileNotices({
       <ConfirmDialog
         open={deleting !== null}
         title={t('files.deleteTitle', { name: deleting?.file.name ?? '' })}
-        body={<p>{group ? t('files.groupDeleteBody') : t('files.deleteBody', { assistant: assistant.name })}</p>}
+        body={<DeleteFileBody assistantName={group ? undefined : assistant.name} changed={deleting?.file.changed} />}
         confirmLabel={t('files.deleteConfirm')}
         busy={deleting !== null && busy === deleting.file.id}
         onClose={() => setDeleting(null)}
@@ -103,7 +106,7 @@ export function FileNotices({
             deleteFromCard(notice, file.id, async () => {
               queryClient.removeQueries({ queryKey: ['file-text', file.id] });
               fileRemoved(file.id);
-              onFileDeleted?.();
+              onFilesChanged?.();
               await files();
             }),
           ).then(() => setDeleting(null));

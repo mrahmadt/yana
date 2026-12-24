@@ -49,6 +49,7 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -116,11 +117,10 @@ function accountAnswer(result: AccountResult): PluginView {
 }
 
 // A tool as a preview shows it.
-const toolView = ({ name, description, readOnly, leftOut, callers }: ServerTool) => ({
+const toolView = ({ name, description, readOnly, callers }: ServerTool) => ({
   name,
   description,
   readOnly,
-  leftOut,
   ...(callers === 'views' && { onlyViews: true as const }),
 });
 
@@ -283,11 +283,21 @@ export class PluginsController {
     }
   }
 
-  // Where services send the person back, to register in their own app.
+  // Where services send the person back, to register in their own app, and the apps they can use again for a server.
   @Get('sign-in/return')
-  async signInReturn(): Promise<SignInReturn> {
+  async signInReturn(
+    @Req() request: AuthedRequest,
+    @Query('address') server?: string,
+    @Query('account') account?: string,
+  ): Promise<SignInReturn> {
     const back = await this.signIns.returnAddress();
-    return { address: back.url, paste: back.paste };
+    const address = server ? this.addressOf(server) : null;
+    return {
+      address: back.url,
+      paste: back.paste,
+      apps: address ? await this.signIns.savedApps(userOf(request), address, account) : [],
+      needsApp: address !== null && this.catalog.signIn(address)?.kind === 'app',
+    };
   }
 
   // Starts a sign-in to a server: the page to open.
@@ -295,7 +305,7 @@ export class PluginsController {
   async signInStart(@Req() request: AuthedRequest, @Body() body: unknown): Promise<SignInStart> {
     const input = parseBody(SignInStartSchema, body);
     try {
-      return await this.signIns.start(userOf(request), this.addressOf(input.address), input.client);
+      return await this.signIns.start(userOf(request), this.addressOf(input.address), input.client, input.appOf);
     } catch (error) {
       throw asRequestError(error);
     }

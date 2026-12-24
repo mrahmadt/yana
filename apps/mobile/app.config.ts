@@ -85,6 +85,16 @@ const config: ExpoConfig = {
         isAndroidBackgroundLocationEnabled: true,
       },
     ],
+    [
+      'expo-speech-recognition',
+      { microphonePermission: reasons.microphone, speechRecognitionPermission: reasons.speech },
+    ],
+    [
+      'expo-audio',
+      // Only for recording what a person dictates: nothing plays or records while the app is closed.
+      { microphonePermission: reasons.microphone, enableBackgroundPlayback: false, enableBackgroundRecording: false },
+    ],
+    ['expo-local-authentication', { faceIDPermission: reasons.faceId }],
     'expo-secure-store',
     [
       'expo-splash-screen',

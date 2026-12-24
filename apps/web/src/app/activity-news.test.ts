@@ -48,7 +48,18 @@ describe('what Yana Desktop is asked to tell', () => {
     await readGroups('s1');
     client.setQueryData(
       ['assistants', 's1'],
-      [{ id: 'nora', spaceId: 's1', name: 'Nora', chatId: 'c-nora', newest: null, read: { seq: 0, attempt: 0 } }],
+      [
+        {
+          id: 'nora',
+          spaceId: 's1',
+          name: 'Nora',
+          kite: 'delta-sky',
+          photo: null,
+          chatId: 'c-nora',
+          newest: null,
+          read: { seq: 0, attempt: 0 },
+        },
+      ],
     );
   });
   afterEach(() => {
@@ -62,8 +73,9 @@ describe('what Yana Desktop is asked to tell', () => {
     inGroup({ id: 'r2', seq: 3, assistantId: 'gone', status: 'complete', text: 'Two.' });
     inGroup({ id: 'r1', status: 'complete', text: 'One.' });
     const group = { id: 'g1', name: 'Trip planning' };
+    const picture = expect.stringMatching(/delta-sky|^data:image\/svg/);
     expect(told).toEqual([
-      { assistantId: 'nora', spaceId: 's1', name: 'Nora', group, news: 'replied', text: 'One.' },
+      { assistantId: 'nora', spaceId: 's1', name: 'Nora', group, news: 'replied', text: 'One.', picture },
       { assistantId: 'gone', spaceId: 's1', name: null, group, news: 'replied', text: 'Two.' },
     ]);
   });
@@ -97,6 +109,29 @@ describe('what Yana Desktop is asked to tell', () => {
     expect(told).toMatchObject([{ name: 'Nora', spaceId: 's1', group: { id: 'gx', name: null }, news: 'replied' }]);
   });
 
+  it('tells a reminder once, not when it is snoozed, and again when it is sent again', () => {
+    const reminder = (seq: number, over: { revision?: number; snoozed?: boolean } = {}) =>
+      heard(client, {
+        type: 'message',
+        chatId: 'c-ada',
+        assistantId: 'ada',
+        message: message({
+          id: `m${seq}`,
+          seq,
+          status: 'complete',
+          text: 'Buy milk',
+          routine: { kind: 'reminder', dueAt: '2026-12-24T09:00:00Z', timeZone: 'UTC', ...over },
+        }),
+      });
+    reminder(5);
+    reminder(5);
+    reminder(5, { revision: 1 });
+    reminder(5, { revision: 2 });
+    expect(told).toMatchObject([{ assistantId: 'ada', news: 'reminder', text: 'Buy milk' }]);
+    reminder(6, { snoozed: true });
+    expect(told).toHaveLength(2);
+  });
+
   it('tells once that an assistant waits for the person after job upon job, not of a job it answers', () => {
     const job = { kind: 'job' as const, jobId: 'j', command: 'make', exitCode: 0, output: '', startedAt: '1' };
     const ended = (seq: number, waits?: true) =>
@@ -109,7 +144,7 @@ describe('what Yana Desktop is asked to tell', () => {
     ended(20);
     ended(22, true);
     ended(22, true);
-    expect(told).toEqual([{ assistantId: 'nora', spaceId: 's1', name: 'Nora', news: 'waiting', text: undefined }]);
+    expect(told).toMatchObject([{ assistantId: 'nora', spaceId: 's1', name: 'Nora', news: 'waiting' }]);
     // A list that was loaded with the notice already shows it.
     withEvents(
       client.getQueryData<AssistantView[]>(['assistants', 's1'])?.map((a) => ({ ...a, routineSeq: 24 })) ?? [],
