@@ -360,7 +360,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   // What a file holds, read and checked: a picture and a PDF by their bytes, whatever the name. It throws, in words for
   // the person, for one that Yana does not keep. Only an assistant's MP4 is kept as a video; a person's own is refused.
   private async read(name: string, bytes: Buffer, sha256: string, fromAssistant: boolean): Promise<Content> {
-    const video = fromAssistant && isMp4(bytes);
+    // Its name says so too: pictures as AVIF, and sound, begin the same way.
+    const video = fromAssistant && isMp4(bytes) && extensionOf(name) === '.mp4';
     if (bytes.length > (video ? VIDEO_MAX_BYTES : FILE_MAX_BYTES)) throw new BadRequestException(TOO_LARGE);
     const imageType = imageTypeOf(bytes);
     const pdf = !imageType && isPdf(bytes);

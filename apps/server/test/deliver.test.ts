@@ -429,6 +429,8 @@ describe('the versions of a file', () => {
     const video = (words: string) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftypisom\0\0\0${words}`)]);
     computer.files.set('/home/yana/kite.mp4', video('one'));
     computer.files.set('/home/yana/kite2.mp4', video('two'));
+    computer.files.set('/home/yana/kite.avif', video('a picture'));
+    expect(await save({ path: 'kite.avif' })).toMatchObject({ status: 'failed' });
     const id = (await save({ path: 'kite.mp4' })).file?.id ?? '';
     expect((await save({ path: 'kite2.mp4', replaces: id })).file).toMatchObject({ kind: 'video', name: 'kite.mp4' });
     const played = async (query = '') => (await owner.raw('GET', `/api/files/${id}/play${query}`)).body.toString();
