@@ -13,6 +13,9 @@ export type SecretFill = {
   hidden: boolean;
   // A one-time code: goes into any text, number, phone or password box, or one character into each box of a group.
   code?: boolean;
+  // A code that the person typed for this page: the page itself must be on the sites, and the box may also be in a frame
+  // of any site, as a bank's check of a payment is.
+  inFrames?: boolean;
   // A detail of a payment card: the page itself must be on the sites, and the box may also be in a frame of a payment
   // company. The expiry comes as MM/YY, the month as MM and the year as YYYY; the box gets it as it wants it.
   card?: CardDetail;
@@ -235,7 +238,7 @@ const FILL_DOCUMENT = `function (value, date, iso, events) {
 const FILL = `async function (sites, value, hidden, http, code, card, date, iso) {
   const host = location.host;
   if (!(${SECURE})(http)) return { ok: false, reason: 'https', host };
-  if (!(${ON_SITE})(location.href, sites)) return { ok: false, reason: 'site', host };
+  if (sites && !(${ON_SITE})(location.href, sites)) return { ok: false, reason: 'site', host };
   const events = (el) => {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -410,7 +413,7 @@ export async function fillFocused(
         );
         const { secure, url } = (top.result.value ?? {}) as { secure?: boolean; url?: string };
         if (secure !== true) return { ok: false, reason: 'https' };
-        if ((fill.card || fill.document) && !onSite(url ?? '', fill.sites))
+        if ((fill.card || fill.document || fill.inFrames) && !onSite(url ?? '', fill.sites))
           return { ok: false, reason: 'page', host: URL.parse(url ?? '')?.host };
       }
       const focused = await call<Remote>('Runtime.evaluate', { expression: FOCUSED, contextId }, sessionId);
@@ -434,7 +437,7 @@ export async function fillFocused(
           objectId,
           functionDeclaration: FILL,
           arguments: [
-            { value: fill.card ? [...fill.sites, ...PAYMENT_FRAMES] : fill.sites },
+            { value: fill.inFrames ? null : fill.card ? [...fill.sites, ...PAYMENT_FRAMES] : fill.sites },
             { value: date ? dateText(fill.value, date) : fill.value },
             { value: fill.hidden },
             { value: http },
