@@ -1,10 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, utimesSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { buffer } from 'node:stream/consumers';
-import type { ChatMessage, FileView } from '@app/contracts';
+import type { ChatMessage, FileVersions, FileView } from '@app/contracts';
+import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Config } from '../src/config';
+import { FilesService } from '../src/files/files.service';
 import { createSetupLink } from '../src/setup/links';
+import { CONFIG } from '../src/tokens';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 // A file of the assistant's computer, saved in Files with file_from_computer. The computer service is a fake one here
@@ -224,12 +228,12 @@ describe('file_from_computer', () => {
     expect(await list()).toHaveLength(2);
   });
 
-  it('takes an Office file, also as the new version of a file of another kind, which then has its name', async () => {
+  it('takes an Office file, also as the new version of a file of another kind, which then has its ending', async () => {
     computer.office = { kind: 'excel', text: '[Sheet: Costs]\nRiad\t240' };
     computer.files.set('/home/yana/costs.xlsx', fixture('budget.xlsx'));
     const id = (await list()).find((file) => file.name === 'Our trip.csv')?.id;
     const call = await save({ path: 'costs.xlsx', replaces: id });
-    expect(call).toMatchObject({ status: 'done', file: { id, name: 'costs.xlsx', kind: 'excel' } });
+    expect(call).toMatchObject({ status: 'done', file: { id, name: 'Our trip.xlsx', kind: 'excel' } });
     const bytes = (await owner.raw('GET', `/api/files/${id}/content`)).body;
     expect(bytes.equals(fixture('budget.xlsx'))).toBe(true);
     // The same bytes again change nothing.
@@ -284,5 +288,200 @@ describe('file_from_computer', () => {
     expect(offered()).not.toContain('file_from_computer');
     expect(lastAsked()).toContain('files cannot be made');
     await owner.patch(`/api/assistants/${assistant}`, { computer: true });
+  });
+});
+
+// A changed file: the version before it is kept, and the person can go back to it.
+describe('the versions of a file', () => {
+  const versions = async (id: string) => (await owner.get(`/api/files/${id}/versions`)).json as FileVersions;
+  const text = async (id: string, version?: number) =>
+    (await owner.get(`/api/files/${id}/text${version ? `?version=${version}` : ''}`)).json.text as string;
+  const upload = async (name: string, content: string | Buffer) =>
+    (await owner.upload(`/api/assistants/${assistant}/files?from=files`, name, Buffer.from(content))).json as FileView;
+  // One reply that makes these calls, in order.
+  const reply = async (...calls: Call[]) => {
+    ai.script = calls;
+    return say(chat, { text: 'Change it.' });
+  };
+  const write = (id: string, content: string): Call => ({ name: 'file_write', args: { id, content } });
+  const restore = (id: string, version: number) => owner.post(`/api/files/${id}/restore`, { version });
+  const cards = async (id: string) =>
+    ((await owner.get(`/api/assistants/${assistant}/chat`)).json.messages as ChatMessage[])
+      .flatMap((message) => [...(message.files ?? []), ...message.tools.flatMap((call) => call.file ?? [])])
+      .filter((file) => file.id === id)
+      .map((file) => [file.version, file.was]);
+  const filesDir = () => yana.app.get<Config>(CONFIG).FILES_DIR;
+  const onDisk = (id: string) =>
+    readdirSync(`${filesDir()}/${id}`, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name);
+
+  it('keeps the original that the person added, however often it is changed', async () => {
+    const { id } = await upload('cv.md', 'one');
+    expect(await versions(id)).toMatchObject({ now: { version: 1, original: true }, kept: null });
+    expect((await reply(write(id, 'two'))).tools[0]).toMatchObject({ status: 'done', file: { id, version: 2 } });
+    await reply(write(id, 'three'));
+    await reply({ name: 'file_edit', args: { id, find: 'three', replace: 'four' } });
+    expect(await versions(id)).toMatchObject({
+      now: { version: 4, changedBy: 'Nora', original: false, restoredAt: null },
+      kept: { version: 1, original: true, changedAt: null },
+    });
+    expect([await text(id), await text(id, 4), await text(id, 1)]).toEqual(['four', 'four', 'one']);
+    expect((await owner.raw('GET', `/api/files/${id}/content?version=1`)).body.toString()).toBe('one');
+    expect((await owner.get(`/api/files/${id}/text?version=3`)).status).toBe(410);
+    expect(await cards(id)).toEqual([
+      [4, 'gone'],
+      [4, 'gone'],
+      [4, undefined],
+    ]);
+    expect((await list()).find((file) => file.id === id)).toMatchObject({ version: 4, changed: true });
+    expect(onDisk(id)).toHaveLength(2);
+    // The model finds and reads the present content only.
+    await reply({ name: 'files_find', args: { query: 'four' } });
+    expect(lastAsked()).toContain(id);
+  });
+
+  it('goes back and forth with Restore, and tells the assistant once before it writes over it', async () => {
+    const { id } = await upload('plan.md', 'mine');
+    await reply(write(id, 'hers'));
+    expect((await restore(id, 1)).json).toMatchObject({
+      now: { version: 1, original: true, restoredAt: expect.any(String) },
+      kept: { version: 2, changedBy: 'Nora' },
+    });
+    expect([await text(id), await text(id, 2)]).toEqual(['mine', 'hers']);
+    expect(await cards(id)).toEqual([[2, 'undone']]);
+    // A second press of the same button changes nothing.
+    expect((await restore(id, 1)).status).toBe(409);
+    await restore(id, 2);
+    expect(await text(id)).toBe('hers');
+    await restore(id, 1);
+    expect((await reply(write(id, 'hers again'))).tools[0]).toMatchObject({ status: 'failed' });
+    expect(lastAsked()).toContain('The person restored another version');
+    expect(await text(id)).toBe('mine');
+    await reply(write(id, 'hers again'));
+    expect(await versions(id)).toMatchObject({ now: { version: 3, restoredAt: null }, kept: { version: 1 } });
+    // Read first, or changed in place: it knows what the file holds, and is not stopped.
+    await restore(id, 1);
+    await reply({ name: 'file_read', args: { id } }, write(id, 'read first'));
+    expect(await text(id)).toBe('read first');
+    await restore(id, 1);
+    await reply({ name: 'file_edit', args: { id, find: 'mine', replace: 'ours' } });
+    expect([await text(id), await text(id, 1)]).toEqual(['ours', 'mine']);
+    expect(onDisk(id)).toHaveLength(2);
+  });
+
+  it('counts what one reply writes as one change, and the same words as none', async () => {
+    const made = await reply({ name: 'file_write', args: { name: 'note.md', description: 'A note', content: 'a' } });
+    const id = made.tools[0]?.file?.id ?? '';
+    await reply(write(id, 'a'));
+    expect(await versions(id)).toMatchObject({ now: { version: 1, original: false }, kept: null });
+    await reply(write(id, 'b'), write(id, 'c'), { name: 'file_edit', args: { id, find: 'c', replace: 'd' } });
+    expect(await versions(id)).toMatchObject({ now: { version: 2 }, kept: { version: 1, original: false } });
+    expect([await text(id), await text(id, 1)]).toEqual(['d', 'a']);
+    // A file of the assistant's own: the one before the newest, not the first.
+    await reply(write(id, 'e'));
+    expect([await text(id), await text(id, 2)]).toEqual(['e', 'd']);
+  });
+
+  it('keeps a file of another kind with its name, copies and description, and gives them back', async () => {
+    const { id } = await upload('sheet.csv', 'Item,SAR\nHotel,900\n');
+    await owner.patch(`/api/files/${id}`, { name: 'Trip costs.csv', description: 'Mine' });
+    computer.office = { kind: 'excel', text: '[Sheet: Costs]\nRiad\t240' };
+    computer.files.set('/home/yana/sheet2.xlsx', fixture('budget.xlsx'));
+    const call = await save({ path: 'sheet2.xlsx', replaces: id, description: 'As a sheet' });
+    expect(call.file).toMatchObject({ id, kind: 'excel', name: 'Trip costs.xlsx', version: 2 });
+    expect((await versions(id)).kept).toMatchObject({ name: 'Trip costs.csv', kind: 'csv' });
+    await restore(id, 1);
+    expect((await list()).find((file) => file.id === id)).toMatchObject({
+      name: 'Trip costs.csv',
+      kind: 'csv',
+      description: 'Mine',
+      descriptionBy: 'person',
+    });
+    expect(await text(id)).toBe('Item,SAR\nHotel,900\n');
+    const kept = (await owner.raw('GET', `/api/files/${id}/content?version=2`)).body;
+    expect(kept.equals(fixture('budget.xlsx'))).toBe(true);
+    expect(await text(id, 2)).toContain('Riad');
+    await restore(id, 2);
+    expect((await list()).find((file) => file.id === id)).toMatchObject({ name: 'Trip costs.xlsx', kind: 'excel' });
+  });
+
+  it('keeps the pages and the pictures of each version', async () => {
+    const pdf = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+    const { id } = await upload('paper.pdf', pdf('three.pdf'));
+    const before = await text(id);
+    const picture = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#2050c0' } })
+      .png()
+      .toBuffer();
+    computer.files.set('/home/yana/paper.png', picture);
+    expect((await save({ path: 'paper.png', replaces: id })).file).toMatchObject({ kind: 'image', name: 'paper.png' });
+    expect((await owner.get(`/api/files/${id}/text`)).status).toBe(400);
+    expect(await text(id, 1)).toBe(before);
+    expect((await owner.raw('GET', `/api/files/${id}/view?version=1`)).body.equals(pdf('three.pdf'))).toBe(true);
+    expect((await owner.get(`/api/files/${id}/view`)).status).toBe(404);
+    const thumbnail = async (query: string) => (await owner.raw('GET', `/api/files/${id}/thumbnail${query}`)).body;
+    expect((await thumbnail('?version=1')).equals(await thumbnail(''))).toBe(false);
+    await restore(id, 1);
+    expect(await text(id)).toBe(before);
+    expect((await owner.raw('GET', `/api/files/${id}/sized?version=2`)).status).toBe(200);
+  });
+
+  it('refuses a Restore onto a file with the same name and content, and one of another person', async () => {
+    const { id } = await upload('same.md', 'first');
+    await reply(write(id, 'second'));
+    await upload('same.md', 'first');
+    const refused = await restore(id, 1);
+    expect([refused.status, refused.json.message]).toEqual([409, expect.stringContaining('the same name and content')]);
+    expect(await text(id)).toBe('second');
+    const stranger = yana.browser();
+    expect((await stranger.get(`/api/files/${id}/versions`)).status).toBe(401);
+    expect((await stranger.post(`/api/files/${id}/restore`, { version: 1 })).status).toBe(401);
+  });
+
+  it('keeps both versions through the sweep, one whole change of two at once, and deletes both with the file', async () => {
+    const { id } = await upload('sweep.md', 'first');
+    const files = yana.app.get(FilesService);
+    const { rows } = await yana.db.pool.query('select user_id from files where id = $1', [id]);
+    const by = (replyId: string) => ({ assistantId: assistant, replyId });
+    const [a, b] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+    await Promise.all([
+      files.rewrite(rows[0].user_id, id, { assistantId: assistant }, 'by a', by(a)),
+      files.rewrite(rows[0].user_id, id, { assistantId: assistant }, 'by b', by(b)),
+    ]);
+    const now = await text(id);
+    expect(['by a', 'by b']).toContain(now);
+    expect(await versions(id)).toMatchObject({ now: { version: 3 }, kept: { version: 1 } });
+    // Written and corrected in the same reply: there was nothing before it.
+    const owned = { assistantId: assistant };
+    const fresh = await files.write(rows[0].user_id, owned, 'fresh.md', 'draft', 'Fresh', by(a));
+    await files.rewrite(rows[0].user_id, fresh.id, owned, 'better', by(a));
+    expect(await versions(fresh.id)).toMatchObject({ now: { version: 1, original: false }, kept: null });
+    utimesSync(`${filesDir()}/${id}`, new Date(0), new Date(0));
+    await files.sweep();
+    const body = async (version: number) =>
+      (await owner.raw('GET', `/api/files/${id}/content?version=${version}`)).body.toString();
+    expect([await body(3), await body(1)]).toEqual([now, 'first']);
+    // A change that fails leaves the file and its folder as they were.
+    const before = onDisk(id);
+    await yana.db.pool.query('alter table file_versions add constraint no_change check (version < 0) not valid');
+    const own = await reply({ name: 'file_write', args: { name: 'own.md', description: 'Own', content: 'x' } });
+    const ownId = own.tools[0]?.file?.id ?? '';
+    expect((await reply(write(ownId, 'y'))).tools[0]).toMatchObject({ status: 'failed' });
+    await yana.db.pool.query('alter table file_versions drop constraint no_change');
+    expect([await text(ownId), onDisk(ownId).length, onDisk(id)]).toEqual(['x', 1, before]);
+    await owner.raw('DELETE', `/api/files/${id}`);
+    expect(readdirSync(filesDir())).not.toContain(id);
+    expect((await yana.db.pool.query('select 1 from file_versions where file_id = $1', [id])).rowCount).toBe(0);
+  });
+
+  it('works for the files of a group, and says which assistant changed it', async () => {
+    const [group] = (await owner.get(`/api/spaces/${spaceId}/groups`)).json;
+    const url = `/api/groups/${group.id}`;
+    const { id } = (await owner.upload(`${url}/files?from=files`, 'group.md', Buffer.from('ours'))).json;
+    ai.script = [write(id, 'changed')];
+    await say(group.chatId, { text: '@Nora Change it' }, `${url}/chat`);
+    expect(await versions(id)).toMatchObject({ now: { version: 2, changedBy: 'Nora' }, kept: { original: true } });
+    expect((await restore(id, 1)).status).toBe(200);
+    expect(await text(id)).toBe('ours');
   });
 });

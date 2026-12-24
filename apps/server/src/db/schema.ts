@@ -937,6 +937,18 @@ export const files = pgTable(
       .default('files'),
     // When the person viewed, downloaded or used it in the chat, or the assistant read it.
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    // The number of the content it has now, from 1. The one that it had before is in `file_versions`.
+    version: integer('version').notNull().default(1),
+    // Where that content is on the disk: a folder inside the file's own, or that folder itself (null).
+    storedIn: text('stored_in'),
+    // When and by which assistant it was changed to this content; null for the content it came with.
+    changedAt: timestamp('changed_at', { withTimezone: true }),
+    changedBy: uuid('changed_by').references(() => assistants.id, { onDelete: 'set null' }),
+    // The reply that wrote this content: what it writes again takes the place of this. Null after a Restore.
+    changedIn: uuid('changed_in'),
+    // When the person restored this content, and whether an assistant is still to be told so before it writes over it.
+    restoredAt: timestamp('restored_at', { withTimezone: true }),
+    restoreUntold: boolean('restore_untold').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -964,6 +976,8 @@ export const messageFiles = pgTable(
     fileId: uuid('file_id').references(() => files.id, { onDelete: 'set null' }),
     name: text('name').notNull(),
     kind: text('kind').notNull(),
+    // The number of the content that it had when it was sent.
+    version: integer('version').notNull().default(1),
     // Where the content that goes with the message ends, in characters of its text: the whole file, or the start of a
     // long one. Decided once, when the message is sent.
     end: integer('end'),
@@ -1000,6 +1014,32 @@ export const fileNotices = pgTable(
     check('file_notices_one_owner', sql`(${table.assistantId} is null) <> (${table.groupId} is null)`),
   ],
 );
+
+// The other content of a file that an assistant changed: the one before it, or after a Restore the one that was undone.
+// One for each file, with everything that a change of the content replaces (see the same columns of `files`).
+export const fileVersions = pgTable('file_versions', {
+  fileId: uuid('file_id')
+    .primaryKey()
+    .references(() => files.id, { onDelete: 'cascade' }),
+  version: integer('version').notNull(),
+  storedIn: text('stored_in'),
+  name: text('name').notNull(),
+  kind: text('kind').notNull(),
+  mediaType: text('media_type').notNull(),
+  size: integer('size').notNull(),
+  sha256: text('sha256').notNull(),
+  chars: integer('chars').notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  pages: integer('pages'),
+  description: text('description'),
+  descriptionBy: text('description_by', { enum: ['person', 'assistant'] }),
+  changedAt: timestamp('changed_at', { withTimezone: true }),
+  changedBy: uuid('changed_by').references(() => assistants.id, { onDelete: 'set null' }),
+  // Its text, as `file_texts` holds the text of the present content.
+  text: text('text'),
+  textPages: jsonb('text_pages').$type<number[]>(),
+});
 
 // The decoded text of each file: what the assistant searches and reads in parts.
 export const fileTexts = pgTable('file_texts', {

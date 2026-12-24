@@ -1,7 +1,15 @@
-import { FileUpdateSchema, isOffice } from '@app/contracts';
+import { FileUpdateSchema, type FileView, isOffice, type MessageFile } from '@app/contracts';
 import { z } from 'zod';
 import type { files } from '../db/schema';
-import { type FileOwner, type FilesService, NOT_REWRITTEN, searchWords, shownName } from '../files/files.service';
+import {
+  type FileOwner,
+  type FilesService,
+  fileView,
+  NOT_REWRITTEN,
+  searchWords,
+  shownName,
+  type Writer,
+} from '../files/files.service';
 import { describeSecret } from '../files/secrets';
 import { cutAt, PDF_PAGES_READ } from './attachments';
 import type { RunTool, ToolOutcome } from './tools';
@@ -114,6 +122,8 @@ const TEXT_ONLY =
   'Only text files can be written: Markdown (.md), HTML (.html), CSV (.csv), plain text and the like. Write it as one of these, and tell the person when they asked for another kind.';
 const TEXT_ONLY_HERE =
   'file_write writes only text files. Make this kind of file on your computer, then save it with file_from_computer.';
+// The card of a file that a tool gives.
+export const cardOf = ({ id, name, kind, version }: FileView): MessageFile => ({ id, name, kind, version });
 export const errorOf = (error: unknown) =>
   error instanceof Error && 'getStatus' in error ? error.message : 'The file could not be saved. Try once more.';
 
@@ -149,6 +159,7 @@ export const fileWriteGuide = (group: boolean, edit: boolean, pictures = false, 
 export function fileWriteTool(options: {
   userId: string;
   owner: FileOwner;
+  writer: Writer;
   files: FilesService;
   computer?: boolean;
 }): Record<string, RunTool> {
@@ -169,12 +180,18 @@ export function fileWriteTool(options: {
           if (input.id) {
             const row = await options.files.row(options.userId, input.id, options.owner).catch(() => null);
             if (!row) return failed(NOT_IN_FILES);
-            const after = await options.files.rewrite(options.userId, row.id, options.owner, input.content);
+            const after = await options.files.rewrite(
+              options.userId,
+              row.id,
+              options.owner,
+              input.content,
+              options.writer,
+            );
             return {
               output: { id: after.id, name: after.name, chars: input.content.length, replaced: true },
               status: 'done',
               summary: `Rewrote ${after.name}`,
-              file: { id: after.id, name: after.name, kind: after.kind },
+              file: cardOf(after),
             };
           }
           if (!input.name || !input.description) return failed('A new file needs a name and a description.');
@@ -187,12 +204,13 @@ export function fileWriteTool(options: {
             /\.[^./\\]+$/.test(input.name) ? input.name : `${input.name}.md`,
             input.content,
             input.description.replace(/\s+/g, ' '),
+            options.writer,
           );
           return {
             output: { id: saved.id, name: saved.name, chars: input.content.length },
             status: 'done',
             summary: `Wrote ${saved.name}`,
-            file: { id: saved.id, name: saved.name, kind: saved.kind },
+            file: cardOf(saved),
           };
         } catch (error) {
           return failed(errorOf(error));
@@ -237,6 +255,7 @@ export function fileTools(options: {
   userId: string;
   // Whose files: the assistant's own, or in a group's chat the group's.
   owner: FileOwner;
+  writer: Writer;
   files: FilesService;
   images: { sees: boolean; tools: boolean };
   pdf?: { tool: boolean; cost: (pages: string[]) => number; fits: (tokens: number) => boolean };
@@ -252,7 +271,7 @@ export function fileTools(options: {
 }): Record<string, RunTool> {
   const { files } = options;
   const own = (id: string) => files.row(options.userId, id, options.owner).catch(() => null);
-  const card = (row: FileRow) => ({ id: row.id, name: shownName(row), kind: row.kind as never });
+  const card = (row: FileRow) => cardOf(fileView(row));
   // A PDF: as itself (no pages, short or asked for whole, where the route takes it and it fits), or its pages' text,
   // with pictures of the pages that have none (or of all, `look`) where the model sees them. Null: read it as text.
   const readPdf = async (
@@ -461,7 +480,7 @@ export function fileTools(options: {
           },
           status: 'done',
           summary: summary || `Left ${after.name} as it was`,
-          file: { id: after.id, name: after.name, kind: after.kind },
+          file: cardOf(after),
         };
       },
     },
@@ -492,12 +511,14 @@ export function fileTools(options: {
             row.id,
             options.owner,
             text.split(input.find).join(input.replace),
+            options.writer,
+            true,
           );
           return {
             output: { id: after.id, name: after.name, replaced: count },
             status: 'done',
             summary: `Changed ${after.name}`,
-            file: { id: after.id, name: after.name, kind: after.kind },
+            file: cardOf(after),
           };
         } catch (error) {
           return failed(errorOf(error));
