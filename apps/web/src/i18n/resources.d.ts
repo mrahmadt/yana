@@ -2004,7 +2004,8 @@ export default interface Resources {
             "schedule": "Automatic backups"
           },
           "week": "Every {{weekday}} at {{time}}",
-          "withComputers": "Server and assistants’ computers"
+          "withComputers": "Server and assistants’ computers",
+          "zoned": "{{plan}} ({{zone}})"
         },
         "list": "Backups",
         "listEmpty": "Your backups show here.",

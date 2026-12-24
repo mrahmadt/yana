@@ -535,7 +535,9 @@ function planText({ schedule, timeZone }: BackupsView): string {
     weekday: weekdays()[schedule.weekday] ?? '',
     day: schedule.day,
   });
-  return timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone ? plan : `${plan} (${timeZone})`;
+  return timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone
+    ? plan
+    : i18n.t('settings.backups.lines.zoned', { plan, zone: timeZone });
 }
 
 type Line = 'schedule' | 'keep' | 'computers';
