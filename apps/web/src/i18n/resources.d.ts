@@ -51,7 +51,7 @@ export default interface Resources {
         "yes": "Turn on Never ask"
       },
       "intro": "Choose when your assistants ask you before they act. It counts for all your assistants and their routines, in every space.",
-      "loadFailed": "Couldn’t load your approvals. Check your connection and try again.",
+      "loadFailed": "Couldn’t load your approvals",
       "modes": {
         "ask": {
           "name": "Ask",
@@ -72,7 +72,6 @@ export default interface Resources {
       "noteCard": "Never ask is on: with a spending limit in this space, your assistants fill it in without asking.",
       "noteLink": "Approvals",
       "title": "Approvals",
-      "tryAgain": "Try again",
       "when": "Before an assistant acts"
     },
     "assistantSettings": {
@@ -160,12 +159,12 @@ export default interface Resources {
         "backgroundModel": "Background model",
         "default": "Default",
         "defaultNamed": "Default — {{name}}",
-        "failed": "Couldn’t load the models.",
         "follows": "{{name}} follows the server’s default.",
         "followsDefault": "Follows the default model.",
         "highest": "This server allows up to {{level}}.",
         "intro": "More thinking gives better answers, but takes longer and can cost more.",
         "levelTitle": "How much {{name}} thinks",
+        "loadFailed": "Couldn’t load the models",
         "loading": "Loading models…",
         "more": "More settings",
         "noConnections": "No AI connection is set up yet. The admin adds one in This server › AI and voice.",
@@ -385,9 +384,11 @@ export default interface Resources {
         "updated": "The computer was updated: programs installed with sudo are gone."
       },
       "computerOffer": {
-        "off": "{{name}} needs its computer for this, and it is turned off.",
-        "on": "{{name}}’s computer is on. Ask again, and it can use it.",
-        "turnOn": "Turn on computer"
+        "off": "<name>{{name}}</name> needs it for this. Then ask again.",
+        "on": "Ask again, and <name>{{name}}</name> can use it.",
+        "onTitle": "<name>{{name}}</name>’s computer is on",
+        "title": "Turn on <name>{{name}}</name>’s computer?",
+        "turnOn": "Turn on"
       },
       "copied": "Copied",
       "copyCode": "Copy code",
@@ -455,6 +456,7 @@ export default interface Resources {
         "useSaved": "Use {{title}}, saved in your vault",
         "which": "Which key?"
       },
+      "loadFailed": "Couldn’t load this chat",
       "loginAsk": {
         "expired": "Your vault has {{title}} for this site, but it has expired.",
         "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
@@ -561,7 +563,6 @@ export default interface Resources {
       "hidePassword": "Hide password",
       "loading": "Loading…",
       "moreOptions": "More options",
-      "notFound": "Not found",
       "save": "Save",
       "showPassword": "Show password"
     },
@@ -630,16 +631,19 @@ export default interface Resources {
       "download": "Download",
       "downloadNamed": "Download {{name}}",
       "editDescriptionOf": "Edit description of {{name}}",
-      "empty": "No files yet. Attach one in the chat, or upload it here.",
+      "empty": "No files yet",
+      "emptyText": "Upload one here, or attach one in the chat. Files that {{name}} makes for you come here too.",
       "folderCount_one": "{{count}} file",
       "folderCount_other": "{{count}} files",
       "folderHint": "At most {{max}} characters, without /",
       "folders": "Folders",
       "groupDeleteBody": "The file is deleted for good. Messages that used it will show “File removed”. What the assistants already wrote stays.",
       "groupDescribing": "{{name}} describes new files here with its AI model. Change this in <settings>{{name}}’s settings</settings>.",
+      "groupEmptyText": "Upload one here, or attach one in the chat. Files that the assistants make for you come here too.",
       "groupIntro": "Add a file here or in the chat. Every assistant in this group can read it.",
       "imageFailed": "This picture could not be shown. It may have been deleted.",
       "intro": "Add a file here or in the chat. {{name}} reads it when you ask.",
+      "loadFailed": "Couldn’t load the files",
       "loading": "Opening the files…",
       "meta": "{{size}} · {{date}}",
       "metaFolder": "<folder>{{folder}}</folder> · {{size}} · {{date}}",
@@ -653,17 +657,27 @@ export default interface Resources {
       "noFolder": "No folder",
       "notUploaded": "<name>{{name}}</name> was not uploaded: {{reason}}",
       "notices": {
+        "andMore_one": "<names/> and 1 more",
+        "andMore_other": "<names/> and {{count}} more",
         "fileAdded": "{{size}} · added {{date}}",
         "fileUsed": "{{size}} · last used {{used}}",
-        "groupUnused": "The assistants in {{name}} haven’t used these files for 3 months. Keep them or delete them?",
-        "groupUnusedHelp": "Keep: you will not be asked about it again. Delete: the file is deleted after you confirm.",
+        "groupUnusedHelp": "You are not asked again about a file you keep. A file is deleted only after you confirm.",
+        "groupUnused_one": "The assistants in <name>{{name}}</name> haven’t used it for 3 months",
+        "groupUnused_other": "The assistants in <name>{{name}}</name> haven’t used them for 3 months",
         "keep": "Keep",
         "keepNamed": "Keep {{name}}",
+        "keepThese_one": "Keep this file?",
+        "keepThese_other": "Keep these {{count}} files?",
+        "look_one": "Look at it",
+        "look_other": "Look at them",
         "notNow": "Not now",
         "review": "Review files",
-        "storage": "{{name}}’s files reached 100 MB.",
-        "unused": "{{name}} hasn’t used these files for 3 months. Keep them or delete them?",
-        "unusedHelp": "Keep: {{name}} will not ask about it again. Delete: the file is deleted after you confirm."
+        "storage": "{{name}}’s files reached 100 MB",
+        "storageText": "Look through them and delete what you don’t need.",
+        "unusedHelp": "{{name}} does not ask again about a file you keep. A file is deleted only after you confirm.",
+        "unused_one": "<name>{{name}}</name> hasn’t used it for 3 months",
+        "unused_other": "<name>{{name}}</name> hasn’t used them for 3 months",
+        "withSize": "<what/> · {{size}}"
       },
       "officeText": "This is the text that Yana reads from this file. Download it to see it as it looks. Page headers, comments and text inside pictures are not in it.",
       "openPdf": "Open {{name}} in a new tab",
@@ -685,6 +699,7 @@ export default interface Resources {
       "tooManyImages": "At most {{max}} pictures on one message.",
       "truncated": "This preview shows the start of the file. Download it to see all of it.",
       "upload": "Upload",
+      "uploadOne": "Upload a file",
       "uploading": "Uploading…",
       "useInChat": "Use in chat",
       "useNamedInChat": "Use {{name}} in chat",
@@ -711,7 +726,7 @@ export default interface Resources {
       "emptyHintOne": "Type @ to name who answers. With no name, {{name}} answers.",
       "everyone": "Every assistant answers, one after another.",
       "formerMember": "An assistant that left the group",
-      "gone": "This group no longer exists.",
+      "gone": "This group no longer exists",
       "lastReply": "Six replies to one message is the most. Send a message to go on.",
       "listOf": "Groups of {{name}}",
       "loading": "Loading groups…",
@@ -834,6 +849,7 @@ export default interface Resources {
       "kindFactHint": "Something about you. {{name}} recalls it when it fits what you write.",
       "kindPreference": "Preference",
       "kindPreferenceHint": "How you want {{name}} to help. {{name}} uses it in every reply.",
+      "loadFailed": "Couldn’t load the memory",
       "loading": "Loading memory…",
       "moreActions": "More actions for {{fact}}",
       "nearlyFull": "Nearly full: {{used}} of {{max}} characters",
@@ -893,7 +909,18 @@ export default interface Resources {
       "readFailed": "Open work could not be read.",
       "reminder": "Reminder: <when></when>"
     },
+    "pageState": {
+      "gone": "It was deleted, or the link is old.",
+      "home": "Go to your assistants",
+      "loadFailed": "Couldn’t load this page",
+      "notFound": "This page does not exist",
+      "notFoundText": "Check the address, or go back to your assistants.",
+      "tryAgain": "Try again",
+      "unreachable": "Yana can’t be reached",
+      "unreachableText": "The server may be busy or starting. Check your connection and try again."
+    },
     "pages": {
+      "assistantGone": "This assistant no longer exists",
       "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
       "gettingReady": "Getting ready…",
       "newAssistant": "New assistant",
@@ -943,8 +970,10 @@ export default interface Resources {
         "within": "Counts as there within <field/> meters"
       },
       "edit": "Edit",
-      "empty": "No places yet. Add one here, or ask an assistant: “Save my office as Work.”",
+      "empty": "No places yet",
+      "emptyText": "Add one here, or ask an assistant: “Save my office as Work.”",
       "intro": "Places you name, such as Home, Work or Gym. All your assistants can use them, in every space. Nobody else sees them.",
+      "loadFailed": "Couldn’t load your places",
       "loading": "Loading places…",
       "moreActions": "More actions for {{name}}",
       "noAddress": "A point on the map",
@@ -1084,8 +1113,9 @@ export default interface Resources {
         "view": "View",
         "viewLabel": "View {{name}}"
       },
+      "loadFailed": "Couldn’t load your plugins",
       "more": "More actions for {{name}}",
-      "notFound": "This plugin no longer exists.",
+      "notFound": "This plugin no longer exists",
       "ofAssistant": {
         "intro": "The plugins {{name}} uses.",
         "open": "Open Plugins"
@@ -1326,8 +1356,8 @@ export default interface Resources {
       "view": {
         "again": "You allowed this tool. It asks again because it can change something and you have not just pressed anything in the view.",
         "alwaysText": "Always allow also lets your assistants use this tool without asking. You can change this in Plugins.",
-        "ask": "<name>{{name}}</name> wants to use {{tool}}",
-        "askOn": "<name>{{name}}</name> wants to use {{tool}} on {{account}}",
+        "ask": "Let <name>{{name}}</name> use “{{tool}}”?",
+        "askOn": "Let <name>{{name}}</name> use “{{tool}}” on {{account}}?",
         "failed": "The plugin’s view could not be shown.",
         "from": "From <name>{{name}}</name>",
         "linkText": "<name>{{name}}</name> wants to open this address in a new tab.",
@@ -1485,6 +1515,7 @@ export default interface Resources {
       "lateWork": "Started late · Due {{date}} ({{zone}})",
       "laterEnd": "Choose an end time after the start time.",
       "limit": "You’ve saved {{max}} routines for this assistant. Delete one to make room for another.",
+      "loadFailed": "Couldn’t load the routines",
       "loading": "Loading routines…",
       "loss": "This cannot be undone.",
       "manual": "Started by you on {{at}}",
@@ -1781,7 +1812,7 @@ export default interface Resources {
       "emptyHint": "When your routines run, each run shows here with its result.",
       "intro": "What your routines did, newest first.",
       "limit": "Each routine keeps its last 20 runs.",
-      "loadFailed": "Couldn’t load activity.",
+      "loadFailed": "Couldn’t load activity",
       "loading": "Loading activity…",
       "more": "Show more",
       "nextTry": "Next try {{at}}",
@@ -1826,7 +1857,7 @@ export default interface Resources {
       "emptyFrom": "No saved replies from {{name}}",
       "emptyHint": "Tap the bookmark beside Copy under a reply to save it here.",
       "filter": "From <assistant>{{name}}</assistant>",
-      "loadFailed": "Couldn’t load saved replies.",
+      "loadFailed": "Couldn’t load saved replies",
       "loading": "Loading saved replies…",
       "meta": "<assistant>{{name}}</assistant> · <date>{{date}}</date>",
       "missing": "This reply is no longer saved.",
@@ -1911,7 +1942,6 @@ export default interface Resources {
       "back": "Back",
       "backTo": "Back to {{name}}",
       "backups": {
-        "again": "Try again",
         "attention": "Backups need attention",
         "automatic": "Automatic",
         "beforeRestore": "Before restore",
@@ -1933,6 +1963,7 @@ export default interface Resources {
         "folder": {
           "change": "The folder is on the server machine. To use another one, such as a network drive, set BACKUP_DIR in the .env file of the Yana folder and run ./install.sh.",
           "free": "{{size}} free.",
+          "how": "How to change",
           "notReady": "Yana cannot write in the backup folder",
           "notReadyText": "On the server machine, open the Yana folder, run ./install.sh and keep the current settings.",
           "title": "Backup folder"
@@ -1962,8 +1993,25 @@ export default interface Resources {
         "last": "Last backup: {{time}}",
         "lastGood": "Your last good backup: {{time}}.",
         "lastText": "It finished without problems. Size: {{size}}.",
+        "lines": {
+          "day": "Every day at {{time}}",
+          "keep_one": "The newest one",
+          "keep_other": "The newest {{count}}",
+          "month": "On day {{day}} of each month at {{time}}",
+          "off": "Only when you choose Back up now",
+          "serverOnly": "Only the server",
+          "titles": {
+            "computers": "What is copied",
+            "keep": "Backups to keep",
+            "schedule": "Automatic backups"
+          },
+          "week": "Every {{weekday}} at {{time}}",
+          "withComputers": "Server and assistants’ computers",
+          "zoned": "{{plan}} ({{zone}})"
+        },
         "list": "Backups",
         "listEmpty": "Your backups show here.",
+        "loadFailed": "Couldn’t load your backups",
         "loading": "Loading backups…",
         "madeBy": "Made by {{name}}",
         "more": "More actions for the backup: {{time}}",
@@ -2063,6 +2111,9 @@ export default interface Resources {
           "weekday": "Day",
           "zone": "In the server’s time zone, {{zone}}."
         },
+        "settings": "Settings",
+        "showAll_one": "Show {{count}} backup",
+        "showAll_other": "Show all {{count}}",
         "skipped": {
           "after": "Everything else is safe in this backup. The last good copy of these stays in an older backup, if there is one. Choose Back up now to try again.",
           "home": "{{name}}’s computer",
@@ -2073,7 +2124,6 @@ export default interface Resources {
         "today": "Today, {{time}}",
         "tomorrow": "Tomorrow, {{time}}",
         "turnOn": "Turn on backups",
-        "where": "Where backups are kept",
         "yesterday": "Yesterday, {{time}}"
       },
       "captions": {
@@ -2240,6 +2290,7 @@ export default interface Resources {
         },
         "edit": "Edit",
         "intro": "Everyone who can sign in to this server. Each person has their own spaces, assistants and vault. Tell a new person their email address and password; they can change the password after signing in.",
+        "loadFailed": "Couldn’t load the people",
         "loading": "Loading people…",
         "moreActions": "More actions for {{name}}",
         "reset": {
@@ -2900,6 +2951,7 @@ export default interface Resources {
         "summary": "Chat summaries"
       },
       "lessThan": "Less than {{amount}}",
+      "loadFailed": "Couldn’t load usage",
       "loading": "Loading usage…",
       "missingCount": "—",
       "noPrice": "No price",
@@ -3051,15 +3103,21 @@ export default interface Resources {
       "copyValue": "Copy {{what}}",
       "details": "Details",
       "document": {
+        "add": "Add {{what}}",
         "addTitle": "Add an identity document",
         "authority": "Issuing authority",
         "birth": "Date of birth",
+        "change": "Change {{what}}",
+        "details": "Saved details",
+        "ended": "Ended on {{date}}.",
+        "endsOn": "Ends on {{date}}.",
         "expires": "Expiry date",
         "family": "Family name",
         "given": "Given names",
         "issued": "Issue date",
         "keep": "Keep it",
         "kept": "Saved",
+        "linesHint": "They stay as they are. Press the pencil to change or remove one.",
         "more": "Issue date, authority, note",
         "nameHint": "As printed on the document. If it has no family name, put the whole name under Given names.",
         "noEnd": "Not set",
@@ -3068,7 +3126,7 @@ export default interface Resources {
         "remind": "Yana reminds you a month before.",
         "remindPassport": "Yana reminds you 6 months before. Many countries ask for that long.",
         "removed": "Removed when you save",
-        "replace": "Replace",
+        "sixMonths": "Many countries want 6 months left on a passport.",
         "the": {
           "authority": "the issuing authority",
           "birth": "the date of birth",
@@ -3147,6 +3205,10 @@ export default interface Resources {
         "value": "Value"
       },
       "full": "This vault is full: {{count}} items. Remove an item before you add another.",
+      "groups": {
+        "everyday": "Every day",
+        "services": "For services and servers"
+      },
       "hideValue": "Hide {{what}}",
       "history": {
         "access": "Who may use it changed by you",
@@ -3263,7 +3325,7 @@ export default interface Resources {
           "one": "Command variable"
         }
       },
-      "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
+      "loadFailed": "Couldn’t load the vault",
       "loading": "Loading the vault…",
       "login": {
         "addAddress": "Add another address",
@@ -3322,7 +3384,7 @@ export default interface Resources {
         "onlyYou": "Only you"
       },
       "masked": "••••••••{{hint}}",
-      "missing": "This item is no longer in the vault.",
+      "missing": "This item is no longer in the vault",
       "more": "More actions for {{title}}",
       "noMatches": "No items match",
       "noMatchesHint": "Try another word, or choose All.",
@@ -3367,7 +3429,7 @@ export default interface Resources {
         },
         "intro": "Your assistants ask you in the chat before each press that pays.",
         "introNever": "Never ask is on. With a spending limit, your assistants pay up to it without asking you. Without one, they ask first.",
-        "loadFailed": "Couldn’t load the payments. Check your connection and try again.",
+        "loadFailed": "Couldn’t load the payments",
         "more": "More actions for the payment on {{site}}",
         "none": "No spending limit",
         "noneHint": "Set one to refuse a payment over an amount before it reaches you.",
@@ -3466,15 +3528,21 @@ export default interface Resources {
         "changedHint": "This is normal after the server was reinstalled. Otherwise another machine may be answering in its place. Yana did not sign in.",
         "command": "Command",
         "compare": "To compare it, run this on the server. One of its lines has the same identity:",
+        "connect": "Connect it",
         "connection": "Connection",
+        "done": "(done)",
         "fromFile": "Choose a file",
+        "hideCheck": "Hide how to check",
+        "hideCommand": "Hide the command",
+        "howToCheck": "How do I check?",
         "keep": "Keep the saved key",
         "keepHint": "Nothing changes on the server.",
         "key": "Key",
         "make": "Make a new key",
         "makeHint": "Yana makes it, then shows you a command that adds it to the server.",
         "more": "Port, note, end date",
-        "newHint": "The connection works. One question, asked only once: is this your server’s identity?",
+        "newHint": "Yana asks only once. This is the identity that the server showed:",
+        "next": "I added the key",
         "own": "Use a key I have",
         "ownHint": "Paste a private key that the server already accepts.",
         "passphrase": "Passphrase",
@@ -3501,10 +3569,12 @@ export default interface Resources {
         "server": "Server",
         "serverHint": "The key is used only with this server. It can be inside your own network.",
         "serverPlaceholder": "192.168.1.10",
-        "step1": "1. Let the key in",
+        "showCommand": "Show the command again",
+        "step1": "Let the key in",
         "step1Hint": "Sign in to {{address}} as {{user}} in your own way and run this command there. Skip this if the server already accepts the key.",
-        "step2": "2. Test the connection",
+        "step2": "Test the connection",
         "step2Hint": "Yana signs in and out again. It runs nothing on the server.",
+        "step3": "Is this your server?",
         "test": "Test connection",
         "testAgain": "Test again",
         "thePassphrase": "the passphrase",
@@ -3518,7 +3588,6 @@ export default interface Resources {
         "usernameHint": "The account on the server. What it may do there, your assistants may do."
       },
       "title": "Vault",
-      "tryAgain": "Try again",
       "unlock": {
         "confirm": "Confirm",
         "left": "Values can be shown and copied for",

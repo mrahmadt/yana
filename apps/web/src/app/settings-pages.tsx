@@ -25,6 +25,7 @@ import { authClient, authErrorText } from '../auth';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
+import { LoadProblem } from '../components/page-state';
 import { PhotoPicker } from '../components/photo-picker';
 import { PickList } from '../components/pick-list';
 import { same } from '../components/same';
@@ -601,6 +602,8 @@ function AboutYouEditor({
     <SettingsPage group={group} groupName={groupName} title={t('settings.pages.account.aboutYou')} intro={intro}>
       {about.isPending ? (
         <Loading label={t('settings.aboutYou.loading')} page />
+      ) : !about.data ? (
+        <LoadProblem error={about.error} busy={about.isFetching} onRetry={() => void about.refetch()} />
       ) : (
         <form className="stack" onSubmit={save} noValidate>
           {defaults.data?.defaults && !helping && (
@@ -840,6 +843,14 @@ export function PeoplePage() {
       }
     >
       {people.isPending && <Loading shape="rows" label={t('settings.people.loading')} />}
+      {people.isError && !people.data && (
+        <LoadProblem
+          error={people.error}
+          title={t('settings.people.loadFailed')}
+          busy={people.isFetching}
+          onRetry={() => void people.refetch()}
+        />
+      )}
       {error && <Notice tone="error">{error}</Notice>}
       <ul className="list">
         {people.data?.map((person) => (
@@ -1087,7 +1098,9 @@ export function ServerDetailsPage() {
 
   return (
     <SettingsPage group="server" groupName={t('settings.groups.server')} title={t('settings.pages.server.details')}>
-      {!value ? (
+      {!value && details.isError ? (
+        <LoadProblem error={details.error} busy={details.isFetching} onRetry={() => void details.refetch()} />
+      ) : !value ? (
         <Loading label={t('settings.server.loading')} page />
       ) : (
         <form className="stack-24" onSubmit={save} noValidate>
@@ -1193,7 +1206,11 @@ export function EffortPage() {
   if (!value)
     return (
       <SettingsPage group="server" groupName={t('settings.groups.server')} title={t('settings.pages.server.effort')}>
-        <Loading label={t('settings.effort.loading')} page />
+        {saved.isError ? (
+          <LoadProblem error={saved.error} busy={saved.isFetching} onRetry={() => void saved.refetch()} />
+        ) : (
+          <Loading label={t('settings.effort.loading')} page />
+        )}
       </SettingsPage>
     );
 
@@ -1364,7 +1381,11 @@ export function ComputerSettingsPage() {
   if (!view)
     return (
       <SettingsPage group="server" groupName={t('settings.groups.server')} title={t('settings.pages.server.computers')}>
-        <Loading label={t('settings.computers.loading')} page />
+        {saved.isError ? (
+          <LoadProblem error={saved.error} busy={saved.isFetching} onRetry={() => void saved.refetch()} />
+        ) : (
+          <Loading label={t('settings.computers.loading')} page />
+        )}
       </SettingsPage>
     );
   const value: ComputerSettings = draft ?? view;

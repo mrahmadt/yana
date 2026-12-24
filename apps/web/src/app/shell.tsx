@@ -51,11 +51,11 @@ export function AppShell() {
 
   if (status.isPending || session.pending) return <AppLoading />;
   if (status.data?.state === 'needs-admin') return <NeedsSetupLink />;
+  if (!session.user && session.failed) return <Unreachable onRetry={session.refetch} />;
   if (!session.user) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname)}`} replace />;
   if (status.data?.state === 'in-progress' && session.user.role === 'admin') return <Navigate to="/setup" replace />;
   if (me.isPending) return <AppLoading />;
-  if (!me.data || me.data.user.id !== session.user.id)
-    return <Notice tone="error">{me.error?.message ?? t('shell.loadFailed')}</Notice>;
+  if (!me.data || me.data.user.id !== session.user.id) return <Unreachable busy={me.isFetching} onRetry={me.refetch} />;
   if (me.data.mfaRequired && !me.data.user.twoFactorEnabled) return <RequiredTwoStep />;
   if (spaceId && space && space.id !== spaceId) return <Navigate to={`/s/${space.id}`} replace />;
 
@@ -141,6 +141,18 @@ export function AppShell() {
         </main>
       </div>
     </div>
+  );
+}
+
+// Before the app has the person's account: the server is off, busy or out of reach.
+function Unreachable({ busy, onRetry }: { busy?: boolean; onRetry: () => unknown }) {
+  const { t } = useTranslation();
+  return (
+    <AuthFrame title={t('pageState.unreachable')} text={t('pageState.unreachableText')}>
+      <Button variant="primary" busy={busy} onClick={() => void onRetry()}>
+        {t('pageState.tryAgain')}
+      </Button>
+    </AuthFrame>
   );
 }
 

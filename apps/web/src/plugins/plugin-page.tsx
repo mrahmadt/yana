@@ -16,6 +16,7 @@ import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
 import { Disclosure, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
+import { LoadProblem } from '../components/page-state';
 import { Button, Notice, Switch } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { OutLink } from '../i18n/links';
@@ -54,9 +55,14 @@ export function PluginPage() {
     return (
       <div className="page stack">
         <div>{back}</div>
-        <Notice tone="error">
-          <p>{plugins.isError ? errorText(plugins.error) : t('plugins.notFound')}</p>
-        </Notice>
+        <LoadProblem
+          error={plugins.error}
+          title={t('plugins.loadFailed')}
+          gone={t('plugins.notFound')}
+          whole
+          busy={plugins.isFetching}
+          onRetry={() => void plugins.refetch()}
+        />
       </div>
     );
   return <OwnPage plugin={own} back={back} base={base} spaceId={space.id} spaceName={space.name} />;

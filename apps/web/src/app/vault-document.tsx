@@ -9,23 +9,28 @@ import {
   documentProblems,
   type VaultProblems,
 } from '@app/contracts';
-import { type FormEvent, type InputHTMLAttributes, useState } from 'react';
+import { Pencil } from 'lucide-react';
+import { type FormEvent, type InputHTMLAttributes, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { MoreOptions } from '../components/more-options';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { countryName, Foot, Note, Peek, TextField, useCountries, useForm, useSave } from './vault-card';
-import { dayWords } from './vault-copy';
+import { dayWords, useExpiryMark } from './vault-copy';
 import { Detail, KindTile, SecretDetail, showProblems, useName, VaultPromise } from './vault-parts';
 
 // Identity documents: a passport, an ID card and the like. What an assistant sees is its kind, country, end date and
 // which details are saved; the details themselves are sealed.
 
+// In place of a sealed value.
+const MASK = '••••••••';
+
 const isDate = (field: DocumentSealed) => field === 'birth' || field === 'issued';
 
 export function DocumentDetails({ item, path }: { item: DocumentItem; path: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const ends = useExpiryMark(item, false);
   return (
     <>
       {DOCUMENT_SEALED.filter((field) => item.saved.includes(field)).map((field) => (
@@ -33,7 +38,7 @@ export function DocumentDetails({ item, path }: { item: DocumentItem; path: stri
           key={field}
           label={t(`vault.document.${field}`)}
           what={t(`vault.document.the.${field}`)}
-          mask="••••••••"
+          mask={MASK}
           item={item}
           path={path}
           field={field === 'number' ? undefined : field}
@@ -41,45 +46,115 @@ export function DocumentDetails({ item, path }: { item: DocumentItem; path: stri
           words={isDate(field) ? dayWords : undefined}
         />
       ))}
-      <Detail label={t('vault.document.type')}>{t(`vault.document.types.${item.type}`)}</Detail>
-      {item.country && <Detail label={t('vault.contact.country')}>{countryName(item.country, i18n.language)}</Detail>}
-      <Detail label={t('vault.document.expires')}>
-        {item.expires ? dayWords(item.expires) : t('vault.document.noEnd')}
-      </Detail>
+      {!ends && (
+        <Detail label={t('vault.document.expires')}>
+          {item.expires ? dayWords(item.expires) : t('vault.document.noEnd')}
+        </Detail>
+      )}
     </>
   );
 }
 
-// A saved detail in the edit form: kept as it is, unless the person replaces or removes it.
-function Saved({
+// Under the title: what it is, and whose.
+export function DocumentKind({ item }: { item: DocumentItem }) {
+  const { t, i18n } = useTranslation();
+  const kind = t(`vault.document.types.${item.type}`);
+  return item.country ? `${kind} · ${countryName(item.country, i18n.language)}` : kind;
+}
+
+// At the top of the page when the document ends soon, or has ended.
+export function DocumentEnd({ item }: { item: DocumentItem }) {
+  const { t } = useTranslation();
+  const ends = useExpiryMark(item, false);
+  if (!ends || !item.expires) return null;
+  const date = dayWords(item.expires);
+  return (
+    <Notice tone={ends.tone === 'danger' ? 'error' : 'warning'}>
+      <p>
+        <strong className="label">
+          {t(ends.tone === 'danger' ? 'vault.document.ended' : 'vault.document.endsOn', { date })}
+        </strong>
+        {item.type === 'passport' && ends.tone !== 'danger' && <> {t('vault.document.sixMonths')}</>}
+      </p>
+    </Notice>
+  );
+}
+
+// A sealed detail in the edit form: a line with a pencil, which opens its field. It stays as it is until then.
+function EditLine({
   label,
+  what,
+  saved,
   removed,
-  onReplace,
-  onRemove,
+  open,
+  onOpen,
   onKeep,
+  onRemove,
+  children,
 }: {
   label: string;
+  what: string;
+  saved: boolean;
   removed: boolean;
-  onReplace: () => void;
-  onRemove?: () => void;
+  open: boolean;
+  onOpen: () => void;
   onKeep: () => void;
+  onRemove?: () => void;
+  children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const line = useRef<HTMLLIElement>(null);
+  const state = open ? 'open' : removed ? 'removed' : 'kept';
+  const was = useRef(state);
+  // The pressed button is gone: the field, or the line's button, takes its place.
+  useEffect(() => {
+    if (was.current === state) return;
+    was.current = state;
+    line.current?.querySelector<HTMLElement>(state === 'open' ? 'input' : 'button')?.focus();
+  }, [state]);
+  if (open)
+    return (
+      <li ref={line} className="document-line open">
+        {children}
+        <div className="row">
+          <Button onClick={onKeep}>{t(saved ? 'vault.document.keep' : 'common.cancel')}</Button>
+          {onRemove && (
+            <Button variant="danger-outline" onClick={onRemove}>
+              {t('vault.remove')}
+            </Button>
+          )}
+        </div>
+      </li>
+    );
   return (
-    <fieldset className="plain-fieldset field" aria-label={label}>
-      <span className="label">{label}</span>
-      <div className="vault-saved">
-        <span className="supporting">{t(removed ? 'vault.document.removed' : 'vault.document.kept')}</span>
+    <li ref={line} className={`document-line ${removed ? 'removed' : ''}`}>
+      <span className="supporting">{label}</span>
+      <span className={removed || !saved ? 'supporting' : 'vault-mono supporting'}>
         {removed ? (
-          <Button onClick={onKeep}>{t('vault.document.keep')}</Button>
+          t('vault.document.removed')
+        ) : saved ? (
+          <>
+            <span aria-hidden="true">{MASK}</span>
+            <span className="visually-hidden">{t('vault.document.kept')}</span>
+          </>
         ) : (
-          <span className="row">
-            <Button onClick={onReplace}>{t('vault.document.replace')}</Button>
-            {onRemove && <Button onClick={onRemove}>{t('vault.remove')}</Button>}
-          </span>
+          t('vault.document.noEnd')
         )}
-      </div>
-    </fieldset>
+      </span>
+      {removed ? (
+        <Button onClick={onKeep}>{t('vault.document.keep')}</Button>
+      ) : (
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t(saved ? 'vault.document.change' : 'vault.document.add', { what })}
+          title={t(saved ? 'vault.document.change' : 'vault.document.add', { what })}
+          onClick={onOpen}
+        >
+          <Pencil size={18} aria-hidden="true" />
+        </button>
+      )}
+    </li>
   );
 }
 
@@ -143,40 +218,92 @@ export function DocumentForm({
     }
   };
 
-  const sealed = (field: DocumentSealed, input?: InputHTMLAttributes<HTMLInputElement>) => {
-    const label = t(`vault.document.${field}`);
-    if (item?.saved.includes(field) && chosen[field] !== 'replace')
-      return (
-        <Saved
-          key={field}
-          label={label}
-          removed={chosen[field] === 'remove'}
-          onReplace={() => choose(field, 'replace')}
-          onRemove={field === 'number' ? undefined : () => choose(field, 'remove')}
-          onKeep={() => choose(field)}
-        />
-      );
-    return (
-      <TextField
-        key={field}
-        id={id(field)}
-        label={
-          field === 'number' ? (
-            label
-          ) : (
-            <>
-              {label} <span className="supporting">{t('vault.form.optional')}</span>
-            </>
-          )
-        }
-        problem={field === 'number' || field === 'birth' || field === 'issued' ? problem(field) : null}
-        value={draft[field]}
-        onChange={(value) => set({ [field]: value })}
-        input={isDate(field) ? { type: 'date', dir: 'ltr' } : input}
-        after={field === 'number' ? <Peek peek={peek} onToggle={() => setPeek(!peek)} /> : undefined}
-      />
-    );
-  };
+  const sealed = (field: DocumentSealed, input?: InputHTMLAttributes<HTMLInputElement>, hint?: string) => (
+    <TextField
+      key={field}
+      id={id(field)}
+      label={
+        field === 'number' || item ? (
+          t(`vault.document.${field}`)
+        ) : (
+          <>
+            {t(`vault.document.${field}`)} <span className="supporting">{t('vault.form.optional')}</span>
+          </>
+        )
+      }
+      hint={hint}
+      problem={field === 'number' || field === 'birth' || field === 'issued' ? problem(field) : null}
+      value={draft[field]}
+      onChange={(value) => set({ [field]: value })}
+      input={isDate(field) ? { type: 'date', dir: 'ltr' } : input}
+      after={field === 'number' ? <Peek peek={peek} onToggle={() => setPeek(!peek)} /> : undefined}
+    />
+  );
+  const number = {
+    className: 'input vault-mono',
+    type: peek ? 'text' : 'password',
+    dir: 'ltr',
+    maxLength: 50,
+  } as const;
+  const words = { maxLength: 200 };
+  const title = (
+    <TextField
+      id={id('title')}
+      label={t('vault.form.title')}
+      hint={t('vault.document.titleHint')}
+      problem={problem('title')}
+      value={name.shown}
+      onChange={name.set}
+      input={{ maxLength: 100 }}
+    />
+  );
+  const kindAndCountry = (
+    <div className="vault-two">
+      <Field label={t('vault.document.type')}>
+        {(props) => (
+          <select {...props} className="select" value={type} onChange={(event) => set({ type: event.target.value })}>
+            {DOCUMENT_TYPES.map((one) => (
+              <option key={one} value={one}>
+                {t(`vault.document.types.${one}`)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label={t('vault.contact.country')}>
+        {(props) => (
+          <select
+            {...props}
+            className="select"
+            value={draft.country}
+            onChange={(event) => set({ country: event.target.value })}
+          >
+            <option value="">{t('vault.contact.noCountry')}</option>
+            {countries.map((one) => (
+              <option key={one.code} value={one.code}>
+                {one.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+    </div>
+  );
+  const expires = (
+    <TextField
+      id={id('expires')}
+      label={
+        <>
+          {t('vault.document.expires')} <span className="supporting">{t('vault.form.optional')}</span>
+        </>
+      }
+      hint={t(type === 'passport' ? 'vault.document.remindPassport' : 'vault.document.remind')}
+      value={draft.expires}
+      onChange={(value) => set({ expires: value })}
+      input={{ type: 'date', dir: 'ltr' }}
+    />
+  );
+  const note = <Note value={draft.note} onChange={(value) => set({ note: value })} />;
 
   return (
     <Dialog
@@ -188,86 +315,77 @@ export function DocumentForm({
     >
       <form className="stack vault-form" onSubmit={submit} noValidate autoComplete="off">
         {form.failed && <Notice tone="error">{form.failed}</Notice>}
-        <div className="vault-two">
-          <Field label={t('vault.document.type')}>
-            {(props) => (
-              <select
-                {...props}
-                className="select"
-                value={type}
-                onChange={(event) => set({ type: event.target.value })}
-              >
-                {DOCUMENT_TYPES.map((one) => (
-                  <option key={one} value={one}>
-                    {t(`vault.document.types.${one}`)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          <Field label={t('vault.contact.country')}>
-            {(props) => (
-              <select
-                {...props}
-                className="select"
-                value={draft.country}
-                onChange={(event) => set({ country: event.target.value })}
-              >
-                <option value="">{t('vault.contact.noCountry')}</option>
-                {countries.map((one) => (
-                  <option key={one.code} value={one.code}>
-                    {one.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-        </div>
-        {sealed('number', {
-          className: 'input vault-mono',
-          type: peek ? 'text' : 'password',
-          dir: 'ltr',
-          maxLength: 50,
-        })}
-        <div className="vault-two">
-          {sealed('given', { maxLength: 200 })}
-          {sealed('family', { maxLength: 200 })}
-        </div>
-        <p className="supporting">{t('vault.document.nameHint')}</p>
-        <div className="vault-two">
-          {sealed('birth')}
-          <TextField
-            id={id('expires')}
-            label={
-              <>
-                {t('vault.document.expires')} <span className="supporting">{t('vault.form.optional')}</span>
-              </>
-            }
-            hint={t(type === 'passport' ? 'vault.document.remindPassport' : 'vault.document.remind')}
-            value={draft.expires}
-            onChange={(expires) => set({ expires })}
-            input={{ type: 'date', dir: 'ltr' }}
-          />
-        </div>
-        <TextField
-          id={id('title')}
-          label={t('vault.form.title')}
-          hint={t('vault.document.titleHint')}
-          problem={problem('title')}
-          value={name.shown}
-          onChange={name.set}
-          input={{ maxLength: 100 }}
-        />
-        <MoreOptions
-          what={t('vault.document.more')}
-          startOpen={Boolean(item?.note || item?.saved.includes('issued') || item?.saved.includes('authority'))}
-        >
-          <div className="vault-two">
-            {sealed('issued')}
-            {sealed('authority', { maxLength: 200 })}
-          </div>
-          <Note value={draft.note} onChange={(note) => set({ note })} />
-        </MoreOptions>
+        {item ? (
+          <>
+            {title}
+            {kindAndCountry}
+            {expires}
+            <div className="stack-8">
+              <h3 className="label">{t('vault.document.details')}</h3>
+              <ul className="document-lines">
+                {DOCUMENT_SEALED.map((field) => {
+                  const saved = item.saved.includes(field);
+                  return (
+                    <EditLine
+                      key={field}
+                      label={t(`vault.document.${field}`)}
+                      what={t(`vault.document.the.${field}`)}
+                      saved={saved}
+                      removed={chosen[field] === 'remove'}
+                      open={chosen[field] === 'replace'}
+                      onOpen={() => choose(field, 'replace')}
+                      onKeep={() => {
+                        set({ [field]: '' });
+                        form.setProblems({ ...problems, [field]: undefined });
+                        choose(field);
+                      }}
+                      onRemove={
+                        saved && field !== 'number'
+                          ? () => {
+                              set({ [field]: '' });
+                              choose(field, 'remove');
+                            }
+                          : undefined
+                      }
+                    >
+                      {sealed(
+                        field,
+                        field === 'number' ? number : words,
+                        field === 'given' ? t('vault.document.nameHint') : undefined,
+                      )}
+                    </EditLine>
+                  );
+                })}
+              </ul>
+              <p className="supporting">{t('vault.document.linesHint')}</p>
+            </div>
+            <MoreOptions what={t('vault.form.note')} startOpen={Boolean(item.note)}>
+              {note}
+            </MoreOptions>
+          </>
+        ) : (
+          <>
+            {kindAndCountry}
+            {sealed('number', number)}
+            <div className="vault-two">
+              {sealed('given', words)}
+              {sealed('family', words)}
+            </div>
+            <p className="supporting">{t('vault.document.nameHint')}</p>
+            <div className="vault-two">
+              {sealed('birth')}
+              {expires}
+            </div>
+            {title}
+            <MoreOptions what={t('vault.document.more')} startOpen={false} problems={problems} fields={['issued']}>
+              <div className="vault-two">
+                {sealed('issued')}
+                {sealed('authority', words)}
+              </div>
+              {note}
+            </MoreOptions>
+          </>
+        )}
         <VaultPromise>{t('vault.document.promise')}</VaultPromise>
         <Foot busy={form.busy} onClose={onClose} />
       </form>

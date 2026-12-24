@@ -12,11 +12,12 @@ import { Hand, Hourglass, Play, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useOutletContext } from 'react-router';
-import { api, errorText } from '../api';
+import { api } from '../api';
 import { FilterChips } from '../components/filter-chips';
 import { AssistantStack } from '../components/kite';
 import { Loading } from '../components/loading';
 import { PageHead } from '../components/page-head';
+import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { problemOf } from './activity-problem';
@@ -174,12 +175,12 @@ function Activity({ space }: { space: SpaceView }) {
         {runs.isPending ? (
           <Loading shape="rows" label={t('runActivity.loading')} />
         ) : runs.isError && !runs.data ? (
-          <Notice tone="error">
-            <p>{errorText(runs.error) || t('runActivity.loadFailed')}</p>
-            <Button busy={runs.isFetching} onClick={() => void runs.refetch()}>
-              {t('chat.tryAgain')}
-            </Button>
-          </Notice>
+          <LoadProblem
+            error={runs.error}
+            title={t('runActivity.loadFailed')}
+            busy={runs.isFetching}
+            onRetry={() => void runs.refetch()}
+          />
         ) : shown.length === 0 ? (
           <div className="saved-empty stack-8" role="status">
             <h2>{t(filtered ? 'runActivity.noMatches' : 'runActivity.empty')}</h2>

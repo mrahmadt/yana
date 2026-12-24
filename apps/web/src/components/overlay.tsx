@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, MoreHorizontal, X } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 // A modal dialog on the browser's own <dialog>: it keeps focus inside, closes on Escape and returns focus on close.
@@ -37,6 +37,16 @@ export function Dialog({
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
+  // The browser returns focus when a dialog closes, but not when it goes away while open.
+  const opener = useRef(typeof document === 'undefined' ? null : document.activeElement);
+  useLayoutEffect(
+    () => () => {
+      queueMicrotask(() => {
+        if (document.activeElement === document.body && opener.current instanceof HTMLElement) opener.current.focus();
+      });
+    },
+    [],
+  );
   return (
     <dialog
       ref={ref}
