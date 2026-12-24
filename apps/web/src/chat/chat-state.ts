@@ -135,6 +135,25 @@ function stayRemoved(had: MessageFile[] | undefined, next: MessageFile[] | undef
   return changed ? files : next;
 }
 
+// The cards of the replies as a loaded page has them: a file that was changed or restored since says so there, while a
+// reply that has ended is otherwise kept as the chat had it.
+function withFilesNow(messages: ChatMessage[], loaded: ChatMessage[]): ChatMessage[] {
+  const byId = new Map(loaded.map((message) => [message.id, message]));
+  return messages.map((message) => {
+    const from = byId.get(message.id);
+    if (!from || from === message || from.attempt !== message.attempt) return message;
+    let changed = false;
+    const tools = message.tools.map((call) => {
+      const file = from.tools.find((each) => each.id === call.id)?.file;
+      if (!file?.id || file.id !== call.file?.id) return call;
+      if (file.version === call.file.version && file.was === call.file.was) return call;
+      changed = true;
+      return { ...call, file };
+    });
+    return changed ? { ...message, tools } : message;
+  });
+}
+
 // The messages with every card of a file, on a person's message or a call of a reply, marked removed.
 export function withoutFile(messages: ChatMessage[], fileId: string): ChatMessage[] {
   let changed = false;
@@ -209,10 +228,9 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       return {
         ...current,
         chatId: action.view.chatId,
-        messages: mergeWithFiles(
-          previous,
-          extra ? [...action.view.messages, extra] : action.view.messages,
-          outsidePage,
+        messages: withFilesNow(
+          mergeWithFiles(previous, extra ? [...action.view.messages, extra] : action.view.messages, outsidePage),
+          action.view.messages,
         ),
         outsidePage,
         phase: 'ready',

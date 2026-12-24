@@ -321,6 +321,7 @@ describe('the versions of a file', () => {
     expect(await versions(id)).toMatchObject({ now: { version: 1, original: true }, kept: null });
     expect((await reply(write(id, 'two'))).tools[0]).toMatchObject({ status: 'done', file: { id, version: 2 } });
     await reply(write(id, 'three'));
+    expect(lastAsked()).toContain('The version before is kept');
     await reply({ name: 'file_edit', args: { id, find: 'three', replace: 'four' } });
     expect(await versions(id)).toMatchObject({
       now: { version: 4, changedBy: 'Nora', original: false, restoredAt: null },

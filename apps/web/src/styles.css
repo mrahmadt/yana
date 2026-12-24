@@ -4386,6 +4386,7 @@ button.file-card:hover {
 .file-card-text {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   min-inline-size: 0;
 }
 
@@ -4396,6 +4397,12 @@ button.file-card:hover {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8) var(--space-16);
+}
+
+/* Under the description in File details. */
+form + .file-versions {
+  border-block-start: 1px solid var(--color-separator);
+  padding-block-start: var(--space-16);
 }
 
 .file-card.removed {
