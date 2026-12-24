@@ -78,9 +78,9 @@ describe('tellNews', () => {
 
   it('tells a reminder with its text', async () => {
     const { notes } = stage(false, false);
-    tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'reminder', text: 'Buy milk' });
+    tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'reminder', text: 'Buy milk', reminderId: 'm1' });
     await flush();
-    expect(notes).toEqual([{ title: 'Reminder from Nora', body: 'Buy milk', tag: 'yana-a1', silent: false }]);
+    expect(notes).toEqual([{ title: 'Reminder from Nora', body: 'Buy milk', tag: 'yana-m1', silent: false }]);
   });
 
   it('sends the assistant’s picture as a small PNG, and tells without it when it cannot be drawn', async () => {

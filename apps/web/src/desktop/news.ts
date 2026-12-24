@@ -26,6 +26,8 @@ export type Teller = {
   group?: { id: string; name: string | null };
   news: News;
   text?: string;
+  // The message of a reminder.
+  reminderId?: string;
   // The address of the assistant's picture: its photo, or its kite.
   picture?: string;
 };
@@ -75,8 +77,8 @@ export async function tellNews(teller: Teller, off: readonly News[] = []): Promi
   const shell = typeof window === 'undefined' ? undefined : window.yanaShell;
   if (!shell || off.includes(teller.news) || document.hasFocus()) return;
   const { assistantId, spaceId, group, news } = teller;
-  // One notification per chat: a newer one replaces the older.
-  const tag = group ? `yana-group-${group.id}` : `yana-${assistantId}`;
+  // One notification per chat: a newer one replaces the older. A reminder keeps its own, as nothing after it tells it.
+  const tag = group ? `yana-group-${group.id}` : `yana-${teller.reminderId ?? assistantId}`;
   const note = { title: title(teller), body: body(teller), tag, silent: news === 'replied' };
   const icon = teller.picture && (await iconOf(teller.picture));
   try {
