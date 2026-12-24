@@ -58,7 +58,8 @@ export class SignedInGuard implements CanActivate {
 
   protected async user(context: ExecutionContext): Promise<SessionUser> {
     const request = context.switchToHttp().getRequest<AuthedRequest>();
-    const user = await sessionUser(this.auth, request);
+    // An early read leaves a due renewal to get-session too.
+    const user = await sessionUser(this.auth, request, request.headers['profile-prefetch'] === '1');
     if (!user) throw new UnauthorizedException('Sign in to continue');
     if (!user.twoFactorEnabled && (await this.settings.get()).mfaRequired)
       throw new ForbiddenException({ code: 'TWO_STEP_REQUIRED', message: 'Set up two-step sign-in to continue' });
