@@ -5,6 +5,8 @@
   "main": "index.ts",
   "scripts": {
     "check": "tsc --noEmit",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "start": "expo start"
   },
   "dependencies": {
