@@ -4243,6 +4243,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             listBudget: () => pageRoom,
           },
           changeRestriction,
+          Boolean(run.choices.places),
         ),
       }),
       ...webTools({
@@ -4429,6 +4430,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         computerOffer: withTools && run.choices?.noComputer === 'off',
         computerRestricted: this.computers.restricted,
         routines: withTools && Boolean(run.choices?.reminderAt),
+        places: withTools && Boolean(run.choices?.places),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         ...(team &&
           withTools && {

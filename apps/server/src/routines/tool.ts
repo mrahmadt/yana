@@ -46,9 +46,11 @@ export const ROUTINE_GUIDE = [
   '- If future work needs AI, a check, research, or new information, use propose, never save. Its card ends this reply; no other card does. Only the person can save it. For changes use list_work then propose by id; omit unchanged fields.',
   '- Make the task self-contained: resolve references, include subject, source and condition. Say what to report. Set onlyWhenNeeded for conditional updates and specify silence otherwise. For “let me know when” once, repeat and set endAfterReport. Choose daily 09:00 if left open.',
   '- Use minutes for a delay or a local date and time. For repeats use repeat; intervals need every and unit (at least 5 minutes). Omit date and time to start after one interval. Ask if the target or one-time date is unclear. No passwords, PINs or codes.',
-  '- “When I get to or leave a place”: give place (the name of a saved place), event, and once if it is for one time. Save a new place with place_save first. It works only with the Yana app on the person’s phone, with location allowed always on its Places page: say so when you set the first one.',
   '- For work that another service starts (a shop, an alarm, a script), propose with webhook and no schedule. Say what to do with each request. The person sets up how callers prove themselves (a key, a GitHub secret or the signing secret of a service) on the Routines page; never ask for, invent or repeat a key or secret.',
 ].join('\n');
+// With it, where the place tools are there too.
+export const PLACE_ROUTINE_GUIDE =
+  '- “When I get to or leave a place”: give place (the name of a saved place), event, and once if it is for one time. Save a new place with place_save first. It works only with the Yana app on the person’s phone, with location allowed always on its Places page: say so when you set the first one.';
 
 export const outsideCall = (name: string) =>
   name.startsWith('web_') ||
@@ -75,9 +77,11 @@ export function routineTool(
   service: RoutinesService,
   context: Omit<ChatWrite, 'signal' | 'callId' | 'step'>,
   restriction: () => string | null,
+  // Whether the assistant has the place tools. A small model does not: neither can it start a routine at a place.
+  places: boolean,
 ): RunTool {
   return {
-    input,
+    input: places ? input : input.omit({ place: true, event: true, once: true }),
     description:
       'Manage plain reminders (save, list, pause, resume, delete) or propose scheduled AI work (propose, list_work).',
     pending: 'Checking routines…',
