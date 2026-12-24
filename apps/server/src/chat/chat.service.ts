@@ -4288,6 +4288,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           }),
           computers: this.computers,
           assistantId: assistant.id,
+          ...(run.choices.writeFiles && {
+            deliver: (name, bytes, description, replaces) =>
+              this.files.deliver(person.id, filesOf(run), name, bytes, description, replaces),
+          }),
           payments: this.payments.book(space.id, assistant.id),
           jobs: {
             started: (job) =>
@@ -4324,7 +4328,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               },
             }),
         })),
-      ...(run.choices.writeFiles && fileWriteTool({ userId: person.id, owner: filesOf(run), files: this.files })),
+      ...(run.choices.writeFiles &&
+        fileWriteTool({
+          userId: person.id,
+          owner: filesOf(run),
+          files: this.files,
+          computer: Boolean(run.choices.computer),
+        })),
       ...(run.choices.pictures &&
         imageTool({
           userId: person.id,

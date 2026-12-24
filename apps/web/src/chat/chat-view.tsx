@@ -1823,7 +1823,7 @@ function ReplyActions({
 
 // The files that a reply gave the person, each once, in the order it first gave them: the ones it shared, and the
 // ones it wrote or changed (under the name they have after the last of these).
-const GIVES = ['file_share', 'file_write', 'file_edit', 'generate_image'];
+const GIVES = ['file_share', 'file_write', 'file_edit', 'file_from_computer', 'generate_image'];
 // Whether a reply that has ended offers to turn the assistant's computer on: its work needed it.
 export const offersComputer = (message: ChatMessage) =>
   message.status !== 'streaming' && message.tools.some((call) => call.computerOffer);
@@ -1867,6 +1867,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   file_share: FileText,
   file_write: FilePen,
   file_edit: FilePen,
+  file_from_computer: FileText,
   generate_image: ImageIcon,
   open_work_add: ListPlus,
   open_work_update: ListChecks,
