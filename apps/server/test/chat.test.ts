@@ -434,6 +434,11 @@ afterAll(async () => {
   await yana?.close();
 });
 
+// A new chat starts with the count that its model gave in another chat: a made-up count stays in its own test.
+afterEach(async () => {
+  await yana.db.pool.query('update ai_usage set input = null where step = 0');
+});
+
 // The names of the tools that a request offered.
 const offeredIn = (request: { tools?: unknown[] } | undefined) =>
   ((request?.tools ?? []) as { function: { name: string } }[]).map((tool) => tool.function.name).sort();

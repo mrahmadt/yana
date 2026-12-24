@@ -4999,7 +4999,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(aiUsage)
       .where(
         and(
-          chatId ? eq(aiUsage.chatId, chatId) : undefined,
+          // Of any chat, only the last 30 days: the table keeps every call.
+          chatId ? eq(aiUsage.chatId, chatId) : gt(aiUsage.createdAt, sql`now() - interval '30 days'`),
           eq(aiUsage.connectionId, ref.connectionId),
           eq(aiUsage.model, ref.model),
           eq(aiUsage.kind, 'reply'),
