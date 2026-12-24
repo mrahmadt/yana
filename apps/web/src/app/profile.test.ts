@@ -25,6 +25,7 @@ const profile = (id: string, mfaRequired = false): Me => ({
   setupFinished: true,
   memoryMode: 'off',
   readAloud: { mode: 'off', provider: null, voice: null },
+  dictation: null,
 });
 
 function serve(...responses: Response[]) {

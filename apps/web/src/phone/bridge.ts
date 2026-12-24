@@ -27,15 +27,31 @@ export type PhoneCalls = {
   here: { args: undefined; answer: Location | { problem: 'denied' | 'failed' } };
   // Before the phone may approve sign-ins: the person unlocks it once with Face ID, a fingerprint or its passcode.
   'approve-allow': { args: undefined; answer: { problem: 'no-lock' | 'cancelled' | null } };
+  // Voice typing. `device`: the phone's own speech service, which gives the words; `model`: a recording (M4A, base64)
+  // for the server's model. While it listens the app sends the event `yana-voice` with a VoiceNews.
+  'voice-start': {
+    args: { way: 'device' | 'model'; language: string | null };
+    answer: { problem: VoiceProblem | null };
+  };
+  'voice-finish': { args: undefined; answer: { text: string } | { audio: string } | { problem: VoiceProblem } };
+  'voice-cancel': { args: undefined; answer: null };
+  // The languages that the phone's speech service knows, and the one it listens for by itself.
+  'voice-languages': { args: undefined; answer: { languages: string[]; own: string } };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };
 };
+export type VoiceProblem = 'denied' | 'unavailable' | 'failed';
+// `level`: how loud it is, about 0 to 1. `ended`: the phone stopped listening by itself.
+export type VoiceNews = { level: number } | { ended: true };
 // `precise`: the exact location, without which a place of 150 m is missed.
 export type PlacesStatus = { allowed: boolean; precise: boolean };
 
 declare global {
   interface Window {
     yanaPhone?: PhoneBridge;
+  }
+  interface WindowEventMap {
+    'yana-voice': CustomEvent<VoiceNews>;
   }
 }
 

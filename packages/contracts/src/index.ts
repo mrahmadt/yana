@@ -318,6 +318,8 @@ export type ReadAloudView = {
 // The voices a person can choose for an assistant, from the server's voice connection. Empty for off and device: the
 // page lists the device's own voices.
 export type VoiceList = ReadAloudView & { voices: Voice[] };
+// A recording's words; '' when nobody speaks in it.
+export type Dictated = { text: string };
 // A short sample: `voice` null is the default voice.
 export const VoiceSampleRequestSchema = z.object({ voice: VoiceChoiceSchema.nullable() });
 
@@ -373,6 +375,8 @@ export type Me = {
   memoryMode: 'off' | 'basic' | 'advanced';
   // How replies are read aloud: not at all, by the device, or by the server's voice connection; with the default voice.
   readAloud: ReadAloudView;
+  // The name of the server's model that turns speech into text; null when the phone does it itself.
+  dictation: string | null;
   spaces: SpaceView[];
 };
 

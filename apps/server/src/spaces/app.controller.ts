@@ -6,6 +6,7 @@ import {
   type AssistantDetail,
   AssistantUpdateSchema,
   type AssistantView,
+  type Dictated,
   defaultKite,
   EFFORT_LEVELS,
   FirstAssistantSchema,
@@ -172,6 +173,16 @@ export class AppController {
     return { mimeType, data: Buffer.from(audio).toString('base64') };
   }
 
+  // The words of a recording from the phone app: M4A as the body (application/octet-stream). Nothing of it is kept.
+  @Post('dictation')
+  @UseGuards(SignedInGuard)
+  @HttpCode(200)
+  async dictation(@Req() request: AuthedRequest): Promise<Dictated> {
+    if (!Buffer.isBuffer(request.body) || request.body.length === 0)
+      throw new BadRequestException('Send the recording as application/octet-stream');
+    return { text: await this.ai.dictate(new Uint8Array(request.body)) };
+  }
+
   // One step of Help me write About you: the next question, or the draft. Two tries when an answer holds neither.
   @Post('me/about-you/help')
   @UseGuards(SignedInGuard)
@@ -232,6 +243,7 @@ export class AppController {
       setupFinished: Boolean((settings.setup as { finishedAt?: string }).finishedAt),
       memoryMode: (settings.memory as { mode?: Me['memoryMode'] } | null)?.mode ?? 'off',
       readAloud: await this.ai.readAloudView(),
+      dictation: await this.ai.dictationName(),
       spaces: rows.map(spaceView),
     };
   }
