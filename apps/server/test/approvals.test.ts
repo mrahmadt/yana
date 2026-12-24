@@ -230,11 +230,11 @@ describe('approvals', () => {
     try {
       await yana.db.pool.query(
         `insert into messages (chat_id,role,text,routine)
-        select $1, 'assistant', 'Reminder ' || n, $2::jsonb from generate_series(1,205) n`,
+        select $1, 'assistant', 'Reminder ' || n, $2::jsonb from generate_series(1,55) n`,
         [chat.chatId, { kind: 'reminder', timeZone: 'UTC', dueAt: new Date().toISOString() }],
       );
       const latest = (await admin.get(path)).json;
-      expect(latest.messages).toHaveLength(200);
+      expect(latest.messages).toHaveLength(50);
       expect(latest.activeReply).toMatchObject({
         id,
         status: 'streaming',

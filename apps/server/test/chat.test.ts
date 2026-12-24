@@ -4757,9 +4757,14 @@ describe('summaries', () => {
 
   it('shows earlier messages a page at a time', async () => {
     await fresh();
-    await fill(130, 10);
-    const view = (await admin.get(`/api/assistants/${assistant}/chat`)).json;
-    expect(view.messages).toHaveLength(200);
+    const open = async () => (await admin.get(`/api/assistants/${assistant}/chat`)).json;
+    await fill(25, 10);
+    const all = await open();
+    expect(all.messages).toHaveLength(50);
+    expect(all.hasEarlier).toBe(false);
+    await fill(30, 10, 25);
+    const view = await open();
+    expect(view.messages).toHaveLength(50);
     expect(view.hasEarlier).toBe(true);
     const earlier = (await admin.get(`/api/assistants/${assistant}/chat?before=${view.messages[0].seq}`)).json;
     expect(earlier.messages).toHaveLength(60);
