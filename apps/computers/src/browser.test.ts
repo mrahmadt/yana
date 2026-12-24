@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   type AbResult,
+  ASKS_PASSWORD,
   BAD_URL,
   DISABLED,
   INTERNAL,
   LAST_TAB,
+  NO_ANSWER,
   NO_QUESTION,
   NOT_FILE_FIELD,
   NOT_KEPT,
@@ -70,6 +72,7 @@ function fake(options: Fake) {
   let downloads = [...(options.downloads ?? [])];
   let frontId = (options.front === undefined ? 'T1' : options.front?.id) ?? null;
   const restarts: number[] = [];
+  const stops: string[] = [];
   const stepDone = (command: string[]) => {
     const key = command.join(' ');
     const asked = options.asks?.[key];
@@ -164,6 +167,9 @@ function fake(options: Fake) {
       restarts.push(1);
       return { ...front(), restarted: true };
     },
+    stop: async (targetId) => {
+      stops.push(targetId);
+    },
     files: async (paths) => ({
       downloads,
       paths: (paths ?? []).map((path) => {
@@ -198,7 +204,7 @@ function fake(options: Fake) {
       )
       .filter((command) => !(command[0] === 'tab' && command[1] === 'list'))
       .map((command) => command.join(' '));
-  return { browser: pageBrowser(page), page, sent: sentCommands, actions, restarts, tabs: () => tabs };
+  return { browser: pageBrowser(page), page, sent: sentCommands, actions, restarts, stops, tabs: () => tabs };
 }
 
 const FORM = [
@@ -378,6 +384,45 @@ describe('browser_open', () => {
     expect(
       await fake({ tree: FORM, url: 'chrome-error://chromewebdata/' }).browser.open('https://nowhere.example/'),
     ).toEqual({ ok: false, error: NOT_LOADED });
+  });
+
+  it('stops opening a site that does not answer, and says so', async () => {
+    const {
+      browser,
+      stops,
+      sent: commands,
+    } = fake({
+      tree: FORM,
+      fail: ([name]) => (name === 'open' ? 'Timed out after 15000ms waiting for the page to start navigating' : null),
+    });
+    expect(await browser.open('https://silent.example/')).toEqual({ ok: false, error: NO_ANSWER });
+    expect(stops).toEqual(['T1']);
+    // The page before it is not read as if it were the site's.
+    expect(commands.some(([name]) => name === 'snapshot')).toBe(false);
+  });
+
+  it('says when a site asks for a password in a box of Chrome’s own', async () => {
+    const { browser } = fake({
+      tree: FORM,
+      fail: ([name]) => (name === 'open' ? 'Navigation failed: net::ERR_INVALID_AUTH_CREDENTIALS' : null),
+    });
+    expect(await browser.open('https://router.example/')).toEqual({ ok: false, error: ASKS_PASSWORD });
+  });
+
+  it('frees a tab that hangs on a site that does not answer, and reads the page it shows', async () => {
+    let hangs = true;
+    const { browser, page, stops } = fake({
+      tree: FORM,
+      fail: ([name]) =>
+        name === 'snapshot' && hangs ? 'page_wedged: the active tab (https://example.com/) stopped responding' : null,
+    });
+    const stop = page.stop;
+    page.stop = async (id) => {
+      hangs = false;
+      await stop?.(id);
+    };
+    expect(await browser.read()).toMatchObject({ ok: true, notes: [expect.stringContaining('did not answer')] });
+    expect(stops).toEqual(['T1']);
   });
 
   it('says when the browser was started again, and not at its first start since the computer woke', async () => {
