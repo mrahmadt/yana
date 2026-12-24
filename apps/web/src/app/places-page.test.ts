@@ -40,5 +40,5 @@ it('lists saved places with their address, never map numbers, radius and a menu 
   expect(text).toContain('Olaya St · 300 m around it');
   expect(text).toContain('aria-label="More actions for Work"');
   client.setQueryData(['places'], []);
-  expect(renderToStaticMarkup(h(QueryClientProvider, { client }, h(PlacesPage)))).toContain('No places yet.');
+  expect(renderToStaticMarkup(h(QueryClientProvider, { client }, h(PlacesPage)))).toContain('No places yet');
 });

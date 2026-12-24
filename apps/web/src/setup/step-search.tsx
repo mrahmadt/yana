@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
+import { LoadProblem } from '../components/page-state';
 import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
@@ -36,7 +37,7 @@ export function SearchStep({ onNext, onBack, onLater, inSettings, justSaved = fa
   }, [settings]);
 
   if (view.isPending) return <Loading label={t('setup.search.loading')} page />;
-  if (view.error) return <Notice tone="error">{view.error.message}</Notice>;
+  if (view.error) return <LoadProblem error={view.error} busy={view.isFetching} onRetry={() => void view.refetch()} />;
   const engines = view.data.engines;
   const saved = new Set(settings?.savedKeys ?? []);
   const chosen = engines.filter((item) => item.id === engine || item.id === backupEngine);

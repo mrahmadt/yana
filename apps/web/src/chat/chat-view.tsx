@@ -34,6 +34,7 @@ import {
   Check,
   CircleAlert,
   Clock,
+  CloudOff,
   Copy,
   Eye,
   FilePen,
@@ -93,6 +94,7 @@ import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { MenuButton, TextToggle } from '../components/overlay';
+import { PageState } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import {
   AttachChip,
@@ -745,7 +747,13 @@ export function ChatView({
           {chat.phase === 'loading' && (
             <Loading shape="chat" label={t('chat.opening', { name: ownerName })} kite={assistant?.kite} page />
           )}
-          {chat.phase === 'failed' && <Notice tone="error">{chat.error}</Notice>}
+          {chat.phase === 'failed' && (
+            <PageState icon={CloudOff} tone="warning" title={t('chat.loadFailed')} text={chat.error} alert>
+              <Button variant="primary" onClick={chat.reload}>
+                {t('chat.tryAgain')}
+              </Button>
+            </PageState>
+          )}
           {fresh && assistant && (
             <div className="chat-hello">
               <AssistantMark assistant={assistant} size="large" />

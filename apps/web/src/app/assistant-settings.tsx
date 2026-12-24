@@ -25,6 +25,7 @@ import { LookChoice, PersonalityChoice } from '../components/assistant-look';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Disclosure } from '../components/overlay';
+import { LoadProblem } from '../components/page-state';
 import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, Switch } from '../components/ui';
@@ -45,7 +46,16 @@ export function withAssistant(Page: (props: PageProps) => ReactNode) {
     const { me } = useOutletContext<ShellContext>();
     const assistant = useAssistantDetail(assistantId, me.user.id);
     if (assistant.isPending) return <Loading label={t('assistantSettings.loading')} page />;
-    if (!assistant.data) return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
+    if (!assistant.data)
+      return (
+        <LoadProblem
+          error={assistant.error}
+          gone={t('pages.assistantGone')}
+          whole
+          busy={assistant.isFetching}
+          onRetry={() => void assistant.refetch()}
+        />
+      );
     return <Page key={assistant.data.id} assistant={assistant.data} />;
   };
 }
@@ -418,7 +428,15 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
 
   if (choices.isPending) return <Loading label={t('assistantSettings.model.loading')} page />;
   if (!choices.data)
-    return <Notice tone="error">{choices.error?.message ?? t('assistantSettings.model.failed')}</Notice>;
+    return (
+      <LoadProblem
+        error={choices.error}
+        title={t('assistantSettings.model.loadFailed')}
+        whole
+        busy={choices.isFetching}
+        onRetry={() => void choices.refetch()}
+      />
+    );
   const { connections, defaults } = choices.data;
   const nameOf = (ref: ModelRef | null) =>
     connections.find((item) => item.id === ref?.connectionId)?.models.find((model) => model.id === ref?.model)?.name ??
