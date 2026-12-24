@@ -163,10 +163,10 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
   } else if (event.type === 'message' && event.message.routine?.kind === 'ask') {
     // Another assistant's answer to the main assistant: kept in its chat, never news.
   } else if (event.type === 'message' && event.message.routine) {
-    const { routine, seq, text } = event.message;
+    const { id, routine, seq, text } = event.message;
     // Not when a snooze changes it: it is told when it is sent again.
     if (routine.kind === 'reminder' && !routine.revision && seq > (known.get(event.assistantId)?.routineSeq ?? 0))
-      tellAbout(queryClient, event.assistantId, 'reminder', text);
+      tellAbout(queryClient, event.assistantId, 'reminder', text, id);
     // The assistant replied to job after job by itself, and goes on only when the person writes.
     if (routine.kind === 'job' && routine.waits && seq > (known.get(event.assistantId)?.routineSeq ?? 0))
       tellAbout(queryClient, event.assistantId, 'waiting');
@@ -278,7 +278,7 @@ function notificationsOff(queryClient: QueryClient): News[] {
 }
 
 // A system notification in Yana Desktop, with the assistant's name and where its chat is.
-function tellAbout(queryClient: QueryClient, assistantId: string, news: News, text?: string) {
+function tellAbout(queryClient: QueryClient, assistantId: string, news: News, text?: string, reminderId?: string) {
   const assistant = listed(queryClient, assistantId) ?? named.get(assistantId);
   void tellNews(
     {
@@ -287,6 +287,7 @@ function tellAbout(queryClient: QueryClient, assistantId: string, news: News, te
       name: assistant?.name ?? null,
       news,
       text,
+      ...(reminderId && { reminderId }),
       picture: pictureOf(assistant),
     },
     notificationsOff(queryClient),
