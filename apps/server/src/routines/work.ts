@@ -1,10 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { AiError } from '@app/ai';
 import type { ChatMessage, ModelRef, Personality, PlaceEvent, RoutineFailure, ToolCall } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
+import { EARLIER_SCREEN, IMAGES_IN_VIEW, SCREENS_IN_VIEW } from '../chat/attachments';
 import { computerTools, REPEATS_BY_RESULT } from '../chat/computer-tools';
 import { durableReply, patched, savedOnce } from '../chat/durable';
+import { fileWriteTool } from '../chat/file-tools';
 import { imageTool } from '../chat/image-tool';
 import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import { outputShare, rawMessage, rawTokens, roomOf, UNCALIBRATED } from '../chat/size';
@@ -36,6 +39,8 @@ import { githubEvent, githubShort } from './signatures';
 type Task = typeof routines.$inferSelect;
 const cost = (text: string) => rawTokens(text) * UNCALIBRATED;
 const QUIET = 'NO_REPORT';
+// The tools whose file goes with the report.
+const GIVES = ['generate_image', 'file_from_computer', 'file_write'];
 const MATCH = 'MATCH\n';
 // What a caller sent, inside a wrapper it cannot close. Only the server's own time and a known GitHub event go on
 // the tag.
@@ -193,6 +198,8 @@ export class RoutineWork {
     const pictures = window >= OPEN_WORK_MIN_WINDOW && (await this.ai.pictureModel()) !== null;
     // One that others can start by a request gets the computer only when the person turned that on.
     const computer = asks && vault && assistant.computer && this.computers.on && (!task.webhook || task.computer);
+    // Whether the model sees the pictures of the screen that its tools give.
+    const screen = computer && (await this.ai.seesImages(ref)) && (await this.ai.toolImages(ref));
     const system = (web: boolean) =>
       instructionsFor({
         assistant: {
@@ -211,7 +218,8 @@ export class RoutineWork {
         asks,
         vault: web && vault,
         pictures: web && pictures,
-        computer: web && computer,
+        computer: web && computer && (screen ? 'screen' : true),
+        writeFiles: web && computer,
         computerRestricted: this.computers.restricted,
         ...(openWork && { openWork: { canChange: false, items: openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
@@ -299,6 +307,7 @@ export class RoutineWork {
       vault,
       pictures,
       computer,
+      screen,
       vaultAllows: vault ? await this.vault.allows(assistant.id) : [],
       outside: deliveries.length > 0,
       servers: asks && vault ? await this.serverChoices(task, roomOf(window, maxOutput)) : [],
@@ -379,6 +388,11 @@ export class RoutineWork {
       },
     };
     const assistantName = `${input.assistantName} (routine)`;
+    const owner = { assistantId: task.assistantId };
+    const writer = { assistantId: task.assistantId, replyId: runId };
+    // The pictures of the screen are for the model only, and only the newest go in a call. After a restart they are gone:
+    // it looks again.
+    const screens = new Map<string, Buffer>();
     const offered = {
       ...webTools({
         settings: input.engine ? settings : null,
@@ -428,11 +442,24 @@ export class RoutineWork {
           },
           hide,
           ...fits,
+          deliver: (name, bytes, description, replaces) =>
+            this.files.deliver(task.userId, owner, name, bytes, description, writer, replaces),
+          ...(input.screen && {
+            screen: {
+              save: async (png) => {
+                const id = randomUUID();
+                screens.set(id, png);
+                for (const old of [...screens.keys()].slice(0, -SCREENS_IN_VIEW)) screens.delete(old);
+                return id;
+              },
+            },
+          }),
         })),
+      ...(input.computer && fileWriteTool({ userId: task.userId, owner, writer, files: this.files, computer: true })),
       ...(input.pictures &&
         imageTool({
           userId: task.userId,
-          owner: { assistantId: task.assistantId },
+          owner,
           files: this.files,
           make: (request, stop) =>
             this.ai.makePicture(request, stop, {
@@ -460,7 +487,7 @@ export class RoutineWork {
     let failedCheck = false;
     // On the computer a step often works at the second try: only the last one counts.
     let failedStep = false;
-    // The pictures it made, which go with its report.
+    // The files and pictures it made, which go with its report.
     const made: ToolCall[] = [];
     let started = false;
     const gate = this.asks.gate({
@@ -478,6 +505,12 @@ export class RoutineWork {
       ...(asks && { approve: gate.approve }),
       hide,
       callsPerTurn: effort.callsPerTurn,
+      ...(input.screen && {
+        forModelContent: (result: unknown) => {
+          const { output, images } = (result ?? {}) as Partial<ToolOutcome>;
+          return images?.length ? { text: JSON.stringify(output), images } : null;
+        },
+      }),
       started: () => {
         started = true;
       },
@@ -485,7 +518,7 @@ export class RoutineWork {
       read: (outcome, name) => {
         started = true;
         const failed = outcome.status === 'failed' && !notAllowed(outcome);
-        if (/^(browser|computer)_/.test(name)) failedStep = failed;
+        if (/^(browser|computer|screen|file)_/.test(name)) failedStep = failed;
         else if (failed) failedCheck = true;
         if (outcome.status === 'done') for (const link of outcome.links ?? []) cite(link);
       },
@@ -504,6 +537,13 @@ export class RoutineWork {
         protectProgress: true,
         maxOutputTokens,
         fit: { room: room - cost(description), size: cost },
+        ...(input.screen && {
+          images: async ({ fileId }: { fileId: string }) => {
+            const png = screens.get(fileId.slice('screen:'.length));
+            return png ? { data: new Uint8Array(png), mediaType: 'image/png' } : { text: `[${EARLIER_SCREEN}]` };
+          },
+          imageLimit: { max: IMAGES_IN_VIEW, screens: SCREENS_IN_VIEW, reference: () => EARLIER_SCREEN },
+        }),
         ...(own && { ownSearch: { tools: own, replaces: ['web_search'], requireExplicitRefusal: true } }),
         effort: {
           ...effort,
@@ -521,7 +561,7 @@ export class RoutineWork {
     let called = false;
     let finished = false;
     const pending = new Set<string>();
-    const drawing = new Set<string>();
+    const giving = new Map<string, string>();
     try {
       for await (const part of stream) {
         signal.throwIfAborted();
@@ -529,22 +569,23 @@ export class RoutineWork {
         if (part.type === 'text') turn += part.text;
         else if (part.type === 'tool-call') {
           pending.add(part.id);
-          if (part.name === 'generate_image') drawing.add(part.id);
+          if (GIVES.includes(part.name)) giving.set(part.id, part.name);
           if (!part.own) called = true;
         } else if (part.type === 'tool-result') {
           pending.delete(part.id);
           const outcome = outcomes.get(part.id);
           await gate.ended(part.id, outcome);
           // A run that goes on after a restart has the saved result only here.
-          const picture = outcome ?? (part.output as ToolOutcome | undefined);
-          if (drawing.has(part.id) && picture?.status === 'done' && picture.file)
+          const given = outcome ?? (part.output as ToolOutcome | undefined);
+          const name = giving.get(part.id);
+          if (name && given?.status === 'done' && given.file)
             made.push({
               id: part.id,
-              name: 'generate_image',
+              name,
               offset: 0,
               status: 'done',
-              summary: picture.summary,
-              file: picture.file,
+              summary: given.summary,
+              file: given.file,
             });
         } else if (part.type === 'usage') {
           finished = !part.incomplete;
