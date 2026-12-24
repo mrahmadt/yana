@@ -870,6 +870,162 @@ describe('signing in with a login of the vault', () => {
   });
 });
 
+describe('a routine with the computer', () => {
+  const routine = async (assistantId: string, extra: Record<string, unknown> = {}) => {
+    const path = `/api/assistants/${assistantId}/routines`;
+    const made = await owner.post(path, { kind: 'work', name: 'Balance', message: 'Tell me my balance.', ...extra });
+    expect(made.status).toBe(201);
+    const item = `${path}/${made.json.id}`;
+    const ended = async () =>
+      vi.waitFor(
+        async () => {
+          const [run] = (await owner.get(`${item}/runs`)).json;
+          if (!run || run.status === 'running') throw new Error('Still running');
+          return run;
+        },
+        { timeout: 20_000, interval: 50 },
+      );
+    return { item, id: made.json.id as string, ended, start: () => owner.post(`${item}/runs`) };
+  };
+  const last = async (chat: Awaited<ReturnType<typeof newChat>>) =>
+    ((await owner.get(`/api/assistants/${chat.assistantId}/chat`)).json.messages as ChatMessage[]).at(-1);
+  const act = (kind = 'click') => ({ calls: [{ name: 'browser_act', args: { steps: [{ kind, ref: 'e1' }] } }] });
+  const open = { calls: [{ name: 'browser_open', args: { url: 'https://bank.example/' } }] };
+  const told = () => ai.requests.at(-1)?.messages.findLast((message) => message.role === 'tool')?.content ?? '';
+
+  it('runs commands, opens and uses pages, and neither pays nor asks the person to help', async () => {
+    const chat = await newChat('Salma');
+    const { start, ended } = await routine(chat.assistantId);
+    ai.script.push({ calls: [{ name: 'computer_run', args: { command: 'echo hi' } }] }, open, act(), {
+      text: 'Your balance is 12.',
+    });
+    fake.nextFill = {
+      ok: false,
+      completed: 0,
+      payment: {
+        button: 'Pay',
+        total: { shown: '84.00 SAR', amount: 84, currency: 'SAR' },
+        url: 'https://bank.example/',
+      },
+    };
+    expect((await start()).status).toBe(201);
+    expect(await ended()).toMatchObject({ status: 'complete' });
+    expect(await last(chat)).toMatchObject({ text: 'Your balance is 12.', routine: { kind: 'work' } });
+    expect(offered()).toEqual(expect.arrayContaining(['computer_run', 'computer_read', 'browser_open', 'browser_act']));
+    expect(offered()).not.toEqual(expect.arrayContaining(['browser_pay']));
+    expect(offered()).not.toEqual(expect.arrayContaining(['computer_needs_you']));
+    expect(told()).toContain('A routine does not pay');
+    expect(fake.runs.at(-1)).toMatchObject({ command: 'echo hi' });
+    expect(fake.runs.at(-1)).not.toHaveProperty('job');
+    const system = ai.requests.at(-1)?.messages[0]?.content ?? '';
+    expect(system).toContain('no one is at the computer now');
+    expect(system).not.toContain('computer_needs_you');
+    expect(system).not.toContain('background job');
+    expect(system).not.toContain('ask the person first');
+  });
+
+  it('has none with Computer off', async () => {
+    const chat = await newChat('Salma');
+    await owner.patch(`/api/assistants/${chat.assistantId}`, { computer: false });
+    const { start, ended } = await routine(chat.assistantId);
+    await start();
+    await ended();
+    expect(offered()).toContain('vault_list');
+    expect(offered().filter((name) => /^(computer|browser)_/.test(name))).toEqual([]);
+  });
+
+  it('started by a request, has it only when the person turned that on', async () => {
+    const chat = await newChat('Salma');
+    const { item, start, ended } = await routine(chat.assistantId, { webhook: true });
+    const key: string = (await owner.post(`${item}/hook/key`)).json.key;
+    const send = async () => {
+      const count = (await owner.get(`${item}/runs`)).json.length;
+      const sent = await yana.app
+        .getHttpAdapter()
+        .getInstance()
+        .inject({
+          method: 'POST',
+          url: `/api/hooks/${item.split('/').at(-1)}`,
+          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+          payload: '{"build":"failed"}',
+        });
+      expect(sent.statusCode).toBe(202);
+      await vi.waitFor(async () => expect((await owner.get(`${item}/runs`)).json).toHaveLength(count + 1));
+      await ended();
+    };
+    await send();
+    expect(offered()).not.toContain('computer_run');
+    const same = { kind: 'work', name: 'Balance', message: 'Tell me my balance.' };
+    expect((await owner.put(item, { ...same, webhook: true, computer: true })).json).toMatchObject({ computer: true });
+    await send();
+    expect(offered()).toContain('computer_run');
+    // Another change keeps it; leaving the address forgets it.
+    expect((await owner.put(item, { ...same, message: 'Shorter.' })).json).toMatchObject({ computer: true });
+    expect((await owner.put(item, { ...same, webhook: false, schedule: null })).json).toMatchObject({
+      computer: false,
+    });
+    expect(start).toBeDefined();
+  });
+
+  it('that reports only when needed stays quiet when a step worked in the end, and fails when it did not', async () => {
+    const chat = await newChat('Salma');
+    const { start, ended } = await routine(chat.assistantId, { onlyWhenNeeded: true });
+    const missed = { ok: false, page: 'Loading', error: 'The button is covered.', completed: 0 };
+    fake.nextFill = missed;
+    ai.script.push(open, act(), { calls: [{ name: 'browser_read', args: {} }] }, { text: 'NO_REPORT' });
+    await start();
+    expect(await ended()).toMatchObject({ status: 'quiet' });
+    fake.nextFill = missed;
+    ai.script.push(open, act(), { text: 'NO_REPORT' });
+    await start();
+    expect(await ended()).toMatchObject({ status: 'failed', failure: 'check' });
+  });
+
+  it('keeps the browser for one work until it ends, or while the other waits for the person', async () => {
+    const chat = await newChat('Salma');
+    const computers = yana.app.get(ComputersService);
+    const signal = new AbortController().signal;
+    const morning = { id: 'run-1', name: 'the routine “Balance”' };
+    const reply = { id: 'reply-1', name: 'the chat' };
+    const steps = [{ kind: 'click' as const, ref: 'e1' }];
+    const use = (holder: typeof reply, states: unknown[] = []) =>
+      computers.browser(chat.assistantId, { tool: 'act', steps }, signal, (now) => states.push(now), holder);
+    await use(morning);
+    const states: unknown[] = [];
+    let done = false;
+    const waiting = use(reply, states).then((result) => {
+      done = true;
+      return result;
+    });
+    await vi.waitFor(() => expect(states).toContainEqual({ usedBy: 'the routine “Balance”' }));
+    // The one that has it goes on.
+    expect((await use(morning)).handedBack).toBe(false);
+    expect(done).toBe(false);
+    computers.letGo(chat.assistantId, morning.id);
+    expect((await waiting).handedBack).toBe(false);
+    // Waiting for the person, it is lent; its next steps are not done on a page it does not know.
+    computers.lend(chat.assistantId, reply.id);
+    expect((await use(morning)).handedBack).toBe(false);
+    computers.letGo(chat.assistantId, morning.id);
+    expect(await use(reply)).toMatchObject({ handedBack: true, byWork: true });
+    expect((await use(reply)).handedBack).toBe(false);
+    computers.letGo(chat.assistantId, reply.id);
+  });
+
+  it('a stopped reply waits no longer for the browser', async () => {
+    const chat = await newChat('Salma');
+    const computers = yana.app.get(ComputersService);
+    const stop = new AbortController();
+    await computers.browser(chat.assistantId, { tool: 'read' }, stop.signal, () => {}, { id: 'a', name: 'a' });
+    const waits = computers.browser(chat.assistantId, { tool: 'read' }, stop.signal, () => stop.abort(), {
+      id: 'b',
+      name: 'b',
+    });
+    await expect(waits).rejects.toMatchObject({ code: 'stopped' });
+    computers.letGo(chat.assistantId, 'a');
+  });
+});
+
 describe('typing a one-time code', () => {
   const vaultOf = () => `/api/spaces/${spaceId}/vault`;
   const SECRET_KEY = 'JBSWY3DPEHPK3PXP';

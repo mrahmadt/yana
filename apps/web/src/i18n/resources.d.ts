@@ -1520,6 +1520,13 @@ export default interface Resources {
       "autoPaused": "Paused after three failed runs. Resume when you’re ready.",
       "calls_one": "{{amount}} AI call",
       "calls_other": "{{amount}} AI calls",
+      "computer": {
+        "hint": "Turn this on only if you trust everyone who can send to this address. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to, as requests ask. Its Computer must be on too.",
+        "label": "Can use the computer",
+        "off": "No",
+        "on": "Yes",
+        "title": "Can it use the computer?"
+      },
       "confirm": "Delete this reminder?",
       "confirmWork": "Delete this task?",
       "connect": {

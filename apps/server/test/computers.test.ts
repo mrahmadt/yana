@@ -461,7 +461,7 @@ describe('computers', () => {
       headers: { cookie: owner.cookie() },
     });
     await new Promise((resolve) => ws.once('message', resolve));
-    const states: string[] = [];
+    const states: unknown[] = [];
     let done = false;
     const work = yana.app
       .get(ComputersService)
