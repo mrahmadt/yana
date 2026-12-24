@@ -1,13 +1,14 @@
 import { type NotificationKind, preview } from '@app/contracts';
 import { i18n } from '../i18n';
 
-// System notifications in Yana Desktop: a reply finished, an assistant needs the person, it could not finish, or
-// (`waiting`) it goes on only when the person writes. Only while the person is not looking at Yana, and only in Yana
-// Desktop, which gives its pages `window.yanaShell`.
+// System notifications in Yana Desktop: a reply finished, an assistant needs the person, it could not finish,
+// (`waiting`) it goes on only when the person writes, or a reminder arrived. Only while the person is not looking at
+// Yana, and only in Yana Desktop, which gives its pages `window.yanaShell`.
 
 export type News = NotificationKind;
 
-export type ShellNote = { title: string; body: string; tag: string; silent: boolean };
+// `icon`: the assistant's picture, a PNG as a data URL. An older Yana Desktop ignores it.
+export type ShellNote = { title: string; body: string; tag: string; silent: boolean; icon?: string };
 
 declare global {
   interface Window {
@@ -25,11 +26,14 @@ export type Teller = {
   group?: { id: string; name: string | null };
   news: News;
   text?: string;
+  // The address of the assistant's picture: its photo, or its kite.
+  picture?: string;
 };
 
 function title({ name, group, news }: Teller): string {
   const who = name ?? i18n.t('desktop.news.someone');
   if (news === 'waiting') return i18n.t('desktop.news.waiting', { name: who });
+  if (news === 'reminder') return i18n.t('desktop.news.reminder', { name: who });
   const key = ({ replied: 'replied', 'needs-you': 'needsYou', 'couldnt-finish': 'couldntFinish' } as const)[news];
   if (!group) return i18n.t(`desktop.news.${key}`, { name: who });
   if (group.name === null) return i18n.t(`desktop.news.${key}InSomeGroup`, { name: who });
@@ -37,28 +41,50 @@ function title({ name, group, news }: Teller): string {
 }
 
 function body({ news, text }: Teller): string {
-  if (news === 'replied') return preview(text ?? '');
+  if (news === 'replied' || news === 'reminder') return preview(text ?? '');
   if (news === 'needs-you') return i18n.t('desktop.news.needsYouText');
   return i18n.t(news === 'waiting' ? 'desktop.news.waitingText' : 'desktop.news.couldntFinishText');
+}
+
+const ICON_SIZE = 256;
+
+// The picture as Yana Desktop takes one; undefined when it cannot be drawn.
+async function iconOf(picture: string): Promise<string | undefined> {
+  try {
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = reject;
+      image.src = picture;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = ICON_SIZE;
+    canvas.height = ICON_SIZE;
+    canvas.getContext('2d')?.drawImage(image, 0, 0, ICON_SIZE, ICON_SIZE);
+    return canvas.toDataURL('image/png');
+  } catch {
+    return undefined;
+  }
 }
 
 // Shows the notification when Yana Desktop is around and the person is elsewhere. Yana Desktop shows it itself: a
 // page of a server at a plain http address (most servers at home) may not use the browser's notifications. A click
 // brings Yana forward, and the page opens the chat, the assistant's or the group's. `off`: what the person turned off
 // in Settings.
-export function tellNews(teller: Teller, off: readonly News[] = []): void {
+export async function tellNews(teller: Teller, off: readonly News[] = []): Promise<void> {
   const shell = typeof window === 'undefined' ? undefined : window.yanaShell;
   if (!shell || off.includes(teller.news) || document.hasFocus()) return;
   const { assistantId, spaceId, group, news } = teller;
   // One notification per chat: a newer one replaces the older.
   const tag = group ? `yana-group-${group.id}` : `yana-${assistantId}`;
-  shell
-    .notify({ title: title(teller), body: body(teller), tag, silent: news === 'replied' })
-    .then((clicked) => {
-      if (!clicked || !spaceId) return;
-      window.history.pushState(null, '', `/s/${spaceId}/${group ? `g/${group.id}` : `a/${assistantId}`}`);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    })
+  const note = { title: title(teller), body: body(teller), tag, silent: news === 'replied' };
+  const icon = teller.picture && (await iconOf(teller.picture));
+  try {
+    const clicked = await shell.notify({ ...note, ...(icon && { icon }) });
+    if (!clicked || !spaceId) return;
+    window.history.pushState(null, '', `/s/${spaceId}/${group ? `g/${group.id}` : `a/${assistantId}`}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  } catch {
     // A notification that could not be shown is not worth an error on the page.
-    .catch(() => {});
+  }
 }

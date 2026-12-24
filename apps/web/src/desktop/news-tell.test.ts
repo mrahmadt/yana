@@ -76,6 +76,33 @@ describe('tellNews', () => {
     expect(pushState).toHaveBeenCalledWith(null, '', '/s/s1/a/a1');
   });
 
+  it('tells a reminder with its text', async () => {
+    const { notes } = stage(false, false);
+    tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'reminder', text: 'Buy milk' });
+    await flush();
+    expect(notes).toEqual([{ title: 'Reminder from Nora', body: 'Buy milk', tag: 'yana-a1', silent: false }]);
+  });
+
+  it('sends the assistant’s picture as a small PNG, and tells without it when it cannot be drawn', async () => {
+    const { notes } = stage(false, false);
+    const canvas = { getContext: () => ({ drawImage: () => {} }), toDataURL: () => 'data:image/png;base64,AAAA' };
+    vi.stubGlobal('document', { hasFocus: () => false, createElement: () => canvas });
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload = () => {};
+        onerror = () => {};
+        set src(value: string) {
+          queueMicrotask(value === 'broken' ? this.onerror : this.onload);
+        }
+      },
+    );
+    const nora = { assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'waiting' } as const;
+    await tellNews({ ...nora, picture: 'kite.svg' });
+    await tellNews({ ...nora, picture: 'broken' });
+    expect(notes.map(({ icon }) => icon)).toEqual(['data:image/png;base64,AAAA', undefined]);
+  });
+
   it('tells nothing while Yana is in front, or outside Yana Desktop', () => {
     const { notes } = stage(true, false);
     tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'replied', text: 'x' });

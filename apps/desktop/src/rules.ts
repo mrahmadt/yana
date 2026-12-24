@@ -65,11 +65,20 @@ export function allowPermission(permission: string, requesting: string, origin: 
 }
 
 // A notification the server's page asks the app to show, or null when it is not one. Texts are cut to what a
-// notification shows.
-export type Note = { title: string; body: string; tag: string; silent: boolean };
+// notification shows. `icon`: the assistant's picture as a PNG data URL; anything else, or one too large, is left out.
+export type Note = { title: string; body: string; tag: string; silent: boolean; icon?: string };
+const PNG = 'data:image/png;base64,';
+// A picture of 256 by 256 pixels fits, however little it compresses.
+const ICON_MAX = 400_000;
 export function noteOf(value: unknown): Note | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { title, body, tag, silent } = value as Record<string, unknown>;
+  const { title, body, tag, silent, icon } = value as Record<string, unknown>;
   if (typeof title !== 'string' || !title.trim() || typeof body !== 'string' || typeof tag !== 'string') return null;
-  return { title: title.slice(0, 200), body: body.slice(0, 500), tag: tag.slice(0, 100), silent: silent === true };
+  return {
+    title: title.slice(0, 200),
+    body: body.slice(0, 500),
+    tag: tag.slice(0, 100),
+    silent: silent === true,
+    ...(typeof icon === 'string' && icon.startsWith(PNG) && icon.length <= ICON_MAX && { icon }),
+  };
 }
