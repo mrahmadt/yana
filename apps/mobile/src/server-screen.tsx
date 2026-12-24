@@ -185,6 +185,8 @@ export function ServerScreen({
       mediaCapturePermissionGrantType="grantIfSameHostElseDeny"
       sharedCookiesEnabled
       allowsInlineMediaPlayback
+      // Android: the full-screen button of a video, which the phone closes on Back. An iPhone has it by itself.
+      allowsFullscreenVideo
       mediaPlaybackRequiresUserAction={false}
       setSupportMultipleWindows={false}
       allowsBackForwardNavigationGestures
