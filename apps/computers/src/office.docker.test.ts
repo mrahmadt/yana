@@ -26,7 +26,7 @@ describe.runIf(on)('the reader of Office files in the computer image', { timeout
       kind: 'word',
       text: [
         'Flat 12, Salmiya\n\nFor the family\n\nRental contract\n\nThe flat in Salmiya is rented for one year.[1]',
-        'مدة العقد سنة واحدة\n\nItem | KWD\nRent | 450\nDeposit | 900\n\n[1] The late fee is capped at 40 KWD.',
+        'مدة العقد سنة واحدة\n\nItem | KWD\nRent | 450\nDeposit | 900\n\nFloor | Lift Stairs\n | Roof\n\n[1] The late fee is capped at 40 KWD.',
       ].join('\n\n'),
     });
   });
@@ -36,7 +36,7 @@ describe.runIf(on)('the reader of Office files in the computer image', { timeout
     expect(kind).toBe('excel');
     const [budget, hidden, log = ''] = text.split('\n\n');
     expect(budget).toBe(
-      '[Sheet: Budget]\nDate\tItem\tKWD\n2026-03-01\tGroceries\t194\n2026-03-02 14:30:00\tFuel\t21.5\n\tTotal\t=SUM(C2:C3)',
+      '[Sheet: Budget]\nDate\tItem\tKWD\n2026-03-01\tGroceries\t194\n2026-03-02 14:30:00\tFuel\t21.5\n\tTotal\t=SUM(C2:C3)\n\tHalf\t107.75\n\t\tend',
     );
     expect(hidden).toBe('[Sheet: ميزانية] (hidden)\nمدرسة\t1200');
     const lines = log.split('\n');
@@ -48,10 +48,14 @@ describe.runIf(on)('the reader of Office files in the computer image', { timeout
     expect(lines.at(-1)).toBe('5000\treading 5000');
   });
 
-  it('reads a PowerPoint file in the order on screen, each slide with its own notes', () => {
+  it('reads a PowerPoint file in the order on screen, with notes, tables by row, SmartArt and hidden slides', () => {
     expect(read('trip.pptx')).toEqual({
       kind: 'powerpoint',
-      text: '[Slide 1]\nFlights\nNotes: Ask for aisle seats 2027\n\n[Slide 2]\nالميزانية\nBudget',
+      text: [
+        '[Slide 1]\nFlights\nNotes: Ask for aisle seats 2027',
+        '[Slide 2]\nالميزانية\nBudget',
+        '[Slide 3] (hidden)\nHotel |  | 50\nTaxi | 9 | 12\nPack, then fly',
+      ].join('\n\n'),
     });
   });
 

@@ -23,29 +23,65 @@ KINDS = {
 # What pandoc's plain text lacks. A table is one line for each row: drawn as text, it breaks its phrases over lines, and
 # a form with merged cells cannot be read. A title and the like at the start, which pandoc takes out, go back.
 FILTER = """
+local function items(list)
+  local blocks = pandoc.Blocks{}
+  for _, item in ipairs(list.content) do blocks:extend(item) end
+  return blocks
+end
+
 function Table(table)
   local out = pandoc.Inlines{}
+  local merged = {}  -- by column: a cell that goes on in the rows below
   local function add(rows)
     for _, row in ipairs(rows) do
       if #out > 0 then out:insert(pandoc.LineBreak()) end
-      for i, cell in ipairs(row.cells) do
-        if i > 1 then out:insert(pandoc.Str(" | ")) end
-        out:extend(pandoc.utils.blocks_to_inlines(cell.contents, {pandoc.Space()}))
+      local column = 1
+      local function put(content)
+        if column > 1 then out:insert(pandoc.Str(" | ")) end
+        out:extend(content)
       end
+      local function skip()
+        while merged[column] and merged[column].rows > 0 do
+          put({})
+          merged[column].rows = merged[column].rows - 1
+          column = column + merged[column].width
+        end
+      end
+      for _, cell in ipairs(row.cells) do
+        skip()
+        local content = cell.contents:walk({BulletList = items, OrderedList = items})
+        local inlines = pandoc.utils.blocks_to_inlines(content, {pandoc.Space()})
+        put(inlines:walk({SoftBreak = pandoc.Space, LineBreak = pandoc.Space}))
+        merged[column] = {rows = cell.row_span - 1, width = cell.col_span}
+        column = column + cell.col_span
+      end
+      skip()
     end
   end
   add(table.head.rows)
   for _, body in ipairs(table.bodies) do add(body.head) add(body.body) end
   add(table.foot.rows)
-  return pandoc.Para(out:walk({SoftBreak = pandoc.Space}))
+  return pandoc.Para(out)
+end
+
+local function blocks(value)
+  local kind = pandoc.utils.type(value)
+  if kind == "Blocks" then return value end
+  if kind == "Inlines" then return {pandoc.Para(value)} end
+  local all = {}
+  if kind == "List" then
+    for _, item in ipairs(value) do
+      for _, block in ipairs(blocks(item)) do all[#all + 1] = block end
+    end
+  end
+  return all
 end
 
 function Pandoc(doc)
   local at = 1
   for _, key in ipairs({"title", "subtitle", "author", "date", "abstract"}) do
-    local value = pandoc.utils.stringify(doc.meta[key] or "")
-    if value ~= "" then
-      doc.blocks:insert(at, pandoc.Para(value))
+    for _, block in ipairs(blocks(doc.meta[key])) do
+      doc.blocks:insert(at, block)
       at = at + 1
     end
   end
@@ -58,21 +94,28 @@ def word(data):
     with open("/tmp/text.lua", "w") as file:
         file.write(FILTER)
     command = ["pandoc", "-f", "docx", "-t", "plain", "--wrap=none", "--lua-filter=/tmp/text.lua"]
+    # Less memory for a little time: a contract of 93 pages with 13,000 table cells took 1.2 GB, and takes 0.7 GB so.
+    command += ["+RTS", "-c", "-F1.5", "-RTS"]
     return subprocess.run(command, input=data, stdout=subprocess.PIPE, check=True).stdout.decode()
 
 
 def excel(data):
     import openpyxl
 
-    def rows(book, title, last=None):
+    def rows(book, title, last=None, cells=False):
         sheet = book[title]
         # Some programs write a wrong size, and rows would be lost.
         sheet.reset_dimensions()
-        return enumerate(sheet.iter_rows(max_row=last, values_only=True), 1)
+        return enumerate(sheet.iter_rows(max_row=last, values_only=not cells), 1)
 
     def formula(value):
         text = getattr(value, "text", value)
         return text if isinstance(text, str) and text.startswith("=") else None
+
+    def stored_or_formula(made, stored):
+        # A formula with an empty text as its result has the type "str" and no value.
+        missing = stored.value is None and stored.data_type != "str"
+        return formula(made) if missing else stored.value
 
     def shown(value):
         if value is None:
@@ -104,12 +147,9 @@ def excel(data):
             kept[number] = row
         if any(formula(value) for row in kept.values() for value in row):
             values = values or openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-            for number, row in rows(values, sheet.title, max(kept)):
+            for number, row in rows(values, sheet.title, max(kept), cells=True):
                 if number in kept:
-                    kept[number] = [
-                        (formula(made) or "") if stored is None and made is not None else stored
-                        for made, stored in zip(kept[number], row)
-                    ]
+                    kept[number] = [stored_or_formula(*pair) for pair in zip(kept[number], row)]
         lines = [f"[Sheet: {sheet.title}]" + ("" if sheet.sheet_state == "visible" else " (hidden)")]
         if cut:
             more = f" The sheet goes on to row {end}." if end and end > max(kept) else ""
@@ -155,6 +195,8 @@ def powerpoint(data):
         if local(node) == "p":
             line = text(node).strip()
             return [line] if line else []
+        if local(node) == "tr":
+            return [" | ".join(" ".join(paragraphs(cell)) for cell in node if local(cell) == "tc")]
         return [line for child in node if local(child) != "Fallback" for line in paragraphs(child)]
 
     main = "ppt/presentation.xml"
