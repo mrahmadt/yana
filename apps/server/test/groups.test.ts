@@ -2502,6 +2502,7 @@ describe('the reminders and routines of a group’s members', () => {
     await quiet(pair.chatId);
     // It was given to that member, and only its words stay in the chat.
     expect(JSON.stringify(requestsOf(MONEY).at(-1)?.messages)).toContain('41.012346');
+    expect(JSON.stringify(requestsOf(MONEY).at(-1)?.messages)).toContain('do not write the coordinates');
     expect(JSON.stringify(await all())).not.toContain('41.012346');
     await answered('@Travel and you?', pair.chatId);
     expect(JSON.stringify(requestsOf(TRAVEL).at(-1)?.messages)).not.toContain('41.012346');
