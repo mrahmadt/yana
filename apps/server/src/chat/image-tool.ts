@@ -22,7 +22,16 @@ const Input = z.object({
   name: z.string().trim().min(1).max(100).describe('A short name for its file, without an ending, as "red-kite".'),
   description: z.string().trim().min(1).max(300).describe('One line that says what the picture shows.'),
   shape: z.enum(PICTURE_SHAPES).optional().describe('Its shape. Default square.'),
+  transparent: z
+    .boolean()
+    .optional()
+    .describe(
+      'True only for a lone subject with nothing at all behind it, as a sticker or an icon. Never for a post, a poster, a scene or a photo, even when a logo in it must lose its white background.',
+    ),
 });
+// Whether it is a PNG with an alpha channel, which its header says. Only OpenAI's models are asked for one.
+const seeThrough = (bytes: Uint8Array) => bytes[1] === 0x50 && (bytes[25] === 4 || bytes[25] === 6);
+
 const ChangeInput = Input.extend({
   prompt: Input.shape.prompt.describe(
     'What the picture shows: the subject, the style, the setting, the colors, and any words in it exactly as they must appear. With `from`: what to change, and what must stay as it is.',
@@ -46,7 +55,7 @@ export const picturesGuide = (change: boolean) =>
     '- When the person asks for a picture, a drawing, a logo or the like, make it with generate_image. Make one only when they ask, and one unless they ask for more: each costs money.',
     '- It shows large under your answer and is kept in Files: say in a line what it is, and do not link it. You do not see it yourself, so do not claim how it turned out.',
     change
-      ? '- To change a picture that exists, one the person attached or one made earlier, give its id in from (files_find finds an id that is not in the conversation), and say in the prompt what changes and what stays. Several ids combine pictures. The result is a new file; the original stays as it was.'
+      ? '- To change a picture that exists, one the person attached or one made earlier, give its id in from (files_find finds an id that is not in the conversation), and say in the prompt what changes and what stays. Several ids combine pictures. The result is a new file; the original stays as it was.\n- It draws the whole picture again, so a photo, a logo or words may come out changed. When your computer is on, put a post, poster or card together there from the person’s own photo and logo, which keeps them exact. Without one, make it with generate_image at once, and say that the photo was drawn again.'
       : '- It makes new pictures only: it cannot change one that exists.',
     '- When the provider refuses what was asked, tell the person and do not try the same again.',
   ].join('\n');
@@ -64,7 +73,12 @@ export function imageTool(options: {
   // Whether it can start from pictures in Files: not where the assistant has no way to know their ids.
   change?: boolean;
   make: (
-    request: { prompt: string; shape?: PictureShape; images?: { bytes: Uint8Array; type: string }[] },
+    request: {
+      prompt: string;
+      shape?: PictureShape;
+      transparent?: boolean;
+      images?: { bytes: Uint8Array; type: string }[];
+    },
     signal: AbortSignal,
   ) => Promise<MadePicture>;
 }): Record<string, RunTool> {
@@ -105,7 +119,10 @@ export function imageTool(options: {
         made += 1;
         let picture: MadePicture;
         try {
-          picture = await options.make({ prompt: input.prompt, shape: input.shape, images }, signal);
+          picture = await options.make(
+            { prompt: input.prompt, shape: input.shape, transparent: input.transparent, images },
+            signal,
+          );
         } catch (error) {
           made -= 1;
           if (signal.aborted) throw error;
@@ -125,7 +142,15 @@ export function imageTool(options: {
             options.writer,
           );
           return {
-            output: { id: saved.id, name: saved.name, shown: true },
+            output: {
+              id: saved.id,
+              name: saved.name,
+              shown: true,
+              ...(input.transparent &&
+                !seeThrough(picture.bytes) && {
+                  note: 'Its background is solid: this picture model cannot make it see-through. Tell the person.',
+                }),
+            },
             status: 'done',
             summary: `${changes ? 'Changed' : 'Made'} ${saved.name}`,
             file: cardOf(saved),

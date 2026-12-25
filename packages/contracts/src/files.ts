@@ -51,6 +51,9 @@ export type FileView = {
   changed?: boolean;
 };
 
+// A file in the list of a whole space, with whose it is: an assistant's or a group's, one of the two.
+export type SpaceFileView = FileView & { assistantId: string | null; groupId: string | null };
+
 // A version of a file: `original`, the content that the person added; `changedAt` and `changedBy` (a name), when and
 // by which assistant it was written over the one before it; `restoredAt`, when the person went back to it.
 export type FileVersion = {

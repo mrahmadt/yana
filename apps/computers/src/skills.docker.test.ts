@@ -82,6 +82,11 @@ ffmpeg -v error -f lavfi -i testsrc=duration=3:size=320x240 v.mp4; echo text > t
     expect(look('s.pptx')).toMatchObject({ totalPages: 1 });
     expect(look('p.pdf')).toMatchObject({ totalPages: 1 });
     expect(look('p.html', { width: 390 }).pictures?.[0]?.label).toBe('at 390 pixels wide');
+    // See-through where the page draws nothing, for words over a video.
+    sh('yana-page-picture p.html clear.png 800 600 clear');
+    expect(
+      sh("convert clear.png -format '%[fx:p{700,500}.a]' info:; convert p.png -format '%[fx:p{700,500}.a]' info:"),
+    ).toBe('01');
     expect(look('p.png').pictures?.[0]).toMatchObject({ width: 800 });
     expect(look('v.mp4').pictures).toHaveLength(6);
     expect(look('t.txt')).toMatchObject({ ok: false, error: 'not-seen' });

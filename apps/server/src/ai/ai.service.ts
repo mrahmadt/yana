@@ -437,7 +437,12 @@ export class AiService implements OnApplicationBootstrap {
 
   // Makes a picture with that model, and records what it took. Throws an AiError when the provider fails or refuses.
   async makePicture(
-    request: { prompt: string; shape?: PictureShape; images?: { bytes: Uint8Array; type: string }[] },
+    request: {
+      prompt: string;
+      shape?: PictureShape;
+      transparent?: boolean;
+      images?: { bytes: Uint8Array; type: string }[];
+    },
     signal: AbortSignal,
     meta: UsageMeta,
   ): Promise<MadePicture> {
