@@ -25,7 +25,9 @@ const Input = z.object({
   transparent: z
     .boolean()
     .optional()
-    .describe('True only when the picture itself needs a see-through background, as a sticker or an icon.'),
+    .describe(
+      'True only for a lone subject with nothing at all behind it, as a sticker or an icon. Never for a post, a poster, a scene or a photo, also when a logo in it must lose its white background.',
+    ),
 });
 const ChangeInput = Input.extend({
   prompt: Input.shape.prompt.describe(
@@ -50,7 +52,7 @@ export const picturesGuide = (change: boolean) =>
     '- When the person asks for a picture, a drawing, a logo or the like, make it with generate_image. Make one only when they ask, and one unless they ask for more: each costs money.',
     '- It shows large under your answer and is kept in Files: say in a line what it is, and do not link it. You do not see it yourself, so do not claim how it turned out.',
     change
-      ? '- To change a picture that exists, one the person attached or one made earlier, give its id in from (files_find finds an id that is not in the conversation), and say in the prompt what changes and what stays. Several ids combine pictures. The result is a new file; the original stays as it was.'
+      ? '- To change a picture that exists, one the person attached or one made earlier, give its id in from (files_find finds an id that is not in the conversation), and say in the prompt what changes and what stays. Several ids combine pictures. The result is a new file; the original stays as it was.\n- It draws the whole picture again, so a photo, a logo or words may come out changed. When you have a computer, put a post, poster or card together there from the person’s own photo and logo, which keeps them exact; use generate_image for it only when the person wants the photo itself redrawn.'
       : '- It makes new pictures only: it cannot change one that exists.',
     '- When the provider refuses what was asked, tell the person and do not try the same again.',
   ].join('\n');
