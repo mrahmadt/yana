@@ -14,7 +14,7 @@ import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { RowMenu } from '../components/overlay';
 import { LoadProblem, PageState } from '../components/page-state';
-import { Button } from '../components/ui';
+import { Button, Notice } from '../components/ui';
 import { FileIcon } from '../files/files';
 import { formatBytes, formatDate } from '../i18n/format';
 
@@ -78,7 +78,7 @@ export function ComputerFilesView({ assistant }: { assistant: { id: string; name
 
   if (list.isPending)
     return <Loading shape="rows" label={t(starting ? 'screen.starting' : 'computerFiles.loading')} page />;
-  if (!list.data)
+  if (!list.data || (list.isError && list.data.files.length === 0))
     return (
       <LoadProblem
         error={list.error}
@@ -105,6 +105,7 @@ export function ComputerFilesView({ assistant }: { assistant: { id: string; name
     );
   return (
     <div className="stack">
+      {list.isError && <Notice tone="error">{errorText(list.error)}</Notice>}
       <div className="computer-files-head">
         <p className="supporting">
           {t(list.data.partial ? 'computerFiles.partial' : 'computerFiles.intro', { name: assistant.name })}
