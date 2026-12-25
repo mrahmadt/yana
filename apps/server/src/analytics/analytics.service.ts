@@ -15,8 +15,9 @@ import { analyticsReport } from './report';
 const HOUR_MS = 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * HOUR_MS;
 
-// `sentMonth`: the month of the last report. `next`: when the next one is due.
-export type StoredAnalytics = { on?: boolean; sentMonth?: string; next?: string };
+// `sentMonth`: the month of the last report. `refusedMonth`: the month whose report Yana Cloud refused. `next`: when the
+// next one is due.
+export type StoredAnalytics = { on?: boolean; sentMonth?: string; refusedMonth?: string; next?: string };
 
 const { version: VERSION } = JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
   version: string;
@@ -62,9 +63,9 @@ export class AnalyticsService implements OnApplicationShutdown {
 
   // Sends this month's report when it is due. One that fails is tried again an hour later.
   async check(now = new Date()): Promise<void> {
-    const { on, sentMonth, next } = await this.stored();
+    const { on, sentMonth, refusedMonth, next } = await this.stored();
     const month = monthOf(now);
-    if (!on || sentMonth === month) return;
+    if (!on || sentMonth === month || refusedMonth === month) return;
     if (!(await this.setupFinished())) return;
     if (!next || monthOf(new Date(next)) !== month) {
       const monthEnd = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1);
@@ -85,7 +86,7 @@ export class AnalyticsService implements OnApplicationShutdown {
     const refused = response.status === 400;
     if (!response.ok && !refused) throw new Error(`Yana Cloud did not take the report: HTTP ${response.status}`);
     if (refused) this.logger.warn('Yana Cloud refused the report of this month.');
-    await this.save({ sentMonth: month });
+    await this.save(refused ? { refusedMonth: month } : { sentMonth: month });
   }
 
   private async report(): Promise<AnalyticsReport> {

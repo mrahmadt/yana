@@ -58,7 +58,7 @@ export function AnalyticsPage() {
           </section>
           <section className="stack-8">
             <h2>{t('settings.analytics.what.title')}</h2>
-            <ul>
+            <ul className="sent-list">
               {SENT.map((item) => (
                 <li key={item}>{t(`settings.analytics.what.${item}`)}</li>
               ))}

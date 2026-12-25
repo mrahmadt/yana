@@ -11,7 +11,7 @@ const range = z.string().regex(/^\d{1,9}(-\d{1,9}|\+)?$/);
 // tell them from others.
 const word = z.string().regex(/^[A-Za-z0-9][\w.-]{0,63}$/);
 // `automatic`, `off`, `other`, or a provider and a model of the public model list, such as `openai/gpt-6.3-astra`.
-const model = z.string().regex(/^[A-Za-z0-9][\w.:@/-]{0,199}$/);
+const model = z.string().regex(/^[A-Za-z0-9][\w.:@~/-]{0,199}$/);
 
 export const AnalyticsReportSchema = z.object({
   format: z.literal(1),
