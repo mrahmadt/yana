@@ -9,6 +9,7 @@ import {
 } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { places, routines } from '../db/schema';
 import { BadRequestException, ConflictException, NotFoundException } from '../errors';
@@ -43,6 +44,7 @@ export class PlacesService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
+    @Inject(ChatEvents) private readonly events: ChatEvents,
   ) {}
 
   async list(userId: string): Promise<Place[]> {
@@ -68,6 +70,7 @@ export class PlacesService {
         .values({ userId, ...input })
         .returning();
       if (!saved) throw new Error('The place was not saved');
+      this.events.publish(userId, { type: 'places' });
       return placeView(saved);
     } catch (error) {
       if (isTaken(error)) throw taken(input.name);
@@ -83,6 +86,7 @@ export class PlacesService {
         .where(and(eq(places.id, id), eq(places.userId, userId)))
         .returning();
       if (!saved) throw new NotFoundException('places.gone');
+      this.events.publish(userId, { type: 'places' });
       return placeView(saved);
     } catch (error) {
       if (isTaken(error)) throw taken(change.name ?? '');
@@ -92,7 +96,7 @@ export class PlacesService {
 
   // Its arrive and leave routines are paused and left without a place, so that the person chooses a new one.
   async remove(userId: string, id: string): Promise<Place> {
-    return this.db.transaction(async (tx) => {
+    const gone = await this.db.transaction(async (tx) => {
       await tx
         .update(routines)
         .set({ enabled: false, autoPaused: true, causes: ['place_deleted'] })
@@ -104,6 +108,8 @@ export class PlacesService {
       if (!removed) throw new NotFoundException('places.gone');
       return placeView(removed);
     });
+    this.events.publish(userId, { type: 'places' });
+    return gone;
   }
 
   async lookup(text: string): Promise<PlaceLookup> {

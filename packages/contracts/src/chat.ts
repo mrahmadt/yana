@@ -529,6 +529,8 @@ export type ChatEvent =
   | { type: 'computer'; assistantId: string; problem: boolean }
   // An assistant asks where the person is, or no longer does: the phone app reads the question again.
   | { type: 'location' }
+  // The person's saved places changed: open pages read them again, and the phone app watches the new ones.
+  | { type: 'places' }
   | ChatDelta
   | ChatToolEvent
   // On opt-in, the opening ping reports the state covered by this subscription.
