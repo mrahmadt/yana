@@ -6,9 +6,10 @@ import { shareAsync } from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, BackHandler, Linking, Platform } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { LANGUAGES, type Language } from '../../../packages/contracts/src/languages';
 import { linkTarget } from '../../desktop/src/rules';
-import en from '../../web/src/locales/en.json';
 import { speechLanguages, useDictation } from './dictation';
+import { textsNow } from './language';
 import { useLook } from './look';
 import { readDownload, readFile, readMessage } from './messages';
 import { pageScript } from './page-script';
@@ -27,6 +28,7 @@ export function ServerScreen({
   onUnreachable,
   onChangeServer,
   onTheme,
+  onLanguage,
 }: {
   server: string;
   // The page to begin with: where a QR code led.
@@ -35,6 +37,7 @@ export function ServerScreen({
   onUnreachable: () => void;
   onChangeServer: () => void;
   onTheme: (theme: 'light' | 'dark' | null) => void;
+  onLanguage: (language: Language) => void;
 }) {
   const { colors } = useLook();
   const web = useRef<WebView<object>>(null);
@@ -99,6 +102,11 @@ export function ServerScreen({
     switch (name) {
       case 'theme':
         return onTheme(args === 'light' || args === 'dark' ? args : null);
+      case 'language': {
+        // One that this version of the app does not have changes nothing.
+        const language = LANGUAGES.find((each) => each === args);
+        return language && onLanguage(language);
+      }
       case 'open':
         return typeof args === 'string' ? outside(args) : undefined;
       case 'file': {
@@ -110,7 +118,7 @@ export function ServerScreen({
         return wanted ? download(server, wanted, (change) => setArriving((count) => count + change)) : undefined;
       }
       case 'file-failed':
-        return Alert.alert(en.mobile.downloadFailed);
+        return Alert.alert(textsNow().mobile.downloadFailed);
       case 'back':
         return canGoBack.current ? web.current?.goBack() : BackHandler.exitApp();
       case 'register':
@@ -131,7 +139,7 @@ export function ServerScreen({
       case 'here':
         return here();
       case 'approve-allow':
-        return { problem: await unlock(en.mobile.signIn.turnOn) };
+        return { problem: await unlock(textsNow().mobile.signIn.turnOn) };
       case 'voice-start':
         return dictation.start(args as Parameters<typeof dictation.start>[0]);
       case 'voice-finish':
@@ -230,7 +238,7 @@ async function download(
     sharing = sharing.catch(() => {}).then(() => shareAsync(file.uri, { dialogTitle: name }));
     await sharing;
   } catch {
-    Alert.alert(en.mobile.downloadFailed);
+    Alert.alert(textsNow().mobile.downloadFailed);
   } finally {
     downloads -= 1;
   }

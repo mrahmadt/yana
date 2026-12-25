@@ -3,13 +3,11 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { BackHandler, Keyboard, Linking, Platform, TextInput, View } from 'react-native';
 import { type ConnectProblem, checkServer } from '../../desktop/src/connect';
-import en from '../../web/src/locales/en.json';
 import { phoneFetcher } from './fetcher';
+import { useTexts } from './language';
 import { FONT, useLook } from './look';
 import { readCode } from './messages';
 import { Button, Frame, Notice, Words } from './ui';
-
-const words = en.desktop.connect;
 
 // Which Yana server to open: typed, or read from the QR code of Settings › Phone app.
 export function ConnectScreen({
@@ -24,6 +22,8 @@ export function ConnectScreen({
   onCancel?: () => void;
 }) {
   const { colors } = useLook();
+  const { common, desktop, mobile, settings } = useTexts();
+  const words = desktop.connect;
   const [address, setAddress] = useState(current ?? '');
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -53,11 +53,11 @@ export function ConnectScreen({
     );
 
   return (
-    <Frame title={words.title} text={en.mobile.connect.text}>
+    <Frame title={words.title} text={mobile.connect.text}>
       {problem === 'unreachable' && (
         <Notice>
-          <Words>{en.mobile.connect.unreachable}</Words>
-          {Platform.OS === 'ios' && <Words>{en.mobile.localNetwork}</Words>}
+          <Words>{mobile.connect.unreachable}</Words>
+          {Platform.OS === 'ios' && <Words>{mobile.localNetwork}</Words>}
         </Notice>
       )}
       {problem === 'not-yana' && (
@@ -79,6 +79,9 @@ export function ConnectScreen({
           accessibilityLabel={words.address}
           accessibilityHint={words.addressHint}
           style={{
+            // An address reads left to right in every language.
+            direction: 'ltr',
+            textAlign: 'left',
             fontFamily: FONT,
             fontSize: clarity.text.body.fontSize,
             color: colors.ink,
@@ -107,8 +110,8 @@ export function ConnectScreen({
           disabled={!address.trim()}
           onPress={() => void connect(address)}
         />
-        <Button label={en.mobile.connect.scan} disabled={busy} onPress={() => setScanning(true)} />
-        {onCancel && <Button label={en.common.cancel} variant="quiet" disabled={busy} onPress={onCancel} />}
+        <Button label={mobile.connect.scan} disabled={busy} onPress={() => setScanning(true)} />
+        {onCancel && <Button label={common.cancel} variant="quiet" disabled={busy} onPress={onCancel} />}
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: clarity.space[3] }}>
         {(['privacy', 'terms'] as const).map((page) => (
@@ -120,7 +123,7 @@ export function ConnectScreen({
             style={{ textDecorationLine: 'underline', paddingVertical: clarity.space[1] }}
             onPress={() => void Linking.openURL(`https://yana-assistants.com/${page}`).catch(() => {})}
           >
-            {en.settings.phone[page]}
+            {settings.phone[page]}
           </Words>
         ))}
       </View>
@@ -135,6 +138,7 @@ function ScanScreen({
   onScan: (server: string, open: string | null) => void;
   onCancel: () => void;
 }) {
+  const { common, mobile } = useTexts();
   const [permission, ask] = useCameraPermissions();
   const [wrong, setWrong] = useState(false);
   // The camera reads the same code many times a second.
@@ -146,7 +150,7 @@ function ScanScreen({
   }, [permission, ask]);
 
   return (
-    <Frame title={en.mobile.scan.title} text={en.mobile.scan.text}>
+    <Frame title={mobile.scan.title} text={mobile.scan.text}>
       {permission?.granted ? (
         <View style={{ aspectRatio: 1, borderRadius: clarity.radius.card, overflow: 'hidden' }}>
           <CameraView
@@ -165,9 +169,9 @@ function ScanScreen({
       ) : (
         permission && (
           <>
-            <Words>{en.mobile.scan.refused}</Words>
+            <Words>{mobile.scan.refused}</Words>
             <Button
-              label={permission.canAskAgain ? en.mobile.scan.allow : en.mobile.openSettings}
+              label={permission.canAskAgain ? mobile.scan.allow : mobile.openSettings}
               onPress={() => void (permission.canAskAgain ? ask() : Linking.openSettings())}
             />
           </>
@@ -175,10 +179,10 @@ function ScanScreen({
       )}
       {wrong && (
         <Notice>
-          <Words>{en.mobile.scan.notAddress}</Words>
+          <Words>{mobile.scan.notAddress}</Words>
         </Notice>
       )}
-      <Button label={en.common.cancel} variant="quiet" onPress={onCancel} />
+      <Button label={common.cancel} variant="quiet" onPress={onCancel} />
     </Frame>
   );
 }
@@ -192,6 +196,7 @@ export function UnreachableScreen({
   onRetry: () => void;
   onChange: () => void;
 }) {
+  const { desktop, mobile } = useTexts();
   const [busy, setBusy] = useState(false);
   const retry = async () => {
     setBusy(true);
@@ -200,12 +205,12 @@ export function UnreachableScreen({
     if (result.ok) onRetry();
   };
   return (
-    <Frame title={en.desktop.unreachable.title} text={server}>
-      <Words>{en.mobile.unreachableText}</Words>
-      {Platform.OS === 'ios' && <Words>{en.mobile.localNetwork}</Words>}
+    <Frame title={desktop.unreachable.title} text={server}>
+      <Words>{mobile.unreachableText}</Words>
+      {Platform.OS === 'ios' && <Words>{mobile.localNetwork}</Words>}
       <View style={{ gap: clarity.space[2] }}>
-        <Button label={en.desktop.unreachable.retry} variant="primary" busy={busy} onPress={() => void retry()} />
-        <Button label={en.desktop.unreachable.change} disabled={busy} onPress={onChange} />
+        <Button label={desktop.unreachable.retry} variant="primary" busy={busy} onPress={() => void retry()} />
+        <Button label={desktop.unreachable.change} disabled={busy} onPress={onChange} />
       </View>
     </Frame>
   );

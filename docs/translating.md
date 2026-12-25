@@ -13,8 +13,8 @@ the same change.
 - When the meaning of an English text changes, change its translations too. The check compares keys, values and plural
   forms; it cannot see that a translation still says the old thing.
 - Look at a new or changed screen in Arabic (right to left) as well as in English.
-- The rule holds for the web now, and for desktop, mobile and the text that the server writes as soon as that text can
-  be translated (see "What is still in English").
+- The rule holds for the web, desktop and mobile, and for the text that the server writes as soon as that text can be
+  translated (see "What is still in English").
 - In `ar.json`, a command or path that starts or ends with a sign (`/help`, `./install.sh`) has the invisible mark
   U+200E before or after it. Keep it: without it the sign shows on the wrong side. So has a fixed amount with a Latin
   unit (`64 KB`), before the number. A value that comes in with `{{…}}` needs none when it is made in
@@ -28,9 +28,13 @@ the same change.
 | `apps/web/src/locales/en.json` | Every English text of the web interface, by key |
 | `apps/web/src/locales/ar.json`, `es.json` | The same keys in Arabic and in Spanish |
 | `apps/web/src/i18n/index.ts` | Starts i18next before the app renders, switches the language, and sets the page's `lang` and `dir` |
-| `apps/web/src/i18n/languages.ts` | `LANGUAGES`, the languages that are turned on, their own names, and how one is picked |
+| `apps/web/src/i18n/languages.ts` | The languages' own names |
 | `apps/web/src/app/account-language.ts` | The account's language: the first use, and signing in and out |
-| `packages/contracts/src/languages.ts` | The languages an account can be set to, for the server and the web app |
+| `packages/contracts/src/languages.ts` | The languages an account can be set to; `LANGUAGES`, the ones that are turned on; and how one is picked. For the server and every app |
+| `apps/web/index.html` | "Loading", which shows before the app starts, in each language (a test compares it with `app.starting`) |
+| `apps/desktop/src/text.ts` | The texts of Yana Desktop's menus, tray and questions |
+| `apps/mobile/src/language.ts` | The texts of the phone app's own screens and notifications |
+| `apps/mobile/app.config.ts` | The texts that iOS shows by itself, for each language |
 | `apps/web/src/i18n/format.ts` | Dates, times, numbers and lists |
 | `apps/web/src/i18n/links.tsx` | `OutLink`, a link that leaves the app inside a sentence shown with `Trans` |
 | `apps/web/src/i18n/resources.d.ts` | The keys and their English, for the type check. Generated: never edit it |
@@ -70,7 +74,8 @@ plural forms of its own language: Arabic `_zero`, `_one`, `_two`, `_few`, `_many
   form, has a key that `en.json` lacks, or has other `{{values}}` or tags than the English text, and it names the
   language and the key. It reads every file there, also of a language that is not turned on.
 
-Every file of the web app is checked; there is no list of exceptions. A name or a command that the checks take
+Every file of the web app is checked; there is no list of exceptions. The code of the desktop and phone apps is not:
+look there yourself that no text is written in a screen. A name or a command that the checks take
 for text gets `{/* i18next-instrument-ignore: a name, not text */}` on the line before it.
 
 ## Adding a language
@@ -84,9 +89,14 @@ for text gets `{/* i18next-instrument-ignore: a name, not text */}` on the line 
 4. If its letters are not in Rethink Sans, which holds Latin letters only, choose a font for them. Add it as the Arabic
    one is: the files and their license in `packages/design/fonts`, its name in `fonts` in
    `packages/design/src/tokens.ts`, and an `@font-face` rule with a `unicode-range` in `apps/web/src/styles.css`.
-5. Add the code to `LANGUAGES` in `apps/web/src/i18n/languages.ts`, which offers the language to people.
-6. Look through the screens in that language, on a computer and on a phone.
-7. Name the language where the rule for every change is written: here, in `AGENTS.md` and in `design/clarity.md`.
+5. For the desktop and phone apps, import the language's file in `apps/mobile/src/language.ts` and
+   `apps/mobile/app.config.ts`; the type check asks for it. Add its "Loading" to `apps/web/index.html`. A right-to-left
+   language also goes where `'ar'` stands there and in `apps/mobile/src/App.tsx`, and its letters where the Arabic ones
+   stand in `news-words.ts` and `NotificationService.swift`; a font of step 4 goes in `Words` (`apps/mobile/src/ui.tsx`)
+   and `app.config.ts`.
+6. Add the code to `LANGUAGES` in `packages/contracts/src/languages.ts`, which offers the language to people.
+7. Look through the screens in that language, on a computer and on a phone.
+8. Name the language where the rule for every change is written: here, in `AGENTS.md` and in `design/clarity.md`.
 
 A right-to-left language mirrors the layout by itself. Icons that point flip with the `flip-rtl` class, and code, keys
 and addresses stay left to right ("Visual identity" in [design/clarity.md](design/clarity.md)).
@@ -99,9 +109,24 @@ and addresses stay left to right ("Visual identity" in [design/clarity.md](desig
 - Dates, numbers and lists follow the chosen language, in the browser's regional form of it if it has one (`es-MX`).
   Arabic always has the digits 1 2 3 and the Gregorian calendar.
 
+## The desktop and phone apps
+
+Yana Desktop and the phone app show the web screens of the person's server, and a few texts of their own: menus, the
+connection screens, notifications, approving a sign-in.
+
+- They show these in the language that the server's page was last in. The page writes it in `data-language` on its first
+  element, the app reads it there (`preload.cjs`, `page-script.ts`) and remembers it. Before the first one, it is the
+  device's language if Yana has it, else English. The page of an older server says nothing.
+- What the system shows by itself follows the device's language, whatever the account's is: the reason beside a permission
+  question on an iPhone, and an iPhone notification that the app did not get to write. The buttons of the system's own
+  questions are the system's.
+- Yana Desktop's standard menu items (File, Edit, Copy, Quit…) have the words of Electron, which are English in every
+  language.
+- The phone app's screens set their own `direction`, so that Arabic needs no restart and an Arabic phone does not turn an
+  English screen around. An address keeps `direction: 'ltr'`.
+- `fill()` in `apps/mobile/src/news-words.ts` puts the `{{values}}` into a text of the phone app.
+
 ## What is still in English
 
 - **Text that the server writes:** errors, validation messages, the "Searched the web: …" lines of a reply and why a
   reply failed.
-- **The desktop and phone apps' own text:** menus, connection screens, notifications and permission messages.
-- **The first word on screen:** "Loading" in `apps/web/index.html` shows before the app starts.

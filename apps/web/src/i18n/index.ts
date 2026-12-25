@@ -27,12 +27,17 @@ export const deviceLanguage = () => pickLanguage(LANGUAGES, navigator.languages)
 
 // Shows the interface in a language: loads its file the first time and marks the page. The page stays as it is.
 export async function showLanguage(language: Language): Promise<void> {
-  if (i18n.language === language) return;
-  const load = others[`../locales/${language}.json`];
-  if (load && !i18n.hasResourceBundle(language, 'translation'))
-    i18n.addResourceBundle(language, 'translation', (await load()).default);
-  await i18n.changeLanguage(language);
-  if (typeof document !== 'undefined') Object.assign(document.documentElement, documentLanguage(language));
+  if (i18n.language !== language) {
+    const load = others[`../locales/${language}.json`];
+    if (load && !i18n.hasResourceBundle(language, 'translation'))
+      i18n.addResourceBundle(language, 'translation', (await load()).default);
+    await i18n.changeLanguage(language);
+  }
+  if (typeof document === 'undefined') return;
+  Object.assign(document.documentElement, documentLanguage(language));
+  // Read by Yana Desktop and the phone app, which show their own texts in the same language (preload.cjs,
+  // page-script.ts).
+  document.documentElement.setAttribute('data-language', language);
 }
 
 // Starts in the person's last language here, else the device's. The app renders after this.

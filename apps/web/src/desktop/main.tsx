@@ -9,7 +9,7 @@ const root = document.getElementById('root');
 const bridge = window.yanaDesktop;
 if (!root || !bridge) throw new Error('Open this page in Yana Desktop');
 
-await startI18n();
+await startI18n([await bridge.language()]);
 createRoot(root).render(
   <StrictMode>
     <ConnectPage bridge={bridge} />
