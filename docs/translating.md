@@ -18,7 +18,8 @@ the same change.
 - In `ar.json`, a command or path that starts or ends with a sign (`/help`, `./install.sh`) has the invisible mark
   U+200E before or after it. Keep it: without it the sign shows on the wrong side. So has a fixed amount with a Latin
   unit (`64 KB`), before the number. A value that comes in with `{{…}}` needs none when it is made in
-  `apps/web/src/i18n/format.ts`; put any other in `<bdi>`, or in `isolate()` from there.
+  `apps/web/src/i18n/format.ts`; put any other in `<bdi>`, or in `isolate()` from there. Where such a
+  value leaves the screen (a file's name, the clipboard), take the marks off with `withoutMarks()`.
 
 ## Where things are
 

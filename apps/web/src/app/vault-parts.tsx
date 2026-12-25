@@ -216,7 +216,7 @@ export function SecretDetail({
   path,
   field,
   text = false,
-  words = (value) => value,
+  words,
 }: {
   label: string;
   // The value's name inside a sentence: "the key", "the password".
@@ -231,7 +231,7 @@ export function SecretDetail({
   field?: string;
   // Words, such as a note's, rather than a code: shown in the text font.
   text?: boolean;
-  // How the value is shown and copied, such as a day in words.
+  // How the value is shown and copied, such as a day in words. Without it, the value is copied exactly as saved.
   words?: (value: string) => string;
 }) {
   const { t } = useTranslation();
@@ -260,10 +260,10 @@ export function SecretDetail({
         ...(field && { field }),
       });
       void queryClient.invalidateQueries({ queryKey: ['vault-history', item.id] });
-      if (purpose === 'show') setShown(words(value));
+      if (purpose === 'show') setShown(words?.(value) ?? value);
       else
         setSaid(
-          (await copyText(withoutMarks(words(value))))
+          (await copyText(words ? withoutMarks(words(value)) : value))
             ? { tone: 'success', text: t('vault.copied', { label }) }
             : { tone: 'error', text: t('vault.copyFailed') },
         );
