@@ -9,8 +9,22 @@ export type UpdateState = { version: string; running: boolean; result: string | 
 
 const VERSION = /^\d+\.\d+\.\d+$/;
 export const isVersion = (value: unknown): value is string => typeof value === 'string' && VERSION.test(value);
-// These left the state of an update behind: only its own container can go on with it.
-const unfinished = (state: UpdateState) => state.result === null || state.result === 'failed';
+// These left nothing behind. After any other word, also one that only a later updater knows, the state of the update is
+// still there, and only its own container can go on with it.
+const FINISHED = [
+  'updated',
+  'back',
+  'source',
+  'version',
+  'busy',
+  'restore',
+  'space',
+  'database',
+  'download',
+  'unfinished',
+  'start',
+];
+const isHeld = (state: UpdateState) => state.running || !FINISHED.includes(state.result ?? '');
 
 type Inspected = {
   State: { Status: string };
@@ -43,9 +57,9 @@ export function updates(docker: Docker, self: string, socket: string) {
     const updater = await inspect(name);
     if (!updater) return null;
     const version = updater.Config.Image.split(':').at(-1) ?? '';
-    // `created`: it did not start.
-    if (updater.State.Status !== 'exited' && updater.State.Status !== 'created')
-      return { version, running: true, result: null };
+    // It never ran.
+    if (updater.State.Status === 'created') return { version, running: false, result: 'start' };
+    if (updater.State.Status !== 'exited') return { version, running: true, result: null };
     const log = demux(await docker.raw('GET', `/containers/${name}/logs?stdout=1&stderr=1&tail=100`));
     return { version, running: false, result: [...log.matchAll(/^RESULT (\w+)$/gm)].at(-1)?.[1] ?? null };
   }
@@ -54,15 +68,21 @@ export function updates(docker: Docker, self: string, socket: string) {
   let starting: { version: string; result: string | null } | null = null;
 
   async function state(): Promise<UpdateState | null> {
-    if (starting) return { ...starting, running: starting.result === null };
-    return read((await installation()).name);
+    if (starting && starting.result === null) return { ...starting, running: true };
+    const last = await read((await installation()).name);
+    // It did not start here, but ./install.sh may have started one since.
+    return starting && !(last && isHeld(last)) ? { ...starting, running: false } : last;
   }
 
+  const updaterImage = (from: string | undefined, version: string) => `${from}/yana-updater:${version}`;
+
   async function begin(version: string, { folder, from, mounted, name }: Awaited<ReturnType<typeof installation>>) {
-    const image = `${from}/yana-updater:${version}`;
-    await docker.pull(image);
+    const image = updaterImage(from, version);
     const old = await inspect(name);
     if (old) {
+      // ./install.sh may have started one during the download.
+      const last = await read(name);
+      if (last && isHeld(last)) throw new Error('Another update was started');
       await docker.call('DELETE', `/containers/${name}`);
       if (old.Config.Image !== image) await docker.call('DELETE', `/images/${old.Config.Image}`).catch(() => undefined);
     }
@@ -87,16 +107,18 @@ export function updates(docker: Docker, self: string, socket: string) {
       const here = await installation();
       if (!here.from) throw new ComputerError('not-ours', 'This Yana is built from its source');
       const last = await read(here.name);
-      if (last && (last.running || unfinished(last)))
+      if (last && isHeld(last))
         throw new ComputerError('busy', last.running ? 'An update runs already' : 'An update did not finish');
-      void begin(version, here).then(
-        () => {
-          starting = null;
-        },
-        (error) => {
-          console.error(`The updater did not start: ${error instanceof Error ? error.message : error}`);
-          mine.result = 'download';
-        },
+      const fail = (result: string) => (error: unknown) => {
+        console.error(`The updater did not start: ${error instanceof Error ? error.message : error}`);
+        mine.result = result;
+      };
+      void docker.pull(updaterImage(here.from, version)).then(
+        () =>
+          begin(version, here).then(() => {
+            starting = null;
+          }, fail('start')),
+        fail('download'),
       );
     } catch (error) {
       starting = before;
@@ -106,14 +128,12 @@ export function updates(docker: Docker, self: string, socket: string) {
 
   // Forgets an update that ended.
   async function close(): Promise<void> {
-    if (starting) {
-      if (starting.result !== null) starting = null;
-      return;
-    }
+    if (starting && starting.result === null) throw new ComputerError('busy', 'An update runs');
+    starting = null;
     const { name } = await installation();
     const last = await read(name);
     if (!last) return;
-    if (last.running || unfinished(last)) throw new ComputerError('busy', 'The update did not finish');
+    if (isHeld(last)) throw new ComputerError('busy', 'The update did not finish');
     await docker.call('DELETE', `/containers/${name}`);
   }
 

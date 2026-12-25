@@ -166,7 +166,11 @@ async function withService(
       service.calls.push(`${request.method} ${text}`);
       response
         .writeHead(service.status)
-        .end(service.status < 300 ? '' : JSON.stringify({ error: 'busy', message: 'x' }));
+        .end(
+          service.status < 300
+            ? ''
+            : JSON.stringify({ error: service.status === 409 ? 'busy' : 'internal', message: 'x' }),
+        );
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -208,6 +212,16 @@ it('tells how the last update ended, and closes its message', async () => {
     expect((await admin.get(API)).json).toMatchObject({ run: { state: 'stopped', version: '1.1.0' } });
     expect((await admin.request('DELETE', `${API}/run`)).status).toBe(204);
     expect(service.calls).toEqual(['DELETE ']);
+    service.status = 409;
+    expect(await admin.request('DELETE', `${API}/run`)).toMatchObject({
+      status: 409,
+      json: { textKey: 'updates.unfinished' },
+    });
+    service.status = 500;
+    expect(await admin.request('DELETE', `${API}/run`)).toMatchObject({
+      status: 503,
+      json: { textKey: 'updates.noAnswer' },
+    });
   });
 });
 

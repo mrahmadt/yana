@@ -2287,7 +2287,9 @@
         "space": "The server does not have enough free disk space. Free some space, then try again.",
         "database": "The database did not answer. Try again.",
         "download": "The new version could not be downloaded. Check the server’s internet connection, then try again.",
-        "unfinished": "An earlier update was cut off. What to do is in the updater’s log: docker logs yana-updater."
+        "unfinished": "An earlier update was cut off. What to do is in the updater’s log: docker logs yana-updater.",
+        "finishing": "Yana is back. The update is being finished…",
+        "start": "The updater could not be started. The reason is in the log of Yana’s computers service on the server machine."
       }
     }
   },

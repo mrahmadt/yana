@@ -308,7 +308,7 @@ export default interface Resources {
       "backup": "A backup or a restore is running. Install the update when it has finished.",
       "changed": "There is another new version now, or none. Look at the page again.",
       "command": "This update can only be installed with the command on the server machine.",
-      "notStarted": "The update could not be started. Try again.",
+      "noAnswer": "The service for the assistants’ computers did not do this. Try again.",
       "runs": "An update is already running",
       "unfinished": "An earlier update did not finish. On the server machine, run ./install.sh update to go on with it."
     },

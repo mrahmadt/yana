@@ -15,7 +15,8 @@ export type NewVersion = {
   rules: boolean;
 };
 
-// The RESULT words of scripts/updater/update.sh. `failed`: the earlier version was not put back yet.
+// The RESULT words of scripts/updater/update.sh, and `start`: its container did not start. `failed`: the earlier
+// version was not put back yet.
 export const UPDATE_RESULTS = [
   'updated',
   'back',
@@ -28,6 +29,7 @@ export const UPDATE_RESULTS = [
   'database',
   'download',
   'unfinished',
+  'start',
 ] as const;
 export type UpdateResult = (typeof UPDATE_RESULTS)[number];
 
