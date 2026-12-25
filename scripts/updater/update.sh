@@ -46,6 +46,17 @@ is_there() {
   found="$(sql "select count(*) from pg_database where datname = '$1'")" || return 1
   case "$found" in 1) echo yes ;; 0) echo no ;; *) return 1 ;; esac
 }
+# Ends what still works in the database: PostgreSQL goes on with a long change after its server was stopped, and one in
+# use cannot be renamed. Tried a few times, since that takes a moment.
+rename() {
+  local try
+  for try in 1 2 3 4 5; do
+    sql "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1'" >/dev/null
+    sql "alter database $1 rename to $2" && return
+    sleep "$try"
+  done
+  return 1
+}
 database() { docker compose up -d --wait postgres >/dev/null; }
 # Whether Yana answers with the present files. Only the server counts: a service that ends when its work is done would
 # make `--wait` fail.
@@ -93,7 +104,7 @@ room() {
   fi
 }
 
-if [ "$(kept owner)" = "$HOSTNAME" ]; then
+if [ "$(kept owner)" = "$HOSTNAME" ] && [ -n "$(kept result)$(kept step)" ]; then
   # Docker started this container again.
   result="$(kept result)"
   if [ -n "$result" ]; then finish "$result"; fi
@@ -132,7 +143,8 @@ while :; do
   copy)
     say "Stopping Yana and copying its database."
     docker compose stop server
-    if database && [ "$(is_there yana)" = yes ] && sql "drop database if exists yana_before_update" &&
+    if database && [ "$(is_there yana)" = yes ] && sql "drop database if exists yana_failed_update" &&
+      sql "drop database if exists yana_before_update" &&
       sql "create database yana_before_update template yana strategy file_copy" && keep step start; then
       continue
     fi
@@ -160,10 +172,10 @@ while :; do
     copy="$(is_there yana_before_update)" && live="$(is_there yana)" || stuck "the database did not answer"
     if [ "$copy" = yes ]; then
       if [ "$live" = yes ]; then
-        sql "drop database if exists yana_failed_update" && sql "alter database yana rename to yana_failed_update" ||
+        sql "drop database if exists yana_failed_update" && rename yana yana_failed_update ||
           stuck "the database could not be replaced"
       fi
-      sql "alter database yana_before_update rename to yana" || stuck "the database could not be replaced"
+      rename yana_before_update yana || stuck "the database could not be replaced"
     elif [ "$live" = no ]; then
       stuck "there is no database"
     fi
