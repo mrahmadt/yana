@@ -59,6 +59,8 @@ describe('the plugin catalog', () => {
     catalog.onApplicationShutdown();
     expect(await catalog.read()).toEqual({ plugins: [] });
     expect(catalog.signIn('https://mcp.acme.example/')).toEqual({ kind: 'self' });
+    expect(catalog.serverName('https://mcp.acme.example/')).toBe('Pages');
+    expect(catalog.serverName('https://mcp.acme.example/other')).toBeUndefined();
     expect(catalog.package(github.address)).toMatchObject({ commit: github.commit });
   });
 });
