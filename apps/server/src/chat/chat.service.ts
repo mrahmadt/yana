@@ -63,11 +63,13 @@ import {
   lte,
   max,
   ne,
+  notExists,
   or,
   type SQL,
   sql,
 } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { alias } from 'drizzle-orm/pg-core';
 import type pg from 'pg';
 import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
@@ -1502,6 +1504,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .values({
         chatId: chat.id,
         role: 'assistant',
+        ...(chat.groupId && { assistantId: chat.assistantId }),
         text,
         routine: waits ? { ...routine, waits } : routine,
         createdAt: sql`clock_timestamp()`,
@@ -1528,7 +1531,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const workflowId = replyWorkflowId(id, 1);
       const [reply] = await tx
         .insert(messages)
-        .values({ id, chatId: chat.id, role: 'assistant', status: 'streaming', workflowId })
+        .values({
+          id,
+          chatId: chat.id,
+          role: 'assistant',
+          ...(chat.groupId && { assistantId: chat.assistantId }),
+          status: 'streaming',
+          workflowId,
+        })
         .returning();
       await enqueueReply(client, id, workflowId);
       if (reply) rows.push(reply);
@@ -1553,7 +1563,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // A background job of the assistant's computer has ended, as a background ask ends: its row, its line, the notice and
-  // the follow-up. One that was stopped has no notice.
+  // the follow-up, in the chat where it was started: a group's while the assistant is in it, else its own. One that was
+  // stopped has no notice.
   async jobEnded(row: JobRow, end: JobEnd): Promise<boolean> {
     const [assistant] = await this.db
       .select({ spaceId: assistants.spaceId })
@@ -1569,12 +1580,26 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       await client.query('begin');
       const tx = drizzle(client, { schema });
+      const [inGroup] = await tx
+        .select({ chatId: chats.id })
+        .from(messages)
+        .innerJoin(chats, eq(chats.id, messages.chatId))
+        .innerJoin(
+          groupMembers,
+          and(eq(groupMembers.groupId, chats.groupId), eq(groupMembers.assistantId, row.assistantId)),
+        )
+        .where(eq(messages.id, row.replyId));
       const [found] = await tx
         .select()
         .from(chats)
-        .where(and(eq(chats.assistantId, row.assistantId), eq(chats.userId, row.userId)))
+        .where(
+          and(
+            inGroup ? eq(chats.id, inGroup.chatId) : eq(chats.assistantId, row.assistantId),
+            eq(chats.userId, row.userId),
+          ),
+        )
         .for('update');
-      chat = (found && turnOf(found)) ?? undefined;
+      chat = (found && turnOf(found, row.assistantId)) ?? undefined;
       const [ended] = chat
         ? await tx
             .update(computerJobs)
@@ -2144,7 +2169,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // Not over a reply that Keep going or Try again can still take on: then the notice waits for that, or for the
       // person's next message.
       const notice =
-        people.length === 0 && end.status !== 'stopped' && end.status !== 'failed' && !end.continuable
+        !run.groupId && people.length === 0 && end.status !== 'stopped' && end.status !== 'failed' && !end.continuable
           ? await tx
               .select({ id: messages.id })
               .from(messages)
@@ -2201,7 +2226,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // In a group, the next of the members that the person's message asked answers now; Stop ends them all.
       const speaker =
         run.groupId && end.status !== 'stopped'
-          ? await this.nextSpeaker(tx, { ...run, seq: waiting.at(-1)?.seq ?? run.seq })
+          ? ((await this.nextSpeaker(tx, { ...run, seq: waiting.at(-1)?.seq ?? run.seq })) ??
+            // Then a member whose job ended meanwhile, unless this reply can still be tried again or go on.
+            (end.status === 'failed' || end.continuable ? null : await this.jobToTell(tx, run.groupId, run.chatId)))
           : null;
       if (speaker) {
         next = randomUUID();
@@ -2694,6 +2721,40 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (!round || round.replies.length >= GROUP_REPLIES_MAX) return null;
     const members = await this.membersOf(run.groupId, tx);
     return groupQueue(round.speakers, round.replies).find((id) => members.some((member) => member.id === id)) ?? null;
+  }
+
+  // In a group, the member with the oldest notice of a job's end that it has not answered: it has written nothing since.
+  private async jobToTell(tx: Reader, groupId: string, chatId: string): Promise<string | null> {
+    const later = alias(messages, 'later');
+    const [notice] = await tx
+      .select({ assistantId: groupMembers.assistantId })
+      .from(messages)
+      .innerJoin(
+        groupMembers,
+        and(eq(groupMembers.groupId, groupId), eq(groupMembers.assistantId, messages.assistantId)),
+      )
+      .where(
+        and(
+          eq(messages.chatId, chatId),
+          sql`${messages.routine}->>'kind' = 'job' and not ${messages.routine} ? 'waits'`,
+          notExists(
+            tx
+              .select({ id: later.id })
+              .from(later)
+              .where(
+                and(
+                  eq(later.chatId, chatId),
+                  eq(later.assistantId, messages.assistantId),
+                  isNull(later.routine),
+                  gt(later.seq, messages.seq),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(asc(messages.seq))
+      .limit(1);
+    return notice?.assistantId ?? null;
   }
 
   // A group's reply among those to the person's message, as it starts. `names`: the members' labels.
@@ -4096,7 +4157,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             if (given.length > 1) lines.push(givenInGroup(given));
             return [{ ...row, text: [...lines, row.text].join('\n') }];
           }
-          if (row.role !== 'assistant' || row.routine || row.assistantId === run.assistantId) return [row];
+          // The end of another member's job is that member's to tell.
+          if (row.routine && row.assistantId !== run.assistantId) return [];
+          if (row.role !== 'assistant' || row.assistantId === run.assistantId) return [row];
           // The members it asked, each in a line after it; stopped, it asked no one.
           const asks = row.tools.flatMap((call) =>
             row.status === 'complete' && call.name === 'ask_member' && call.status === 'done' && call.ask?.question
@@ -4194,7 +4257,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         (task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0)) ||
         (row.routine?.kind === 'job' && row.seq > answered) ||
         // In a group, also what any member read while answering the same request: its words may carry what it read.
-        (row.role === 'assistant' && row.seq > requestSeq && (row.tools.some(outside) || row.sources.length > 0)),
+        (row.role === 'assistant' &&
+          row.seq > requestSeq &&
+          (row.routine?.kind === 'job' || row.tools.some(outside) || row.sources.length > 0)),
     );
     let taskHasAttachment = false;
     // Also what the reply read before a pause that Keep going continues (saved with the reply).
@@ -4207,15 +4272,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       tools: await this.ai.toolImages(run.model.ref),
     };
     const pdfRoute = await this.ai.takesPdf(run.model.ref);
-    const noComputer: NoComputer | undefined = group
-      ? 'group'
-      : !this.computers.on
-        ? 'server'
-        : run.model.window < OPEN_WORK_MIN_WINDOW
-          ? 'window'
-          : assistant.computer
-            ? undefined
-            : 'off';
+    const noComputer: NoComputer | undefined = !this.computers.on
+      ? 'server'
+      : run.model.window < OPEN_WORK_MIN_WINDOW
+        ? 'window'
+        : assistant.computer
+          ? undefined
+          : 'off';
     const computer = !noComputer;
     // A follow-up answers a background ask's notice, with no message of the person's: it asks no one, also not by an
     // earlier "@Name", and its reminders count from the notice.

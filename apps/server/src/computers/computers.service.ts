@@ -25,6 +25,7 @@ import {
   screenPictures,
   spaces,
   user,
+  writerId,
 } from '../db/schema';
 import { diskName } from '../files/text';
 import { ServerSettingsService } from '../settings/server-settings.service';
@@ -943,7 +944,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       this.db.select().from(computers).where(inArray(computers.assistantId, ids)),
       // A card that waits for the person with a page or the screen as it is keeps its computer awake.
       this.db
-        .selectDistinct({ id: chats.assistantId })
+        .selectDistinct({ id: writerId })
         .from(approvals)
         .innerJoin(messages, eq(messages.id, approvals.messageId))
         .innerJoin(chats, eq(chats.id, messages.chatId))
@@ -951,7 +952,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
           and(
             inArray(approvals.tool, ['computer_needs_you', 'browser_act']),
             eq(approvals.state, 'waiting'),
-            inArray(chats.assistantId, ids),
+            inArray(writerId, ids),
           ),
         ),
       // So does a background job that runs.
