@@ -168,6 +168,9 @@ export const pictureNotShown = (name: string) =>
 
 // The most pictures in view in one request: the newest; older ones go as their reference line.
 export const IMAGES_IN_VIEW = 8;
+// Of these, the pictures of the assistant's screen: the newest.
+export const SCREENS_IN_VIEW = 3;
+export const EARLIER_SCREEN = 'An earlier picture of the screen.';
 
 // The person's message as the model gets it: the file first, then their words.
 export const withFile = (file: string, text: string) => (text ? `${file}\n${text}` : file);

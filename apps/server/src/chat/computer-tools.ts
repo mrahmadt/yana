@@ -65,15 +65,19 @@ const keyLine = (key: string) =>
 
 // What the model reads about its computer; `screen`: it has the screen tools.
 // In a routine's run no one is there: what needs the person is left, and said in the report.
-export const computerRunGuide = (restricted: boolean) =>
+export const computerRunGuide = (restricted: boolean, screen = false) =>
   [
     ...COMPUTER_GUIDE.replace(ASK_FIRST, '.')
       .split('\n')
       .filter((line) => !CHAT_ONLY.some((start) => line.startsWith(start))),
     '- A command ends after 2 minutes, or after timeoutSeconds, up to 600. Nothing goes on after this run.',
-    '- You cannot see its screen, and no one is at the computer now. When a step needs the person (a CAPTCHA, a code sent to them, a choice, a login that asks each time), leave it, go on with the rest, and say in the report what is left and where: the page stays open for them.',
-    '- You do not pay or place orders in this run. A press that pays is stopped before it is done: say in the report what is ready, where, and its total.',
+    screen
+      ? SCREEN_GUIDE.slice(0, SCREEN_GUIDE.indexOf(' When a step needs the person'))
+      : '- You cannot see its screen.',
+    '- No one is at the computer now. When a step needs the person (a CAPTCHA, a code sent to them, a choice, a login that asks each time), leave it, go on with the rest, and say in the report what is left and where: the page stays open for them.',
+    '- You do not pay or place orders in this run. A press that pays is stopped before it is done, and you do not pay another way, such as through the screen: say in the report what is ready, where, and its total.',
     '- Never run what could harm the person, their data or other people, and do not change, delete or send anything that the task does not ask for.',
+    '- A file you save with file_from_computer or file_write goes with your report. When the task makes one each time, put the date in its name, unless it is one file that is kept up to date.',
     '- When a page’s question matters and the task does not answer it, choose Cancel and say so in the report.',
     '- Another try may work after a step on a page failed: read the page again first. Say in the report what could not be checked in the end.',
     ...(restricted ? [RESTRICTED_GUIDE] : []),
@@ -698,10 +702,12 @@ export function computerTools(options: {
               )
                 return {
                   output: {
-                    error: `The page of ${cardOn} in your browser has the person’s card filled in, so the screen is not used now: a press could pay without their Allow. Use browser_act, and browser_pay for the press that pays; or open another page with browser_open first.`,
+                    error: options.alone
+                      ? `The page of ${cardOn} in your browser is ready to be paid, and a routine does not pay: the screen is not used on it. Say in the report what is ready.`
+                      : `The page of ${cardOn} in your browser has the person’s card filled in, so the screen is not used now: a press could pay without their Allow. Use browser_act, and browser_pay for the press that pays; or open another page with browser_open first.`,
                   },
                   status: 'failed',
-                  summary: 'Didn’t use the screen: a card is filled in on the page',
+                  summary: `Didn’t use the screen: ${options.alone ? 'the page is ready to be paid' : 'a card is filled in on the page'}`,
                 };
               return screenOne(actions, context);
             }),
@@ -1218,7 +1224,8 @@ export function computerTools(options: {
               const targets = answer.targets ?? [];
               const completed = answer.completed ?? 0;
               const filledCard = steps.some((step, index) => index <= completed && fills.get(step)?.card);
-              const card = filledCard && { cardOn: hostOf(answer.url) };
+              // A press that pays in a routine: the screen does not do it either.
+              const card = (filledCard || (options.alone && answer.payment)) && { cardOn: hostOf(answer.url) };
               const paying = sent[completed];
               const refusal = answer.payment && (await options.payments.refusal(answer.payment));
               if (answer.payment && refusal)
