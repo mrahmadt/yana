@@ -91,7 +91,7 @@ export const computerRunGuide = (restricted: boolean, screen = false) =>
 export const computerGuide = (screen: boolean, vault = false, restricted = false) =>
   (screen
     ? COMPUTER_GUIDE.replace(NO_SCREEN, vault ? SCREEN_GUIDE.replace(' a code sent to their phone,', '') : SCREEN_GUIDE)
-    : COMPUTER_GUIDE) +
+    : `${COMPUTER_GUIDE}\n- ${NO_LOOK}`) +
   (restricted ? `\n${RESTRICTED_GUIDE}` : '') +
   (vault ? `\n${VARIABLES_GUIDE}` : '');
 const RESTRICTED_GUIDE =
@@ -114,7 +114,8 @@ const SKILLS_GUIDE =
 // For a model that sees no pictures.
 const NO_LOOK =
   'You have no computer_look: where the instructions for files name it, check the file by its text and structure instead (pdftotext, validate.py, recalc.py, your own sums), give it to the person all the same, and say that you could not see how it looks.';
-const NO_SCREEN = `- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. ${NO_LOOK} `;
+const NO_SCREEN =
+  '- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. ';
 const SCREEN_GUIDE =
   '- It has a screen (1280x800) with a desktop, Google Chrome and other programs. screen_look shows it to you; screen_act clicks, types and presses keys on it, then shows it again. Prefer commands, the file tools and the browser tools when they can do the work; use the screen for what they cannot do, as drawing or a program with windows. Start a program with windows in the background, as computer_run: mousepad ~/note.txt &. Look before you act, and check the picture after. When a step needs the person (a CAPTCHA, a code sent to their phone, a payment, their password, a choice only they can make), call computer_needs_you. The person can watch your screen and take control of it. ';
 const COMPUTER_GUIDE = [
