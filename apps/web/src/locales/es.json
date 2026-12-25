@@ -2306,7 +2306,28 @@
         "copied": "Copiado.",
         "copyFailed": "No se pudo copiar el comando. Selecciónalo y cópialo tú.",
         "back": "Yana se apaga unos minutos y el trabajo en curso se interrumpe. Si la versión nueva no se inicia, vuelve la actual con sus datos.",
-        "source": "Esta Yana se compila desde su código fuente. Se apaga unos minutos durante la actualización. Haz antes una copia de seguridad: esta forma de actualizar no vuelve atrás por sí sola."
+        "source": "Esta Yana se compila desde su código fuente. Se apaga unos minutos durante la actualización. Haz antes una copia de seguridad: esta forma de actualizar no vuelve atrás por sí sola.",
+        "button": "Instalar",
+        "ask": "¿Instalar Yana {{version}}?",
+        "computers": "El botón Instalar solo funciona mientras está en marcha el servicio de las computadoras de los asistentes. En este servidor está desactivado o no responde."
+      },
+      "run": {
+        "title": "Actualizando a Yana {{version}}",
+        "working": "Yana sigue funcionando mientras se descarga la versión nueva…",
+        "off": "Yana está apagada mientras se actualiza…",
+        "leave": "Puedes salir de esta página. Continúa sola cuando Yana vuelve.",
+        "updated": "Yana se actualizó a la versión {{version}}.",
+        "notInstalled": "No se instaló Yana {{version}}",
+        "open": "La actualización se detuvo antes de terminar. En la máquina del servidor, abre la carpeta de Yana y ejecuta ./install.sh update para continuarla.",
+        "back": "La versión nueva no se inició, así que la anterior funciona de nuevo con sus datos. El motivo está en el registro del actualizador: docker logs yana-updater.",
+        "source": "Esta Yana se compila desde su código fuente. Actualízala en la máquina del servidor.",
+        "version": "Esta versión no es más nueva que la instalada.",
+        "busy": "Había una copia de seguridad en curso. Inténtalo de nuevo cuando termine.",
+        "restore": "Una restauración del servidor no terminó. Termínala primero en la máquina del servidor.",
+        "space": "El servidor no tiene suficiente espacio libre en el disco. Libera espacio e inténtalo de nuevo.",
+        "database": "La base de datos no respondió. Inténtalo de nuevo.",
+        "download": "No se pudo descargar la versión nueva. Revisa la conexión a internet del servidor e inténtalo de nuevo.",
+        "unfinished": "Una actualización anterior se interrumpió. Lo que hay que hacer está en el registro del actualizador: docker logs yana-updater."
       }
     }
   },

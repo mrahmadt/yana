@@ -369,6 +369,11 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     return key;
   }
 
+  // Whether a backup or a restore runs.
+  isBusy(): boolean {
+    return this.running !== null;
+  }
+
   // Starts a backup and returns; the page follows it in `running`.
   async start(by: string | null): Promise<void> {
     await this.tidied;
