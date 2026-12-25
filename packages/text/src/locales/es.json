@@ -352,7 +352,7 @@
     "stoppedSaying": "{{server}} se detuvo (código de salida {{code}}): {{detail}}",
     "toolBlocked": "Bloqueaste esta herramienta",
     "topFolder": "la carpeta principal",
-    "unreachable": "{{server}}: no se pudo establecer la conexión.",
+    "unreachable": "No se pudo conectar con {{server}}.",
     "viewGone": "Esta vista ya no se conserva",
     "viewNoTool": "Esta vista no puede usar esa herramienta",
     "viewTooLarge": "La respuesta es demasiado grande para una vista"
@@ -400,7 +400,7 @@
     "slowTest": "{{provider}} no respondió en 60 segundos.",
     "theProvider": "El proveedor",
     "theServer": "El servidor",
-    "unreachable": "{{provider}}: no se pudo establecer la conexión.",
+    "unreachable": "{{provider}} no está accesible.",
     "unreachableNow": "No se pudo conectar con el proveedor. Revisa los datos e inténtalo de nuevo.",
     "videoElsewhere": "{{provider}} dio para el video una dirección que no es suya.",
     "videoFailed": "{{provider}} no pudo crear este video. Es posible que no permita lo que se pidió.",
