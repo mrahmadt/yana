@@ -1,4 +1,7 @@
-import type { ComputerView } from '@app/contracts';
+import { basename } from 'node:path';
+import { Readable } from 'node:stream';
+import { finished } from 'node:stream/promises';
+import type { ComputerFileSaved, ComputerFiles, ComputerView } from '@app/contracts';
 import {
   BadRequestException,
   Body,
@@ -12,13 +15,18 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
+  Res,
   ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
+import type { FastifyReply } from 'fastify';
 import type { Db } from '../db';
 import { assistants } from '../db/schema';
+import { disposition } from '../files/files.controller';
+import { FilesService } from '../files/files.service';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { DB } from '../tokens';
 import { ComputerServiceError } from './client';
@@ -33,6 +41,7 @@ export class ComputersController {
     @Inject(DB) private readonly db: Db,
     @Inject(ComputersService) private readonly computers: ComputersService,
     @Inject(ScreenService) private readonly screens: ScreenService,
+    @Inject(FilesService) private readonly files: FilesService,
   ) {}
 
   @Get()
@@ -91,6 +100,69 @@ export class ComputersController {
       );
   }
 
+  // The computer's newest files, for the person to take without the assistant. A computer that is not running is started.
+  @Get('files')
+  async recent(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<ComputerFiles> {
+    const row = await this.withComputer(request, id);
+    return this.computers.recentFiles(row.id).catch(problem);
+  }
+
+  // One of them, of any size: always a download, never opened as a page.
+  @Get('files/content')
+  async content(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('path') path: unknown,
+    @Res() reply: FastifyReply,
+  ) {
+    const row = await this.withComputer(request, id);
+    const wanted = pathOf(path);
+    const gone = new AbortController();
+    reply.raw.once('close', () => gone.abort());
+    await this.computers
+      .takeForPerson(
+        row.id,
+        wanted,
+        async (content, size) => {
+          reply
+            .header('content-type', 'application/octet-stream')
+            .header('content-length', size)
+            .header('content-disposition', disposition(basename(wanted)))
+            .header('x-content-type-options', 'nosniff')
+            .header('cache-control', 'private, no-store')
+            .send(Readable.from(content, { objectMode: false }));
+          // The computer stays awake until all of it is sent, or the person left.
+          await finished(reply.raw).catch(() => undefined);
+        },
+        gone.signal,
+        true,
+      )
+      .catch((error) => {
+        if (!gone.signal.aborted) problem(error);
+      });
+  }
+
+  // Keeps a copy in the assistant's Files, as deliveries are: any kind, up to 100 MB.
+  @Post('files/save')
+  async save(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<ComputerFileSaved> {
+    const row = await this.withComputer(request, id);
+    const path = pathOf((body as { path?: unknown } | null)?.path);
+    const received = await this.computers
+      .takeForPerson(row.id, path, (content) => this.files.receive(content), AbortSignal.timeout(310_000), false)
+      .catch(problem);
+    return this.files.saveReceived(request.user?.id ?? '', { assistantId: row.id }, basename(path), received);
+  }
+
+  private async withComputer(request: AuthedRequest, id: string) {
+    const row = await this.own(request, id);
+    if (!row.computer) throw new BadRequestException('Turn on the computer first');
+    return row;
+  }
+
   private async own(request: AuthedRequest, id: string) {
     const [row] = await this.db
       .select({ id: assistants.id, computer: assistants.computer })
@@ -101,10 +173,18 @@ export class ComputersController {
   }
 }
 
+function pathOf(path: unknown): string {
+  if (typeof path !== 'string' || !path.startsWith('/') || path.length > 4096 || path.includes('\0'))
+    throw new BadRequestException('Send the path of a file');
+  return path;
+}
+
 // The service's failure as the answer people see.
 function problem(error: unknown): never {
   if (!(error instanceof ComputerServiceError)) throw error;
   if (error.code === 'disabled') throw new BadRequestException(error.message);
+  // Why a file did not come is in words for the assistant.
+  if (error.code === 'file') throw new NotFoundException('This file is no longer there. Refresh the list.');
   if (error.code === 'gone') throw new NotFoundException(error.message);
   if (error.code === 'no-room' || error.code === 'busy') throw new ConflictException(error.message);
   if (error.code === 'not-ready') throw new GatewayTimeoutException(error.message);
