@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 let sent: string[];
 
 // The interface's text is not needed here, and loading it would take seconds of the first test's time.
-vi.mock('./i18n', () => ({ i18n: { language: 'en', t: (key: string) => key } }));
+vi.mock('./i18n', () => ({ i18n: { t: (key: string) => key } }));
+vi.mock('./i18n/said', () => ({ saidText: ({ message }: { message: string }) => message }));
 
 // Each test loads the module again, as a page that has just been opened.
 async function open() {
