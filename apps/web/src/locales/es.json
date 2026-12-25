@@ -1863,7 +1863,8 @@
         "backups": "Copias de seguridad",
         "updates": "Actualizaciones",
         "usage": "Uso",
-        "places": "Lugares"
+        "places": "Lugares",
+        "about": "Acerca de"
       }
     },
     "effort": {
@@ -4008,6 +4009,27 @@
     "copied": "Enlace copiado.",
     "copyFailed": "No se pudo copiar el enlace: {{url}}",
     "words": "Uso Yana, un asistente de IA de código abierto que funciona en mi propio servidor."
+  },
+  "about": {
+    "loading": "Cargando la información…",
+    "yana": "Yana {{version}}",
+    "line": "Tus propios asistentes de IA, en tu propio servidor.",
+    "name": "Nombre",
+    "address": "Dirección",
+    "version": "Versión",
+    "versionPublished": "{{version}}, publicada el {{date}}",
+    "installed": "Instalada el",
+    "system": "Sistema",
+    "database": "Base de datos",
+    "links": "Enlaces",
+    "news": "Novedades",
+    "newsText": "Los cambios de cada versión",
+    "source": "Código fuente",
+    "website": "Sitio web",
+    "legal": "Información legal",
+    "terms": "Términos de uso",
+    "privacy": "Política de privacidad",
+    "forCloud": "Para Yana Cloud"
   },
   "desktop": {
     "connect": {

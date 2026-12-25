@@ -2093,6 +2093,21 @@ p.vault-mono[dir],
   color: var(--color-ink-muted);
 }
 
+/* The About page: the kite beside the version. */
+.about-yana {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+}
+
+.about-yana > img {
+  block-size: calc(var(--space-48) + var(--space-24));
+}
+
+a.row-card-row {
+  text-decoration: none;
+}
+
 /* The ways to share Yana (share-yana.tsx). */
 
 .share-row {
@@ -2102,11 +2117,11 @@ p.vault-mono[dir],
 }
 
 .share-row > .supporting {
-  margin-inline-end: var(--space-8);
+  margin-inline-end: var(--space-4);
 }
 
 .share-row > [role="status"] {
-  margin-inline-start: var(--space-4);
+  margin-inline: var(--space-4) 0;
 }
 
 /* The sites' marks stay clear on this fill. */
