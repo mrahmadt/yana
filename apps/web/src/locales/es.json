@@ -2802,7 +2802,7 @@
       "empty": "Aún no hay pagos. Aquí aparece cada vez que se presiona un botón que paga.",
       "unknown": "Total no leído",
       "deleted": "Un asistente eliminado",
-      "by": "{{name}} · {{at}}",
+      "by": "<name>{{name}}</name> · {{at}}",
       "more": "Más acciones para el pago en {{site}}",
       "remove": "Quitar",
       "removeTitle": "¿Quitar este pago?",
