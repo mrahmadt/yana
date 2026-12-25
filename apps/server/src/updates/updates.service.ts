@@ -111,7 +111,7 @@ export class UpdatesService implements OnApplicationShutdown {
       if (error instanceof ComputerServiceError && error.code === 'busy')
         throw new ConflictException('updates.unfinished');
       this.logger.warn(`The computer service did not do it: ${error instanceof Error ? error.message : error}`);
-      throw new ServiceUnavailableException('updates.notStarted');
+      throw new ServiceUnavailableException('updates.noAnswer');
     }
   }
 

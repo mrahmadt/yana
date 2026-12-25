@@ -1,5 +1,9 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Docker, DockerError } from './docker';
+import type { Computers } from './computers';
+import { type Docker, DockerError, docker } from './docker';
+import { handler } from './main';
 import { isVersion, updates } from './update';
 
 const SOCKET = '/var/run/docker.sock';
@@ -110,12 +114,30 @@ describe('updates', () => {
   });
 
   it('never replaces or forgets an updater that holds an unfinished update', async () => {
-    for (const log of ['', 'RESULT failed\n']) {
+    for (const log of ['', 'RESULT failed\n', 'RESULT later_word\n']) {
       ended(log);
       await expect(service.start('1.2.0')).rejects.toMatchObject({ code: 'busy' });
       await expect(service.close()).rejects.toMatchObject({ code: 'busy' });
       expect(fake.state.updater).not.toBeNull();
     }
+  });
+
+  it('leaves an updater alone that ./install.sh started during the download', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fake.state.pull = async () => {
+      fake.state.updater = { image: 'r.test/me/yana-updater:1.2.0', status: 'running', log: '' };
+    };
+    await service.start('1.1.0');
+    await vi.waitFor(async () => expect((await service.state())?.version).toBe('1.2.0'));
+    expect(await service.state()).toEqual({ version: '1.2.0', running: true, result: null });
+    expect(fake.state.calls).not.toContain('DELETE /containers/yana-updater');
+  });
+
+  it('tells apart an updater that did not start, which can be tried again', async () => {
+    fake.state.updater = { image: 'r.test/me/yana-updater:1.1.0', status: 'created', log: '' };
+    expect(await service.state()).toEqual({ version: '1.1.0', running: false, result: 'start' });
+    await service.start('1.1.0');
+    await vi.waitFor(() => expect(fake.state.updater?.status).toBe('running'));
   });
 
   it('refuses when Yana is built from its source', async () => {
@@ -129,4 +151,51 @@ describe('updates', () => {
     for (const bad of ['1.1', '1.1.0-beta', 'latest', '1.1.0@sha256:ab', '../x:1.1.0', '1.1.0\n', 110, null])
       expect(isVersion(bad)).toBe(false);
   });
+});
+
+async function listening(listener: http.RequestListener, at: string | null, work: (port: number) => Promise<void>) {
+  const server = http.createServer(listener);
+  await new Promise<void>((resolve) => (at ? server.listen(at, resolve) : server.listen(0, '127.0.0.1', resolve)));
+  try {
+    await work(at ? 0 : (server.address() as AddressInfo).port);
+  } finally {
+    server.close();
+  }
+}
+
+it('answers the calls of the server', async () => {
+  const secret = 's'.repeat(40);
+  await listening(handler({} as Computers, secret, undefined, undefined, service), null, async (port) => {
+    const call = (method: string, body?: unknown, key = secret) =>
+      fetch(`http://127.0.0.1:${port}/update`, {
+        method,
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    expect((await call('POST', { version: '1.1.0' }, 'wrong')).status).toBe(401);
+    expect((await call('POST', { version: 'latest' })).status).toBe(400);
+    expect(fake.state.calls).toEqual([]);
+    ended('');
+    const busy = await call('POST', { version: '1.1.0' });
+    expect([busy.status, ((await busy.json()) as { error: string }).error]).toEqual([409, 'busy']);
+    ended('RESULT back\n');
+    expect(await (await call('GET')).json()).toEqual({
+      update: { version: '1.1.0', running: false, result: 'back' },
+    });
+    expect((await call('DELETE')).status).toBe(204);
+  });
+});
+
+it('sees a download that Docker reports as failed after it answered 200', async () => {
+  const socket = `/tmp/yana-pull-${process.pid}.sock`;
+  let lines = ['{"status":"Pulling"}', '{"error":"manifest unknown"}'];
+  await listening(
+    (_, response) => response.end(lines.join('\r\n')),
+    socket,
+    async () => {
+      await expect(docker(socket).pull('r.test/x:1.1.0')).rejects.toThrow('manifest unknown');
+      lines = ['{"status":"Pulling"}', ''];
+      await docker(socket).pull('r.test/x:1.1.0');
+    },
+  );
 });

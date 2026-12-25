@@ -2327,7 +2327,9 @@
         "space": "El servidor no tiene suficiente espacio libre en el disco. Libera espacio e inténtalo de nuevo.",
         "database": "La base de datos no respondió. Inténtalo de nuevo.",
         "download": "No se pudo descargar la versión nueva. Revisa la conexión a internet del servidor e inténtalo de nuevo.",
-        "unfinished": "Una actualización anterior se interrumpió. Lo que hay que hacer está en el registro del actualizador: docker logs yana-updater."
+        "unfinished": "Una actualización anterior se interrumpió. Lo que hay que hacer está en el registro del actualizador: docker logs yana-updater.",
+        "finishing": "Yana ha vuelto. Se está terminando la actualización…",
+        "start": "No se pudo iniciar el actualizador. El motivo está en el registro del servicio de computadoras de Yana, en la máquina del servidor."
       }
     }
   },

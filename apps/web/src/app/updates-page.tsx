@@ -14,6 +14,7 @@ import { formatDate } from '../i18n/format';
 import { backupTime } from './backups-page';
 import { UPDATES_ATTENTION } from './data';
 import { SettingsPage } from './settings-pages';
+import { follow, isOpen, started } from './updates-follow';
 
 const API = '/api/settings/updates';
 const KEY = ['settings', 'updates'];
@@ -65,7 +66,7 @@ function LastRun({ run, busy, onClose }: { run: UpdateRun; busy: boolean; onClos
         </div>
       </Notice>
     );
-  // Only its own updater can go on with it, so the message stays.
+  // This message stays until somebody goes on with the update.
   const open = result === 'failed' || result === 'stopped';
   return (
     <Notice tone="error">
@@ -132,6 +133,7 @@ export function UpdatesPage() {
   const [asking, setAsking] = useState(false);
   // The version whose update this page follows, also while Yana does not answer.
   const [following, setFollowing] = useState<string | null>(null);
+  const [wasOff, setWasOff] = useState(false);
   const query = useQuery({
     queryKey: KEY,
     queryFn: () => api<UpdatesView>('GET', API),
@@ -147,7 +149,11 @@ export function UpdatesPage() {
   });
   const install = useMutation({
     mutationFn: (version: string) => api('POST', `${API}/install`, { version }),
-    onSuccess: (_, version) => setFollowing(version),
+    onSuccess: (_, version) => {
+      client.setQueryData<UpdatesView>(KEY, (view) => started(view, version));
+      setWasOff(false);
+      setFollowing(version);
+    },
     onSettled: () => setAsking(false),
   });
   const close = useMutation({
@@ -157,12 +163,13 @@ export function UpdatesPage() {
   const view = query.data;
   const run = view?.run ?? null;
   useEffect(() => {
-    if (run?.state === 'running') setFollowing(run.version);
-    if (!following || (run?.state !== 'ended' && run?.state !== 'stopped')) return;
-    setFollowing(null);
-    // This page is still the earlier version's.
-    if (run.state === 'ended' && run.result === 'updated') window.location.reload();
+    const next = follow(following, run);
+    setFollowing(next.following);
+    if (next.reload) window.location.reload();
   }, [run, following]);
+  useEffect(() => {
+    if (query.isError) setWasOff(true);
+  }, [query.isError]);
   // The mark in the menus follows what this page shows.
   const attention = view && view.newer !== null && view.remindAt === null;
   useEffect(() => {
@@ -207,7 +214,7 @@ export function UpdatesPage() {
       {following && (
         <section className="card stack-8" aria-live="polite">
           <h2>{t('settings.updates.run.title', { version: following })}</h2>
-          <Waiting label={t(query.isError ? 'settings.updates.run.off' : 'settings.updates.run.working')} />
+          <Waiting label={t(`settings.updates.run.${query.isError ? 'off' : wasOff ? 'finishing' : 'working'}`)} />
           <p className="supporting">{t('settings.updates.run.leave')}</p>
         </section>
       )}
@@ -252,7 +259,7 @@ export function UpdatesPage() {
             </Notice>
           )}
           <div className="row">
-            {view.install === 'button' && run?.state !== 'stopped' && (
+            {view.install === 'button' && !isOpen(run) && (
               <Button variant="primary" onClick={() => setAsking(true)}>
                 {t('settings.updates.install.button')}
               </Button>
