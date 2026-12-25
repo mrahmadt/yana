@@ -52,7 +52,7 @@ import { ConfirmDialog, Dialog, Disclosure, MenuButton, RowMenu } from '../compo
 import { PageHead } from '../components/page-head';
 import { LoadProblem, PageState } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
-import { formatDate, formatNumber } from '../i18n/format';
+import { formatDate, formatNumber, isolate } from '../i18n/format';
 import { ModeNote } from './approvals-page';
 import { useAssistants } from './data';
 import { SettingsPage } from './settings-pages';
@@ -1187,7 +1187,7 @@ function KeyForm({
 function useNames() {
   const { i18n } = useTranslation();
   const list = new Intl.ListFormat(i18n.language, { type: 'conjunction' });
-  return (people: AssistantView[]) => list.format(people.map((one) => one.name));
+  return (people: AssistantView[]) => list.format(people.map((one) => isolate(one.name)));
 }
 
 function split(item: VaultItem, assistants: AssistantView[]) {

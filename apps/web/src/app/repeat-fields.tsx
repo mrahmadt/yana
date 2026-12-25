@@ -1,7 +1,7 @@
 import type { Repeat } from '@app/contracts';
 import { useTranslation } from 'react-i18next';
 import { Field } from '../components/ui';
-import { formatDate, formatNumber } from '../i18n/format';
+import { commaList, formatDate, formatNumber } from '../i18n/format';
 
 const patterns = ['once', 'daily', 'weekdays', 'weekly', 'monthly', 'interval'] as const;
 const units = ['minutes', 'hours', 'days'] as const;
@@ -9,10 +9,7 @@ const days = [1, 2, 3, 4, 5, 6, 0];
 const weekday = (day: number, style: 'short' | 'long') =>
   formatDate(new Date(Date.UTC(2023, 0, 1 + day)), { weekday: style, timeZone: 'UTC' });
 const dayNames = (selected: number[], style: 'short' | 'long' = 'short') =>
-  days
-    .filter((day) => selected.includes(day))
-    .map((day) => weekday(day, style))
-    .join(', ');
+  commaList(days.filter((day) => selected.includes(day)).map((day) => weekday(day, style)));
 const localTime = (time: string) => formatDate(`2000-01-01T${time}Z`, { timeZone: 'UTC', timeStyle: 'short' });
 
 // `bare`: without the time of day, where that is shown beside it: "Every day".
