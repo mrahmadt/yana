@@ -4694,6 +4694,20 @@ form + .file-versions {
   }
 }
 
+/* Whose a file is: a link of its own over the tile's target. */
+.file-tile-owner {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  max-inline-size: 100%;
+  overflow: hidden;
+  color: var(--color-ink-muted);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .file-tile-description {
   display: -webkit-box;
   overflow: hidden;

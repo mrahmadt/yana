@@ -22,6 +22,7 @@ import {
   PAGE_MAX_CHARS,
   PREVIEW_MAX_CHARS,
   SAVED_MAX_BYTES,
+  type SpaceFileView,
 } from '@app/contracts';
 import {
   BadRequestException,
@@ -34,7 +35,7 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import type { More } from '../chat/attachments';
 import { ChatEvents } from '../chat/events';
 import { type ComputerClient, computerClient } from '../computers/client';
@@ -49,6 +50,7 @@ import {
   groupMembers,
   groups,
   messageFiles,
+  spaces,
 } from '../db/schema';
 import { CONFIG, DB } from '../tokens';
 import {
@@ -314,6 +316,33 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       .where(and(eq(files.userId, userId), ownedBy(whose)))
       .orderBy(desc(files.createdAt));
     return rows.map(fileView);
+  }
+
+  // The files of all the assistants and groups of a space, newest first. For the person only: an assistant finds and
+  // reads those of its own chat.
+  async listOfSpace(userId: string, spaceId: string): Promise<SpaceFileView[]> {
+    const [space] = await this.db
+      .select({ id: spaces.id })
+      .from(spaces)
+      .where(and(eq(spaces.id, spaceId), eq(spaces.userId, userId)));
+    if (!space) throw new NotFoundException('This space no longer exists');
+    const rows = await this.db
+      .select()
+      .from(files)
+      .where(
+        and(
+          eq(files.userId, userId),
+          or(
+            inArray(
+              files.assistantId,
+              this.db.select({ id: assistants.id }).from(assistants).where(eq(assistants.spaceId, spaceId)),
+            ),
+            inArray(files.groupId, this.db.select({ id: groups.id }).from(groups).where(eq(groups.spaceId, spaceId))),
+          ),
+        ),
+      )
+      .orderBy(desc(files.createdAt));
+    return rows.map((row) => ({ ...fileView(row), assistantId: row.assistantId, groupId: row.groupId }));
   }
 
   // Keeps a file that the person adds, as it comes: written to the disk first, so that a large one is never held in

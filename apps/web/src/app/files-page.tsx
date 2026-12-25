@@ -69,7 +69,6 @@ export function FilesPage() {
   const { spaceId = '', assistantId: ownId = '', groupId = '' } = useParams();
   const assistantId = groupId || ownId;
   const base = groupId ? `/api/groups/${groupId}` : `/api/assistants/${assistantId}`;
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const assistant = useQuery({
     queryKey: ['assistant', ownId],
@@ -107,20 +106,12 @@ export function FilesPage() {
   const openComputer = useContext(OpenScreen);
   const picker = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // Why some of the files picked were not uploaded, one line each.
   const [refused, setRefused] = useState<{ name: string; reason: string; computerOff: boolean }[]>([]);
   // The computer was turned on for a file that was refused: the page says to add it again.
   const [computerOn, setComputerOn] = useState(false);
   // The folder chip chosen; null shows every file.
   const [folder, setFolder] = useState<string | null>(null);
-  const [moving, setMoving] = useState<FileView | null>(null);
-  const [describing, setDescribing] = useState<FileView | null>(null);
-  const [renaming, setRenaming] = useState<FileView | null>(null);
-  const [previewing, setPreviewing] = useState<FileRef | null>(null);
-  const [deleting, setDeleting] = useState<FileView | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const reload = () => queryClient.invalidateQueries({ queryKey: ['files', assistantId] });
   const chat = groupId ? `/s/${spaceId}/g/${groupId}` : `/s/${spaceId}/a/${assistantId}`;
 
   if ((groupId ? groups.isPending : assistant.isPending) || files.isPending)
@@ -147,7 +138,6 @@ export function FilesPage() {
   const upload = async (picked: File[]) => {
     if (picked.length === 0) return;
     setUploading(true);
-    setError(null);
     setRefused([]);
     setComputerOn(false);
     const failed: typeof refused = [];
@@ -162,37 +152,11 @@ export function FilesPage() {
     );
     setRefused(failed);
     setUploading(false);
-    await reload();
-  };
-
-  const remove = async (file: FileView) => {
-    setRemoving(true);
-    setError(null);
-    try {
-      await api('DELETE', `/api/files/${file.id}`);
-      // Its preview is not shown again from what was read before.
-      queryClient.removeQueries({ queryKey: ['file-text', file.id] });
-      fileRemoved(file.id);
-    } catch (cause) {
-      setError(errorText(cause));
-    }
-    setRemoving(false);
-    setDeleting(null);
-    await reload();
-  };
-
-  // The answer is the file as it is now: the list shows it at once, and is read again for when it was last used.
-  const change = async (file: FileView, body: { description?: string; name?: string; folder?: string }) => {
-    const saved = await api<FileView>('PATCH', `/api/files/${file.id}`, body);
-    queryClient.setQueryData<FileView[]>(['files', assistantId], (list) =>
-      list?.map((item) => (item.id === saved.id ? saved : item)),
-    );
-    void reload();
+    await queryClient.invalidateQueries({ queryKey: FILES });
   };
 
   // Its assistant can open the files that Yana cannot read; a group has no computer.
-  const hasComputer = !groupId && openComputer !== null;
-  const sendToChat = (file: FileRef) => navigate(chat, { state: attachState(assistantId, file) });
+  const whose = { id: assistantId, name, group: groupId !== '', computer: !groupId && openComputer !== null, chat };
 
   return (
     <div className="files-page">
@@ -243,7 +207,6 @@ export function FilesPage() {
             </button>
           </div>
         )}
-        {error && <Notice tone="error">{error}</Notice>}
         {refused.length > 0 && (
           <Notice tone="error">
             {refused.map((item) => (
@@ -283,21 +246,7 @@ export function FilesPage() {
             </Button>
           </PageState>
         ) : (
-          <ul className="file-tiles">
-            {shown.map((file) => (
-              <FileTile
-                key={file.id}
-                file={file}
-                computer={hasComputer ? name : null}
-                onView={() => setPreviewing(file)}
-                onUse={() => sendToChat(file)}
-                onDelete={() => setDeleting(file)}
-                onDescribe={() => setDescribing(file)}
-                onMove={() => setMoving(file)}
-                onRename={() => setRenaming(file)}
-              />
-            ))}
-          </ul>
+          <FileTiles files={shown} listKey={['files', assistantId]} ownerOf={() => whose} foldersOf={() => folders} />
         )}
         {by && (
           <p className="supporting">
@@ -309,13 +258,102 @@ export function FilesPage() {
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+// Every list of files is read under this key.
+export const FILES = ['files'];
+
+// Whose a file is: an assistant (`computer`: with one that is on) or a group, and the address of its chat.
+export type WhoseFile = { id: string; name: string; group: boolean; computer: boolean; chat: string };
+
+// The tiles of a list of files, and the dialogs that their menus open. `named`: each tile says whose it is.
+export function FileTiles<File extends FileView>({
+  files,
+  listKey,
+  ownerOf,
+  foldersOf,
+  named = false,
+}: {
+  files: File[];
+  // The key under which the list was read.
+  listKey: string[];
+  ownerOf: (file: File) => WhoseFile;
+  // The folders that a file can be moved to: those of its owner.
+  foldersOf: (file: File) => { name: string; count: number }[];
+  named?: boolean;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const [moving, setMoving] = useState<File | null>(null);
+  const [describing, setDescribing] = useState<File | null>(null);
+  const [renaming, setRenaming] = useState<File | null>(null);
+  const [previewing, setPreviewing] = useState<{ file: FileRef; whose: WhoseFile } | null>(null);
+  const [deleting, setDeleting] = useState<File | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const reload = () => queryClient.invalidateQueries({ queryKey: FILES });
+
+  const remove = async (file: FileView) => {
+    setRemoving(true);
+    setError(null);
+    try {
+      await api('DELETE', `/api/files/${file.id}`);
+      // Its preview is not shown again from what was read before.
+      queryClient.removeQueries({ queryKey: ['file-text', file.id] });
+      fileRemoved(file.id);
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+    setRemoving(false);
+    setDeleting(null);
+    await reload();
+  };
+
+  // The answer is the file as it is now: the list shows it at once, and is read again for when it was last used.
+  const change = async (file: FileView, body: { description?: string; name?: string; folder?: string }) => {
+    const saved = await api<FileView>('PATCH', `/api/files/${file.id}`, body);
+    queryClient.setQueryData<File[]>(listKey, (list) =>
+      list?.map((item) => (item.id === saved.id ? { ...item, ...saved } : item)),
+    );
+    void reload();
+  };
+
+  const sendToChat = (whose: WhoseFile, file: FileRef) => navigate(whose.chat, { state: attachState(whose.id, file) });
+  const describedBy = describing && ownerOf(describing);
+  const deletedFrom = deleting && ownerOf(deleting);
+
+  return (
+    <>
+      {error && <Notice tone="error">{error}</Notice>}
+      <ul className="file-tiles">
+        {files.map((file) => {
+          const whose = ownerOf(file);
+          return (
+            <FileTile
+              key={file.id}
+              file={file}
+              whose={named ? whose : undefined}
+              computer={whose.computer ? whose.name : null}
+              onView={() => setPreviewing({ file, whose })}
+              onUse={() => sendToChat(whose, file)}
+              onDelete={() => setDeleting(file)}
+              onDescribe={() => setDescribing(file)}
+              onMove={() => setMoving(file)}
+              onRename={() => setRenaming(file)}
+            />
+          );
+        })}
+      </ul>
       <DescribeDialog
         file={describing}
-        assistantName={groupId ? undefined : name}
+        assistantName={describedBy && !describedBy.group ? describedBy.name : undefined}
         onClose={() => setDescribing(null)}
         onView={(file) => {
           setDescribing(null);
-          setPreviewing(file);
+          if (describedBy) setPreviewing({ file, whose: describedBy });
         }}
         onSave={async (file, description) => {
           await change(file, { description });
@@ -324,7 +362,7 @@ export function FilesPage() {
       />
       <MoveDialog
         file={moving}
-        folders={folders}
+        folders={moving ? foldersOf(moving) : []}
         onClose={() => setMoving(null)}
         onMove={async (file, to) => {
           await change(file, { folder: to });
@@ -339,15 +377,20 @@ export function FilesPage() {
           setRenaming(null);
         }}
       />
-      <FilePreview file={previewing} onClose={() => setPreviewing(null)} onUse={sendToChat} computer={hasComputer} />
+      <FilePreview
+        file={previewing?.file ?? null}
+        onClose={() => setPreviewing(null)}
+        onUse={(file) => previewing && sendToChat(previewing.whose, file)}
+        computer={previewing?.whose.computer}
+      />
       <ConfirmDialog
         open={deleting !== null}
         title={t('files.deleteTitle', { name: deleting?.name ?? '' })}
         body={
           <DeleteFileBody
-            assistantName={groupId ? undefined : name}
+            assistantName={deletedFrom && !deletedFrom.group ? deletedFrom.name : undefined}
             changed={deleting?.changed}
-            computer={!groupId && assistant.data?.computer}
+            computer={deletedFrom?.computer}
           />
         }
         confirmLabel={t('files.deleteConfirm')}
@@ -355,13 +398,14 @@ export function FilesPage() {
         onClose={() => setDeleting(null)}
         onConfirm={() => deleting && void remove(deleting)}
       />
-    </div>
+    </>
   );
 }
 
 // One file: its picture, name, details and description. The whole tile opens the file; the rest is in its ⋯ menu.
 export function FileTile({
   file,
+  whose,
   computer = null,
   onView,
   onUse,
@@ -371,6 +415,8 @@ export function FileTile({
   onRename,
 }: {
   file: FileView;
+  // Whose it is, when the tile says so.
+  whose?: WhoseFile;
   // The name of the assistant that can open files on its computer; null for none.
   computer?: string | null;
   onView: () => void;
@@ -415,6 +461,12 @@ export function FileTile({
         <span className="supporting">
           <FileMeta file={file} short />
         </span>
+        {whose && (
+          <Link to={whose.chat} className="file-tile-owner" title={t('files.openChat', { name: whose.name })}>
+            <bdi>{whose.name}</bdi>
+            {whose.group && ` ${t('files.ofGroup')}`}
+          </Link>
+        )}
         {file.description && (
           <p className="file-tile-description" dir="auto">
             {file.description}

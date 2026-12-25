@@ -480,6 +480,44 @@ describe('file_from_computer', () => {
     expect(left.rows).toEqual(used.map(() => ({ space_id: null, assistant_id: null, chat_id: null })));
   });
 
+  it('lists the files of a space with whose they are, for its own person only', async () => {
+    const home = (await owner.post('/api/spaces', { name: 'Home', assistantName: 'Guide' })).json;
+    const cook = await owner.post(`/api/spaces/${home.id}/assistants`, {
+      name: 'Cook',
+      personality: null,
+      kite: null,
+      instructions: '',
+      about: '',
+    });
+    const assistantIds = [home.mainAssistantId, cook.json.id];
+    const group = await owner.post(`/api/spaces/${home.id}/groups`, { name: 'Dinner', assistantIds });
+    const add = async (to: string, name: string) =>
+      expect((await owner.upload(`/api/${to}/files?from=files`, name, Buffer.from(name))).status).toBe(201);
+    await add(`assistants/${home.mainAssistantId}`, 'route.txt');
+    await add(`assistants/${cook.json.id}`, 'soup.txt');
+    await add(`groups/${group.json.id}`, 'menu.txt');
+    const path = `/api/spaces/${home.id}/files`;
+    const listed = (await owner.get(path)).json as {
+      name: string;
+      assistantId: string | null;
+      groupId: string | null;
+    }[];
+    expect(listed.map(({ name, assistantId, groupId }) => [name, assistantId, groupId])).toEqual([
+      ['menu.txt', null, group.json.id],
+      ['soup.txt', cook.json.id, null],
+      ['route.txt', home.mainAssistantId, null],
+    ]);
+    const elsewhere = (await owner.get(`/api/spaces/${spaceId}/files`)).json as { name: string }[];
+    expect(elsewhere.map(({ name }) => name)).not.toContain('soup.txt');
+
+    const zaid = { name: 'Zaid', email: 'zaid@example.com', password: 'correct horse 3' };
+    await owner.post('/api/people', zaid);
+    const other = yana.browser();
+    expect((await other.get(path)).status).toBe(401);
+    await other.post('/api/auth/sign-in/email', { email: zaid.email, password: zaid.password });
+    expect((await other.get(path)).status).toBe(404);
+  });
+
   it('leaves nothing of an upload that breaks off', async () => {
     const folders = () => readdirSync(yana.app.get<Config>(CONFIG).FILES_DIR).length;
     const before = folders();

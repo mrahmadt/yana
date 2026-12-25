@@ -34,6 +34,7 @@ import {
   StepPage,
 } from './app/settings-pages';
 import { AppShell } from './app/shell';
+import { SpaceFilesPage } from './app/space-files-page';
 import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
 import { VaultRoute } from './app/vault-page';
 import { NotFoundPage } from './components/page-state';
@@ -77,6 +78,7 @@ function App() {
             <Route path="memory" element={<MemoryPage />} />
           </Route>
           <Route path="saved-replies" element={<SavedRepliesPage />} />
+          <Route path="files" element={<SpaceFilesPage />} />
           <Route path="activity" element={<ActivityPage />} />
           <Route path="new-assistant" element={<NewAssistantPage />} />
           <Route path="groups/new" element={<NewGroupPage />} />
