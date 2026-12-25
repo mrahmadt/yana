@@ -2031,6 +2031,18 @@ p.vault-mono[dir],
     display: flex;
   }
 
+  /* The settings menu as a page of its own. */
+  .app > .sidebar.whole {
+    display: flex;
+    flex: 1;
+    max-inline-size: none;
+    border-inline-end: 0;
+  }
+
+  .app > .sidebar.whole ~ .app-main {
+    display: none;
+  }
+
   .mobile-bar {
     display: flex;
     align-items: center;

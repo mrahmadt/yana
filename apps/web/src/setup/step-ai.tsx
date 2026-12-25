@@ -1152,7 +1152,11 @@ function VoiceSection({
         <div className="stack-8">
           <Field
             label={t('setup.ai.voice.readAloud')}
-            hint={speakers.length === 0 && !device ? t('setup.ai.voice.noSpeakers') : t('setup.ai.voice.readAloudHint')}
+            hint={
+              speakers.length === 0 && value.readAloud.kind === 'automatic'
+                ? t('setup.ai.voice.noSpeakers')
+                : t('setup.ai.voice.readAloudHint')
+            }
           >
             {(props) => (
               <select
