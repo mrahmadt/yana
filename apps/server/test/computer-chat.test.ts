@@ -469,6 +469,9 @@ describe('computer_run', () => {
         String(tokens),
       ]);
     await window(32_000);
+    // A model that never gave a count is asked all the same: only the careful, double count leaves no room.
+    const first = await newChat('Hala');
+    expect((await first.ended(await first.send('word '.repeat(1600)))).status).toBe('complete');
     const chat = await newChat('Tala');
     for (let n = 0; n < 20; n += 1)
       ai.script.push({
