@@ -14,6 +14,7 @@ import {
   Check,
   ChevronsUpDown,
   CircleAlert,
+  FolderOpen,
   Hand,
   KeyRound,
   LogOut,
@@ -271,6 +272,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
     .join(separator);
   const places = [
     ...(saved.data?.length ? [{ to: `${base}/saved-replies`, label: t('sidebar.saved'), Icon: Bookmark }] : []),
+    { to: `${base}/files`, label: t('files.spaceTitle'), Icon: FolderOpen },
     { to: `${base}/activity`, label: t('runActivity.title'), Icon: ActivityIcon },
     { to: `/settings/space/${space.id}/vault`, label: t('vault.title'), Icon: KeyRound },
     { to: `${base}/plugins`, label: t('plugins.title'), Icon: Blocks },
