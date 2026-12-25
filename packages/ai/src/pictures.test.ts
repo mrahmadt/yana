@@ -78,7 +78,18 @@ describe('makePicture', () => {
     const made = await makePicture({ provider: 'openai', apiKey: 'k' }, 'gpt-image-2.6-flare', wanted, { fetch });
     expect(Buffer.from(made.bytes).equals(PNG)).toBe(true);
     expect(made).toMatchObject({ usage: { input: 9, output: 1700 }, usd: null });
-    expect(JSON.parse(calls[0]?.body ?? '')).toMatchObject({ prompt: 'A red kite', size: '1536x1024' });
+    expect(JSON.parse(calls[0]?.body ?? '')).toMatchObject({
+      prompt: 'A red kite',
+      size: '1536x1024',
+      background: 'opaque',
+    });
+    await makePicture(
+      { provider: 'openai', apiKey: 'k' },
+      'gpt-image-2.6-flare',
+      { ...wanted, transparent: true },
+      { fetch },
+    );
+    expect(JSON.parse(calls[1]?.body ?? '')).toMatchObject({ background: 'transparent' });
   });
 
   it('asks OpenRouter for a ratio, and keeps the price it says', async () => {
@@ -109,6 +120,7 @@ describe('makePicture', () => {
     const fields = [...(seen[0]?.form.entries() ?? [])];
     expect(fields.filter(([name]) => name.startsWith('image'))).toHaveLength(2);
     expect(fields.map(([name]) => name)).not.toContain('size');
+    expect(seen[0]?.form.get('background')).toBe('opaque');
   });
 
   it('gives OpenRouter the pictures as references in the ordinary request', async () => {

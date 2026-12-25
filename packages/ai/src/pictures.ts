@@ -40,7 +40,12 @@ const NOT_TAKEN = [400, 404, 405, 415, 422];
 export async function makePicture(
   credential: Credential,
   modelId: string,
-  request: { prompt: string; shape?: PictureShape; images?: { bytes: Uint8Array; type: string }[] },
+  request: {
+    prompt: string;
+    shape?: PictureShape;
+    transparent?: boolean;
+    images?: { bytes: Uint8Array; type: string }[];
+  },
   options: AiOptions = {},
 ): Promise<MadePicture> {
   const provider = KEY_PROVIDERS.find(({ id }) => id === credential.provider);
@@ -101,12 +106,18 @@ export async function makePicture(
       : provider.id === 'google'
         ? { aspectRatio: RATIOS[wanted] }
         : { size: SIZES[wanted] };
+  // Left to choose, OpenAI's models make a picture see-through in places when its words speak of a background.
+  const background =
+    provider.sdk === 'openai' && modelId.startsWith('gpt-image')
+      ? { providerOptions: { openai: { background: request.transparent ? 'transparent' : 'opaque' } } }
+      : {};
   try {
     const { image, usage, providerMetadata } = await generateImage({
       model,
       prompt:
         images.length && !router ? { text: request.prompt, images: images.map(({ bytes }) => bytes) } : request.prompt,
       ...shape,
+      ...background,
       maxRetries: 0,
       abortSignal: AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), ...(options.signal ? [options.signal] : [])]),
     });
