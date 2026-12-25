@@ -291,25 +291,45 @@ export function computerClient(url: string, secret: string) {
     // One of the file tools; at most 25 seconds in the computer.
     file: (assistantId: string, request: { op: string; cwd: string; timeZone: string } & Record<string, unknown>) =>
       call<Record<string, unknown>>('POST', `/computers/${assistantId}/file`, request, 70_000),
-    // One file of the computer's home or the shared folder, by its whole path. `file`: the service says why not.
-    take: async (assistantId: string, path: string, signal?: AbortSignal): Promise<Buffer> => {
-      const limit = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(70_000)]);
+    // One file of the computer's home or the shared folder, by its whole path, given to `keep` as it comes. `file`: the
+    // service says why not.
+    take: async <T>(
+      assistantId: string,
+      path: string,
+      keep: (content: AsyncIterable<Uint8Array>) => Promise<T>,
+      signal?: AbortSignal,
+    ): Promise<T> => {
+      const limit = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(310_000)]);
+      const broken = () =>
+        signal?.aborted
+          ? new ComputerServiceError('stopped', 'Stopped')
+          : new ComputerServiceError('unreachable', 'The file did not come from the computer. Try once more.');
+      let content: AsyncIterable<Uint8Array>;
       try {
         const response = await fetch(`${url}/computers/${assistantId}/content?path=${encodeURIComponent(path)}`, {
           headers: { authorization: `Bearer ${secret}` },
           signal: limit,
         });
-        if (response.ok) return Buffer.from(await response.arrayBuffer());
-        const { error, message } = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
-        throw new ComputerServiceError(
-          error ?? 'docker',
-          message ?? `The computer service answered ${response.status}`,
-        );
+        const { body } = response;
+        if (response.ok)
+          content = (async function* () {
+            try {
+              if (body) yield* body;
+            } catch {
+              throw broken();
+            }
+          })();
+        else {
+          const { error, message } = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
+          throw new ComputerServiceError(
+            error ?? 'docker',
+            message ?? `The computer service answered ${response.status}`,
+          );
+        }
       } catch (error) {
-        if (error instanceof ComputerServiceError) throw error;
-        if (signal?.aborted) throw new ComputerServiceError('stopped', 'Stopped');
-        throw new ComputerServiceError('unreachable', 'The file did not come from the computer. Try once more.');
+        throw error instanceof ComputerServiceError ? error : broken();
       }
+      return keep(content);
     },
     // The assistant's mouse and keyboard: its actions, then a picture of the screen (PNG, base64).
     screenAct: (assistantId: string, request: { actions: ScreenAction[]; settleMs?: number }) =>

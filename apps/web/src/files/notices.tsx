@@ -16,7 +16,7 @@ import { formatBytes, formatDate } from '../i18n/format';
 import { FileThumb } from './files';
 import { DeleteFileBody } from './versions';
 
-// What Files tells the person at the end of an assistant's chat, or of a group's: its files reached 100 MB, or which
+// What Files tells the person at the end of an assistant's chat, or of a group's: its files reached 1 GB, or which
 // it has not used for 3 months. Read when the chat opens, when the server says they changed, and when the event
 // stream starts again.
 export function FileNotices({

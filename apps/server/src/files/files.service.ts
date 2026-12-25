@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createWriteStream, type ReadStream } from 'node:fs';
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { VIDEO_MAX_BYTES } from '@app/ai';
 import {
   FILE_MAX_BYTES,
@@ -14,6 +16,7 @@ import {
   type MessageFile,
   OFFICE_KINDS,
   PREVIEW_MAX_CHARS,
+  SAVED_MAX_BYTES,
 } from '@app/contracts';
 import {
   BadRequestException,
@@ -56,7 +59,7 @@ import {
   THUMBNAIL,
   UNREADABLE,
 } from './images';
-import { OFFICE_BROKEN, OFFICE_MEDIA, OFFICE_PASSWORD, officeHint, readOffice } from './office';
+import { OFFICE_BROKEN, OFFICE_MEDIA, OFFICE_PASSWORD, officeHint, readOffice, WrongEnding } from './office';
 import { isPdf, keptText, readPdf, shownPdf } from './pdf';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
@@ -69,11 +72,14 @@ export type Writer = { assistantId: string; replyId: string };
 // What a file holds, as it is kept: its columns, its text (a PDF's with where its pages start), and its copies.
 type Content = {
   columns: Pick<FileRow, 'kind' | 'mediaType' | 'size' | 'sha256' | 'chars' | 'width' | 'height' | 'pages'>;
-  bytes: Buffer;
+  // `path`: they are on the files volume already, and move from there.
+  bytes: Buffer | { path: string };
   text: string | null;
   pages: number[] | null;
   copies: { name: string; bytes: Buffer }[];
 };
+// A file that came from a computer, in a folder of its own on the files volume until it is kept.
+export type Received = { folder: string; path: string; size: number; sha256: string };
 // The bytes of a text that an assistant wrote. A CSV file gets a byte order mark, so that a spreadsheet program reads
 // its letters right, Arabic too; the decoder drops it again.
 const writtenBytes = (name: string, text: string) =>
@@ -106,12 +112,18 @@ const BUSY_FILES = 'Yana is busy with other files. Try again in a moment.';
 const NOT_PDF = 'This file is not a PDF.';
 const NOT_VIDEO = 'This file is not a video.';
 const NO_TEXT = 'This file is a picture: it has no text.';
+export const NO_OTHER_TEXT =
+  'Yana cannot read this file from Files, so it cannot be opened or attached to a message here. It can be downloaded.';
 const NO_VIDEO_TEXT = 'This file is a video: it cannot be read or attached to a message.';
 export const NOT_UTF8 =
   'This file is not in a text encoding Yana reads. Save it as UTF-8 text (in most editors: Save as, Encoding, UTF-8) and attach it again.';
 export const TOO_LARGE = 'This file is larger than 10 MB.';
+const TOO_LARGE_TO_SAVE = 'This file is larger than 100 MB.';
+const NO_ROOM = 'There is no room left on the disk of this server, so the file was not saved.';
 const GONE = 'This file no longer exists';
 export const NOT_REWRITTEN = 'Only a text file can be changed: not a picture, a PDF or an Office file.';
+// Whether a file is a text that an assistant can write again.
+export const isWritten = (kind: string) => !['image', 'pdf', 'video', 'other'].includes(kind) && !isOffice(kind);
 const VERSION_GONE = 'This version of the file is no longer kept. Open the file in Files to see it as it is now.';
 const NOT_AS_SHOWN = 'This file changed meanwhile. Look at it again.';
 const RESTORE_SAME = 'Another file here has the same name and content as the version to restore. Nothing was changed.';
@@ -123,7 +135,7 @@ const SWEEP_AFTER_MS = 60 * 60_000;
 const SWEEP_EVERY_MS = 60 * 60_000;
 // The total of an assistant's files that brings the notice (a notice, not a block), and the most files a card of
 // unused files lists.
-export const STORAGE_NOTICE = 100 * 1024 * 1024;
+export const STORAGE_NOTICE = 1024 * 1024 * 1024;
 const UNUSED_SHOWN = 20;
 
 // The name a file is shown with: the one it was renamed to, or the upload's.
@@ -302,16 +314,30 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     origin: 'files' | 'chat' | 'assistant' = 'files',
     writer?: Writer,
   ): Promise<FileView> {
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const name = cleanName(rawName);
+    return this.keep(userId, owner, name, sha256, () => this.read(name, bytes, sha256, origin === 'assistant'), {
+      origin,
+      writer,
+    });
+  }
+
+  private async keep(
+    userId: string,
+    owner: string | FileOwner,
+    name: string,
+    sha256: string,
+    read: () => Promise<Content>,
+    { origin, writer }: { origin: 'files' | 'chat' | 'assistant'; writer?: Writer },
+  ): Promise<FileView> {
     const whose = ownerOf(owner);
     const assistant =
       'groupId' in whose
         ? await this.groupOf(userId, whose.groupId)
         : await this.assistantOf(userId, whose.assistantId);
-    const name = cleanName(rawName);
-    const sha256 = createHash('sha256').update(bytes).digest('hex');
     const same = await this.same(userId, whose, name, sha256);
     if (same) return fileView(same);
-    const content = await this.read(name, bytes, sha256, origin === 'assistant');
+    const content = await read();
     const id = randomUUID();
     const folder = this.folderOf(id);
     let saved: FileRow | undefined;
@@ -412,11 +438,73 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     };
   }
 
+  // A file as it comes from a computer: written to the files volume, never held in memory. What is not kept in the end
+  // goes with its folder, by the sweep at the latest.
+  async receive(content: AsyncIterable<Uint8Array>): Promise<Received> {
+    const folder = this.folderOf(randomUUID());
+    const path = join(folder, '.part');
+    const hash = createHash('sha256');
+    let size = 0;
+    try {
+      await mkdir(folder, { recursive: true });
+      await pipeline(
+        content,
+        async function* (parts: AsyncIterable<Uint8Array>) {
+          for await (const part of parts) {
+            size += part.length;
+            if (size > SAVED_MAX_BYTES) throw new BadRequestException(TOO_LARGE_TO_SAVE);
+            hash.update(part);
+            yield part;
+          }
+        },
+        createWriteStream(path),
+      );
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      throw (error as NodeJS.ErrnoException).code === 'ENOSPC' ? new BadRequestException(NO_ROOM) : error;
+    }
+    return { folder, path, size, sha256: hash.digest('hex') };
+  }
+
+  // What a received file holds: read as an uploaded one when Yana can, else kept as it is.
+  private async readReceived(name: string, { path, size, sha256 }: Received): Promise<Content> {
+    let video = false;
+    if (size <= FILE_MAX_BYTES) {
+      try {
+        return { ...(await this.read(name, await readFile(path), sha256, true)), bytes: { path } };
+      } catch (error) {
+        // Busy, or away: tried again. A wrong name is put right by the assistant.
+        if (!(error instanceof BadRequestException) || error instanceof WrongEnding) throw error;
+      }
+    } else {
+      const file = await open(path);
+      const { buffer } = await file.read(Buffer.alloc(12), 0, 12, 0).finally(() => file.close());
+      video = isMp4(buffer) && extensionOf(name) === '.mp4';
+    }
+    return {
+      columns: {
+        ...(video
+          ? { kind: 'video', mediaType: 'video/mp4' }
+          : { kind: 'other', mediaType: 'application/octet-stream' }),
+        size,
+        sha256,
+        chars: 0,
+        width: null,
+        height: null,
+        pages: null,
+      },
+      bytes: { path },
+      text: null,
+      pages: null,
+      copies: [],
+    };
+  }
+
   // Writes a content into a new folder of its own.
   private async store(folder: string, name: string, content: Content): Promise<void> {
     await mkdir(folder, { recursive: true });
-    const part = join(folder, '.part');
-    await writeFile(part, content.bytes);
+    const part = 'path' in content.bytes ? content.bytes.path : join(folder, '.part');
+    if (!('path' in content.bytes)) await writeFile(part, content.bytes);
     await rename(part, join(folder, diskName(name)));
     for (const copy of content.copies) await writeFile(join(folder, copy.name), copy.bytes);
   }
@@ -664,12 +752,28 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     userId: string,
     owner: FileOwner,
     rawName: string,
-    bytes: Buffer,
+    received: Received,
     description: string,
     writer: Writer,
     replaces?: string,
   ): Promise<{ file: FileView; result: 'saved' | 'same' | 'replaced' }> {
-    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    try {
+      return await this.deliverReceived(userId, owner, rawName, received, description, writer, replaces);
+    } finally {
+      await rm(received.folder, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  private async deliverReceived(
+    userId: string,
+    owner: FileOwner,
+    rawName: string,
+    received: Received,
+    description: string,
+    writer: Writer,
+    replaces?: string,
+  ): Promise<{ file: FileView; result: 'saved' | 'same' | 'replaced' }> {
+    const { sha256 } = received;
     const current = replaces === undefined ? null : await this.row(userId, replaces, owner);
     const wanted = cleanName(rawName);
     const name = current ? nameWith(current, { name: wanted }) : wanted;
@@ -678,10 +782,11 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     if (taken?.sha256 === sha256) return { file: fileView(taken), result: 'same' };
     if (taken) throw new NameTaken(taken.id, shownName(taken));
     if (!current) {
-      const saved = await this.upload(userId, owner, name, bytes, 'assistant', writer);
+      const read = () => this.readReceived(name, received);
+      const saved = await this.keep(userId, owner, name, sha256, read, { origin: 'assistant', writer });
       return { file: await this.update(userId, saved.id, { description }, owner, 'assistant'), result: 'saved' };
     }
-    const content = await this.read(name, bytes, sha256, true);
+    const content = await this.readReceived(name, received);
     const row = await this.change(userId, current.id, owner, content, writer, { name, description });
     return { file: fileView(row), result: 'replaced' };
   }
@@ -730,8 +835,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     fromNow = false,
   ): Promise<FileView> {
     const current = await this.row(userId, fileId, owner);
-    if (['image', 'pdf', 'video'].includes(current.kind) || isOffice(current.kind))
-      throw new BadRequestException(NOT_REWRITTEN);
+    if (!isWritten(current.kind)) throw new BadRequestException(NOT_REWRITTEN);
     if (text.includes('\0')) throw new BadRequestException(NOT_TEXT);
     const bytes = writtenBytes(current.name, text);
     if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
@@ -771,11 +875,17 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return row;
   }
 
-  // The original, for a download.
-  async original(userId: string, fileId: string, version?: number): Promise<{ row: FileRow; bytes: Buffer }> {
+  // The original, for a download: read from the disk as it is sent.
+  async original(
+    userId: string,
+    fileId: string,
+    version?: number,
+  ): Promise<{ row: FileRow; size: number; content: ReadStream }> {
     const row = await this.at(userId, fileId, version);
-    const bytes = await this.bytesOf(row);
-    return { row, bytes };
+    const file = await open(this.pathOf(row)).catch(() => null);
+    if (!file) throw new NotFoundException(GONE);
+    const { size } = await file.stat();
+    return { row, size, content: file.createReadStream() };
   }
 
   // A PDF's original, to open in the browser's own viewer. Not found for a file that is not a PDF.
@@ -844,6 +954,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   async textOf(row: VersionRow, db: Reader = this.db): Promise<string> {
     if (row.kind === 'image') throw new BadRequestException(NO_TEXT);
     if (row.kind === 'video') throw new BadRequestException(NO_VIDEO_TEXT);
+    if (row.kind === 'other') throw new BadRequestException(NO_OTHER_TEXT);
     if (row.kind === 'pdf') return (await this.pdfText(row, db)).text;
     if (typeof row.kept?.text === 'string') return row.kept.text;
     const [kept] = row.kept
@@ -887,7 +998,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         .select()
         .from(files)
         .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
-        .where(and(isNull(fileTexts.fileId), notInArray(files.kind, ['image', 'pdf', 'video', ...OFFICE_KINDS])));
+        .where(
+          and(isNull(fileTexts.fileId), notInArray(files.kind, ['image', 'pdf', 'video', 'other', ...OFFICE_KINDS])),
+        );
       for (const { files: row } of missing) await this.textOf(row).catch(() => undefined);
     } catch (error) {
       this.logger.warn(

@@ -37,6 +37,9 @@ export function officeHint(name: string, bytes: Buffer): 'office' | 'locked' | '
   return kindByName(name) ? 'broken' : null;
 }
 
+// An Office file with the ending of another kind of Office file.
+export class WrongEnding extends BadRequestException {}
+
 const logger = new Logger('Office');
 
 // Its kind and text. `notOffice`: the line for a ZIP file of another kind, as a template or a file with macros.
@@ -58,7 +61,7 @@ export async function readOffice(
   const named = kindByName(name);
   if (named && named !== read.kind) {
     const { a, extension } = PROGRAMS[read.kind];
-    throw new BadRequestException(
+    throw new WrongEnding(
       `This is ${a} with the name of ${PROGRAMS[named].a}. Rename it to end in ${extension} and add it again.`,
     );
   }

@@ -1,10 +1,12 @@
-import { FileUpdateSchema, type FileView, isOffice, type MessageFile } from '@app/contracts';
+import { FileUpdateSchema, type FileView, type MessageFile } from '@app/contracts';
 import { z } from 'zod';
 import type { files } from '../db/schema';
 import {
   type FileOwner,
   type FilesService,
   fileView,
+  isWritten,
+  NO_OTHER_TEXT,
   NOT_REWRITTEN,
   searchWords,
   shownName,
@@ -415,9 +417,9 @@ export function fileTools(options: {
             image: { fileId: row.id, name, width: row.width ?? 0, height: row.height ?? 0 },
           };
         }
-        if (row.kind === 'video')
+        if (row.kind === 'video' || row.kind === 'other')
           return {
-            output: { error: 'This file is a video: you cannot watch it.' },
+            output: { error: row.kind === 'video' ? 'This file is a video: you cannot watch it.' : NO_OTHER_TEXT },
             status: 'failed',
             summary: `Couldn’t open ${shownName(row)}`,
           };
@@ -513,7 +515,7 @@ export function fileTools(options: {
         });
         const row = await own(input.id);
         if (!row) return failed(NOT_IN_FILES);
-        if (['image', 'pdf', 'video'].includes(row.kind) || isOffice(row.kind)) return failed(NOT_REWRITTEN);
+        if (!isWritten(row.kind)) return failed(NOT_REWRITTEN);
         try {
           const text = await files.textOf(row);
           const count = text.split(input.find).length - 1;

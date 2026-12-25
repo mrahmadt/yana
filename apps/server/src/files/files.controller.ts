@@ -118,13 +118,14 @@ export class FilesController {
 
   @Get('files/:id/content')
   async content(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Res() reply: FastifyReply) {
-    const { row, bytes } = await this.files.original(userId(request), id, versionIn(request));
+    const { row, size, content } = await this.files.original(userId(request), id, versionIn(request));
     return reply
       .header('content-type', row.mediaType)
+      .header('content-length', size)
       .header('content-disposition', disposition(shownName(row)))
       .header('x-content-type-options', 'nosniff')
       .header('cache-control', 'private, no-store')
-      .send(bytes);
+      .send(content);
   }
 
   // A picture's thumbnail, and its resized copy for the preview: answered as `content` is.

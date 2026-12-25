@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync, utimesSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { buffer } from 'node:stream/consumers';
-import type { ChatMessage, FileVersions, FileView } from '@app/contracts';
+import { type ChatMessage, FILE_MAX_BYTES, type FileVersions, type FileView, SAVED_MAX_BYTES } from '@app/contracts';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
@@ -71,6 +72,8 @@ const startFakeComputer = () => {
     running: false,
     office: { kind: 'excel', text: '' },
     started: 0,
+    // The path of a file whose connection breaks in the middle.
+    breaks: '',
   };
   const server = createServer(async (request: IncomingMessage, response) => {
     const send = (status: number, body: unknown) => {
@@ -94,6 +97,7 @@ const startFakeComputer = () => {
     const bytes = state.files.get(path);
     if (!bytes) return send(422, { error: 'file', message: state.wrong.get(path) ?? `${path} does not exist.` });
     response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': bytes.length });
+    if (path === state.breaks) return void response.write(bytes.subarray(0, 1000), () => response.destroy());
     response.end(bytes);
   });
   return started(server, state);
@@ -247,8 +251,6 @@ describe('file_from_computer', () => {
       expect(lastAsked()).toContain(line);
     };
     await refused({ path: 'nothing.pdf' }, '/home/yana/nothing.pdf does not exist.');
-    computer.files.set('/home/yana/photos.zip', Buffer.from('PK\u0005\u0006'.padEnd(22, '\0'), 'latin1'));
-    await refused({ path: 'photos.zip' }, 'Files does not take this kind of file yet');
     await refused({ path: 'second.csv', description: 'Password: lavender' }, 'must not hold a password');
     const other = await owner.post(`/api/spaces/${spaceId}/assistants`, {
       name: 'Money',
@@ -266,6 +268,86 @@ describe('file_from_computer', () => {
     await refused({ path: 'trip2.csv', name: 'trip.xlsx' }, 'the same ending');
     expect(await textOf(theirs.json.id)).toBe('a,b\n');
     expect(await list()).toEqual(before);
+  });
+
+  it('keeps a file that Yana does not read as it is: only for a download', async () => {
+    const zip = Buffer.from('PK\u0005\u0006'.padEnd(22, '\0'), 'latin1');
+    computer.files.set('/home/yana/صور.zip', zip);
+    const { file } = await save({ path: 'صور.zip', description: 'The photos of the trip' });
+    expect(file).toMatchObject({ kind: 'other', name: 'صور.zip' });
+    expect(lastAsked()).toContain('Yana cannot show it there');
+    const id = file?.id ?? '';
+    const sent = await owner.raw('GET', `/api/files/${id}/content`);
+    expect(sent.body.equals(zip)).toBe(true);
+    expect(sent.headers['content-type']).toBe('application/octet-stream');
+    expect(Number(sent.headers['content-length'])).toBe(22);
+    expect(sent.headers['content-disposition']).toMatch(/^attachment;/);
+    expect((await owner.get(`/api/files/${id}/text`)).status).toBe(400);
+    expect((await owner.get(`/api/files/${id}/view`)).status).toBe(404);
+    expect((await owner.post(`/api/chats/${chat}/messages`, { text: 'Read it', files: [id] })).status).toBe(400);
+    ai.script = [
+      { name: 'files_find', args: { query: 'photos' } },
+      { name: 'file_read', args: { id } },
+      { name: 'file_edit', args: { id, find: 'a', replace: 'b' } },
+      { name: 'file_share', args: { id } },
+    ];
+    const calls = (await say(chat, { text: 'Open it.' })).tools;
+    expect(calls.map((call) => call.status)).toEqual(['done', 'failed', 'failed', 'done']);
+    expect(lastAsked()).toContain('Yana cannot read this file from Files');
+    expect((await owner.patch(`/api/files/${id}`, { name: 'photos.zip', folder: 'Trip' })).status).toBe(200);
+  });
+
+  it('keeps what is locked, broken or too large to read, and plays a large video', async () => {
+    const large = (head: string | Buffer) => Buffer.concat([Buffer.from(head), Buffer.alloc(FILE_MAX_BYTES, 'a')]);
+    const kinds: Record<string, [Buffer, string]> = {
+      'locked.pdf': [readFileSync(new URL('./fixtures/locked.pdf', import.meta.url)), 'other'],
+      'broken.docx': [Buffer.from('PK\u0003\u0004 broken'), 'other'],
+      'broken.png': [Buffer.from('\x89PNG\r\n\x1a\nbroken', 'latin1'), 'other'],
+      'large.csv': [large('a,b\n'), 'other'],
+      'exact.txt': [Buffer.alloc(FILE_MAX_BYTES, 'a'), 'text'],
+      'large.mp4': [large(Buffer.from('\0\0\0\x18ftypisom')), 'video'],
+    };
+    for (const [name, [bytes, kind]] of Object.entries(kinds)) {
+      computer.files.set(`/home/yana/${name}`, bytes);
+      const { file, status } = await save({ path: name });
+      expect([name, status, file?.kind]).toEqual([name, 'done', kind]);
+      const sent = await owner.raw('GET', `/api/files/${file?.id}/content`);
+      expect([name, sent.body.equals(bytes)]).toEqual([name, true]);
+    }
+    // One that can be read, with the ending of another: the assistant puts its name right.
+    computer.office = { kind: 'excel', text: 'Riad' };
+    computer.files.set('/home/yana/wrong.docx', fixture('budget.xlsx'));
+    expect(await save({ path: 'wrong.docx' })).toMatchObject({ status: 'failed' });
+    expect(lastAsked()).toContain('Rename it to end in .xlsx');
+  });
+
+  it('takes 100 MB and not a byte more, and leaves nothing of what broke off', async () => {
+    const service = yana.app.get(FilesService);
+    const folders = () => readdirSync(yana.app.get<Config>(CONFIG).FILES_DIR).length;
+    const before = folders();
+    const part = Buffer.alloc(1024 * 1024);
+    async function* parts(count: number, more = 0) {
+      for (let at = 0; at < count; at += 1) yield part;
+      if (more) yield Buffer.alloc(more);
+    }
+    const received = await service.receive(parts(100));
+    expect(received.size).toBe(SAVED_MAX_BYTES);
+    await rm(received.folder, { recursive: true });
+    await expect(service.receive(parts(100, 1))).rejects.toThrow('larger than 100 MB');
+    async function* full() {
+      yield part;
+      throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    }
+    await expect(service.receive(full())).rejects.toThrow('no room left on the disk');
+    computer.files.set('/home/yana/breaks.zip', part);
+    computer.breaks = '/home/yana/breaks.zip';
+    expect(await save({ path: 'breaks.zip' })).toMatchObject({ status: 'failed' });
+    expect(lastAsked()).toContain('Try once more');
+    // A name that is taken: what came is not kept either.
+    computer.files.set('/home/yana/other/trip2.csv', Buffer.from('x'));
+    computer.files.set('/home/yana/other/second.csv', Buffer.from('not the same'));
+    expect(await save({ path: 'other/second.csv' })).toMatchObject({ status: 'failed' });
+    expect(folders()).toBe(before);
   });
 
   it('is not offered in a group', async () => {
@@ -405,6 +487,19 @@ describe('the versions of a file', () => {
     expect((await list()).find((file) => file.id === id)).toMatchObject({ name: 'Trip costs.xlsx', kind: 'excel' });
   });
 
+  it('puts a file that Yana does not read in the place of a text, and back', async () => {
+    const { id } = await upload('notes.md', 'mine');
+    const zip = Buffer.from('PK\u0005\u0006'.padEnd(22, '\0'), 'latin1');
+    computer.files.set('/home/yana/notes.zip', zip);
+    expect((await save({ path: 'notes.zip', replaces: id })).file).toMatchObject({ kind: 'other', name: 'notes.zip' });
+    expect((await owner.raw('GET', `/api/files/${id}/content`)).body.equals(zip)).toBe(true);
+    expect([(await owner.get(`/api/files/${id}/text`)).status, await text(id, 1)]).toEqual([400, 'mine']);
+    await restore(id, 1);
+    expect(await text(id)).toBe('mine');
+    expect((await owner.raw('GET', `/api/files/${id}/content?version=2`)).body.equals(zip)).toBe(true);
+    expect(onDisk(id)).toHaveLength(2);
+  });
+
   it('keeps the pages and the pictures of each version', async () => {
     const pdf = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
     const { id } = await upload('paper.pdf', pdf('three.pdf'));
@@ -429,8 +524,6 @@ describe('the versions of a file', () => {
     const video = (words: string) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftypisom\0\0\0${words}`)]);
     computer.files.set('/home/yana/kite.mp4', video('one'));
     computer.files.set('/home/yana/kite2.mp4', video('two'));
-    computer.files.set('/home/yana/kite.avif', video('a picture'));
-    expect(await save({ path: 'kite.avif' })).toMatchObject({ status: 'failed' });
     const id = (await save({ path: 'kite.mp4' })).file?.id ?? '';
     expect((await save({ path: 'kite2.mp4', replaces: id })).file).toMatchObject({ kind: 'video', name: 'kite.mp4' });
     const played = async (query = '') => (await owner.raw('GET', `/api/files/${id}/play${query}`)).body.toString();

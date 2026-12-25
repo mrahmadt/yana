@@ -372,8 +372,8 @@ export function FileTile({
       <RowMenu
         label={t('files.moreActions', { name })}
         items={[
-          // A video cannot go to a model.
-          ...(file.kind === 'video' ? [] : [{ label: t('files.useInChat'), onSelect: onUse }]),
+          // What cannot go to a model.
+          ...(file.kind === 'video' || file.kind === 'other' ? [] : [{ label: t('files.useInChat'), onSelect: onUse }]),
           { label: t('files.view'), onSelect: file.kind === 'pdf' ? () => openView(file.id, file.version) : onView },
           { label: t('files.download'), onSelect: download },
           { label: t('files.describe'), onSelect: onDescribe },
