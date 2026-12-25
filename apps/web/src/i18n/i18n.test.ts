@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { say } from '@app/text';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findServerText } from '../../scripts/check-server-text';
 import { findText } from '../../scripts/check-text';
@@ -11,7 +12,7 @@ import es from '../locales/es.json';
 import { documentLanguage, i18n, startI18n } from '.';
 import { commaList, formatBytes, formatList, formatMoney, formatNumber, formatUsd, withoutMarks } from './format';
 import { pickLanguage } from './languages';
-import { saidText } from './said';
+import { lineText, saidText } from './said';
 
 const texts = { ar, es };
 
@@ -79,6 +80,24 @@ describe('a sentence that the server wrote', () => {
   it('shows in the language of the interface, with its values', () => {
     expect(saidText(taken)).toBe('لديك مكان باسم «\u2068Home\u2069» بالفعل. اختر اسمًا آخر.');
     expect(saidText({ message: '', textKey: 'places.full', textValues: { count: 50 } })).toContain('50 مكانًا');
+  });
+
+  it('puts a sentence of the server inside another one, with one full stop', () => {
+    const reason = say('providers.slow', { provider: say('providers.theServer') });
+    expect(saidText(say('settings.embeddingFailed', { reason }))).toBe(
+      'لم يعمل نموذج embedding: لم يرد الخادم في الوقت المتاح.',
+    );
+    expect(saidText(say('settings.embeddingFailed', { reason: { message: 'It broke.' } }))).toBe(
+      'لم يعمل نموذج embedding: \u2068It broke\u2069.',
+    );
+  });
+
+  it('shows the line of a tool call, and in English one without a key', () => {
+    const call = { id: '1', name: 'web_fetch', offset: 0, status: 'done' as const, summary: 'Read example.com' };
+    expect(lineText(call)).toBe('Read example.com');
+    expect(lineText({ ...call, summaryKey: 'toolLines.read', summaryValues: { name: 'example.com' } })).toBe(
+      'تمت قراءة \u2068example.com\u2069',
+    );
   });
 
   it('leaves out the name of the field, which only the English has', () => {

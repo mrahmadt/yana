@@ -1,4 +1,4 @@
-import { type AssistantWork, PAGE_CHECK, type PageWatch, PageWatchSchema } from '@app/contracts';
+import { type AssistantWork, PAGE_CHECK, type PageWatch, PageWatchSchema, type PluginCheck } from '@app/contracts';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +6,7 @@ import { Field } from '../components/ui';
 import { isolate } from '../i18n/format';
 import { dayTime } from './routine-runs';
 
-// The routines that start when a web page changes.
+// The routines that start when a web page changes, or when a plugin has something new.
 
 export type PageDraft = { url: string; phrase: string; every: number };
 export const pageDraft = (watch?: PageWatch | null): PageDraft => ({
@@ -41,24 +41,53 @@ export function PageStartText({ watch }: { watch: PageWatch }) {
   );
 }
 
-// The same in a row of the list, with what the last check found while the checks go on.
-export function PageRowText({ routine, timeZone }: { routine: AssistantWork; timeZone: string }) {
+// "When Gmail (Work) has something new", then how often Yana looks.
+export function PluginStartText({ check }: { check: PluginCheck }) {
   const { t } = useTranslation();
-  const { watch, lastCheck: last, enabled } = routine;
-  if (!watch) return null;
+  return (
+    <span className="tight">
+      <span>{t('routines.plugin.starts', { plugin: isolate(pluginOf(check)) })}</span>
+      <span>{t('routines.plugin.every', { every: everyText(t, check.every) })}</span>
+    </span>
+  );
+}
+const pluginOf = ({ plugin, account }: PluginCheck) => (account ? `${plugin} (${account})` : plugin);
+
+// What Yana asks the plugin: the tool and its arguments, as the plugin names them.
+export function PluginAsks({ check }: { check: PluginCheck }) {
+  const input = Object.entries(check.input);
+  return (
+    <span className="tight">
+      <bdi dir="ltr">{check.tool}</bdi>
+      {input.map(([name, value]) => (
+        <bdi key={name} className="supporting reminder-text">
+          {name}: {typeof value === 'string' ? value : JSON.stringify(value)}
+        </bdi>
+      ))}
+    </span>
+  );
+}
+
+// The same in a row of the list, with what the last check found while the checks go on.
+export function WatchRowText({ routine, timeZone }: { routine: AssistantWork; timeZone: string }) {
+  const { t } = useTranslation();
+  const { watch, check, lastCheck: last, enabled } = routine;
   const at = last ? dayTime(t, last.at, timeZone) : '';
   return (
     <span className="tight">
-      <PageStartText watch={watch} />
+      {watch && <PageStartText watch={watch} />}
+      {check && <PluginStartText check={check} />}
       {enabled && (
         <span>
           {!last
             ? t('routines.page.check.none')
             : last.found === 'failed'
-              ? t('routines.page.check.failed', { at })
-              : watch.phrase
+              ? t(check ? 'routines.plugin.check.failed' : 'routines.page.check.failed', { at })
+              : watch?.phrase
                 ? t(last.says ? 'routines.page.check.says' : 'routines.page.check.waits', { at })
-                : t(`routines.page.check.${last.found}`, { at })}
+                : t(`routines.${check && last.found !== 'first' ? 'plugin' : 'page'}.check.${last.found as 'same'}`, {
+                    at,
+                  })}
         </span>
       )}
     </span>
@@ -78,7 +107,6 @@ export function PageFields({
   const { t } = useTranslation();
   const [left, setLeft] = useState(false);
   const wrong = left && !!value.url.trim() && !pageOf(value);
-  const choices = EVERY.includes(value.every) ? EVERY : [...EVERY, value.every].sort((a, b) => a - b);
   return (
     <div className="stack">
       <Field
@@ -118,23 +146,39 @@ export function PageFields({
           />
         )}
       </Field>
-      <Field label={t('routines.page.often')}>
-        {(props) => (
-          <select
-            {...props}
-            className="select"
-            disabled={busy}
-            value={value.every}
-            onChange={(event) => onChange({ ...value, every: Number(event.target.value) })}
-          >
-            {choices.map((minutes) => (
-              <option key={minutes} value={minutes}>
-                {everyText(t, minutes)}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
+      <OftenField value={value.every} busy={busy} onChange={(every) => onChange({ ...value, every })} />
     </div>
+  );
+}
+
+export function OftenField({
+  value,
+  busy,
+  onChange,
+}: {
+  value: number;
+  busy: boolean;
+  onChange: (every: number) => void;
+}) {
+  const { t } = useTranslation();
+  const choices = EVERY.includes(value) ? EVERY : [...EVERY, value].sort((a, b) => a - b);
+  return (
+    <Field label={t('routines.page.often')}>
+      {(props) => (
+        <select
+          {...props}
+          className="select"
+          disabled={busy}
+          value={value}
+          onChange={(event) => onChange(Number(event.target.value))}
+        >
+          {choices.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {everyText(t, minutes)}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
   );
 }

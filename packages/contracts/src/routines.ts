@@ -44,6 +44,7 @@ export const RoutinePreviewSchema = z.object(schedule).refine(validWindow, windo
 // A task that starts when a web page changes, instead of on a schedule: the page, the words it must start to say (null
 // for any change) and the minutes between two checks.
 export const PAGE_CHECK = { least: 5, most: 1440, usual: 15 };
+const everyMinutes = z.number().int().min(PAGE_CHECK.least).max(PAGE_CHECK.most);
 const pageAddress = (value: string) => {
   const url = URL.canParse(value) ? new URL(value) : null;
   return !!url && /^https?:$/.test(url.protocol) && url.hostname.includes('.') && !url.username && !url.password;
@@ -67,10 +68,24 @@ export const PageWatchSchema = z.strictObject({
     .max(200)
     .nullish()
     .transform((value) => value || null),
-  every: z.number().int().min(PAGE_CHECK.least).max(PAGE_CHECK.most).default(PAGE_CHECK.usual),
+  every: everyMinutes.default(PAGE_CHECK.usual),
 });
 export type PageWatch = z.output<typeof PageWatchSchema>;
-// What the last check found: the first look only records how the page is. `says`: whether the page had the words.
+// A task that starts when a tool of a plugin gives something new: the tool as the person accepted it (`hash`), its
+// arguments, and the minutes between two checks. Made in chat only. `account`: its label, when the plugin has several.
+export type PluginCheck = {
+  pluginId: string;
+  plugin: string;
+  accountId: string;
+  account: string | null;
+  tool: string;
+  hash: string;
+  input: Record<string, unknown>;
+  every: number;
+  // The tool gives a part of its answer for each item, as the trial in the chat showed.
+  parts?: boolean;
+};
+// What the last check found: the first look only records how things are. `says`: whether a page had the words.
 export type PageCheck = { at: string; found: 'first' | 'same' | 'changed' | 'failed'; says: boolean };
 const name = z
   .string()
@@ -106,11 +121,13 @@ export const WorkInputSchema = z
     webhook: z.boolean().optional(),
     // Started when a web page changes; left out keeps the task's.
     watch: PageWatchSchema.nullish(),
+    // With a plugin's check, how often it is made; null ends it, left out keeps it. The check itself is made in chat.
+    check: z.strictObject({ every: everyMinutes }).nullish(),
     // The model for the whole run; null is the assistant's model, left out keeps the task's. Set in the form only.
     model: ModelRefSchema.nullable().optional(),
     // Each run gets a read-only copy of the assistant's open work; left out keeps the task's. Set in the form only.
     openWork: z.boolean().optional(),
-    // With `webhook` or `watch`: its runs may use the assistant's computer; left out keeps the task's. Set in the form only.
+    // With `webhook`, `watch` or a plugin's check: its runs may use the assistant's computer; left out keeps the task's. Set in the form only.
     computer: z.boolean().optional(),
     version: z.uuid().optional(),
   })
@@ -137,8 +154,14 @@ export type RoutineFailure =
   // The checks of a watched page: it did not answer, it no longer exists, or it cannot be read.
   | 'page_down'
   | 'page_gone'
-  | 'page_unreadable';
+  | 'page_unreadable'
+  // The checks of a plugin's tool: it did not answer, it needs a sign-in, it is gone or changed, or it gives no list.
+  | 'tool_down'
+  | 'tool_sign_in'
+  | 'tool_gone'
+  | 'tool_unreadable';
 export const isPageFailure = (reason: RoutineFailure) => reason.startsWith('page_');
+export const isToolFailure = (reason: RoutineFailure) => reason.startsWith('tool_');
 export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   id: string;
   occurrenceId: string;
@@ -162,12 +185,14 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   modelMissing: boolean;
   // Its runs read the assistant's open work.
   openWork: boolean;
-  // Whether runs that a request or a page starts may use the assistant's computer.
+  // Whether runs that a request, a page or a plugin starts may use the assistant's computer.
   computer: boolean;
   // Started by requests to its address; `enabled` says whether it accepts them.
   webhook: boolean;
   // Started when this page changes; `enabled` says whether Yana checks it.
   watch: PageWatch | null;
+  // Started when this check of a plugin finds something new, in the same way.
+  check: PluginCheck | null;
   lastCheck: PageCheck | null;
   enabled: boolean;
   hasKey: boolean;
@@ -177,7 +202,7 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   // Requests refused by the hourly limit since one was last accepted.
   refused: number;
   refusedAt: string | null;
-  // Requests that did not match the filter since it was last saved.
+  // Requests, or new items of a plugin, that did not match the filter since it was last saved.
   ignored: number;
   ignoredAt: string | null;
   filtered: boolean;
@@ -295,6 +320,8 @@ export type WorkPlan = Pick<AssistantWork, 'name' | 'message' | 'onlyWhenNeeded'
   webhook?: boolean;
   // Starts when a page changes. `title` and `says`: what the look before saving found.
   watch?: PageWatch & { title?: string; says?: boolean };
+  // Starts when a plugin has something new. `found`: how many items it gave before saving.
+  check?: PluginCheck & { found?: number };
   schedule: (LocalMinute & { repeat: Repeat | null; next: string[] }) | null;
   // Starts at a saved place instead.
   place?: { id: string; name: string; event: PlaceEvent; once: boolean };

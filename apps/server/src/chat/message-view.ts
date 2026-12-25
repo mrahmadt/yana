@@ -11,6 +11,7 @@ export const messageView = (row: typeof messages.$inferSelect, files?: MessageFi
   status: row.status,
   attempt: row.attempt,
   error: row.error,
+  ...(row.errorKey && { errorKey: row.errorKey, errorValues: row.errorValues ?? undefined }),
   tools: row.tools as ToolCall[],
   sources: row.sources as ChatMessage['sources'],
   continuable: row.continuable,

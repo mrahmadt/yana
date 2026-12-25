@@ -27,5 +27,7 @@ Every screen on web, desktop, mobile and Yana Cloud follows Clarity, the Yana de
 - When the meaning of an English text changes, change its translations too. `pnpm lint` finds a missing key, value or
   plural form, but it cannot see a changed meaning.
 - Check every new or changed screen in Arabic (right to left) as well.
-- These rules hold for the web, desktop and mobile. They hold for the rest of what the server writes as soon as that
-  text can be translated ("What is still in English" in [docs/translating.md](docs/translating.md)).
+- The few common lines of the server also have a key there: the usual failures of an AI provider, a computer, a plugin
+  and a search, the usual tool lines of a chat, and why a reply failed. Rare technical ones stay English on purpose: add no
+  key for them ("What stays in English" in [docs/translating.md](docs/translating.md)).
+- These rules hold for the web, desktop and mobile.
