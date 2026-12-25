@@ -703,7 +703,7 @@ describe('chat', () => {
       expect((await admin.post(path, { piece: 0 })).status).toBe(200);
       expect(voiced).toHaveLength(3);
 
-      // Without the voice that read it, Read aloud is off, and nothing kept is given instead.
+      // Without the voice that read it, the server reads nothing, and nothing kept is given instead.
       expect((await admin.request('DELETE', `/api/ai/connections/${groq.json.id}`)).status).toBeLessThan(300);
       expect((await admin.post(path, { piece: 0 })).status).toBe(400);
       await yana.db.pool.query(`UPDATE messages SET text = left(text, -7) WHERE id = $1`, [reply?.id]);
