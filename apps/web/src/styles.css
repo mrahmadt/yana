@@ -1069,6 +1069,12 @@ a {
   cursor: pointer;
 }
 
+@media (pointer: coarse) {
+  .menu-item {
+    min-height: var(--control-touch-target);
+  }
+}
+
 .menu-item:hover,
 .menu-item:focus-visible {
   background: var(--color-selection);
