@@ -7,7 +7,7 @@ import { AiService } from '../ai/ai.service';
 import { ChatEvents } from '../chat/events';
 import { ASK_MAX, answerToModel, dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import { messageView } from '../chat/message-view';
-import { outputShare, pagesOf, rawMessage, rawTokens, roomOf, startOf, taskFit } from '../chat/size';
+import { GO_ON, outputShare, pagesOf, rawMessage, rawTokens, roomOf, startOf, TOO_LONG, taskFit } from '../chat/size';
 import { modelTools, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
 import { AllowedAddresses } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
@@ -582,6 +582,7 @@ export class AskWork {
         tools,
         callIds: [],
         maxOutputTokens: outputShare(window, maxOutput),
+        goOn: GO_ON,
         fit: taskFit({ room, tools: description, estimate, multiplier }, (more) => {
           pageRoom = Math.max(0, pageRoom + more);
         }),
@@ -609,6 +610,7 @@ export class AskWork {
     let text = '';
     let turn = '';
     let called = false;
+    let cut = false;
     for await (const part of stream) {
       if (part.type === 'text') turn += part.text;
       else if (part.type === 'tool-call') {
@@ -617,13 +619,14 @@ export class AskWork {
         text = called ? '' : turn;
         turn = '';
         called = false;
+        cut = Boolean(part.cut);
       } else if (part.type === 'source') cite(part);
       else if (part.type === 'own-search-refused') this.ai.ownSearchRefused(ref);
     }
     signal.throwIfAborted();
     const answer = text.trim();
-    if (!answer) throw new AskFailure('it gave no answer.');
-    return answer;
+    if (!answer) throw new AskFailure(cut ? 'its answer was too long.' : 'it gave no answer.');
+    return cut ? `${answer}\n\n${TOO_LONG}` : answer;
   }
 
   async mainName(mainId: string): Promise<string> {

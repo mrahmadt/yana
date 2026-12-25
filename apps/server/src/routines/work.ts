@@ -10,7 +10,18 @@ import { durableReply, patched, savedOnce } from '../chat/durable';
 import { fileWriteTool } from '../chat/file-tools';
 import { imageTool } from '../chat/image-tool';
 import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
-import { outputShare, pagesOf, rawMessage, rawTokens, roomOf, startOf, taskFit, UNCALIBRATED } from '../chat/size';
+import {
+  GO_ON,
+  outputShare,
+  pagesOf,
+  rawMessage,
+  rawTokens,
+  roomOf,
+  startOf,
+  TOO_LONG,
+  taskFit,
+  UNCALIBRATED,
+} from '../chat/size';
 import { addSource, modelTools, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
 import { AllowedAddresses, addressesIn } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
@@ -347,6 +358,7 @@ export class RoutineWork {
   ) {
     // A run that began before routines could ask goes on as it began.
     const asks = await patched('routine-asks');
+    const goesOn = await patched('go-on');
     // Only the choice goes in the checkpoint. Secrets and provider objects are loaded on this server.
     const settings = await this.settings.searchSettings();
     let own: Record<string, unknown> | null = null;
@@ -541,6 +553,7 @@ export class RoutineWork {
         maxRetries: 0,
         protectProgress: true,
         maxOutputTokens,
+        ...(goesOn && { goOn: GO_ON }),
         fit: taskFit({ room, tools: description, estimate, multiplier }, (more) => {
           pageRoom = Math.max(0, pageRoom + more);
         }),
@@ -569,6 +582,7 @@ export class RoutineWork {
     let turn = '';
     let called = false;
     let finished = false;
+    let cut = false;
     const pending = new Set<string>();
     const giving = new Map<string, string>();
     try {
@@ -598,6 +612,7 @@ export class RoutineWork {
             });
         } else if (part.type === 'usage') {
           finished = !part.incomplete;
+          cut = Boolean(part.cut);
           text = called ? '' : turn;
           turn = '';
           called = false;
@@ -612,7 +627,7 @@ export class RoutineWork {
       this.computers.letGo(task.assistantId, workflowId);
       await servers.close();
     }
-    if (!text.trim()) throw new WorkFailure('check');
+    if (!text.trim()) throw new WorkFailure(cut ? 'size' : 'check');
     const quiet = task.onlyWhenNeeded && text.trim() === QUIET;
     const answer = text.trimStart().replaceAll('\r\n', '\n');
     const matched = task.endAfterReport && answer.startsWith(MATCH);
@@ -626,6 +641,7 @@ export class RoutineWork {
       (failedCheck || failedStep || !finished || pending.size > 0 || (!quiet && !matched))
     )
       throw new WorkFailure('check');
+    if (cut) text = `${text.trimEnd()}\n\n${TOO_LONG}`;
     return {
       text,
       sources,
