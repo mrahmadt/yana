@@ -288,7 +288,8 @@ describe('browser tools', () => {
   });
 
   it('uploads, downloads, alerts, a saved PDF and a restart end the line; the model gets each', async () => {
-    const { call } = setup([
+    const onPage = { output: { address: 'https://x.example/' }, status: 'done' as const, summary: '' };
+    const { call, tools } = setup([
       {
         answer: page({
           completed: 2,
@@ -313,6 +314,7 @@ describe('browser tools', () => {
         }),
       },
     ]);
+    tools.browser_open?.completed?.(onPage);
     const acted = await call('browser_act', {
       steps: [
         { kind: 'upload', ref: 'e3', paths: ['~/photos/photo.jpg'] },
@@ -329,9 +331,11 @@ describe('browser tools', () => {
         { file: '~/Downloads/big.zip.crdownload', note: expect.stringContaining('Still downloading') },
       ],
     });
+    const several = setup([{ answer: page({ completed: 1, targets: [null] }) }]);
+    several.tools.browser_open?.completed?.(onPage);
     expect(
       (
-        await setup([{ answer: page({ completed: 1, targets: [null] }) }]).call('browser_act', {
+        await several.call('browser_act', {
           steps: [{ kind: 'upload', paths: ['~/a.pdf', '~/b.pdf', '~/c.pdf'] }],
         })
       ).summary,
@@ -348,6 +352,10 @@ describe('browser tools', () => {
     ]);
     const steps = (...paths: string[]) => ({ steps: [{ kind: 'upload', paths }] });
     const ask = (input: unknown) => tools.browser_act?.approval?.(input) ?? null;
+    expect(ask(steps('~/Files/cv.pdf'))).toBeNull();
+    expect((await call('browser_act', steps('~/Files/cv.pdf'))).output).toMatchObject({
+      error: expect.stringContaining('Read the page first'),
+    });
     tools.browser_open?.completed?.(await call('browser_open', { url: 'https://www.example.com/shop/' }));
     expect(ask({ steps: [{ kind: 'click', ref: 'e1' }] })).toBeNull();
     expect(ask(steps('~/Files/cv.pdf'))).toEqual({ action: 'upload cv.pdf to example.com', as: 'browser_upload' });
@@ -357,7 +365,7 @@ describe('browser tools', () => {
     });
     // Allowed, but the page had no file field: the next try does not ask again; another file does.
     tools.browser_act?.completed?.(await call('browser_act', steps('~/Files/cv.pdf')));
-    expect(ask(steps('~/Files/cv.pdf'))).toBeNull();
+    expect(ask(steps('/home/yana/Files/cv.pdf'))).toBeNull();
     expect(ask(steps('~/Files/cv.pdf', '~/letter.pdf'))?.action).toBe('upload cv.pdf and letter.pdf to example.com');
     const mixed = {
       steps: [...steps('~/x').steps, { kind: 'fill_login', ref: 'e1', login: 'Shop', field: 'username' }],

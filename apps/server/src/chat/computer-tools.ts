@@ -814,15 +814,16 @@ export function computerTools(options: {
   const uploadsOf = (steps: Step[]) => [
     ...new Set(steps.flatMap((step) => (step.kind === 'upload' ? (step.paths ?? []) : []))),
   ];
-  const uploadKey = (path: string) => `${siteOf(page ?? '')} ${path}`;
+  const uploadKey = (path: string) => `${siteOf(page ?? '')} ${at(path)}`;
+  // Null also when the page was not read in this reply: the call is refused, so that every card names its site.
   const uploadAsk = (steps: Step[]): AskedCall | null => {
+    if (!page) return null;
     const paths = uploadsOf(steps);
     if (paths.every((path) => allowedUploads.has(uploadKey(path)))) return null;
     const shown = paths.map((path) => clean(options.hide(path)));
     const names = shown.map((path) => path.split('/').pop() || path);
-    const site = page ? clean(options.hide(siteOf(page))) : 'the page in its browser';
     return {
-      action: `upload ${names.length > 2 ? `${names.length} files` : names.join(' and ')} to ${site}`,
+      action: `upload ${names.length > 2 ? `${names.length} files` : names.join(' and ')} to ${clean(options.hide(siteOf(page)))}`,
       ...(names.length > 2 && { detail: names.join(', ') }),
       as: 'browser_upload',
     };
@@ -1197,6 +1198,12 @@ export function computerTools(options: {
               },
               status: 'failed',
               summary: 'Couldn’t upload and fill from the vault at once',
+            };
+          if (uploads.length && !page)
+            return {
+              output: { error: 'Read the page first with browser_read, then upload. Nothing was done.' },
+              status: 'failed',
+              summary: 'Didn’t upload yet: the page has to be read first',
             };
           const letUpload = uploads.length ? { allowedUploads: uploads.map(uploadKey) } : {};
           // The values of fill_login and fill_code steps come from the vault or a card here, never from the model.
