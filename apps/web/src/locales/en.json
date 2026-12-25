@@ -876,7 +876,9 @@
         "nameHint": "People see this name when they sign in.",
         "timeZone": "Default time zone",
         "timeZoneHint": "Used for routines and times, unless a person or a space chooses another one.",
-        "submit": "Save and continue"
+        "submit": "Save and continue",
+        "analytics": "Send anonymous analytics to help improve Yana",
+        "analyticsHint": "Once a month, for example the AI providers and plugins in use, the size of the server and the number of assistants. No names, messages or files. In Settings, Analytics, you can see what is sent and change this."
       }
     },
     "ai": {
@@ -1826,7 +1828,8 @@
         "backups": "Backups",
         "updates": "Updates",
         "usage": "Usage",
-        "places": "Places"
+        "places": "Places",
+        "analytics": "Analytics"
       }
     },
     "effort": {
@@ -2324,6 +2327,25 @@
         "finishing": "Yana is back. The update is being finished…",
         "start": "The updater could not be started. The reason is in the log of Yana’s computers service on the server machine."
       }
+    },
+    "analytics": {
+      "intro": "Help improve Yana by sharing how this server is used.",
+      "loading": "Loading analytics…",
+      "send": "Send anonymous analytics",
+      "sendText": "Once a month, this server sends a short report to Yana Cloud. It needs no Yana Cloud account.",
+      "sent": "Last report: {{month}}.",
+      "neverSent": "No report has been sent yet.",
+      "what": {
+        "title": "What is sent",
+        "server": "The version of Yana, and the server’s processor, memory and free disk space",
+        "counts": "How many people, spaces, assistants, groups, routines and phones there are, as ranges such as 2-5",
+        "names": "The AI providers, models and plugins in use. Only public names are sent; your own are “other”",
+        "features": "Which features are on, and the languages of the interface",
+        "calls": "How many AI calls were made in the last 30 days and for what, as ranges",
+        "country": "Yana Cloud adds the country the report comes from. It does not keep the server’s address or the time.",
+        "never": "Never sent: names of people, assistants or this server, email addresses, messages, instructions, files, web addresses and keys."
+      },
+      "report": "The report as it is now"
     }
   },
   "assistantSettings": {
