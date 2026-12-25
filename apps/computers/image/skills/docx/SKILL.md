@@ -34,12 +34,12 @@ A `.docx` is a ZIP archive of XML files. Choose your approach by task:
 - Body text 10.5 to 11.5 pt with line spacing about 1.15; clear steps between title, headings and text; space before a heading larger than after it.
 - Tables: a quiet header row (accent fill with white bold text, or a bold row with a line under it), cell margins of at least 80 to 120 DXA, numbers aligned right, a total row that stands out, and `tableHeader: true` on the header row and `cantSplit: true` on rows.
 - A proposal, report or contract of more than one page has a header or footer with page numbers (`PageNumber.CURRENT`). A letter has the sender, the date, the recipient, a subject line and room for a signature.
-- A proposal or offer can be signed as it is: the price and the duration already in the summary; who it is from, with a contact, and until when it is valid; what is not included; when each payment is due, with its amount; and a place to accept with name, signature and date.
+- A proposal or offer can be signed as it is: the price and the duration already in the summary; who it is from (the person: their name and email from their contacts or what you know of them), and until when it is valid; what is not included; when each payment is due, with its amount; and a place to accept with name, signature and date.
 - A page limit the person gave is kept by cutting words, not by small type or narrow margins.
 - No page ends more than a third empty before the last one, and no heading or signature block stands alone on a page: keep the signatures with the text before them (`keepNext`). After an edit, compare the number of pages and the last page with the original: when it grew, tighten your own new text or the space around it, and tell the person if it still did. A heading or paragraph you add is a copy of a neighbour's with other words: the same style, and no spacing or font of its own.
 - Set the document's `title` and `creator` (the sender), and use real page fields (`PageNumber.TOTAL_PAGES`), not typed numbers.
 - Space comes from styles, tabs and table cells, never from runs of spaces or empty paragraphs.
-- Real content only: no lorem ipsum, and no invented facts passed off as true. Mark what the person must fill in, such as [phone number], and tell them.
+- Real content only: no lorem ipsum, and no invented facts passed off as true. No brackets such as [Company] either: leave out a detail that you do not know, or give it an empty line to write on where the document needs it, and name it in your answer.
 
 ## Arabic and other languages written from right to left
 
