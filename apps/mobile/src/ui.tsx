@@ -23,6 +23,10 @@ type TextStyle = 'page-title' | 'body' | 'label' | 'supporting';
 // Arabic words, with the spaces between them.
 const ARABIC = /([\u0600-\u06ff\u0750-\u077f\u0870-\u08ff]+(?:\s+[\u0600-\u06ff\u0750-\u077f\u0870-\u08ff]+)*)/;
 
+// With the invisible U+2060, which keeps a line from ending there: in an Arabic text the halves of an address would stand
+// on the wrong sides.
+const WHOLE_ADDRESS = ':\u2060//\u2060';
+
 // The text of a screen. To React Native `left` is the side where the screen's direction starts (`direction` in App.tsx);
 // without it, an iPhone in Arabic aligns an English text to the right.
 export function Words({
@@ -33,6 +37,7 @@ export function Words({
   ...props
 }: TextProps & { look?: TextStyle; tone?: 'muted'; children: string }) {
   const { colors } = useLook();
+  const parts = (ARABIC.test(children) ? children.replace('://', WHOLE_ADDRESS) : children).split(ARABIC);
   return (
     <Text
       {...props}
@@ -41,7 +46,7 @@ export function Words({
         style,
       ]}
     >
-      {children.split(ARABIC).map((part, at) =>
+      {parts.map((part, at) =>
         at % 2 ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text, always drawn together.
           <Text key={at} style={{ fontFamily: FONT_ARABIC }}>
