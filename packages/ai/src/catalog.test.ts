@@ -58,6 +58,16 @@ const CATALOG = parsed({
 const model = (id: string) => ({ id, name: id, contextWindow: null });
 
 describe('parseModelCatalog', () => {
+  it('lists only a name that is public, also through a plan or with a release date', () => {
+    expect(CATALOG.lists('openai', 'gpt-5.4-nano')).toBe(true);
+    expect(CATALOG.lists('openai', 'gpt-5.4-nano-2026-10-01')).toBe(true);
+    expect(CATALOG.lists('github-copilot', 'claude-haiku-5-5')).toBe(true);
+    expect(CATALOG.lists('openrouter', 'acme/listed')).toBe(true);
+    for (const id of ['ft:gpt-5.4-nano:acme:support:9x', 'my/gpt-5.4-nano', 'GPT-5.4-nano', 'gpt-5.4-nano-acme'])
+      expect(CATALOG.lists('openai', id), id).toBe(false);
+    expect(CATALOG.lists('openai-compatible', 'gpt-5.4-nano')).toBe(false);
+  });
+
   it('reads the facts of a row', () => {
     expect(CATALOG.lookup('openai', 'gpt-5.4-nano')).toEqual({
       mode: 'chat',

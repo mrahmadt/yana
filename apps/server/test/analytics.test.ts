@@ -3,13 +3,24 @@ import type { AnalyticsView } from '@app/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { AnalyticsService } from '../src/analytics/analytics.service';
-import { aiConnections, aiUsage, plugins, serverSettings, user } from '../src/db/schema';
-import { PluginCatalogService } from '../src/plugins/catalog';
+import { aiConnections, aiUsage, pluginServers, plugins, serverSettings, user } from '../src/db/schema';
+import { PluginCatalogService, parseCatalog } from '../src/plugins/catalog';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 const API = '/api/settings/analytics';
 const MCP = 'https://mcp.notion.example/mcp';
+const NOTION = {
+  id: 'notion',
+  name: 'Notion',
+  summary: 'Read and write your pages.',
+  publisher: 'Notion',
+  homepage: 'https://notion.example',
+  category: 'Work',
+  tier: 'verified',
+  signIn: { kind: 'self' },
+  server: { address: MCP },
+};
 let yana: Yana;
 let admin: ReturnType<Yana['browser']>;
 let analytics: AnalyticsService;
@@ -70,10 +81,18 @@ it('reports ranges and public names, and nothing that a person typed', async () 
     aiDefaults: { assistantModel: { connectionId: openai?.id, model: 'ft:gpt:acme-corp:olivia:1' }, judgeModel: null },
   });
   const catalog = yana.app.get(PluginCatalogService);
-  Object.assign(catalog, {
-    idOf: ({ server }: { server?: string }) => (server === MCP ? 'notion' : 'other'),
-  });
-  await db.insert(plugins).values({ userId, kind: 'own', name: 'Olivia secret skill' });
+  Object.assign(catalog, { file: parseCatalog({ format: 1, plugins: [NOTION] }) });
+  const added = await db
+    .insert(plugins)
+    .values([
+      { userId, kind: 'own', name: 'Olivia secret skill' },
+      { userId, kind: 'server', name: 'My notes', source: MCP },
+      { userId, kind: 'server', name: 'Intranet', source: 'https://intranet.acme.example/mcp' },
+    ])
+    .returning();
+  await db
+    .insert(pluginServers)
+    .values(added.filter(({ kind }) => kind === 'server').map(({ id, source }) => ({ pluginId: id, address: source })));
   await db.insert(aiUsage).values([1, 2, 3].map(() => ({ userId, kind: 'reply' as const, model: 'gpt-6.3-astra' })));
   await db
     .insert(aiUsage)
@@ -87,7 +106,7 @@ it('reports ranges and public names, and nothing that a person typed', async () 
     activePeople: '1',
     aiProviders: ['openai', 'openai-compatible'],
     models: { assistant: 'other', judge: 'automatic' },
-    plugins: ['other'],
+    plugins: ['notion', 'other'],
     calls: { reply: '1-100' },
     backups: false,
   });
@@ -120,6 +139,20 @@ it('sends one report a month, after setup, at a time of its own', async () => {
   expect(((await admin.get(API)).json as AnalyticsView).sentMonth).toBe('2027-03');
   expect(sent[1]?.address).toBe('http://cloud.invalid/api/analytics');
   expect(Object.keys(sent[1]?.init.headers ?? {})).toEqual(['content-type', 'user-agent']);
+
+  // A report that Yana Cloud refuses is not sent again that month, nor shown as sent.
+  const refusal = { on: true, sentMonth: '2027-03', next: '2027-04-02T00:00:00.000Z' };
+  await yana.db.db.update(serverSettings).set({ analytics: refusal }).where(eq(serverSettings.id, 1));
+  status = 400;
+  await analytics.check(new Date('2027-04-10T00:00:00Z'));
+  await analytics.check(new Date('2027-04-11T00:00:00Z'));
+  status = 200;
+  expect(sent).toHaveLength(3);
+  expect(await stored()).toMatchObject({ sentMonth: '2027-03', refusedMonth: '2027-04' });
+  await yana.db.db
+    .update(serverSettings)
+    .set({ analytics: { on: true } })
+    .where(eq(serverSettings.id, 1));
 
   // Near the end of a month it is still sent in that month.
   const end = new Date('2027-04-30T20:00:00Z');
