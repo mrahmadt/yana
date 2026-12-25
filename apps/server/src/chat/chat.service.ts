@@ -4620,7 +4620,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       };
     const usedComputer = before.some((row) =>
       (row.tools as ToolCall[]).some(
-        (call) => call.status === 'done' && /^(browser_|computer_(?!offer))/.test(call.name),
+        (call) => call.status === 'done' && /^(browser_|screen_|file_to_computer|computer_(?!offer))/.test(call.name),
       ),
     );
     const instructions = (withTools: boolean, summaryText: string) =>
