@@ -1,16 +1,26 @@
 #!/bin/bash
-# yana-page-picture <page.html|svg> <out.png> <width> <height> [whole]: a picture of a page, as the browser draws it in a
-# window of that size; with `whole`, all of it from top to bottom.
+# yana-page-picture <page.html|svg> <out.png> <width> <height> [whole|clear]: a picture of a page, as the browser draws it in a
+# window of that size; with `whole`, all of it from top to bottom; with `clear`, see-through where the page draws nothing.
 set -euo pipefail
-[ $# -ge 4 ] && [ -f "$1" ] || { echo "Usage: yana-page-picture <page.html|svg> <out.png> <width> <height> [whole]" >&2; exit 2; }
+[ $# -ge 4 ] && [ -f "$1" ] || { echo "Usage: yana-page-picture <page.html|svg> <out.png> <width> <height> [whole|clear]" >&2; exit 2; }
 address="file://$(realpath -- "$1" | sed 's/%/%25/g; s/#/%23/g; s/?/%3F/g')"
 export AGENT_BROWSER_SESSION="picture-$$"
 page() { timeout 30 agent-browser "$@" 2>&1; }
+if [ "${5:-}" = clear ]; then
+  # Only Chrome's own picture can be see-through. Incognito as in yana-pdf.
+  work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; rm -f -- "$2"
+  timeout 45 yana-browser --headless=new --incognito --no-sandbox --disable-gpu --no-first-run --hide-scrollbars \
+    --user-data-dir="$work/chrome" --window-size="$3,$4" --default-background-color=00000000 \
+    --screenshot="$(realpath -m -- "$2")" "$address" >"$work/log" 2>&1 || true
+  [ -s "$2" ] || { echo "No picture was made: $(tail -c 500 "$work/log")" >&2; exit 1; }
+  exit 0
+fi
+[ "${5:-}" = whole ] && full=--full
 trap 'page close >/dev/null || true' EXIT
 page --executable-path "$(command -v yana-browser)" --allow-file-access --args "--no-sandbox,--hide-scrollbars" open about:blank >/dev/null || true
 page set viewport "$3" "$4" >/dev/null || true
 said=$(page open "$address") || true
 sleep 0.5
 rm -f -- "$2"
-said="$said $(page screenshot ${5:+--full} "$(realpath -m -- "$2")")" || true
+said="$said $(page screenshot ${full:-} "$(realpath -m -- "$2")")" || true
 [ -s "$2" ] || { echo "No picture was made: ${said: -500}" >&2; exit 1; }
