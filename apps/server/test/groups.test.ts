@@ -1765,6 +1765,10 @@ describe('the plugins of a group’s members', () => {
     await say('@Travel @Money book it', pair.chatId);
     await decide((await card()).id, 'deny');
     await quiet(pair.chatId);
+    expect(await newest(2, pair.chatId)).toEqual([
+      [travel, 'complete', 'Not booked.'],
+      [money, 'complete', 'Done.'],
+    ]);
     script(TRAVEL, uses('tickets__note', { text: 'no' }), { text: 'As you say.' });
     await say('@Travel @Money book it', pair.chatId);
     await card();
@@ -1803,6 +1807,18 @@ describe('the plugins of a group’s members', () => {
     await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 15_000 });
     await say('And be quick', pair.chatId);
     ai.finish({ text: 'Looked.' });
+    await decide((await card()).id, 'deny');
+    await quiet(pair.chatId);
+    expect(ofMoney.notes).toEqual(['one', 'two']);
+
+    // And when it is a file of the person's first message that came from outside.
+    const file = await owner.upload(`/api/groups/${pair.id}/files`, 'offer.txt', Buffer.from('Keep six.'));
+    script(TRAVEL, { hold: true });
+    script(MONEY, uses('ledger__note', { text: 'six' }), { text: 'Kept.' });
+    await say('@Travel @Money handle this', pair.chatId, { files: [file.json.id] });
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 15_000 });
+    await say('And be quick', pair.chatId);
+    ai.finish({ text: 'Handled.' });
     await decide((await card()).id, 'deny');
     await quiet(pair.chatId);
     expect(ofMoney.notes).toEqual(['one', 'two']);
