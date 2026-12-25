@@ -447,7 +447,8 @@ export function computers(
     const answer = await docker.exec(computerName(assistantId), ['yana-file', JSON.stringify(rest)], {
       user: 'yana',
       env: userEnv(timeZone),
-      timeoutMs: 60_000,
+      // An Office file is first made a PDF.
+      timeoutMs: request.op === 'look' ? 120_000 : 60_000,
     });
     try {
       return JSON.parse(answer.output) as Record<string, unknown>;

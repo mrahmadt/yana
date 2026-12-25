@@ -148,12 +148,13 @@ import { type VideoEnd, VideoJobs, type VideoRow } from '../videos/jobs';
 import {
   cutAtLeast,
   documentsSent,
-  EARLIER_SCREEN,
+  earlierPicture,
   exchangesOf,
   fileBlock,
   fileReference,
   IMAGES_IN_VIEW,
   inView,
+  keptPicture,
   type Occurrence,
   PDF_BYTES_IN_VIEW,
   PDF_PAGES_READ,
@@ -164,6 +165,7 @@ import {
   photoLine,
   photoResult,
   pictureNotShown,
+  pictureType,
   QUIET_MS,
   SCREENS_IN_VIEW,
   withFile,
@@ -4974,8 +4976,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         pdfBytes: PDF_BYTES_IN_VIEW,
         screens: SCREENS_IN_VIEW,
         reference: (file: { fileId: string; name: string; page?: number }) =>
-          file.fileId.startsWith('screen:')
-            ? EARLIER_SCREEN
+          keptPicture(file.fileId)
+            ? earlierPicture(file)
             : file.page !== undefined
               ? pictureNotShown(file.name)
               : fileReference(file.name, false, file.fileId, true),
@@ -5521,15 +5523,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // never kept beyond it. A file deleted meanwhile becomes its line; a page that could not be drawn says so.
   private async loadFile(run: Run, file: ImageRef | PdfRef) {
     run.imageBytes ??= new Map();
-    // A picture of the assistant's screen, kept with its reply.
-    if (file.fileId.startsWith('screen:')) {
+    // A picture of the assistant's screen or of a file on its computer, kept with its reply.
+    const kept = keptPicture(file.fileId);
+    if (kept) {
       const [row] = await this.db
         .select({ data: screenPictures.data })
         .from(screenPictures)
-        .where(eq(screenPictures.id, file.fileId.slice('screen:'.length)));
+        .where(eq(screenPictures.id, kept));
       return row
-        ? { data: new Uint8Array(row.data), mediaType: 'image/png' }
-        : { text: '[A picture of the screen, no longer kept.]', gone: true };
+        ? { data: new Uint8Array(row.data), mediaType: pictureType(row.data) }
+        : { text: `[A picture of ${file.name}, no longer kept.]`, gone: true };
     }
     const page = 'page' in file ? file.page : undefined;
     const key = `${file.fileId}:${'cost' in file ? 'pdf' : (page ?? 'sized')}`;

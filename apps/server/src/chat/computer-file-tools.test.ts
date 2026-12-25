@@ -7,7 +7,8 @@ import type { ToolOutcome } from './tools';
 type Request = { op: string; cwd: string } & Record<string, unknown>;
 
 // The file tools against a computer in memory: what they send, and what the model and the page get.
-function setup(answers: Record<string, unknown>[]) {
+function setup(answers: Record<string, unknown>[], sees = false) {
+  let pictures = 0;
   const sent: Request[] = [];
   const order: string[] = [];
   const notices: ('rebuilt' | 'updated')[] = [];
@@ -32,6 +33,7 @@ function setup(answers: Record<string, unknown>[]) {
     maxChars: () => 50_000,
     used: () => {},
     hide: (text) => text.replaceAll('s3cret', '[hidden]'),
+    ...(sees && { screen: { save: async () => `kept${++pictures}` } }),
   });
   const call = async (name: string, input: unknown, callId = name) => {
     const tool = tools[name];
@@ -183,6 +185,43 @@ describe('the file tools', () => {
     const output = (await call('computer_read', { path: 'one.json' })).output as { lines: string; note: string };
     expect(output.lines.length).toBeLessThanOrEqual(30_000);
     expect(output.note).toContain('Line 1 is 40000 characters long');
+  });
+
+  it('shows a file as pictures to a model that sees them, and to no other', async () => {
+    const picture = (label: string) => ({ label, width: 905, height: 1280, data: 'AAAA' });
+    const { call, sent } = setup(
+      [
+        {
+          ok: true,
+          path: '/home/yana/offer.docx',
+          version: 'v',
+          totalPages: 9,
+          pages: '7-8',
+          pictures: [picture('page 7'), picture('page 8')],
+        },
+        { ok: false, error: 'not-seen', message: 'notes.txt is not a picture' },
+      ],
+      true,
+    );
+    const looked = await call('computer_look', { path: 'offer.docx', pages: '7-8' });
+    expect(sent[0]).toMatchObject({ op: 'look', path: '/home/yana/offer.docx', pages: '7-8' });
+    expect(looked).toMatchObject({
+      status: 'done',
+      summary: 'Looked at `~/offer.docx`, pages 7–8 of 9',
+      images: [
+        { fileId: 'look:kept1', name: 'offer.docx, page 7', width: 905, height: 1280 },
+        { fileId: 'look:kept2', name: 'offer.docx, page 8' },
+      ],
+    });
+    expect(JSON.stringify(looked.output)).not.toContain('AAAA');
+    expect(await call('computer_look', { path: 'notes.txt' })).toMatchObject({ status: 'failed' });
+    expect(setup([]).tools.computer_look).toBeUndefined();
+  });
+
+  it('names a skill that it reads by what it is for', async () => {
+    const path = '/opt/yana/skills/docx/SKILL.md';
+    const { call } = setup([{ ok: true, path, kind: 'text', lines: '1\tWord', from: 1, to: 1, totalLines: 1 }]);
+    expect(await call('computer_read', { path })).toMatchObject({ summary: 'Read how to make Word files' });
   });
 
   it('tells the model and the page once that the computer was rebuilt', async () => {
