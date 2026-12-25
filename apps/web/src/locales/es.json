@@ -1033,7 +1033,7 @@
         "dictationDevice": "El del teléfono",
         "readAloud": "Leer en voz alta",
         "readAloudHint": "Lee las respuestas en voz alta.",
-        "noSpeakers": "Ninguna de tus conexiones puede leer en voz alta, así que cada teléfono o computadora usa su propia voz. Pueden hacerlo Google, xAI, Groq, Mistral y OpenRouter.",
+        "noSpeakers": "Ninguna de tus conexiones puede leer en voz alta, así que cada teléfono o computadora usa su propia voz. Google, xAI, Groq, Mistral y OpenRouter sí pueden leer en voz alta.",
         "automatic": "Automático",
         "readAloudDevice": "La voz del teléfono o la computadora",
         "off": "Desactivado",

@@ -1,4 +1,4 @@
-import { speechPieces, type Voice, type VoiceChoice } from '@app/contracts';
+import { type ReadAloudView, speechPieces, type Voice, type VoiceChoice } from '@app/contracts';
 import { useEffect, useState } from 'react';
 import { i18n } from '../i18n';
 
@@ -7,8 +7,8 @@ const PIECE = 250;
 
 const synth = () => (typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null);
 
-// Android's web view, and so the Yana app there, cannot speak.
-export const deviceSpeaks = () => synth() !== null;
+// Whether replies can be read aloud here. Android's web view, and so the Yana app there, has no voice of its own.
+export const canReadAloud = ({ mode }: ReadAloudView) => mode === 'server' || (mode === 'device' && synth() !== null);
 
 // The device's voices. The list is often empty at first and fills a moment later.
 export function useDeviceVoices(enabled = true): SpeechSynthesisVoice[] {
