@@ -55,6 +55,9 @@ describe.runIf(on)('putting a copy on a computer', { timeout: 180_000 }, () => {
   });
 
   it('leaves nothing of a file that broke off', async () => {
+    await sh('touch -d "1 hour ago" ~/Files/.yana-1');
+    await give('after.txt', Buffer.from('x'));
+    expect(await sh('ls -A ~/Files | grep -c "^.yana"')).toBe('0');
     const broken = Readable.from(
       (async function* () {
         yield Buffer.from('half');

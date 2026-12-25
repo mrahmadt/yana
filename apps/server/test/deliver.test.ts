@@ -97,6 +97,7 @@ const startFakeComputer = () => {
       if (!state.running) return send(409, { error: 'asleep', message: 'The computer is not running' });
       if (state.full) return send(422, { error: 'file', message: state.full });
       const name = searchParams.get('name') ?? '';
+      if (/^\.|\//.test(name)) return send(400, undefined);
       state.copies.delete(searchParams.get('old') ?? '');
       expect(sent.length).toBe(Number(searchParams.get('size')));
       state.copies.set(name, sent);
@@ -635,6 +636,10 @@ describe('file_to_computer', () => {
     await say(chat, { text: 'Change it.' });
     await owner.patch(`/api/files/${id}`, { name: 'deal.txt' });
     await bring(id);
+    const other = await upload('x.txt', Buffer.from('x'));
+    await owner.patch(`/api/files/${other}`, { name: 'Invoice 12/2026.txt' });
+    expect((await bring(other)).status).toBe('done');
+    expect(computer.copies.delete('Invoice 12_2026.txt')).toBe(true);
     expect([...computer.copies].map(([name, bytes]) => [name, bytes.toString()])).toEqual([
       ['deal.txt', 'Version two'],
     ]);

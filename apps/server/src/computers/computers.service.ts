@@ -26,6 +26,7 @@ import {
   spaces,
   user,
 } from '../db/schema';
+import { diskName } from '../files/text';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
@@ -418,7 +419,12 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         const { content, ...file } = await open();
         let name: string;
         try {
-          ({ name } = await this.need().give(assistantId, { ...file, old: was?.name ?? '' }, content, signal));
+          ({ name } = await this.need().give(
+            assistantId,
+            { size: file.size, name: diskName(file.name), old: was?.name ?? '' },
+            content,
+            signal,
+          ));
         } finally {
           content.destroy();
         }
