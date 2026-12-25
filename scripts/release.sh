@@ -18,25 +18,35 @@ registry="${REGISTRY:-$OFFICIAL}"
 notes="${1:-}"
 [ -f "$notes" ] || fail "Give the file with the release notes."
 notes="$(cd "$(dirname "$notes")" && pwd)/$(basename "$notes")"
+before="${BEFORE:-}"
+if [ -n "$before" ]; then before="$(cd "$(dirname "$before")" && pwd)/$(basename "$before")"; fi
 cd "$(dirname "$0")/.."
 [ -z "$(git status --porcelain)" ] || fail "Commit the changes first: a release is made from a commit."
 version="$(node -p "require('./apps/server/package.json').version")"
 if [ "$registry" = "$OFFICIAL" ]; then
   [ -n "${ARM64_DOCKER_HOST:-}" ] || fail "Set ARM64_DOCKER_HOST: a release is for both kinds of machine."
-  if gh release view "server-v$version" >/dev/null 2>&1; then fail "server-v$version is there already."; fi
+  git fetch --quiet origin main
+  git merge-base --is-ancestor HEAD origin/main || fail "Release a commit that is on GitHub's main."
+  # On its own line, so that a failure of GitHub ends the release and is not taken for "no releases".
+  tags="$(gh api --paginate repos/mrahmadt/yana/releases --jq '.[] | "\(.tag_name) \(.draft)"')"
+  if grep -q "^server-v$version " <<<"$tags"; then fail "server-v$version is there already."; fi
 fi
 
 out=release
 rm -rf "$out"
 mkdir -p "$out/yana/scripts"
 
-before="${BEFORE:-}"
 if [ -z "$before" ] && [ "$registry" = "$OFFICIAL" ]; then
-  last="$(gh release list --limit 100 --exclude-drafts --json tagName --jq '.[].tagName' | grep -E '^server-v[0-9.]+$' | sort -V | tail -1 || true)"
+  last="$(sed -n 's/^\(server-v[0-9.]*\) false$/\1/p' <<<"$tags" | sort -V | tail -1)"
   if [ -n "$last" ]; then
     gh release download "$last" --pattern yana-release.json --output "$out/before.json"
     before="$out/before.json"
   fi
+fi
+
+arch_of() { DOCKER_HOST="$1" docker version --format '{{.Server.Arch}}'; }
+if [ -n "${ARM64_DOCKER_HOST:-}" ] && [ "$(arch_of "${DOCKER_HOST:-}") $(arch_of "$ARM64_DOCKER_HOST")" != "amd64 arm64" ]; then
+  fail "This machine must be amd64, and that of ARM64_DOCKER_HOST arm64."
 fi
 
 # Builds an image for each kind of machine, joins them under one name, and gives that name with its digest.
@@ -45,7 +55,7 @@ image() {
   shift 2
   for host in "${DOCKER_HOST:-}" ${ARM64_DOCKER_HOST:+"$ARM64_DOCKER_HOST"}; do
     local arch tag
-    arch="$(DOCKER_HOST="$host" docker version --format '{{.Server.Arch}}')"
+    arch="$(arch_of "$host")"
     tag="$name-$arch"
     DOCKER_HOST="$host" docker build --provenance=false -t "$tag" "$@" >&2
     DOCKER_HOST="$host" docker push "$tag" >&2
@@ -76,7 +86,7 @@ mkdir "$out/updater"
 cp scripts/updater/Dockerfile scripts/updater/update.sh "$out/updater/"
 cp -R "$out/yana" "$out/updater/release"
 image yana-updater "$version" "$out/updater" >/dev/null
-tar -czf "$out/yana-server-$version.tar.gz" -C "$out" yana
+tar --owner=0 --group=0 --numeric-owner -czf "$out/yana-server-$version.tar.gz" -C "$out" yana
 
 if [ "$registry" = "$OFFICIAL" ]; then
   # Not GitHub's "latest": that is Desktop's.
@@ -84,3 +94,6 @@ if [ "$registry" = "$OFFICIAL" ]; then
     --notes-file "$notes" "$out/yana-server-$version.tar.gz" "$out/yana-release.json"
 fi
 printf 'Yana %s is ready in %s/.\n' "$version" "$out"
+if [ "$registry" = "$OFFICIAL" ]; then
+  printf 'To publish it:  gh release edit server-v%s --draft=false --latest=false\n' "$version"
+fi

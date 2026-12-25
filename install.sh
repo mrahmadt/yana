@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs Yana with Docker Compose: asks a few questions, writes .env, starts Yana and prints the setup link.
-# Run it from the folder that `git clone` made:  ./install.sh
+# Run it from Yana's folder:  ./install.sh
 set -euo pipefail
 
 # Puts the whole server back from a backup:  ./install.sh restore backups/<date>
@@ -119,7 +119,7 @@ if ! grep -qE '^COMPUTERS_SECRET=.+' .env; then
       printf 'DOCKER_SOCKET=%s\n' "$socket"
       printf 'COMPUTERS_SECRET=%s\n' "$(random hex 32)"
     } >>.env
-    say "Assistants' computers are on. The first start builds their image, which takes about 10 minutes."
+    say "Assistants' computers are on. The first start makes their image ready, which takes about 10 minutes."
   else
     say "Assistants' computers stay off: Docker's socket was not found on this machine."
   fi

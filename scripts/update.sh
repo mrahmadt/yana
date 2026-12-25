@@ -19,10 +19,14 @@ setting() { sed -n "s/^$1=//p" .env | tail -1 | sed 's/^"\(.*\)"$/\1/'; }
 project="$(setting COMPOSE_PROJECT_NAME)"
 updater="${project:-yana}-updater"
 # First, since an update that is under way has replaced compose.yaml already.
-if [ -n "$(docker ps -q --filter "name=^$updater\$")" ]; then
+state="$(docker inspect -f '{{.State.Status}}' "$updater" 2>/dev/null || true)"
+if [ -n "$state" ] && { [ "$state" = running ] || [ "$state" = restarting ] || [ -f .update/step ]; }; then
   image="$(docker inspect -f '{{.Config.Image}}' "$updater")"
   version="${image##*:}"
-  say "The update to $version runs already. Following it…"
+  say "The update to $version is not finished. Going on with it…"
+  # The same container, which knows its own copy of the database.
+  docker update --restart unless-stopped "$updater" >/dev/null
+  docker start "$updater" >/dev/null
 else
   installed="$(sed -n 's/^x-yana-version: *"\(.*\)"$/\1/p' compose.yaml)"
   version="${1:-}"
@@ -52,12 +56,19 @@ while [ "$(docker inspect -f '{{.State.Status}}' "$updater")" != exited ]; do
   docker logs --follow --since 1s "$updater" 2>&1 | grep -v '^RESULT ' || true
   sleep 1
 done
+docker update --restart no "$updater" >/dev/null
 result="$(docker logs "$updater" 2>&1 | sed -n 's/^RESULT //p' | tail -1)"
 say ""
 case "$result" in
 updated) say "Yana is updated to $version." ;;
 back) fail "The update did not work. The earlier version runs again, with its data. See why:  docker logs $updater" ;;
-failed) fail "The update did not work, and Yana did not start again. See why:  docker logs $updater" ;;
+failed)
+  fail "The update did not work, and the earlier version is not back yet. See why:  docker logs $updater
+Then run ./install.sh update to go on with it. Do not remove that container or the folder .update: with them Yana gets its data back."
+  ;;
+unfinished) fail "Nothing was changed. An earlier update was cut off. See what to do:  docker logs $updater" ;;
+database) fail "Nothing was changed: the database did not answer. See:  docker compose logs postgres" ;;
+space) fail "Nothing was changed: there is not enough free disk space, or the Yana folder cannot be written." ;;
 busy) fail "Nothing was changed. Wait until the backup has finished, then try again." ;;
 restore) fail "Nothing was changed. A restore did not finish. Run it again:  ./install.sh restore <backup folder>" ;;
 download) fail "Nothing was changed: the download failed. Try again later." ;;
