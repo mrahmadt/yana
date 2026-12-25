@@ -15,6 +15,7 @@ cd "$(dirname "$0")/.."
 docker compose version >/dev/null 2>&1 || fail "Docker Compose is missing."
 docker info >/dev/null 2>&1 || fail "Docker is not running, or this user cannot use it. Start Docker and try again."
 [ -f .env ] || fail "Yana is not installed here yet. Run ./install.sh first, then restore."
+[ ! -f .update/step ] || fail "An update did not finish. Go on with it first:  ./install.sh update"
 
 # A value of .env; empty when it is not there.
 setting() { sed -n "s/^$1=//p" .env | tail -1 | sed 's/^"\(.*\)"$/\1/'; }

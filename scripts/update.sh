@@ -24,6 +24,12 @@ if [ -n "$state" ] && { [ "$state" = running ] || [ "$state" = restarting ] || [
   image="$(docker inspect -f '{{.Config.Image}}' "$updater")"
   version="${image##*:}"
   say "The update to $version is not finished. Going on with it…"
+  if [ "$state" = exited ] && [ -n "$(find .update/step -mmin +60 2>/dev/null)" ]; then
+    say "It was stopped more than an hour ago. When the new version does not start now, Yana goes back to its data from"
+    say "before that update. What was written since is lost."
+    read -r -p "Type continue to go on: " answer || true
+    [ "${answer:-}" = continue ] || { say "Nothing was changed."; exit 1; }
+  fi
   # The same container, which knows its own copy of the database.
   docker update --restart unless-stopped "$updater" >/dev/null
   docker start "$updater" >/dev/null
@@ -55,7 +61,7 @@ fi
 while :; do
   state="$(docker inspect -f '{{.State.Status}}' "$updater" 2>/dev/null)" ||
     fail "The updater was removed before it finished. Run ./install.sh update again to see what to do."
-  if [ "$state" = exited ]; then break; fi
+  if [ "$state" = exited ] || docker logs --tail 1 "$updater" 2>&1 | grep -q '^RESULT '; then break; fi
   docker logs --follow --since 1s "$updater" 2>&1 | grep -v '^RESULT ' || true
   sleep 1
 done

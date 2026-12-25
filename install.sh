@@ -58,6 +58,7 @@ command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Dock
 docker info >/dev/null 2>&1 || fail "Docker is not running, or this user cannot use it. Start Docker and try again."
 docker compose version >/dev/null 2>&1 || fail "Docker Compose is missing. Install the Docker Compose plugin and try again."
 [ -f compose.yaml ] || fail "Run this script from the Yana folder."
+[ ! -f .update/step ] || fail "An update did not finish. Go on with it:  ./install.sh update"
 [ ! -f .env.restored ] || fail "A restore did not finish. Run it again:  ./install.sh restore <backup folder>"
 
 write_env=yes
