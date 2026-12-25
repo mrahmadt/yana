@@ -4,18 +4,41 @@ import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
 import type { ComputerFiles } from '@app/contracts';
+import { type Said, say, untranslated } from '@app/text';
 
 // Calls the computer service (apps/computers) on Yana's internal network.
 
+// `said`: the message with its key, for the person's language.
 export class ComputerServiceError extends Error {
+  readonly said: Said;
   constructor(
     // The service's own code (no-room, image, docker, not-ready, not-ours, busy) or unreachable.
     readonly code: string,
-    message: string,
+    said: Said | string,
   ) {
-    super(message);
+    super(typeof said === 'string' ? said : said.message);
+    this.said = typeof said === 'string' ? { message: said } : said;
   }
 }
+
+// What the computer service (apps/computers) says in English of a computer that a person started or opened, with the
+// keys of these texts. Anything else it says, such as Docker's own words, stays as it is.
+export const SERVICE_SAYS = [
+  say('computers.imageMissing'),
+  say('computers.noRoom'),
+  say('computers.noNetworkAddress'),
+  say('computers.stoppedStarting'),
+  say('computers.slowStart'),
+  say('computers.notRunning'),
+  say('computers.notOurs'),
+  say('computers.ruleBroken'),
+  say('computers.ruleNoInternet'),
+  say('computers.ruleUnchecked'),
+  say('computers.fileNotGiven'),
+];
+
+export const serviceSaid = (message: string): Said =>
+  SERVICE_SAYS.find((said) => said.message === message) ?? { message };
 
 export type ComputerStatus = { docker: boolean; image: boolean; machine: { cpus: number; memoryGb: number } | null };
 export type ComputerListed = { assistantId: string; spaceId: string; running: boolean; memoryGb: number };
@@ -165,13 +188,14 @@ export function computerClient(url: string, secret: string) {
       });
     } catch (error) {
       if (signal?.aborted) throw new ComputerServiceError('stopped', 'Stopped');
-      if (work && !notReached(error)) throw new ComputerServiceError('lost', 'Its result did not come back');
-      throw new ComputerServiceError('unreachable', 'The computer service does not answer');
+      if (work && !notReached(error))
+        throw new ComputerServiceError('lost', untranslated('Its result did not come back'));
+      throw new ComputerServiceError('unreachable', say('computers.unreachable'));
     }
     const text = await response.text().catch(() => {
       if (signal?.aborted) throw new ComputerServiceError('stopped', 'Stopped');
-      if (work) throw new ComputerServiceError('lost', 'Its result did not come back');
-      throw new ComputerServiceError('unreachable', 'The computer service does not answer');
+      if (work) throw new ComputerServiceError('lost', untranslated('Its result did not come back'));
+      throw new ComputerServiceError('unreachable', say('computers.unreachable'));
     });
     if (!response.ok) {
       let answer: { error?: string; message?: string } = {};
@@ -180,14 +204,14 @@ export function computerClient(url: string, secret: string) {
       } catch {}
       throw new ComputerServiceError(
         answer.error ?? (response.status === 401 ? 'secret' : 'unreachable'),
-        answer.message ?? `The computer service answered ${response.status}`,
+        answer.message ? serviceSaid(answer.message) : say('computers.answered', { status: response.status }),
       );
     }
     return (text ? JSON.parse(text) : null) as T;
   }
 
   // A connection of the computer service that becomes a byte stream.
-  const stream = (assistantId: string, action: string, headers: Record<string, string>, failed: string) =>
+  const stream = (assistantId: string, action: string, headers: Record<string, string>, failed: Said) =>
     new Promise<Socket>((resolve, reject) => {
       const req = http.request(`${url}/computers/${assistantId}/${action}`, {
         headers: { ...headers, authorization: `Bearer ${secret}`, connection: 'Upgrade', upgrade: `yana-${action}` },
@@ -203,12 +227,12 @@ export function computerClient(url: string, secret: string) {
         res.resume();
         reject(
           res.statusCode === 431
-            ? new ComputerServiceError('too-large', 'Its keys and arguments are too long')
+            ? new ComputerServiceError('too-large', say('computers.valuesTooLong'))
             : new ComputerServiceError(res.statusCode === 409 ? 'asleep' : 'unreachable', failed),
         );
       });
       req.on('timeout', () => req.destroy(new Error('timeout')));
-      req.on('error', () => reject(new ComputerServiceError('unreachable', 'The computer service does not answer')));
+      req.on('error', () => reject(new ComputerServiceError('unreachable', say('computers.unreachable'))));
       req.end();
     });
 
@@ -224,7 +248,10 @@ export function computerClient(url: string, secret: string) {
       });
       let broken: unknown;
       req.on('error', (error) =>
-        reject(broken ?? new ComputerServiceError('unreachable', `The computer service broke off: ${error.message}`)),
+        reject(
+          broken ??
+            new ComputerServiceError('unreachable', untranslated(`The computer service broke off: ${error.message}`)),
+        ),
       );
       req.on('response', async (response) => {
         if ((response.statusCode ?? 500) < 300) return resolve(response);
@@ -236,7 +263,9 @@ export function computerClient(url: string, secret: string) {
         reject(
           new ComputerServiceError(
             answer.error ?? 'docker',
-            answer.message ?? `The computer service answered ${response.statusCode}`,
+            answer.message
+              ? serviceSaid(answer.message)
+              : say('computers.answered', { status: response.statusCode ?? 500 }),
           ),
         );
       });
@@ -261,7 +290,7 @@ export function computerClient(url: string, secret: string) {
           try {
             yield* answer;
           } catch (error) {
-            throw new ComputerServiceError('lost', `The files broke off: ${(error as Error).message}`);
+            throw new ComputerServiceError('lost', untranslated(`The files broke off: ${(error as Error).message}`));
           }
         })(),
         { objectMode: false },
@@ -312,7 +341,7 @@ export function computerClient(url: string, secret: string) {
       const broken = () =>
         signal?.aborted
           ? new ComputerServiceError('stopped', 'Stopped')
-          : new ComputerServiceError('unreachable', 'The file did not come from the computer. Try once more.');
+          : new ComputerServiceError('unreachable', say('computers.fileNotReceived'));
       let content: AsyncIterable<Uint8Array>;
       let size = 0;
       try {
@@ -334,7 +363,7 @@ export function computerClient(url: string, secret: string) {
           const { error, message } = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
           throw new ComputerServiceError(
             error ?? 'docker',
-            message ?? `The computer service answered ${response.status}`,
+            message ? serviceSaid(message) : say('computers.answered', { status: response.status }),
           );
         }
       } catch (error) {
@@ -361,7 +390,10 @@ export function computerClient(url: string, secret: string) {
         if (signal?.aborted) throw new ComputerServiceError('stopped', 'Stopped');
         throw error instanceof ComputerServiceError
           ? error
-          : new ComputerServiceError('unreachable', 'The file did not reach the computer. Try once more.');
+          : new ComputerServiceError(
+              'unreachable',
+              untranslated('The file did not reach the computer. Try once more.'),
+            );
       }
     },
     // Removes such copies by their names.
@@ -385,14 +417,14 @@ export function computerClient(url: string, secret: string) {
     screenPasswords: (assistantId: string) =>
       call<{ control: string; watch: string }>('GET', `/computers/${assistantId}/screen-passwords`),
     // A byte stream to the computer's VNC server, for the person's screen view.
-    screen: (assistantId: string) => stream(assistantId, 'screen', {}, "The computer's screen did not open"),
+    screen: (assistantId: string) => stream(assistantId, 'screen', {}, say('computers.screenClosed')),
     // A byte stream to a plugin's program that starts on the computer, and ends with the stream.
     program: (assistantId: string, spec: ProgramSpec) =>
       stream(
         assistantId,
         'program',
         { 'x-yana-program': Buffer.from(JSON.stringify(spec)).toString('base64') },
-        'The program did not start on the computer',
+        say('computers.programDidNotStart'),
       ),
     stop: (assistantId: string) => call<null>('POST', `/computers/${assistantId}/stop`, {}, 30_000),
     remove: (assistantId: string, keepHome = false) =>

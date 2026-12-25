@@ -1,6 +1,7 @@
 import { statfs } from 'node:fs/promises';
 import { availableParallelism, totalmem } from 'node:os';
 import {
+  type CheckStatus,
   type FirstAssistant,
   OPTIONAL_STEPS,
   type OptionalStep,
@@ -12,6 +13,7 @@ import {
   TRACKED_STEPS,
   type TrackedStep,
 } from '@app/contracts';
+import { type Said, say, untranslated } from '@app/text';
 import { Inject, Injectable } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import type { Config } from '../config';
@@ -86,65 +88,61 @@ export class SetupService {
 
   async checks(): Promise<SystemCheck[]> {
     const checks: SystemCheck[] = [];
+    const add = (id: string, label: Said, status: CheckStatus, required: boolean, detail: Said) =>
+      checks.push({
+        id,
+        label: label.message,
+        labelKey: label.textKey,
+        status,
+        required,
+        detail: detail.message,
+        detailKey: detail.textKey,
+        detailValues: detail.textValues,
+      });
+    const database = say('checks.database');
     try {
       await this.db.execute(sql`select 1`);
-      checks.push({ id: 'database', label: 'Database', status: 'passed', required: true, detail: 'Connected' });
+      add('database', database, 'passed', true, say('checks.connected'));
     } catch {
-      checks.push({
-        id: 'database',
-        label: 'Database',
-        status: 'failed',
-        required: true,
-        detail: 'Yana cannot reach its database. Check that the postgres container is running.',
-      });
+      add('database', database, 'failed', true, say('checks.databaseAway'));
     }
+    let sealed = false;
     try {
-      const ok = this.box.open(this.box.seal('check')) === 'check';
-      checks.push({
-        id: 'encryption',
-        label: 'Encryption key',
-        status: ok ? 'passed' : 'failed',
-        required: true,
-        detail: ok ? 'Secrets can be sealed and read' : 'Check SECRETS_KEY in .env.',
-      });
-    } catch {
-      checks.push({
-        id: 'encryption',
-        label: 'Encryption key',
-        status: 'failed',
-        required: true,
-        detail: 'Check SECRETS_KEY in .env.',
-      });
-    }
+      sealed = this.box.open(this.box.seal('check')) === 'check';
+    } catch {}
+    add(
+      'encryption',
+      say('checks.encryption'),
+      sealed ? 'passed' : 'failed',
+      true,
+      say(sealed ? 'checks.encryptionWorks' : 'checks.encryptionFails'),
+    );
     const cpus = availableParallelism();
-    checks.push({
-      id: 'cpu',
-      label: 'Processor cores',
-      status: cpus >= 2 ? 'passed' : 'warning',
-      required: false,
-      detail: cpus >= 2 ? `${cpus} cores` : `${cpus} core. Assistant computers need at least 2.`,
-    });
+    const enough = cpus >= 2;
+    add(
+      'cpu',
+      say('checks.cores'),
+      enough ? 'passed' : 'warning',
+      false,
+      enough ? say('checks.manyCores', { count: cpus }) : say('checks.fewCores', { number: cpus }),
+    );
     const memory = totalmem() / GB;
-    checks.push({
-      id: 'memory',
-      label: 'Memory',
-      status: memory >= 4 ? 'passed' : 'warning',
-      required: false,
-      detail:
-        memory >= 4 ? `${memory.toFixed(1)} GB` : `${memory.toFixed(1)} GB. Assistant computers need at least 4 GB.`,
-    });
+    const size = `${memory.toFixed(1)} GB`;
+    add(
+      'memory',
+      say('checks.memory'),
+      memory >= 4 ? 'passed' : 'warning',
+      false,
+      memory >= 4 ? untranslated(size) : say('checks.littleMemory', { size }),
+    );
+    const storage = say('checks.storage');
     try {
       const disk = await statfs('/');
       const free = (disk.bavail * disk.bsize) / GB;
-      checks.push({
-        id: 'disk',
-        label: 'Free storage',
-        status: free >= 10 ? 'passed' : 'warning',
-        required: false,
-        detail: free >= 10 ? `${free.toFixed(0)} GB free` : `${free.toFixed(1)} GB free. Keep at least 10 GB free.`,
-      });
+      if (free >= 10) add('disk', storage, 'passed', false, say('checks.free', { size: `${free.toFixed(0)} GB` }));
+      else add('disk', storage, 'warning', false, say('checks.littleFree', { size: `${free.toFixed(1)} GB` }));
     } catch {
-      checks.push({ id: 'disk', label: 'Free storage', status: 'warning', required: false, detail: 'Not measured' });
+      add('disk', storage, 'warning', false, say('checks.notMeasured'));
     }
     return checks;
   }

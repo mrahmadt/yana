@@ -8,6 +8,7 @@ import {
   type QuestionAnswer,
   type ToolRule,
 } from '@app/contracts';
+import type { Said } from '@app/text';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { ComputersService } from '../computers/computers.service';
@@ -774,10 +775,10 @@ export class PluginsService {
 
   // The last error a call to a server met, or null once a call worked again.
   // `of`: with several accounts, a call that worked clears only an error that begins with these words (its account's).
-  async noteServer(pluginId: string, error: string | null, of?: string): Promise<void> {
+  async noteServer(pluginId: string, error: Said | null, of?: string): Promise<void> {
     await this.db
       .update(pluginServers)
-      .set({ lastError: error, lastErrorAt: error ? new Date() : null })
+      .set({ lastError: error?.message ?? null, lastErrorAt: error ? new Date() : null })
       .where(
         and(
           eq(pluginServers.pluginId, pluginId),

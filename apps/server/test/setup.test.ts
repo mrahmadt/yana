@@ -33,7 +33,12 @@ describe('setup', () => {
 
     const admin = browser();
     const checks = await admin.get('/api/setup/checks', { 'x-setup-token': token });
-    expect(checks.json.find((check: { id: string }) => check.id === 'database').status).toBe('passed');
+    expect(checks.json.find((check: { id: string }) => check.id === 'database')).toMatchObject({
+      status: 'passed',
+      labelKey: 'checks.database',
+      detail: 'Connected',
+      detailKey: 'checks.connected',
+    });
     const signUp = await admin.post('/api/auth/sign-up/email', ADMIN, { 'x-setup-token': token });
     expect(signUp.status).toBe(200);
     expect(signUp.json.user.role).toBe('admin');

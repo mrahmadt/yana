@@ -1,6 +1,8 @@
 import { AiError } from '@app/ai';
+import { type Said, say } from '@app/text';
 
-export function aiErrorMessage(error: unknown): string {
-  if (error instanceof AiError) return error.message;
-  return 'The provider could not be reached. Check the details and try again.';
+// Why a call of a provider failed, for the answer to the page.
+export function aiErrorSaid(error: unknown): Said {
+  if (error instanceof AiError) return error.said;
+  return say('providers.unreachableNow');
 }

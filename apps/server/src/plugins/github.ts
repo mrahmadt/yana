@@ -11,6 +11,7 @@ import {
   type SkillInput,
   skillNameOf,
 } from '@app/contracts';
+import { type Said, say } from '@app/text';
 import {
   LIST_FILES,
   LISTED_MAX,
@@ -28,6 +29,7 @@ import {
 // a key), and its raw host for the files. Only these two hosts, built here from the address's owner and repository;
 // a redirect is not followed.
 export const GITHUB_FILE_MAX = 100_000;
+const FILE_MAX_SHOWN = `${GITHUB_FILE_MAX / 1000} KB`;
 export const GITHUB_TOTAL_MAX = 1_000_000;
 export const GITHUB_FILES_MAX = 200;
 // A repository's list of plugins, which can hold hundreds.
@@ -41,9 +43,14 @@ const COMMIT = /^[0-9a-f]{40}$/;
 
 export type GitHubAddress = { owner: string; repo: string; ref: string[] };
 export type GitHubSkill = SkillInput & { files: Record<string, string> };
-export type GitHubRead = Omit<GitHubPreview, 'skills'> & { skills: GitHubSkill[] };
+export type GitHubRead = Omit<GitHubPreview, 'skills'> & { skills: GitHubSkill[]; problemTexts: Said[] };
 
-export class GitHubProblem extends Error {}
+// `said`: the message with its key, for the person's language.
+export class GitHubProblem extends Error {
+  constructor(readonly said: Said) {
+    super(said.message);
+  }
+}
 
 // `https://github.com/<owner>/<repo>`, with `.git`, or `/tree/<ref>/<folder>`. Null for anything else.
 export function gitHubAddress(text: string): GitHubAddress | null {
@@ -66,7 +73,7 @@ export function gitHubAddress(text: string): GitHubAddress | null {
 
 type Fetch = typeof fetch;
 
-const NOT_FOUND = 'No repository, branch or folder was found at this address. Is it public?';
+const NOT_FOUND = say('plugins.gitHubNothing');
 
 // Requests to GitHub with the admin's key, when there is one, on its API only: that is what GitHub counts, and a file that
 // only the key can read stays unread. When GitHub refuses the key itself (an old one, or one that an organisation does not
@@ -140,12 +147,9 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
       redirect: 'error',
       signal: AbortSignal.timeout(FETCH_TIMEOUT),
     }).catch(() => {
-      throw new GitHubProblem('GitHub could not be reached. Try again later.');
+      throw new GitHubProblem(say('plugins.gitHubUnreachable'));
     });
-    if (response.status === 403 || response.status === 429)
-      throw new GitHubProblem(
-        'GitHub refused for now: it limits how much this server may read in an hour. Try again later, or ask the admin to add or check the GitHub key in the plugin settings.',
-      );
+    if (response.status === 403 || response.status === 429) throw new GitHubProblem(say('plugins.gitHubLimit'));
     return response;
   };
   // The commit: the one given (Add, after the preview), or the branch's. A branch with "/" in its name is tried by its
@@ -154,7 +158,7 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
   let folder = at?.folder ?? '';
   let branch = '';
   if (folder.split('/').some((part) => part === '..' || part === '.' || part === '') && folder !== '')
-    throw new GitHubProblem('This folder is not allowed.');
+    throw new GitHubProblem(say('plugins.folderNotAllowed'));
   if (!sha) {
     const tries =
       address.ref.length === 0
@@ -163,7 +167,7 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
     for (const ref of tries) {
       const response = await api(`/commits/${ref.map(encodeURIComponent).join('%2F')}`);
       if (response.status === 404 || response.status === 422) continue;
-      if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status}.`);
+      if (!response.ok) throw new GitHubProblem(say('plugins.gitHubStatus', { status: response.status }));
       sha = String(((await response.json()) as { sha?: unknown }).sha ?? '');
       folder = address.ref.slice(ref.length).join('/');
       branch = address.ref.length > 0 ? ref.join('/') : '';
@@ -171,7 +175,7 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
     }
     if (!sha) throw new GitHubProblem(NOT_FOUND);
   }
-  if (!COMMIT.test(sha)) throw new GitHubProblem('GitHub gave no commit for this address.');
+  if (!COMMIT.test(sha)) throw new GitHubProblem(say('plugins.gitHubNoCommit'));
 
   const kept = trees.get(http) ?? new Map<string, TreeEntry[]>();
   trees.set(http, kept);
@@ -179,9 +183,9 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
   let tree = kept.get(key);
   if (!tree) {
     const response = await api(`/git/trees/${sha}?recursive=1`);
-    if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status} for the files.`);
+    if (!response.ok) throw new GitHubProblem(say('plugins.gitHubStatusFiles', { status: response.status }));
     const read = (await response.json()) as { tree?: TreeEntry[]; truncated?: boolean };
-    if (read.truncated) throw new GitHubProblem('This repository is too large for Yana to read.');
+    if (read.truncated) throw new GitHubProblem(say('plugins.repositoryTooLarge'));
     tree = read.tree ?? [];
     kept.set(key, tree);
     for (const oldest of kept.keys()) if (kept.size > TREES_KEPT) kept.delete(oldest);
@@ -201,11 +205,11 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
       `https://raw.githubusercontent.com/${owner}/${repo}/${sha}/${`${prefix}${path}`.split('/').map(encodeURIComponent).join('/')}`,
       { headers: { 'user-agent': 'Yana' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT) },
     ).catch(() => {
-      throw new GitHubProblem('GitHub could not be reached. Try again later.');
+      throw new GitHubProblem(say('plugins.gitHubUnreachable'));
     });
     // Listed, but not there without the key: a private repository, of which nothing is said.
     if (response.status === 404) throw new GitHubProblem(NOT_FOUND);
-    if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status} for ${path}.`);
+    if (!response.ok) throw new GitHubProblem(say('plugins.gitHubStatusFile', { status: response.status, path }));
     return new Uint8Array(await response.arrayBuffer());
   };
   return { sha, folder, branch, inside, raw };
@@ -267,9 +271,9 @@ async function readPlugin(
     .filter((root) => !at?.only?.length || at.only.some((path) => root.startsWith(`${path}/`)))
     .sort();
 
-  const problems: string[] = [];
+  const problems: Said[] = [];
   if (roots.length > PLUGIN_SKILLS_MAX) {
-    problems.push(`Only the first ${PLUGIN_SKILLS_MAX} of ${roots.length} skills are taken.`);
+    problems.push(say('plugins.skillsCut', { max: PLUGIN_SKILLS_MAX, total: roots.length }));
     roots.length = PLUGIN_SKILLS_MAX;
   }
   // Each file belongs to the deepest skill folder that holds it.
@@ -280,7 +284,7 @@ async function readPlugin(
     const file = inside.find((entry) => entry.path === path);
     if (!file) return null;
     const read = (file.size ?? 0) > GITHUB_FILE_MAX ? null : objectIn(asText(await raw(file.path)));
-    if (!read) problems.push(`${file.path} could not be read, so what it holds is left out.`);
+    if (!read) problems.push(say('plugins.fileUnread', { path: file.path }));
     return read;
   };
   const present = (path: string) => inside.some((entry) => entry.path === path);
@@ -292,7 +296,7 @@ async function readPlugin(
       : await own(typeof named === 'string' ? named.replace(/^\.\//, '') : SERVER_FILES.find(present)),
   );
   if (servers.length > PACKAGE_SERVERS_MAX) {
-    problems.push(`Only the first ${PACKAGE_SERVERS_MAX} of ${servers.length} servers are taken.`);
+    problems.push(say('plugins.serversCut', { max: PACKAGE_SERVERS_MAX, total: servers.length }));
     servers.length = PACKAGE_SERVERS_MAX;
   }
   let total = 0;
@@ -300,33 +304,29 @@ async function readPlugin(
   const skills: GitHubSkill[] = [];
   for (const root of roots) {
     const folderName = root.replace(/\/$/, '').split('/').pop() || repo;
-    const where = root || 'the top folder';
+    const where = root || say('plugins.topFolder');
     const skillFile = inside.find((entry) => entry.path === `${root}SKILL.md`);
     const skillText = (skillFile?.size ?? 0) > GITHUB_FILE_MAX ? null : asText(await raw(`${root}SKILL.md`));
     if (skillText === null) {
-      problems.push(
-        `The SKILL.md in ${where} is not text or larger than ${GITHUB_FILE_MAX / 1000} KB, so it is left out.`,
-      );
+      problems.push(say('plugins.skillFileUnread', { where, size: FILE_MAX_SHOWN }));
       continue;
     }
     const body = readSkillFile(skillText);
     const name = body.name ?? skillNameOf(folderName);
     if (!SKILL_NAME.test(name) || name.length > SKILL_NAME_MAX) {
-      problems.push(`The skill in ${where} has a name that is not allowed (${name || 'none'}), so it is left out.`);
+      problems.push(say('plugins.skillNameNotAllowed', { where, name: name || say('plugins.noName') }));
       continue;
     }
     if (!body.description || body.description.length > SKILL_DESCRIPTION_MAX) {
-      problems.push(`The skill ${name} has no description of when to use it, or one too long, so it is left out.`);
+      problems.push(say('plugins.skillNoDescription', { name }));
       continue;
     }
     if (!body.instructions || body.instructions.length > SKILL_INSTRUCTIONS_MAX) {
-      problems.push(
-        `The skill ${name} has no instructions, or more than ${SKILL_INSTRUCTIONS_MAX} characters, so it is left out.`,
-      );
+      problems.push(say('plugins.skillNoInstructions', { name, max: SKILL_INSTRUCTIONS_MAX }));
       continue;
     }
     if (skills.some((skill) => skill.name === name)) {
-      problems.push(`Two skills are named ${name}; only the first is taken.`);
+      problems.push(say('plugins.skillTwice', { name }));
       continue;
     }
     const files: Record<string, string> = {};
@@ -340,7 +340,7 @@ async function readPlugin(
         continue;
       }
       if (count >= GITHUB_FILES_MAX || total + (entry.size ?? 0) > GITHUB_TOTAL_MAX) {
-        problems.push(`${name}: ${path} and later files are left out: the plugin reached its size limit.`);
+        problems.push(say('plugins.sizeReached', { name, path }));
         break;
       }
       // Every download counts toward the limits, also one that turns out not to be text.
@@ -355,7 +355,12 @@ async function readPlugin(
     }
     if (leftOut.length > 0)
       problems.push(
-        `${name}: ${leftOut.length === 1 ? '1 file is' : `${leftOut.length} files are`} left out, as not text or larger than ${GITHUB_FILE_MAX / 1000} KB: ${leftOut.slice(0, 3).join(', ')}${leftOut.length > 3 ? ', …' : '.'}`,
+        say(leftOut.length > 3 ? 'plugins.manyFilesLeftOut' : 'plugins.filesLeftOut', {
+          name,
+          count: leftOut.length,
+          size: FILE_MAX_SHOWN,
+          files: leftOut.slice(0, 3).join(', '),
+        }),
       );
     skills.push({ name, description: body.description, instructions: body.instructions, files });
   }
@@ -363,10 +368,10 @@ async function readPlugin(
     throw new GitHubProblem(
       problems[0] ??
         (servers.length > 0
-          ? 'Yana cannot use the servers of this package, and it has no skill.'
+          ? say('plugins.packageUnusable')
           : at?.name
-            ? 'This plugin has no skill or server, the two parts of a plugin that Yana uses.'
-            : 'No skill or server was found here: a skill is a folder with a SKILL.md file.'),
+            ? say('plugins.pluginEmpty')
+            : say('plugins.nothingHere')),
     );
   const source = `https://github.com/${owner}/${repo}${address.ref.length ? `/tree/${address.ref.map(encodeURIComponent).join('/')}` : ''}`;
   return {
@@ -381,6 +386,7 @@ async function readPlugin(
     skills,
     servers,
     unused,
-    problems,
+    problems: problems.map(({ message }) => message),
+    problemTexts: problems,
   };
 }

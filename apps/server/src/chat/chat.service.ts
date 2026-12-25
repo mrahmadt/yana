@@ -40,7 +40,7 @@ import {
   type ServerQuestion,
   withBackgroundState,
 } from '@app/contracts';
-import { text, untranslated } from '@app/text';
+import { changed, text, untranslated } from '@app/text';
 import {
   type BeforeApplicationShutdown,
   HttpException,
@@ -4337,7 +4337,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           if (!program) throw new Error('Not a program');
           return this.programs.connect(assistant.id, program, access.headers, name, options);
         },
-        noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
+        noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && changed(error, hide), of),
         allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
         maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
         used: (text) => {

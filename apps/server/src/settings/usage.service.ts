@@ -271,6 +271,7 @@ export class UsageService {
             ...pick(row),
             provider: row.provider,
             providerLabel: PROVIDERS.find((item) => item.id === row.provider)?.label ?? null,
+            providerLabelKey: PROVIDERS.find((item) => item.id === row.provider)?.labelKey,
             model: row.model,
             name: named.get(`${row.provider}\n${row.model}`) ?? row.model,
           })),

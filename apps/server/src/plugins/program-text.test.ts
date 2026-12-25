@@ -1,3 +1,4 @@
+import type { Said } from '@app/text';
 import { describe, expect, it } from 'vitest';
 import { programOf } from './program-text';
 import { ProgramsService, programPage, secretsIn } from './programs.service';
@@ -52,7 +53,7 @@ describe('the program that a pasted text names', () => {
   });
 
   it('says why it takes no other text', () => {
-    const error = (text: string) => (programOf(text) as { error?: string }).error;
+    const error = (text: string) => (programOf(text) as { error?: Said }).error?.message;
     expect(error('docker run -i notes')).toContain('npx or uvx');
     expect(error('npx')).toContain('Nothing follows');
     expect(error('npx -y github:acme/notes')).toContain('by its name');
