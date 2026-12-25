@@ -9,6 +9,7 @@ import {
   isUnread,
   laterRead,
   laterReply,
+  mentionSpans,
   mentionsIn,
   mergeMessages,
   needsYouOf,
@@ -345,6 +346,16 @@ describe('askedIn', () => {
 
   it('takes a member called everyone as that member', () => {
     expect(askedIn('@everyone hello', ['Nora', 'Everyone'])).toEqual([1]);
+  });
+});
+
+describe('mentionSpans', () => {
+  it('says where each name starts and ends, every time it is named', () => {
+    expect(mentionSpans('@nora, ask @Travel (2) or @Nora', ['Nora', 'Travel', 'Travel (2)'])).toEqual([
+      { index: 0, from: 0, to: 5 },
+      { index: 2, from: 11, to: 22 },
+      { index: 0, from: 26, to: 31 },
+    ]);
   });
 });
 
