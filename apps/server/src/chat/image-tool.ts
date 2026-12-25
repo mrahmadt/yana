@@ -26,9 +26,12 @@ const Input = z.object({
     .boolean()
     .optional()
     .describe(
-      'True only for a lone subject with nothing at all behind it, as a sticker or an icon. Never for a post, a poster, a scene or a photo, also when a logo in it must lose its white background.',
+      'True only for a lone subject with nothing at all behind it, as a sticker or an icon. Never for a post, a poster, a scene or a photo, even when a logo in it must lose its white background.',
     ),
 });
+// Whether it is a PNG with an alpha channel, which its header says. Only OpenAI's models are asked for one.
+const seeThrough = (bytes: Uint8Array) => bytes[1] === 0x50 && (bytes[25] === 4 || bytes[25] === 6);
+
 const ChangeInput = Input.extend({
   prompt: Input.shape.prompt.describe(
     'What the picture shows: the subject, the style, the setting, the colors, and any words in it exactly as they must appear. With `from`: what to change, and what must stay as it is.',
@@ -139,7 +142,15 @@ export function imageTool(options: {
             options.writer,
           );
           return {
-            output: { id: saved.id, name: saved.name, shown: true },
+            output: {
+              id: saved.id,
+              name: saved.name,
+              shown: true,
+              ...(input.transparent &&
+                !seeThrough(picture.bytes) && {
+                  note: 'Its background is solid: this picture model cannot make it see-through. Tell the person.',
+                }),
+            },
             status: 'done',
             summary: `${changes ? 'Changed' : 'Made'} ${saved.name}`,
             file: cardOf(saved),
