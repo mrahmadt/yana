@@ -91,8 +91,9 @@ for text gets `{/* i18next-instrument-ignore: a name, not text */}` on the line 
    `packages/design/src/tokens.ts`, and an `@font-face` rule with a `unicode-range` in `apps/web/src/styles.css`.
 5. For the desktop and phone apps, import the language's file in `apps/mobile/src/language.ts` and
    `apps/mobile/app.config.ts`; the type check asks for it. Add its "Loading" to `apps/web/index.html`. A right-to-left
-   language also goes where `'ar'` stands there and in `apps/mobile/src/App.tsx`, and a font of step 4 in `Words`
-   (`apps/mobile/src/ui.tsx`) and `app.config.ts`.
+   language also goes where `'ar'` stands there and in `apps/mobile/src/App.tsx`, and its letters where the Arabic ones
+   stand in `news-words.ts` and `NotificationService.swift`; a font of step 4 goes in `Words` (`apps/mobile/src/ui.tsx`)
+   and `app.config.ts`.
 6. Add the code to `LANGUAGES` in `packages/contracts/src/languages.ts`, which offers the language to people.
 7. Look through the screens in that language, on a computer and on a phone.
 8. Name the language where the rule for every change is written: here, in `AGENTS.md` and in `design/clarity.md`.
@@ -114,8 +115,8 @@ Yana Desktop and the phone app show the web screens of the person's server, and 
 connection screens, notifications, approving a sign-in.
 
 - They show these in the language that the server's page was last in. The page writes it in `data-language` on its first
-  element, the app reads it there (`preload.cjs`, `page-script.ts`) and remembers it. Before that, and with a server from
-  before this, it is the device's language if Yana has it, else English.
+  element, the app reads it there (`preload.cjs`, `page-script.ts`) and remembers it. Before the first one, it is the
+  device's language if Yana has it, else English. The page of an older server says nothing.
 - What the system shows by itself follows the device's language, whatever the account's is: the reason beside a permission
   question on an iPhone, and an iPhone notification that the app did not get to write. The buttons of the system's own
   questions are the system's.
