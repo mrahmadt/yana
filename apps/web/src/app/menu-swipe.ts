@@ -9,7 +9,10 @@ import { usePhone } from '../phone/bridge';
 const MENU_PAGES = /^\/s\/[^/]+(\/(a\/[^/]+(\/[^/]+)?|g\/[^/]+|files|activity|plugins|saved-replies))?\/?$/;
 // The pages of the settings menu, which opens there; an item of the vault goes back to the list.
 const SETTINGS_PAGES = /^\/settings\/(account|server|(assistant|space)\/[^/]+)\/[^/]+(\/payments)?\/?$/;
-export const swipeOpensMenu = (path: string) => path === '/' || MENU_PAGES.test(path) || SETTINGS_PAGES.test(path);
+// `search`: an open saved reply goes back to the list, which has the same path.
+export const swipeOpensMenu = (path: string, search = '') =>
+  (path === '/' || MENU_PAGES.test(path) || SETTINGS_PAGES.test(path)) &&
+  !(path.endsWith('/saved-replies') && new URLSearchParams(search).has('reply'));
 
 // `shown`: how much of the menu shows, 0 to 1. `speed`: in screen points a millisecond, towards open. A flick decides
 // by its direction, a slow swipe by where it ends.
@@ -22,10 +25,9 @@ const REST_MS = 200;
 
 type Swipe = { x: number; y: number; from: 0 | 1; moving: boolean; shown: number; at: number; speed: number };
 
-export function useMenuSwipe(menu: RefObject<HTMLElement | null>, path: string, setOpen: (open: boolean) => void) {
+export function useMenuSwipe(menu: RefObject<HTMLElement | null>, opens: boolean, setOpen: (open: boolean) => void) {
   const phone = usePhone();
   const iphone = phone?.platform === 'ios' ? phone : undefined;
-  const opens = swipeOpensMenu(path);
   // The app has given its own back swipe up. An older app does not know the question and keeps it.
   const [given, setGiven] = useState(false);
   const set = useRef(setOpen);
