@@ -630,5 +630,9 @@ describe('in a routine', () => {
     expect(await run([give, { ...give, args: { ...give.args, replaces: id } }])).toMatchObject({ status: 'complete' });
     expect((await report())?.tools.map((call) => call.file)).toEqual([expect.objectContaining({ id, version: 2 })]);
     expect(await textOf(id ?? '')).toContain('52,15');
+    // One that Yana does not read goes with it too.
+    computer.files.set('/home/yana/week.zip', Buffer.from('PK\u0005\u0006'.padEnd(22, '\0'), 'latin1'));
+    await run([{ ...give, args: { path: '~/week.zip', description: 'All of the week' } }]);
+    expect((await report())?.tools[0]?.file).toMatchObject({ name: 'week.zip', kind: 'other' });
   });
 });
