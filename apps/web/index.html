@@ -27,6 +27,18 @@
         </div>
       </div>
     </div>
+    <!-- "Loading" (app.starting) in the language that the app will start in, as startI18n in src/i18n/index.ts picks it. -->
+    <script>
+      {
+        const loading = { en: 'Loading', ar: 'جارٍ التحميل', es: 'Cargando' };
+        const wanted = [localStorage.getItem('yana.language') ?? '', ...navigator.languages];
+        const lang = wanted.map((tag) => tag.toLowerCase().split('-')[0]).find((base) => Object.hasOwn(loading, base));
+        if (lang) {
+          Object.assign(document.documentElement, { lang, dir: lang === 'ar' ? 'rtl' : 'ltr' });
+          document.querySelector('.app-loading .supporting').textContent = loading[lang];
+        }
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
