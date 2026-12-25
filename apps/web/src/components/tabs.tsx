@@ -7,12 +7,15 @@ export function Tabs<T extends string>({
   selected,
   onSelect,
   children,
+  keep = {},
 }: {
   label: string;
   tabs: { id: T; label: string }[];
   selected: T;
   onSelect: (id: T) => void;
-  children: ReactNode;
+  // The selected view; one that must go on while another is selected is in `keep` instead.
+  children?: ReactNode;
+  keep?: Partial<Record<T, ReactNode>>;
 }) {
   const group = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -60,7 +63,7 @@ export function Tabs<T extends string>({
           tabIndex={0}
           hidden={selected !== id}
         >
-          {selected === id && children}
+          {keep[id] ?? (selected === id && children)}
         </div>
       ))}
     </>

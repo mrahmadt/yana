@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { randomUUID } from 'expo-crypto';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import { shareAsync } from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -10,12 +10,13 @@ import { linkTarget } from '../../desktop/src/rules';
 import en from '../../web/src/locales/en.json';
 import { speechLanguages, useDictation } from './dictation';
 import { useLook } from './look';
-import { readFile, readMessage } from './messages';
+import { readDownload, readFile, readMessage } from './messages';
 import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
 import { pathOf, pushToken } from './push';
 import { unlock } from './sign-in-screen';
+import { Downloading } from './ui';
 
 // The web screens of the person's own server. The view stays on that server; any other link opens in the phone's
 // browser, and what the page may ask of the app is the list in `onMessage`.
@@ -38,6 +39,7 @@ export function ServerScreen({
   const { colors } = useLook();
   const web = useRef<WebView<object>>(null);
   const canGoBack = useRef(false);
+  const [arriving, setArriving] = useState(0);
   const { key, script } = useMemo(() => {
     const key = randomUUID();
     const version = Constants.expoConfig?.version ?? '';
@@ -103,6 +105,10 @@ export function ServerScreen({
         const file = readFile(args);
         return file ? shareFile(file) : undefined;
       }
+      case 'download': {
+        const wanted = readDownload(args);
+        return wanted ? download(server, wanted, (change) => setArriving((count) => count + change)) : undefined;
+      }
       case 'file-failed':
         return Alert.alert(en.mobile.downloadFailed);
       case 'back':
@@ -144,57 +150,90 @@ export function ServerScreen({
   };
 
   return (
-    // The library's types need the extra props named: without `<object>` every prop is refused.
-    <WebView<object>
-      ref={web}
-      source={{ uri: `${server}${first}` }}
-      style={{ flex: 1, backgroundColor: colors.canvas }}
-      injectedJavaScriptBeforeContentLoaded={script}
-      injectedJavaScript={script}
-      onMessage={(event) => {
-        // Another site can get into the view for a moment (page-script.ts): the app does nothing for it.
-        if (linkTarget(event.nativeEvent.url, server) !== 'yana') return;
-        const message = readMessage(event.nativeEvent.data, key);
-        if (!message) return;
-        run(message.name, message.args).then(
-          (value) => answer(message.id, true, value),
-          (error: unknown) => answer(message.id, false, error instanceof Error ? error.message : String(error)),
-        );
-      }}
-      // The page starts again: what it was listening to is over.
-      onLoadStart={() => void dictation.cancel().catch(() => {})}
-      onLoadEnd={onLoaded}
-      onNavigationStateChange={(state) => {
-        canGoBack.current = state.canGoBack;
-      }}
-      onError={onUnreachable}
-      // A proxy or Yana Cloud answers for a server that is off.
-      onHttpError={({ nativeEvent }) => {
-        if (nativeEvent.statusCode >= 502 && nativeEvent.statusCode <= 504) onUnreachable();
-      }}
-      // The system ended the page to free memory: it loads again.
-      onContentProcessDidTerminate={() => web.current?.reload()}
-      onRenderProcessGone={() => web.current?.reload()}
-      onShouldStartLoadWithRequest={(request) => {
-        if (!request.isTopFrame || linkTarget(request.url, server) === 'yana') return true;
-        outside(request.url);
-        return false;
-      }}
-      // The server's own page may use the microphone and camera once the phone allows them to Yana; a frame of another
-      // site may not.
-      mediaCapturePermissionGrantType="grantIfSameHostElseDeny"
-      sharedCookiesEnabled
-      allowsInlineMediaPlayback
-      // Android: the full-screen button of a video, which the phone closes on Back. An iPhone has it by itself.
-      allowsFullscreenVideo
-      mediaPlaybackRequiresUserAction={false}
-      setSupportMultipleWindows={false}
-      allowsBackForwardNavigationGestures
-      hideKeyboardAccessoryView
-      overScrollMode="never"
-      bounces={false}
-    />
+    <>
+      {/* The library's types need the extra props named: without `<object>` every prop is refused. */}
+      <WebView<object>
+        ref={web}
+        source={{ uri: `${server}${first}` }}
+        style={{ flex: 1, backgroundColor: colors.canvas }}
+        injectedJavaScriptBeforeContentLoaded={script}
+        injectedJavaScript={script}
+        onMessage={(event) => {
+          // Another site can get into the view for a moment (page-script.ts): the app does nothing for it.
+          if (linkTarget(event.nativeEvent.url, server) !== 'yana') return;
+          const message = readMessage(event.nativeEvent.data, key);
+          if (!message) return;
+          run(message.name, message.args).then(
+            (value) => answer(message.id, true, value),
+            (error: unknown) => answer(message.id, false, error instanceof Error ? error.message : String(error)),
+          );
+        }}
+        // The page starts again: what it was listening to is over.
+        onLoadStart={() => void dictation.cancel().catch(() => {})}
+        onLoadEnd={onLoaded}
+        onNavigationStateChange={(state) => {
+          canGoBack.current = state.canGoBack;
+        }}
+        onError={onUnreachable}
+        // A proxy or Yana Cloud answers for a server that is off.
+        onHttpError={({ nativeEvent }) => {
+          if (nativeEvent.statusCode >= 502 && nativeEvent.statusCode <= 504) onUnreachable();
+        }}
+        // The system ended the page to free memory: it loads again.
+        onContentProcessDidTerminate={() => web.current?.reload()}
+        onRenderProcessGone={() => web.current?.reload()}
+        onShouldStartLoadWithRequest={(request) => {
+          if (!request.isTopFrame || linkTarget(request.url, server) === 'yana') return true;
+          outside(request.url);
+          return false;
+        }}
+        // The server's own page may use the microphone and camera once the phone allows them to Yana; a frame of another
+        // site may not.
+        mediaCapturePermissionGrantType="grantIfSameHostElseDeny"
+        sharedCookiesEnabled
+        allowsInlineMediaPlayback
+        // Android: the full-screen button of a video, which the phone closes on Back. An iPhone has it by itself.
+        allowsFullscreenVideo
+        mediaPlaybackRequiresUserAction={false}
+        setSupportMultipleWindows={false}
+        allowsBackForwardNavigationGestures
+        hideKeyboardAccessoryView
+        overScrollMode="never"
+        bounces={false}
+      />
+      {arriving > 0 && <Downloading />}
+    </>
   );
+}
+
+let downloads = 0;
+let sharing: Promise<void> = Promise.resolve();
+
+// A file of any size: from the server to the phone's disk, then to the share sheet. Those before it are no longer
+// needed, and go, but not while another one still arrives or is being shared.
+async function download(
+  server: string,
+  { name, link }: { name: string; link: string },
+  arriving: (change: 1 | -1) => void,
+) {
+  downloads += 1;
+  try {
+    const all = new Directory(Paths.cache, 'downloads');
+    if (downloads === 1 && all.exists) all.delete();
+    const folder = new Directory(all, link);
+    folder.create({ intermediates: true });
+    arriving(1);
+    const file = await File.downloadFileAsync(`${server}/api/downloads/${link}`, new File(folder, name)).finally(() =>
+      arriving(-1),
+    );
+    // One share sheet after the other: Android refuses a second one.
+    sharing = sharing.catch(() => {}).then(() => shareAsync(file.uri, { dialogTitle: name }));
+    await sharing;
+  } catch {
+    Alert.alert(en.mobile.downloadFailed);
+  } finally {
+    downloads -= 1;
+  }
 }
 
 async function shareFile({ name, type, data }: { name: string; type: string; data: string }) {
