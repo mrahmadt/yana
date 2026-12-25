@@ -241,12 +241,10 @@ const markOf = (message: ChatMessage): ReplyMark => ({
 function heardInGroup(queryClient: QueryClient, groupId: string, message: ChatMessage) {
   if (message.role !== 'assistant') return;
   if (message.routine) {
-    const { kind } = message.routine;
-    const failed = kind === 'video' && message.routine.failed;
-    const waits = kind === 'job' && message.routine.waits;
-    if (kind !== 'video' && !waits) return;
-    const news = waits ? 'waiting' : failed ? 'couldnt-finish' : 'replied';
-    tellOfGroup(queryClient, groupId, message.assistantId ?? null, news, message.text);
+    const news = newsOfRoutine(message);
+    if (news) tellOfGroup(queryClient, groupId, message.assistantId ?? null, news, message);
+    void queryClient.invalidateQueries({ queryKey: ['routines'] });
+    void queryClient.invalidateQueries({ queryKey: ['routine-history'] });
     return;
   }
   followGroupReply(
@@ -265,11 +263,26 @@ function followGroupReply(
   const news = newsOf(groupReplies.get(mark.id)?.mark ?? null, mark);
   if (mark.status === 'streaming') groupReplies.set(mark.id, reply);
   else groupReplies.delete(mark.id);
-  if (news) tellOfGroup(queryClient, groupId, assistantId, news, text);
+  if (news) tellOfGroup(queryClient, groupId, assistantId, news, { id: mark.id, text: text ?? '' });
+}
+
+// What a message that came by itself in a group is news of, as in a private chat. One that changes later, as a snoozed
+// reminder or an answered card, is not told again.
+function newsOfRoutine({ routine, tools }: ChatMessage): News | null {
+  if (routine?.kind === 'reminder') return routine.revision ? null : 'reminder';
+  if (routine?.kind === 'job') return routine.waits ? 'waiting' : null;
+  if (routine?.kind === 'video') return routine.failed ? 'couldnt-finish' : 'replied';
+  return routine?.kind === 'asks' && tools[0]?.status === 'waiting' ? 'needs-you' : null;
 }
 
 // As `tellAbout`, for a member's message in a group.
-function tellOfGroup(queryClient: QueryClient, groupId: string, assistantId: string | null, news: News, text?: string) {
+function tellOfGroup(
+  queryClient: QueryClient,
+  groupId: string,
+  assistantId: string | null,
+  news: News,
+  { id, text }: { id: string; text: string },
+) {
   const group = namedGroups.get(groupId);
   const writer = assistantId ? (listed(queryClient, assistantId) ?? named.get(assistantId)) : undefined;
   void tellNews(
@@ -280,6 +293,7 @@ function tellOfGroup(queryClient: QueryClient, groupId: string, assistantId: str
       group: { id: groupId, name: group?.name ?? null },
       news,
       text,
+      ...(news === 'reminder' && { reminderId: id }),
       picture: pictureOf(writer),
     },
     notificationsOff(queryClient),

@@ -62,7 +62,16 @@ import { Gone, isGone, LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { commaList, formatDate, formatNumber } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
-import { AtPlaceForm, AtPlaces, NO_PLACE, PlaceFields, PlaceStartText, usePlaces } from './at-place';
+import {
+  AtPlaceForm,
+  AtPlaces,
+  groupPath,
+  NO_PLACE,
+  PlaceFields,
+  PlaceStartText,
+  usePlaces,
+  WritesInGroup,
+} from './at-place';
 import { modelName, useModelChoices } from './model-names';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { type AgendaGroup, agenda, urgent } from './routine-agenda';
@@ -758,6 +767,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                             <span className="supporting">{lines}</span>
                           </div>
                         )}
+                        {r.group && <WritesInGroup group={r.group} spaceId={assistant.data.spaceId} />}
                         {r.kind === 'work' && r.openWork && <p className="supporting">{t('routines.openWork.row')}</p>}
                         {r.kind !== 'work' && r.openWorkTitle && (
                           <p className="supporting">
@@ -932,7 +942,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
               path={`${path}/${history.id}/runs`}
               userId={userId}
               reminder={history.kind !== 'work'}
-              chat={chat}
+              chat={history.group ? groupPath(assistant.data.spaceId, history.group.id) : chat}
               stop={runButton(history)}
             />
           </>

@@ -79,7 +79,8 @@ export async function tellNews(teller: Teller, off: readonly News[] = []): Promi
   if (!shell || off.includes(teller.news) || document.hasFocus()) return;
   const { assistantId, spaceId, group, news } = teller;
   // One notification per chat: a newer one replaces the older. A reminder keeps its own, as nothing after it tells it.
-  const tag = group ? `yana-group-${group.id}` : `yana-${teller.reminderId ?? assistantId}`;
+  const chat = group ? `group-${group.id}` : assistantId;
+  const tag = `yana-${teller.reminderId ?? chat}`;
   const note = { title: title(teller), body: body(teller), tag, silent: news === 'replied' };
   const icon = teller.picture && (await iconOf(teller.picture));
   try {

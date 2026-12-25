@@ -1604,6 +1604,7 @@ export function Reply({
                 <RoutineCard
                   key={call.proposal.id}
                   proposal={call.proposal}
+                  name={name}
                   replyId={message.id}
                   active={current && message.status === 'complete' && !message.continuable}
                 />

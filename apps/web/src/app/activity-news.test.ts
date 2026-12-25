@@ -112,6 +112,22 @@ describe('what Yana Desktop is asked to tell', () => {
     routine('j2', { kind: 'job', waits: true });
     expect(told.map(({ news }) => news)).toEqual(['replied', 'couldnt-finish', 'waiting']);
   });
+  it('tells a reminder and a routine’s card in a group once, not when they are snoozed or answered', () => {
+    const routine = (id: string, kind: string, over: object, status?: string) =>
+      inGroup({
+        id,
+        status: 'complete',
+        text: 'Pack',
+        routine: { kind, ...over } as never,
+        tools: status ? [{ id: 't1', name: 'x', offset: 0, status } as ToolCall] : [],
+      });
+    routine('m1', 'reminder', {});
+    routine('m1', 'reminder', { revision: 1 });
+    routine('m2', 'asks', {}, 'waiting');
+    routine('m2', 'asks', {}, 'done');
+    routine('m3', 'work', {});
+    expect(told).toMatchObject([{ news: 'reminder', reminderId: 'm1' }, { news: 'needs-you' }]);
+  });
   it('tells of a group the page does not know, in the space of the one who wrote', () => {
     for (const status of ['streaming', 'complete'] as const)
       heard(client, { type: 'group-message', chatId: 'cx', groupId: 'gx', message: message({ id: 'r6', status }) });

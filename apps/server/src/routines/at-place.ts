@@ -2,10 +2,11 @@ import type { PlaceRoutine, PlaceRoutineInputSchema } from '@app/contracts';
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from '../db';
-import { places, routineRuns, routines } from '../db/schema';
+import { groupMembers, groups, places, routineRuns, routines } from '../db/schema';
 import { BadRequestException, NotFoundException } from '../errors';
 import { looksLikeSecret } from '../memory/secret-like';
 import { askingRuns } from './asks';
+import { writesThere } from './delivery';
 
 type Owner = { userId: string; assistantId: string };
 type Tx = Pick<Db, 'select'>;
@@ -15,8 +16,15 @@ export type PlaceDraft = z.output<typeof PlaceRoutineInputSchema>;
 // The assistant's routines that start at a saved place, by the place's name.
 export async function atPlaces(db: Tx, owner: Owner, id?: string): Promise<PlaceRoutine[]> {
   const rows = await db
-    .select({ routine: routines, placeName: places.name, runId: routineRuns.id })
+    .select({
+      routine: routines,
+      placeName: places.name,
+      runId: routineRuns.id,
+      group: { id: groups.id, name: groups.name },
+    })
     .from(routines)
+    .leftJoin(groupMembers, writesThere)
+    .leftJoin(groups, eq(groups.id, groupMembers.groupId))
     .leftJoin(places, eq(places.id, routines.placeId))
     .leftJoin(routineRuns, and(eq(routineRuns.routineId, routines.id), eq(routineRuns.status, 'running')))
     .where(
@@ -32,9 +40,10 @@ export async function atPlaces(db: Tx, owner: Owner, id?: string): Promise<Place
     db,
     rows.flatMap(({ runId }) => (runId ? [runId] : [])),
   );
-  return rows.map(({ routine: row, placeName, runId }) => ({
+  return rows.map(({ routine: row, placeName, runId, group }) => ({
     id: row.id,
     kind: row.kind,
+    ...(group && { group }),
     name: row.name,
     message: row.message,
     place: row.placeId && placeName !== null ? { id: row.placeId, name: placeName } : null,
