@@ -160,7 +160,7 @@ export function unreadReference(name: string, id: string, size: number, computer
   const line = `A file was attached here: ${name} (id ${id}), ${Math.max(1, Math.round(size / 1024)).toLocaleString('en-US')} KB. Its content is not here, and file_read cannot open it.`;
   return computer
     ? `[${line} To know what it holds, take it to your computer with file_to_computer and open it there with a program.]`
-    : `[${line} It can only be opened on your computer, which you do not have now: say so, and do not guess what it holds.]`;
+    : `[${line} It can only be opened on your computer, which you do not have now. What you said about it earlier, you read on your computer when you had it: that stands, do not take it back. For anything more about it, say that it needs your computer, and do not guess.]`;
 }
 
 // What names a picture in its message, for the model to name it and open it again; `blind`: the model cannot see it.

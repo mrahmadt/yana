@@ -728,7 +728,7 @@ export function ChatView({
   // A picture waits for a model that cannot see it: the person is told before sending, and may send it anyway.
   const cannotSee = showsCannotSee(chat.seesImages, attached);
   // Files that only the assistant's computer can open, and refused ones that it could once it is on.
-  const onComputer = attached.filter((item) => item.file && isUnreadable(item.file.kind)).length;
+  const onComputer = attached.flatMap((item) => (item.file && isUnreadable(item.file.kind) ? [item.name] : []));
   const computerOff = attached.some((item) => item.computerOff);
 
   // A chat with no messages yet: an assistant says hello, with ideas to start with.
@@ -992,16 +992,24 @@ export function ChatView({
         {announce}
       </p>
       {cannotSee && assistant && <CannotSee assistant={assistant} elsewhere={chat.imagesElsewhere === true} />}
-      {onComputer > 0 && assistant && (
+      {onComputer.length > 0 && assistant && (
         <div className="composer-notice">
           <Notice>
             <p>
-              <Trans
-                i18nKey="files.onlyOnComputer"
-                count={attached.length === 1 ? 1 : onComputer}
-                values={{ name: assistant.name }}
-                components={{ name: <bdi /> }}
-              />
+              {onComputer.length === 1 ? (
+                <Trans
+                  i18nKey="files.namedOnlyOnComputer"
+                  values={{ name: assistant.name, file: onComputer[0] ?? '' }}
+                  components={{ name: <bdi />, file: <bdi /> }}
+                />
+              ) : (
+                <Trans
+                  i18nKey="files.someOnlyOnComputer"
+                  count={onComputer.length}
+                  values={{ name: assistant.name }}
+                  components={{ name: <bdi /> }}
+                />
+              )}
             </p>
           </Notice>
         </div>

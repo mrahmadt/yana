@@ -420,7 +420,9 @@ describe('file_from_computer', () => {
     expect([inGroup.status, inGroup.json.error]).toEqual([400, 'Bad Request']);
     await owner.patch(`/api/assistants/${assistant}`, { computer: false });
     expect(await use()).toBe('off');
+    // `صور.zip`: kept before.
     for (const [name, bytes] of [
+      ['صور.zip', zip],
       ['new.zip', Buffer.concat([zip, zip])],
       ['new.txt', Buffer.alloc(FILE_MAX_BYTES + 1, 'b')],
     ] as const)
@@ -432,7 +434,11 @@ describe('file_from_computer', () => {
 
     // Not to another person's assistant.
     const stranger = yana.browser();
+    const mira = { name: 'Mira', email: 'mira@example.com', password: 'correct horse 2' };
     expect((await stranger.upload(`/api/assistants/${assistant}/files`, 'a.zip', zip)).status).toBe(401);
+    await owner.post('/api/people', mira);
+    await stranger.post('/api/auth/sign-in/email', { email: mira.email, password: mira.password });
+    expect((await stranger.upload(`/api/assistants/${assistant}/files`, 'a.zip', zip)).status).toBe(404);
   });
 
   it('leaves nothing of an upload that breaks off', async () => {

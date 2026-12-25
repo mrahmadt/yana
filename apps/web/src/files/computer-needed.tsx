@@ -17,30 +17,28 @@ export function ComputerNeeded({
   const { t } = useTranslation();
   const { busy, error, turnOn } = useTurnOnComputer(assistantId, onTurnedOn);
   return (
-    <div role="status">
-      <Notice>
-        <div className="stack">
-          <p>
-            <Trans
-              i18nKey={on ? 'files.computerNowOn' : 'files.computerOff'}
-              values={{ name }}
-              components={{ name: <bdi /> }}
-            />
+    <Notice>
+      <div className="stack">
+        <p>
+          <Trans
+            i18nKey={on ? 'files.computerNowOn' : 'files.computerOff'}
+            values={{ name }}
+            components={{ name: <bdi /> }}
+          />
+        </p>
+        {!on && (
+          <div>
+            <Button busy={busy} onClick={turnOn}>
+              {t('files.turnOnComputer')}
+            </Button>
+          </div>
+        )}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
           </p>
-          {!on && (
-            <div>
-              <Button busy={busy} onClick={turnOn}>
-                {t('files.turnOnComputer')}
-              </Button>
-            </div>
-          )}
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-      </Notice>
-    </div>
+        )}
+      </div>
+    </Notice>
   );
 }
