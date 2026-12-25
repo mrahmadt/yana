@@ -55,6 +55,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '../er
 import { parseBody } from '../http';
 import { looksLikeSecret } from '../memory/secret-like';
 import { itemIdOf, shortId } from '../open-work/open-work.service';
+import type { ServerChoice } from '../plugins/server-tools';
 import { CONFIG, DB } from '../tokens';
 import { askingRuns } from './asks';
 import { atPlaces, type PlaceDraft, placeValues, placeWords } from './at-place';
@@ -79,7 +80,11 @@ export type ChatWrite = RoutineOwner & {
   // The address to open for a page that the model names, as for its web tools; null for one it made up. Without it (the
   // server's WEB_ADDRESS_RULE is off), any public address.
   allowedPage?: (url: string) => Promise<string | null>;
+  // The plugin tool that this reply has by that name.
+  pluginTool?: (name: string) => ServerChoice | undefined;
 };
+// Minutes between two checks of a program, unless the person says otherwise.
+const PROGRAM_EVERY = 60;
 type Changes = ReminderDraft | { enabled: boolean };
 type Clock = { timeZone: string; now: Date };
 const fields = {
@@ -924,13 +929,14 @@ export class RoutinesService {
 
   // The check of a plugin that a command makes, tried once; or the task's own with another interval.
   private async checkOf(call: ChatWrite, before: PluginCheck | null, input: RoutineCommand) {
-    if (!input.tool) return before && input.checkEvery ? { ...before, every: input.checkEvery } : undefined;
-    if (input.date || input.time || input.minutes || input.repeat || input.webhook || input.page)
-      throw new BadRequestException(untranslated('Choose a tool of a plugin or another start, not both.'));
-    const check = await this.checks.resolve(call, input.tool, input.input ?? {});
+    const other = input.date || input.time || input.minutes || input.repeat || input.webhook || input.page;
+    if (!input.tool) return before && input.checkEvery && !other ? { ...before, every: input.checkEvery } : undefined;
+    if (other) throw new BadRequestException(untranslated('Choose a tool of a plugin or another start, not both.'));
+    const check = await this.checks.resolve(call.pluginTool?.(input.tool), input.tool, input.input ?? {});
     try {
-      const found = (await this.checks.items(call, check, false, call.signal)).length;
-      return { ...check, every: input.checkEvery ?? before?.every ?? PAGE_CHECK.usual, found };
+      const { items, parts, program } = await this.checks.items(call, check, false, call.signal);
+      const every = input.checkEvery ?? before?.every ?? (program ? PROGRAM_EVERY : PAGE_CHECK.usual);
+      return { ...check, every, ...(parts && { parts }), found: items.length };
     } catch (error) {
       if (error instanceof CheckProblem) throw new BadRequestException(error.said);
       throw error;

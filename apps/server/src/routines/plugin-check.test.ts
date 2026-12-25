@@ -17,15 +17,23 @@ describe('the items of a plugin’s answer', () => {
       text({ data: { issues: { nodes: items } } }),
       text(items[0], items[1]),
     ])
-      expect(itemsOf(answer, false)).toEqual(items);
+      expect(itemsOf(answer, false).items).toEqual(items);
   });
 
   it('reads nothing found as no items', () => {
     for (const answer of [text([]), text({}), text({ total: 0, status: 'ok' })])
-      expect(itemsOf(answer, false)).toEqual([]);
+      expect(itemsOf(answer, false).items).toEqual([]);
     // Words only where a list came before.
-    expect(itemsOf(text('No messages found.'), true)).toEqual([]);
+    expect(itemsOf(text('No messages found.'), true).items).toEqual([]);
+    expect(() => itemsOf(text({ error: 'token expired' }), true)).toThrow(CheckProblem);
     expect(() => itemsOf(text('No messages found.'), false)).toThrow(CheckProblem);
+  });
+
+  it('reads one part as one item when the tool gives a part for each', () => {
+    const one = { id: 1, labels: ['a', 'b'] };
+    expect(itemsOf(text(one, { id: 2 }), false).parts).toBe(true);
+    expect(itemsOf(text(one), true, true)).toEqual({ items: [one], parts: true });
+    expect(itemsOf(text({ messages: [one] }), false)).toEqual({ items: [one], parts: false });
   });
 
   it('refuses two lists, long text and an error, which pass only for a check that worked before', () => {
@@ -64,6 +72,13 @@ describe('what is new', () => {
     expect(again({ url: 'https://a.example/', score: 1 }, { url: 'https://a.example/', score: 2 })).toBe(0);
     expect(again('Tea', 'Tea')).toBe(0);
     expect(again({ b: 1, a: 2 }, { a: 2, b: 1 })).toBe(0);
+    // Whose or where it is does not say which one it is.
+    expect(again({ user_id: 5, text: 'a' }, { user_id: 5, text: 'b' })).toBe(1);
+    // Items that share an address are told apart by the rest, and none starts twice.
+    const [a, b] = ['a', 'b'].map((part) => ({ url: 'https://a.example/', part }));
+    const both = newItems([a, b], newItems([a], null, all).seen, all);
+    expect(both.found).toEqual([JSON.stringify(b)]);
+    expect(newItems([a], both.seen, all).found).toEqual([]);
     // A word that only ends in "id" is none.
     expect(again({ paid: true, valid: 'yes', title: 'A' }, { paid: true, valid: 'yes', title: 'B' })).toBe(1);
   });

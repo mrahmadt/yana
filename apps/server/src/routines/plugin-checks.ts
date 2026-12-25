@@ -2,6 +2,7 @@ import type { PluginCheck } from '@app/contracts';
 import { untranslated } from '@app/text';
 import { type Client, isInputRequiredResult, ProtocolError } from '@modelcontextprotocol/client';
 import { Inject, Injectable } from '@nestjs/common';
+import { hiddenIn } from '../chat/tools';
 import type { Config } from '../config';
 import { BadRequestException } from '../errors';
 import { looksLikeSecret } from '../memory/secret-like';
@@ -9,7 +10,7 @@ import { connect, MCP_TIMEOUT_MS, problemOf } from '../plugins/mcp';
 import { PluginsService } from '../plugins/plugins.service';
 import { endedOf, programProblem } from '../plugins/program';
 import { ProgramsService } from '../plugins/programs.service';
-import { accountArgument, chooseServerTools } from '../plugins/server-tools';
+import { accountArgument, type ServerChoice } from '../plugins/server-tools';
 import { CONFIG } from '../tokens';
 import { hidden } from '../vault/tools';
 import { CheckProblem, itemsOf } from './plugin-check';
@@ -26,10 +27,9 @@ export class PluginChecks {
     @Inject(CONFIG) private readonly config: Config,
   ) {}
 
-  // The check that the assistant names, by the tool's name in its reply.
-  async resolve({ assistantId }: Owner, name: string, input: Record<string, unknown>) {
+  // The check that the assistant names: `choice` is that tool of its reply, the one that its approval was about.
+  async resolve(choice: ServerChoice | undefined, name: string, input: Record<string, unknown>) {
     const refused = (text: string) => new BadRequestException(untranslated(text));
-    const choice = chooseServerTools(await this.plugins.serverTools(assistantId)).find((each) => each.name === name);
     if (!choice) throw refused(`There is no plugin tool named "${name}".`);
     if (!choice.readOnly)
       throw refused(
@@ -89,27 +89,31 @@ export class PluginChecks {
           untranslated(`${who} asks the person a question, so Yana cannot check it by itself.`),
         );
       await this.plugins.noteServer(pluginId, null, check.account ? who : undefined).catch(() => {});
-      const items = itemsOf(result, known);
+      const found = itemsOf(result, known, check.parts);
       // A plugin's own keys never reach the model.
-      return secrets.length ? (JSON.parse(hidden(JSON.stringify(items), secrets)) as unknown[]) : items;
+      return {
+        ...found,
+        items: found.items.map((item) => hiddenIn(item, (text) => hidden(text, secrets))),
+        // A program runs on the assistant's computer, which each check wakes.
+        program: !!program,
+      };
     } catch (error) {
       if (signal?.aborted) throw error;
-      if (error instanceof CheckProblem)
-        throw new CheckProblem(error.reason, untranslated(hidden(error.message, secrets)));
+      if (error instanceof CheckProblem) throw error;
       if (error instanceof ProtocolError)
         throw new CheckProblem(
           'tool_unreadable',
-          untranslated(`${who} refused the call: ${hidden(error.message, secrets).slice(0, 1_000)}`),
+          untranslated(`${who} refused the call. Compare the input with what the tool takes.`),
         );
       const problem = program
         ? programProblem(error, who, endedOf(client), secrets)
         : problemOf(error, address, Boolean(access.auth));
       const message = program ? problem.message : hidden(problem.message, secrets).replace(/^\S+/, who);
       await this.plugins.noteServer(pluginId, message).catch(() => {});
-      throw new CheckProblem(
-        problem.kind === 'signIn' || problem.kind === 'refused' ? 'tool_sign_in' : 'tool_down',
-        untranslated(message),
-      );
+      // The details are for the person, on the plugin's page.
+      throw problem.kind === 'signIn' || problem.kind === 'refused'
+        ? new CheckProblem('tool_sign_in', untranslated(`${who} needs the person to sign in again in Plugins.`))
+        : new CheckProblem('tool_down', untranslated(`${who} did not answer. Its page in Plugins says why.`));
     } finally {
       await client?.close().catch(() => {});
     }

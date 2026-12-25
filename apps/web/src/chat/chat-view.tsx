@@ -1339,7 +1339,9 @@ export function Reply({
                   ? isToolFailure(reason)
                     ? 'routines.plugin.pausedHint'
                     : 'routines.page.pausedHint'
-                  : 'routines.page.goesOn',
+                  : isToolFailure(reason)
+                    ? 'routines.plugin.goesOn'
+                    : 'routines.page.goesOn',
               )}
             </p>
           ) : (

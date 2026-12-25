@@ -45,7 +45,7 @@ const input = z.object({
     .min(5)
     .max(1440)
     .optional()
-    .describe('With page or tool: minutes between checks. Default 15.'),
+    .describe('With page or tool: minutes between checks. Default 15, or 60 for a plugin that runs on your computer.'),
   place: z.string().optional().describe('Start at this saved place, by its name, instead of at a time.'),
   event: z.enum(['arrive', 'leave']).optional().describe('With place.'),
   once: z.boolean().optional().describe('With place: only the next time. Every time if omitted.'),

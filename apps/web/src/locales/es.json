@@ -359,7 +359,8 @@
       "failureTitle": "No se pudo revisar un plugin",
       "failureName": "No se pudo revisar el plugin: {{name}}",
       "paused": "En pausa: no se puede revisar el plugin",
-      "pausedHint": "La rutina está en pausa. Reanúdala cuando el plugin vuelva a funcionar.",
+      "goesOn": "Yana sigue revisándolo.",
+      "pausedHint": "La rutina está en pausa. Reanúdala cuando esté resuelto.",
       "computerHint": "Activa esto solo si confías en todas las personas cuyas palabras pueden llegar a este plugin, como cualquiera que pueda enviarte un correo. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión cuando llegue algo nuevo. Su computadora también debe estar activada."
     },
     "failure": {
