@@ -87,6 +87,7 @@ for i in range(200):
     os.mkdir(str(i))
     for j in range(100): open(f"{i}/{j}", "w").close()'
       touch ~/app/node_modules/x/a ~/env/pyvenv.cfg ~/env/lib/b ~/.hidden/c ~/.d ~/Downloads/film.mp4.crdownload; ln -s /etc/passwd ~/link
+      mkdir ~/Files; echo x > ~/Files/copy.pdf; chmod 444 ~/Files/copy.pdf
       printf abc > "/shared/ملف.txt"; sleep 0.1; printf 12345 > ~/Downloads/report.pdf; touch -d 2001-01-01 ~/Downloads/report.pdf`);
     const { port } = server.address() as AddressInfo;
     const began = Date.now();

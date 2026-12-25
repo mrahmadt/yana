@@ -112,7 +112,16 @@ export function VersionsLine({ file, versions, onView, onRestored }: Shown & { v
 }
 
 // What deleting a file means, in its question. `assistantName`: whose file it is, left out for a group's.
-export function DeleteFileBody({ assistantName, changed = false }: { assistantName?: string; changed?: boolean }) {
+// `computer`: the assistant has one, where a copy of the file may be.
+export function DeleteFileBody({
+  assistantName,
+  changed = false,
+  computer = false,
+}: {
+  assistantName?: string;
+  changed?: boolean;
+  computer?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <>
@@ -120,6 +129,7 @@ export function DeleteFileBody({ assistantName, changed = false }: { assistantNa
         {assistantName === undefined ? t('files.groupDeleteBody') : t('files.deleteBody', { assistant: assistantName })}
       </p>
       {changed && <p>{t('files.versions.deletedToo')}</p>}
+      {computer && assistantName !== undefined && <p>{t('files.deleteCopy', { assistant: assistantName })}</p>}
     </>
   );
 }

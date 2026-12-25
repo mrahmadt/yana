@@ -214,8 +214,10 @@ export function computerClient(url: string, secret: string) {
 
   // A call about a whole volume. It may take hours, so it has no time limit; `signal` ends it.
   const volume = (method: string, { kind, id }: VolumeRef, action: string, from?: Readable, signal?: AbortSignal) =>
+    sent(method, `/volumes/${kind}/${id}/${action}`, from, signal);
+  const sent = (method: string, path: string, from?: Readable, signal?: AbortSignal) =>
     new Promise<http.IncomingMessage>((resolve, reject) => {
-      const req = http.request(`${url}/volumes/${kind}/${id}/${action}`, {
+      const req = http.request(`${url}${path}`, {
         method,
         signal,
         headers: { authorization: `Bearer ${secret}` },
@@ -337,6 +339,29 @@ export function computerClient(url: string, secret: string) {
     },
     // The newest files of the computer's home and the shared folder; at most 10 seconds in the computer.
     recent: (assistantId: string) => call<ComputerFiles>('GET', `/computers/${assistantId}/recent`, undefined, 40_000),
+    // Puts a read-only copy of a file of `size` bytes in ~/Files, in the place of the copy named `old`: its name there.
+    give: async (
+      assistantId: string,
+      { name, old, size }: { name: string; old: string; size: number },
+      content: Readable,
+      signal?: AbortSignal,
+    ): Promise<{ name: string }> => {
+      const asked = new URLSearchParams({ name, old, size: String(size) });
+      const limit = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(310_000)]);
+      let answer: http.IncomingMessage;
+      try {
+        answer = await sent('PUT', `/computers/${assistantId}/copy?${asked}`, content, limit);
+        return JSON.parse((await buffer(answer)).toString()) as { name: string };
+      } catch (error) {
+        if (signal?.aborted) throw new ComputerServiceError('stopped', 'Stopped');
+        throw error instanceof ComputerServiceError
+          ? error
+          : new ComputerServiceError('unreachable', 'The file did not reach the computer. Try once more.');
+      }
+    },
+    // Removes such copies by their names.
+    drop: (assistantId: string, names: string[]) =>
+      call<null>('POST', `/computers/${assistantId}/drop`, { names }, 70_000),
     // The assistant's mouse and keyboard: its actions, then a picture of the screen (PNG, base64).
     screenAct: (assistantId: string, request: { actions: ScreenAction[]; settleMs?: number }) =>
       call<ScreenAnswer>('POST', `/computers/${assistantId}/screen-act`, request, 120_000),

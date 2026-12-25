@@ -25,6 +25,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
+import { ComputersService } from '../computers/computers.service';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { DescribeService } from './describe';
@@ -74,6 +75,7 @@ export class FilesController {
   constructor(
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(DescribeService) private readonly describer: DescribeService,
+    @Inject(ComputersService) private readonly computers: ComputersService,
   ) {}
 
   // Whether the assistant describes new files, and the name of the model it sends them to.
@@ -227,6 +229,7 @@ export class FilesController {
     @Param('fileId', ParseUUIDPipe) fileId: string,
   ): Promise<void> {
     await this.files.deleteUnused(userId(request), id, fileId);
+    this.computers.removeSoon();
   }
 
   @Post('notices/:id/close')
@@ -239,5 +242,7 @@ export class FilesController {
   @HttpCode(204)
   async remove(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.files.remove(userId(request), id);
+    // Its copy on the assistant's computer goes too.
+    this.computers.removeSoon();
   }
 }
