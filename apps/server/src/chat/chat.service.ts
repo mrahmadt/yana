@@ -218,12 +218,12 @@ import {
   quotedInGroup,
   recallBlock,
   recallThatFits,
+  routineInGroup,
   saidInGroup,
   stampOf,
-  videoInGroup,
   webReferences,
 } from './instructions';
-import { messageView } from './message-view';
+import { messageEvent, messageView } from './message-view';
 import { practiceTools } from './practice-tool';
 import { allowsAction, CHECK_MESSAGES } from './safety-check';
 import { chosenIn, SELECTOR_HISTORY, selectorRequest } from './selector';
@@ -2936,10 +2936,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     chat: { id: string; assistantId: string | null; groupId: string | null },
     message: ChatMessage,
   ): void {
-    if (chat.groupId)
-      this.events.publish(userId, { type: 'group-message', chatId: chat.id, groupId: chat.groupId, message });
-    else if (chat.assistantId)
-      this.events.publish(userId, { type: 'message', chatId: chat.id, assistantId: chat.assistantId, message });
+    this.events.publish(userId, messageEvent(chat, message));
   }
 
   private register(chat: ChatRow, id: string, model: Model, workflowId = ''): Run {
@@ -3971,17 +3968,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The requests that wait in the replies of these assistants, in a group too (or in all of a person's chats), before
   // they are deleted: their replies are woken and end, so no wait is left open.
-  async closeApprovalsOf(owner: { assistantIds?: string[]; userId?: string }): Promise<void> {
+  async closeApprovalsOf(owner: { assistantIds?: string[]; userId?: string; chatId?: string }): Promise<void> {
     const assistantIds = owner.assistantIds ?? [];
-    if (assistantIds.length === 0 && !owner.userId) return;
+    if (assistantIds.length === 0 && !owner.userId && !owner.chatId) return;
     await this.closeApprovals(
       sql`${approvals.messageId} in (select m.id from ${messages} m join ${chats} c on c.id = m.chat_id where ${
         owner.userId
           ? sql`c.user_id = ${owner.userId}`
-          : sql`coalesce(c.assistant_id, m.assistant_id) in (${sql.join(
-              assistantIds.map((id) => sql`${id}::uuid`),
-              sql`, `,
-            )})`
+          : owner.chatId
+            ? sql`c.id = ${owner.chatId}`
+            : sql`coalesce(c.assistant_id, m.assistant_id) in (${sql.join(
+                assistantIds.map((id) => sql`${id}::uuid`),
+                sql`, `,
+              )})`
       })`,
       'denied',
       'deleted',
@@ -4179,11 +4178,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             if (given.length > 1) lines.push(givenInGroup(given));
             return [{ ...row, text: [...lines, row.text].join('\n') }];
           }
-          // The end of another member's job is that member's to tell; its video is there for all.
+          // The end of another member's job is that member's to tell; its video, reminder or report is there for all.
           if (row.routine && row.assistantId !== run.assistantId) {
-            if (row.routine.kind !== 'video' || row.routine.failed) return [];
-            const made = videoInGroup(firstName, row.routine.name, row.text);
-            const text = saidInGroup(memberName(row.assistantId), made);
+            const came = routineInGroup(firstName, row.routine, row.text);
+            if (!came) return [];
+            const text = saidInGroup(memberName(row.assistantId), came);
             return [{ ...row, role: 'user' as const, said: true as const, routine: null, text, tools: [] }];
           }
           if (row.role !== 'assistant' || row.assistantId === run.assistantId) return [row];
@@ -4283,11 +4282,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const requestSeq = group
       ? (read.findLast((row) => row.role === 'user' && row.delivery !== 'joined')?.seq ?? 0)
       : Number.POSITIVE_INFINITY;
+    const earlierSeq = read.findLast((row) => row.role === 'user' && row.seq < requestSeq)?.seq ?? 0;
     // From `read`: `before` leaves out what the other members' tools did.
     const earlierRead = read.some(
       (row) =>
         (task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0)) ||
         (row.routine?.kind === 'job' && row.seq > jobsSince && (!group || row.assistantId === run.assistantId)) ||
+        // In a group, a routine's report that came since the person's message before that one.
+        (group && row.routine?.kind === 'work' && row.seq > earlierSeq) ||
         // In a group, also what any member read while answering the same request: its words may carry what it read.
         (row.role === 'assistant' &&
           row.seq > requestSeq &&
@@ -4321,7 +4323,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       writeFiles: run.model.window >= OPEN_WORK_MIN_WINDOW,
       pictures: run.model.window >= OPEN_WORK_MIN_WINDOW && (await this.ai.pictureModel()) !== null,
       videos: run.model.window >= OPEN_WORK_MIN_WINDOW && (await this.ai.videoModel()) !== null,
-      reminderAt: group ? undefined : startedBy?.createdAt.toISOString(),
+      reminderAt: startedBy?.createdAt.toISOString(),
       initialCallIds: run.tools.map((call) => call.id),
       images: sight,
       pdf: pdfRoute,
@@ -4530,6 +4532,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           {
             userId: person.id,
             assistantId: assistant.id,
+            groupId: run.groupId,
             replyId: run.id,
             workflowId: run.workflowId,
             sentAt: new Date(run.choices.reminderAt),

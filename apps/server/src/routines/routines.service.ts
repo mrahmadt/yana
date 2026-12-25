@@ -33,13 +33,15 @@ import { untranslated } from '@app/text';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
-import { messageView } from '../chat/message-view';
+import { messageEvent, messageView } from '../chat/message-view';
 import { type ToolOutcome, toolLine } from '../chat/tools';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import {
   assistants,
   chats,
+  groupMembers,
+  groups,
   messages,
   openWork,
   places,
@@ -50,6 +52,7 @@ import {
   serverSettings,
   spaces,
   user,
+  writerId,
 } from '../db/schema';
 import { BadRequestException, ConflictException, NotFoundException } from '../errors';
 import { parseBody } from '../http';
@@ -60,7 +63,7 @@ import { CONFIG, DB } from '../tokens';
 import { askingRuns } from './asks';
 import { atPlaces, type PlaceDraft, placeValues, placeWords } from './at-place';
 import { dueInstant, localMinute } from './clock';
-import { dropWaiting } from './delivery';
+import { dropWaiting, writesThere } from './delivery';
 import { type Look, lookAt, pageProblem } from './page-watch';
 import { CheckProblem, sameCheck } from './plugin-check';
 import { PluginChecks } from './plugin-checks';
@@ -70,6 +73,8 @@ import type { RoutineCommand } from './tool';
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export type RoutineOwner = { userId: string; assistantId: string };
 export type ChatWrite = RoutineOwner & {
+  // The group's chat that the reply is in: a routine made there writes there.
+  groupId: string | null;
   replyId: string;
   workflowId: string;
   step: number;
@@ -112,6 +117,8 @@ const remindersOf = (owner: RoutineOwner) => and(mine(owner), eq(routines.kind, 
 export const missing = () => new NotFoundException('routines.gone');
 const stale = () => new ConflictException('routines.stale');
 const match = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+// Where a routine writes, for the model.
+const groupChat = (group: { name: string }) => `the group chat ${JSON.stringify(group.name)}`;
 const sensitive = (row: Pick<Reminder, 'name' | 'message'>) => looksLikeSecret(`${row.name ?? ''} ${row.message}`);
 
 // A model can repeat the shortened field it read while changing only the time.
@@ -487,8 +494,11 @@ export class RoutinesService {
         lastStatus: routineRuns.status,
         lastFired: routineRuns.firedAt,
         lastFinished: routineRuns.finishedAt,
+        group: { id: groups.id, name: groups.name },
       })
       .from(routines)
+      .leftJoin(groupMembers, writesThere)
+      .leftJoin(groups, eq(groups.id, groupMembers.groupId))
       .leftJoin(
         routineRuns,
         eq(
@@ -501,7 +511,7 @@ export class RoutinesService {
       db,
       tasks.flatMap(({ runId, lastStatus }) => (runId && lastStatus === 'running' ? [runId] : [])),
     );
-    return tasks.map(({ task, runId, retryAt, runFailure, lastStatus, lastFired, lastFinished }) => {
+    return tasks.map(({ task, runId, retryAt, runFailure, lastStatus, lastFired, lastFinished, group }) => {
       const { id, name, message, onlyWhenNeeded, endAfterReport, occurrenceId } = task;
       const when = timing(task);
       return {
@@ -512,6 +522,7 @@ export class RoutinesService {
         endAfterReport,
         occurrenceId,
         kind: 'work',
+        ...(group && { group }),
         running: lastStatus === 'running' ? runId : null,
         ...(runId && asking.has(runId) && { asks: true as const }),
         retryAt: retryAt?.toISOString() ?? null,
@@ -550,15 +561,18 @@ export class RoutinesService {
 
   private async reminders(owner: RoutineOwner, clock: Clock) {
     const rows = await this.db
-      .select({ ...fields, openWorkTitle: openWork.title })
+      .select({ ...fields, openWorkTitle: openWork.title, group: { id: groups.id, name: groups.name } })
       .from(routines)
+      .leftJoin(groupMembers, writesThere)
+      .leftJoin(groups, eq(groups.id, groupMembers.groupId))
       .leftJoin(openWork, eq(openWork.id, routines.openWorkId))
       .where(remindersOf(owner))
       .orderBy(routines.date, routines.time, routines.id);
     return {
       timeZone: clock.timeZone,
-      routines: rows.map(({ openWorkTitle, ...row }) => ({
+      routines: rows.map(({ openWorkTitle, group, ...row }) => ({
         ...view(row, clock),
+        ...(group && { group }),
         ...(openWorkTitle !== null && { openWorkTitle }),
       })),
     };
@@ -651,6 +665,7 @@ export class RoutinesService {
     draft: WorkDraft | { enabled: boolean },
     clock: Clock,
     made?: PluginCheck,
+    groupId: string | null = null,
   ): Promise<AssistantWork> {
     if (row && row.kind !== 'work') throw missing();
     const prior = row && timing(row);
@@ -689,7 +704,7 @@ export class RoutinesService {
       if ('enabled' in draft) throw missing();
       await this.room(tx, owner);
       id = randomUUID();
-      await tx.insert(routines).values({ ...owner, id, kind: 'work', message: draft.message, ...values });
+      await tx.insert(routines).values({ ...owner, groupId, id, kind: 'work', message: draft.message, ...values });
     }
     const [task] = await this.tasks(tx, owner, clock, id);
     if (!task) throw missing();
@@ -750,6 +765,7 @@ export class RoutinesService {
     owner: RoutineOwner,
     id: string | null,
     change: PlaceDraft | { enabled: boolean },
+    groupId: string | null = null,
   ): Promise<PlaceRoutine> {
     // As an address, one can be paused while it runs.
     const [row] = !id
@@ -769,7 +785,9 @@ export class RoutinesService {
     } else {
       if ('enabled' in change) throw missing();
       await this.room(tx, owner);
-      await tx.insert(routines).values({ ...owner, id: saved, kind: change.kind, message: change.message, ...values });
+      await tx
+        .insert(routines)
+        .values({ ...owner, groupId, id: saved, kind: change.kind, message: change.message, ...values });
     }
     const [view] = await atPlaces(tx, owner, saved);
     if (!view) throw missing();
@@ -785,6 +803,7 @@ export class RoutinesService {
     occurrenceId: string,
     // The item of open work that a reminder from the chat is for. Left out keeps the reminder's.
     item?: string,
+    groupId: string | null = null,
   ): Promise<Reminder> {
     if (!row) {
       if ('enabled' in change) throw missing();
@@ -797,6 +816,7 @@ export class RoutinesService {
           userId: owner.userId,
           assistantId: owner.assistantId,
           occurrenceId,
+          groupId,
           ...(item && { openWorkId: item }),
         })
         .returning(fields);
@@ -851,8 +871,10 @@ export class RoutinesService {
   private async listWork(call: ChatWrite, offset: number): Promise<ToolOutcome> {
     const clock = await this.clock(this.db, call);
     const rows = await this.db
-      .select(listed)
+      .select({ ...listed, group: { id: groups.id, name: groups.name } })
       .from(routines)
+      .leftJoin(groupMembers, writesThere)
+      .leftJoin(groups, eq(groups.id, groupMembers.groupId))
       .where(and(mine(call), eq(routines.kind, 'work')))
       .orderBy(routines.id);
     const starts = new Map((await atPlaces(this.db, call)).map((one) => [one.id, one]));
@@ -866,6 +888,7 @@ export class RoutinesService {
       const item = {
         ...plan,
         ...(start && { starts: placeWords(start), paused: !start.enabled && !start.done, done: start.done }),
+        ...(row.group && { writesIn: groupChat(row.group) }),
         id: row.id,
         name: row.name?.slice(0, 100),
         message: row.message.slice(0, 300),
@@ -1005,10 +1028,10 @@ export class RoutinesService {
 
   // A proposal lives on the reply. The person confirms its ID; no task data comes from the client.
   async decide(owner: RoutineOwner, replyId: string, proposalId: string, decision: 'save' | 'dismiss') {
-    const message = await this.db.transaction(async (tx) => {
+    const event = await this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
       const [reply] = await tx
-        .select({ chatId: chats.id, tools: messages.tools })
+        .select({ chat: chats, tools: messages.tools })
         .from(messages)
         .innerJoin(chats, eq(chats.id, messages.chatId))
         .where(
@@ -1017,20 +1040,28 @@ export class RoutinesService {
             eq(messages.status, 'complete'),
             eq(messages.role, 'assistant'),
             eq(chats.userId, owner.userId),
-            eq(chats.assistantId, owner.assistantId),
+            eq(writerId, owner.assistantId),
           ),
         );
       const card = (reply?.tools as ToolCall[] | undefined)?.find((t) => t.proposal?.id === proposalId)?.proposal;
       if (!reply || !card || card.assistantId !== owner.assistantId) throw missing();
       if (card.decision) throw new ConflictException('routines.proposalAnswered');
       const { before, after } = card;
-      // Lock work before chat, in the same order as delivery. New messages supersede older cards.
+      const { chat } = reply;
+      // Lock work before chat, in the same order as delivery. New messages supersede older cards; in a group, not those of
+      // the other members, which answer the same message.
       const row = before && decision === 'save' ? await this.idle(tx, owner, before.id) : null;
-      await tx.select({ id: chats.id }).from(chats).where(eq(chats.id, reply.chatId)).for('update');
+      await tx.select({ id: chats.id }).from(chats).where(eq(chats.id, chat.id)).for('update');
       const [latest] = await tx
         .select()
         .from(messages)
-        .where(and(eq(messages.chatId, reply.chatId), isNull(messages.routine)))
+        .where(
+          and(
+            eq(messages.chatId, chat.id),
+            isNull(messages.routine),
+            chat.groupId ? or(eq(messages.role, 'user'), eq(messages.assistantId, owner.assistantId)) : undefined,
+          ),
+        )
         .orderBy(desc(messages.seq))
         .limit(1)
         .for('update');
@@ -1063,6 +1094,7 @@ export class RoutinesService {
                 once: place.once,
                 onlyWhenNeeded,
               }),
+              chat.groupId,
             )
           : await this.work(
               tx,
@@ -1087,6 +1119,7 @@ export class RoutinesService {
               },
               clock,
               check && checkIn(check),
+              chat.groupId,
             );
         action.proposal = { ...card, decision: 'saved', routineId: saved.id };
         action.summary = `Saved assistant task ${JSON.stringify((name || message).slice(0, 100))} (id ${saved.id}).`;
@@ -1096,14 +1129,9 @@ export class RoutinesService {
       }
       const [updated] = await tx.update(messages).set({ tools }).where(eq(messages.id, replyId)).returning();
       if (!updated) throw missing();
-      return updated;
+      return messageEvent(chat, messageView(updated));
     });
-    this.events.publish(owner.userId, {
-      type: 'message',
-      assistantId: owner.assistantId,
-      chatId: message.chatId,
-      message: messageView(message),
-    });
+    this.events.publish(owner.userId, event);
   }
 
   async fromChat(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
@@ -1119,11 +1147,12 @@ export class RoutinesService {
       const visible = all.slice(offset);
       const reminders: object[] = [];
       let budget = Math.min(3200, call.listBudget?.() ?? 3200);
-      for (const { occurrenceId: _, openWorkId, openWorkTitle: _title, ...row } of visible) {
+      for (const { occurrenceId: _, openWorkId, openWorkTitle: _title, group, ...row } of visible) {
         const preview = (row.name?.length ?? 0) > 100 || row.message.length > 300;
         const item = {
           ...row,
           ...(openWorkId && { item: shortId(openWorkId) }),
+          ...(group && { writesIn: groupChat(group) }),
           name: row.name?.slice(0, 100),
           message: row.message.slice(0, 300),
           ...(row.repeat &&
@@ -1145,6 +1174,7 @@ export class RoutinesService {
           name: row.name?.slice(0, 100),
           message: row.message.slice(0, 300),
           starts: placeWords(row),
+          ...(row.group && { writesIn: groupChat(row.group) }),
           enabled,
           done,
         };
@@ -1200,7 +1230,13 @@ export class RoutinesService {
           .for('update');
       if (input.action === 'save') {
         if (!item && !input.id) {
-          const rows = await tx.select(fields).from(routines).where(remindersOf(call)).for('update');
+          // By its words, only one that writes in this chat.
+          const here = call.groupId ? eq(routines.groupId, call.groupId) : isNull(routines.groupId);
+          const rows = await tx
+            .select(fields)
+            .from(routines)
+            .where(and(remindersOf(call), here))
+            .for('update');
           const matches = rows.filter(
             (row) =>
               !row.done &&
@@ -1218,7 +1254,7 @@ export class RoutinesService {
           ...chatTime(input, before, call.sentAt, timeZone),
         });
         if (sensitive(draft)) throw new BadRequestException(untranslated('Keep passwords and codes out of reminders.'));
-        saved = await this.apply(tx, call, before, draft, clock, occurrenceId, item?.id);
+        saved = await this.apply(tx, call, before, draft, clock, occurrenceId, item?.id, call.groupId);
         const same = saved.occurrenceId !== occurrenceId;
         // The item's own reminder, changed: say so, so that the model does not report a second one.
         const changed = item && before?.openWorkId === item.id && !same;
@@ -1316,6 +1352,7 @@ export class RoutinesService {
           event: start.event,
           once: start.once,
         }),
+        call.groupId,
       );
     }
     if (!saved) throw missing();
@@ -1337,13 +1374,7 @@ export class RoutinesService {
         .from(routineChanges)
         .innerJoin(messages, eq(messages.id, routineChanges.replyId))
         .innerJoin(chats, eq(chats.id, messages.chatId))
-        .where(
-          and(
-            eq(routineChanges.id, receiptId),
-            eq(chats.userId, owner.userId),
-            eq(chats.assistantId, owner.assistantId),
-          ),
-        );
+        .where(and(eq(routineChanges.id, receiptId), eq(chats.userId, owner.userId), eq(writerId, owner.assistantId)));
       if (!found) throw missing();
       const { change } = found;
       if (!change.occurrenceId || change.undone) throw stale();
@@ -1393,7 +1424,7 @@ export class RoutinesService {
       .where(
         and(
           eq(chats.userId, userId),
-          eq(chats.assistantId, assistantId),
+          eq(writerId, assistantId),
           inArray(routineChanges.id, ids),
           eq(routineChanges.undone, true),
         ),

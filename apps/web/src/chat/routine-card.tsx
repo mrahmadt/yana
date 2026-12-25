@@ -127,10 +127,13 @@ function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; mod
 
 export function RoutineCard({
   proposal,
+  name,
   replyId,
   active,
 }: {
   proposal: RoutineProposal;
+  // The assistant's that proposes it.
+  name: string;
   replyId: string;
   active: boolean;
 }) {
@@ -193,7 +196,7 @@ export function RoutineCard({
         <AskEnd
           error={error}
           notes={[
-            t('routines.proposal.hint', { name: chat.name }),
+            t('routines.proposal.hint', { name }),
             t('routines.zone', { zone: timeZone }),
             t('routines.proposal.expires'),
           ]}

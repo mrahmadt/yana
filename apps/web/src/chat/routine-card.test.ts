@@ -34,6 +34,7 @@ const card = (over: Partial<WorkPlan>) => {
           { value: { name: 'Nora', reload: () => {} } },
           createElement(RoutineCard, {
             proposal: { id: 'p1', assistantId: 'a1', timeZone: 'Asia/Riyadh', after },
+            name: 'Nora',
             replyId: 'r1',
             active: true,
           }),

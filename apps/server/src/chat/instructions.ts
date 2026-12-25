@@ -2,7 +2,7 @@ import { type ChatTurn, type ImageRef, imageTokens, type PdfRef } from '@app/ai'
 import type { ChatMessage, Personality, RoutineMessage } from '@app/contracts';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
 import { type SkillList, skillsBlock } from '../plugins/skills';
-import { PLACE_ROUTINE_GUIDE, ROUTINE_GUIDE } from '../routines/tool';
+import { GROUP_ROUTINE_GUIDE, PLACE_ROUTINE_GUIDE, ROUTINE_GUIDE } from '../routines/tool';
 import { VAULT_GUIDE, VAULT_WORK_ASKS_GUIDE, VAULT_WORK_GUIDE } from '../vault/tools';
 import { pdfResult, photoResult } from './attachments';
 import { computerGuide, computerRunGuide } from './computer-tools';
@@ -206,9 +206,17 @@ export const answerToModel = (answer: string, name: string) =>
 export const FORMER_MEMBER = 'An assistant that left the group';
 export const saidInGroup = (name: string, text: string) =>
   `<reply from=${JSON.stringify(name)}>\n${text.replace(/<\/\s*reply\s*>/gi, '<\\/reply>')}\n</reply>`;
-// In a group's chat: the video of another member that came, as its words.
-export const videoInGroup = (person: string, name: string, description: string) =>
-  `[The video ${JSON.stringify(name)} is ready, and ${person} has it in this chat. What it shows: ${JSON.stringify(description)}]`;
+// In a group's chat: a message of another member that came by itself, as its words. Null when it is that member's or the
+// person's only.
+export const routineInGroup = (person: string, routine: RoutineMessage, text: string): string | null => {
+  const quoted = JSON.stringify(text);
+  if (routine.kind === 'video' && !routine.failed)
+    return `[The video ${JSON.stringify(routine.name)} is ready, and ${person} has it in this chat. What it shows: ${quoted}]`;
+  if (routine.kind === 'reminder') return `[A reminder that ${person} set: ${quoted}]`;
+  if (routine.kind === 'work')
+    return `[The result of its routine${routine.name ? ` ${JSON.stringify(routine.name)}` : ''}, which ran by itself: ${quoted}]`;
+  return null;
+};
 // A message of the person sent with Reply: the reply it answers, in a line before the person's words. `name`: its
 // writer, null when it is the member whose turn it is.
 export const quotedInGroup = (person: string, name: string | null, text: string) =>
@@ -346,6 +354,8 @@ export function instructionsFor(input: {
   // the tools in this reply.
   openWork?: { canChange: boolean; items: OpenWorkLine[] };
   work?: boolean;
+  // The name of the group's chat where that run's answer goes; null: the assistant's own chat.
+  workGroup?: string | null;
   // Whether that run may ask the person before it acts.
   asks?: boolean;
   // A turn that the space's main assistant (`by`) asked of this assistant: it answers the main assistant. `direct`:
@@ -411,7 +421,7 @@ export function instructionsFor(input: {
       (input.asked
         ? `- Give ${input.asked.direct ? person : input.asked.by} the finished result as your answer, complete in itself. Do not wait for a reply. You cannot ${noSearch}save notes, set reminders, open files, use apps, ask other assistants or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web for this task.'}\n- When you need something that only ${person} knows, do not guess: do what you can, then end your answer with the question.`
         : input.work
-          ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot ${noSearch}save notes, set reminders${input.asks ? ` or open ${input.computer ? 'the files in their Files' : 'files'}. Of what a tool can change or send elsewhere, do only what the task asks for` : ', open files, use apps or send anything elsewhere'}. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
+          ? `- Send the finished result to the person as your answer.${input.workGroup ? ` The app posts it in the group chat ${JSON.stringify(input.workGroup)} for you, whatever the task says about posting: write only what is to stand there, and do not try to post it or say that you cannot.` : ''} Do not wait for a reply. You cannot ${noSearch}save notes, set reminders${input.asks ? ` or open ${input.computer ? 'the files in their Files' : 'files'}. Of what a tool can change or send elsewhere, do only what the task asks for` : ', open files, use apps or send anything elsewhere'}. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
           : limits(
               Boolean(memory),
               Boolean(input.web),
@@ -446,8 +456,8 @@ export function instructionsFor(input: {
       ? ''
       : input.work
         ? computerRunGuide(Boolean(input.computerRestricted), input.computer === 'screen')
-        : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted, !input.group),
-    input.routines ? ROUTINE_GUIDE : '',
+        : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted),
+    input.routines ? (input.group ? `${ROUTINE_GUIDE}\n${GROUP_ROUTINE_GUIDE}` : ROUTINE_GUIDE) : '',
     input.routines && input.places ? PLACE_ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
     input.team?.length ? ASK_GUIDE : '',

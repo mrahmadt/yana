@@ -79,7 +79,7 @@ export class ManualRuns implements OnModuleDestroy {
       if (row.kind === 'work') await enqueueWork(client, run.id);
       const event =
         row.kind === 'reminder'
-          ? await deliver(tx, owner, row.message, { kind: 'reminder', dueAt: now.toISOString(), timeZone })
+          ? await deliver(tx, row, row.message, { kind: 'reminder', dueAt: now.toISOString(), timeZone })
           : null;
       await trimHistory(tx, routineId);
       return { run, event };

@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { SummaryService } from '../src/chat/summary';
 import { FactsService } from '../src/memory/facts';
+import { RoutineScheduler } from '../src/routines/scheduler';
+import { ReminderSnooze } from '../src/routines/snooze';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -440,7 +442,7 @@ describe('a turn in a group’s chat', () => {
   });
 
   it('has the assistant’s own instructions, memory and open work, and the web; not its files or its team', async () => {
-    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work and vault only.
+    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work, vault and routines only.
     expect((await owner.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
     expect((await owner.upload(`/api/assistants/${nora}/files`, 'plan.txt', Buffer.from('The plan.'))).status).toBe(
       201,
@@ -461,7 +463,10 @@ describe('a turn in a group’s chat', () => {
     await answered('@Nora Anything to add?');
     const inGroup = toolNames(requestsOf(NORA).at(-1));
     expect([...inGroup].sort()).toEqual(
-      ['ask_member', ...alone.filter((name) => /^(web_|open_work_|vault_|remember$|file_write$)/.test(name))].sort(),
+      [
+        'ask_member',
+        ...alone.filter((name) => /^(web_|open_work_|vault_|remember$|routine$|file_write$)/.test(name)),
+      ].sort(),
     );
     expect(requestsOf(NORA).at(-1)?.messages[0]?.content).not.toContain('The other assistants of this space');
   });
@@ -2327,6 +2332,215 @@ describe('a group’s replies', () => {
       await owner.request('DELETE', `/api/ai/connections/${groq.json.id}`);
       await yana.db.pool.query('update assistants set voice = null where id = any($1)', [[travel, money]]);
       globalThis.fetch = real;
+    }
+  });
+});
+
+describe('the reminders and routines of a group’s members', () => {
+  let pair: GroupView;
+  const uses = (args: Record<string, unknown>): Step => ({ text: '', calls: [{ name: 'routine', args }] });
+  const soon = { date: '2099-06-01', time: '09:00' };
+  const all = async (id = pair.id): Promise<ChatMessage[]> => (await owner.get(`/api/groups/${id}/chat`)).json.messages;
+  const own = async (id: string): Promise<ChatMessage[]> =>
+    (await owner.get(`/api/assistants/${id}/chat`)).json.messages;
+  const listOf = async (id: string) => (await owner.get(`/api/assistants/${id}/routines`)).json.routines;
+  const listed = async () =>
+    (await owner.get(`/api/spaces/${spaceId}/groups`)).json.find((each: GroupView) => each.id === pair.id) as GroupView;
+  // The routine comes due now.
+  const due = async (id: string) => {
+    const { rows } = await yana.db.pool.query(
+      `update routines set date = to_char(now() - interval '1 day', 'YYYY-MM-DD') where id = $1 returning occurrence_id`,
+      [id],
+    );
+    await yana.app.get(RoutineScheduler).fire(rows[0].occurrence_id);
+  };
+  const came = (kind: string, id = pair.id) =>
+    vi.waitFor(
+      async () => {
+        const found = (await all(id)).findLast((message) => message.routine?.kind === kind);
+        if (!found) throw new Error(`No ${kind} yet`);
+        return found;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  // A routine that a member proposes in the group, whose card ends its reply.
+  const proposed = async (args: Record<string, unknown> = {}, more = '') => {
+    script(TRAVEL, uses({ action: 'propose', name: 'Fares', message: 'Check the fares.', ...soon, ...args }));
+    await answered(`@Travel ${more}check the fares for me`, pair.chatId);
+    const reply = (await all()).findLast((message) => message.tools.some((call) => call.proposal));
+    const card = reply?.tools.find((call) => call.proposal)?.proposal;
+    return `/api/assistants/${travel}/routines/proposals/${reply?.id}/${card?.id}`;
+  };
+
+  beforeAll(async () => {
+    pair = await group('Weekend', [travel, money]);
+  });
+
+  it('writes a reminder in the group where it was asked for, which snoozes there and can be undone', async () => {
+    script(TRAVEL, uses({ action: 'save', message: 'Pack the bags', ...soon }), { text: 'Set.' });
+    await answered('@Travel remind me to pack', pair.chatId);
+    const [saved] = (await listOf(travel)).filter((each: { message: string }) => each.message === 'Pack the bags');
+    expect(saved.group).toEqual({ id: pair.id, name: 'Weekend' });
+    const before = (await own(travel)).length;
+    await due(saved.id);
+    const reminder = await came('reminder');
+    expect(reminder).toMatchObject({ assistantId: travel, text: 'Pack the bags' });
+    expect(await own(travel)).toHaveLength(before);
+    expect((await listed()).routineSeq).toBe(reminder.seq);
+
+    const snooze = `/api/chats/${pair.chatId}/messages/${reminder.id}/snooze`;
+    expect((await owner.post(snooze, { choice: '10m' })).status).toBe(200);
+    await yana.db.pool.query(`update messages set snooze_at = now() - interval '1 second' where id = $1`, [
+      reminder.id,
+    ]);
+    await yana.app.get(ReminderSnooze).sweep();
+    expect((await all()).at(-1)).toMatchObject({ assistantId: travel, routine: { kind: 'reminder', snoozed: true } });
+
+    // The other member reads it as what was said there.
+    await answered('@Money what did I ask to be reminded of?', pair.chatId);
+    expect(readBy(MONEY)).toContain('A reminder that Omar set');
+
+    script(TRAVEL, uses({ action: 'save', message: 'Buy tape', ...soon }), { text: 'Set.' });
+    await answered('@Travel and the tape', pair.chatId);
+    const receipt = (await all()).at(-1)?.tools[0]?.reminder?.receiptId;
+    expect((await owner.post(`/api/assistants/${travel}/routines/undo/${receipt}`)).status).toBeLessThan(300);
+    expect((await listOf(travel)).some((each: { message: string }) => each.message === 'Buy tape')).toBe(false);
+  });
+
+  it('saves a routine from its card after other members answered; its report comes there, and no one answers it', async () => {
+    script(MONEY, { text: 'Fine by me.' });
+    const card = await proposed({}, '@Money ');
+    expect((await all()).at(-1)?.assistantId).toBe(money);
+    expect((await owner.post(card, { decision: 'save' })).status).toBeLessThan(300);
+    const task = (await listOf(travel)).find((each: { name: string }) => each.name === 'Fares');
+    expect(task.group).toEqual({ id: pair.id, name: 'Weekend' });
+    const asked = requestsOf(MONEY).length;
+    script(TRAVEL, { text: 'Fares went up.' });
+    expect((await owner.post(`/api/assistants/${travel}/routines/${task.id}/runs`)).status).toBeLessThan(300);
+    expect(await came('work')).toMatchObject({ assistantId: travel, text: 'Fares went up.' });
+    expect(requestsOf(MONEY)).toHaveLength(asked);
+    // It knows that the app posts its report there.
+    expect(requestsOf(TRAVEL).at(-1)?.messages[0]?.content).toContain('The app posts it in the group chat "Weekend"');
+    // The next run is given the last report.
+    script(TRAVEL, { text: 'Fares went down.' });
+    await owner.post(`/api/assistants/${travel}/routines/${task.id}/runs`);
+    await vi.waitFor(async () => expect((await came('work')).text).toBe('Fares went down.'), { timeout: 15_000 });
+    expect(JSON.stringify(requestsOf(TRAVEL).at(-1)?.messages)).toContain('Fares went up.');
+
+    // The person's next message: another member reads the report as outside material, so nothing saved is changed.
+    script(MONEY, uses({ action: 'save', message: 'From the report', ...soon }), { text: 'No.' });
+    await answered('@Money and now?', pair.chatId);
+    expect(readBy(MONEY)).toContain('Fares went down.');
+    expect((await all()).at(-1)?.tools).toMatchObject([{ status: 'failed' }]);
+    // One message later it is no longer what the request is about.
+    script(MONEY, uses({ action: 'save', message: 'Mine', ...soon }), { text: 'Yes.' });
+    await answered('@Money remind me of the bill', pair.chatId);
+    expect((await all()).at(-1)?.tools).toMatchObject([{ status: 'done' }]);
+  });
+
+  it('does not save a card once the person wrote again', async () => {
+    const card = await proposed({ name: 'Late' });
+    await answered('@Money hello', pair.chatId);
+    expect((await owner.post(card, { decision: 'save' })).status).toBe(409);
+  });
+
+  it('keeps reminders with the same words apart, by the chat where they write', async () => {
+    const path = `/api/assistants/${travel}/routines`;
+    await owner.post(path, { message: 'Water the plants', ...soon });
+    script(TRAVEL, uses({ action: 'save', message: 'Water the plants', date: '2099-07-01', time: '10:00' }), {
+      text: 'Set.',
+    });
+    await answered('@Travel remind me to water the plants', pair.chatId);
+    const both = (await listOf(travel)).filter((each: { message: string }) => each.message === 'Water the plants');
+    expect(both.map((each: { group?: { name: string }; date: string }) => [each.group?.name, each.date])).toEqual([
+      [undefined, '2099-06-01'],
+      ['Weekend', '2099-07-01'],
+    ]);
+  });
+
+  it('writes in the assistant’s own chat once it left the group, or the group was deleted', async () => {
+    const trio = await group('Leavers', [travel, money, nora]);
+    const save = async (message: string) => {
+      script(TRAVEL, uses({ action: 'save', message, ...soon }), { text: 'Set.' });
+      await answered(`@Travel remind me`, trio.chatId);
+      return (await listOf(travel)).find((each: { message: string }) => each.message === message).id as string;
+    };
+    const first = await save('After leaving');
+    const second = await save('After deletion');
+    expect((await owner.patch(`/api/groups/${trio.id}`, { assistantIds: [money, nora] })).status).toBe(200);
+    await due(first);
+    expect((await listOf(travel)).find((each: { id: string }) => each.id === first).group).toBeUndefined();
+    expect((await own(travel)).at(-1)).toMatchObject({ text: 'After leaving', routine: { kind: 'reminder' } });
+    expect((await all(trio.id)).some((message) => message.routine)).toBe(false);
+    expect((await owner.request('DELETE', `/api/groups/${trio.id}`)).status).toBe(204);
+    await due(second);
+    expect((await own(travel)).at(-1)?.text).toBe('After deletion');
+    const left = (await listOf(travel)).find((each: { id: string }) => each.id === second);
+    expect(left.group).toBeUndefined();
+  });
+});
+
+describe('a routine’s card in a group', () => {
+  it('is the member’s, waits there, and is closed when the group is deleted', async () => {
+    const tools = await startNotes('Diary');
+    try {
+      const plugin = (await owner.post('/api/plugins/servers', { address: tools.url })).json as PluginView;
+      await owner.put(`/api/plugins/${plugin.id}/assistants/${money}`, {});
+      const desk = await group('Desk', [travel, money]);
+      const note: Step = { text: '', calls: [{ name: 'diary__note', args: { text: 'from a routine' } }] };
+      script(MONEY, {
+        text: '',
+        calls: [
+          {
+            name: 'routine',
+            args: { action: 'propose', name: 'Diary', message: 'Write it down.', date: '2099-06-01', time: '09:00' },
+          },
+        ],
+      });
+      await answered('@Money keep a diary', desk.chatId);
+      const messagesOf = async (): Promise<ChatMessage[]> =>
+        (await owner.get(`/api/groups/${desk.id}/chat`)).json.messages;
+      const reply = (await messagesOf()).at(-1);
+      const proposal = reply?.tools.find((call) => call.proposal)?.proposal;
+      await owner.post(`/api/assistants/${money}/routines/proposals/${reply?.id}/${proposal?.id}`, {
+        decision: 'save',
+      });
+      const path = `/api/assistants/${money}/routines`;
+      const task = (await owner.get(path)).json.routines.find((each: { name: string }) => each.name === 'Diary');
+      const waiting = () =>
+        vi.waitFor(
+          async () => {
+            const found = (await messagesOf()).findLast((each) => each.routine?.kind === 'asks');
+            if (found?.tools[0]?.status !== 'waiting') throw new Error('No card yet');
+            return found;
+          },
+          { timeout: 15_000, interval: 50 },
+        );
+      script(MONEY, note, { text: 'Written.' });
+      await owner.post(`${path}/${task.id}/runs`);
+      const card = await waiting();
+      expect(card.assistantId).toBe(money);
+      expect((await owner.post(`/api/approvals/${card.tools[0]?.approval?.id}`, { decision: 'allow' })).status).toBe(
+        204,
+      );
+      await vi.waitFor(async () => expect((await messagesOf()).at(-1)?.text).toBe('Written.'), { timeout: 15_000 });
+      expect(tools.notes).toEqual(['from a routine']);
+
+      script(MONEY, note, { text: 'Could not.' });
+      await owner.post(`${path}/${task.id}/runs`);
+      await waiting();
+      expect((await owner.request('DELETE', `/api/groups/${desk.id}`)).status).toBe(204);
+      await vi.waitFor(
+        async () =>
+          expect((await owner.get(`/api/assistants/${money}/chat`)).json.messages.at(-1)).toMatchObject({
+            text: 'Could not.',
+            routine: { kind: 'work' },
+          }),
+        { timeout: 15_000 },
+      );
+      expect(tools.notes).toHaveLength(1);
+    } finally {
+      tools.close();
     }
   });
 });

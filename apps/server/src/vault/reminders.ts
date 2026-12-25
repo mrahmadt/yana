@@ -52,7 +52,7 @@ export class VaultReminders {
             case when i.kind = 'document' then i.details->>'type' end as document`);
         const row = taken.rows[0];
         if (!row) return null;
-        const event = await deliver(tx, { userId: row.user_id, assistantId: row.assistant_id }, '', {
+        const event = await deliver(tx, { userId: row.user_id, assistantId: row.assistant_id, groupId: null }, '', {
           kind: 'vault',
           spaceId: row.space_id,
           itemId: id,
