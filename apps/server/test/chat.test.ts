@@ -4949,10 +4949,11 @@ describe('the web', () => {
     // Without search settings, no web_search.
     const offered = offeredIn(ai.requests.at(-1));
     expect(offered).toContain('web_fetch');
-    // The instructions no longer say that it cannot use the web.
+    // The instructions say that it reads pages and cannot search, and do not name the tool that it lacks.
     const system = ai.requests.at(-1)?.messages[0]?.content ?? '';
-    expect(system).toContain('You cannot open files, use apps');
+    expect(system).toContain('You cannot search the web, open files, use apps');
     expect(system).not.toContain('search the web, open files or links');
+    expect(system).not.toContain('web_search');
     expect(offered).not.toContain('web_search');
     // A private address is refused, with a line that says so.
     ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://10.0.0.1/admin' }] });
