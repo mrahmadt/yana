@@ -1,3 +1,4 @@
+import { type Said, saidOf, say } from '@app/text';
 import { searchEngine } from './engines';
 import { label, SEARCH_TIMEOUT_MS, SearchError, type SearchResult } from './http';
 import { type SearchEngineId, type SearchSettings, SearchSettingsSchema } from './settings';
@@ -29,10 +30,10 @@ async function tryEngine(
       throw error;
     }
     if (timeout.signal.aborted) {
-      throw new SearchError(engine, `${label(engine)} did not answer in time.`);
+      throw new SearchError(engine, say('search.slow', { engine: label(engine) }));
     }
     // fetch rejects with a TypeError when the name does not resolve or the connection fails.
-    throw new SearchError(engine, `Could not reach ${label(engine)}.`);
+    throw new SearchError(engine, say('search.unreachable', { engine: label(engine) }));
   } finally {
     clearTimeout(timer);
   }
@@ -62,7 +63,10 @@ export async function search(
       if (!(backupError instanceof SearchError)) {
         throw backupError;
       }
-      throw new SearchError(settings.engine, `${mainError.message} Backup: ${backupError.message}`);
+      throw new SearchError(
+        settings.engine,
+        say('search.bothFailed', { main: mainError.said, backup: backupError.said }),
+      );
     }
   }
 }
@@ -72,12 +76,11 @@ export async function testSearch(
   settings: SearchSettings,
   options: { fetch?: typeof fetch } = {},
 ): Promise<
-  | { ok: true; engine: SearchEngineId; usedBackup: boolean; count: number; mainError?: string }
-  | { ok: false; message: string }
+  { ok: true; engine: SearchEngineId; usedBackup: boolean; count: number; mainError?: string } | ({ ok: false } & Said)
 > {
   const parsed = SearchSettingsSchema.safeParse(settings);
   if (!parsed.success) {
-    return { ok: false, message: parsed.error.issues.map((issue) => issue.message).join(' ') };
+    return { ok: false, ...saidOf(parsed.error.issues.map((issue) => issue.message).join(' ')) };
   }
   try {
     const found = await search(parsed.data, TEST_QUERY, { fetch: options.fetch, limit: 5 });
@@ -90,7 +93,7 @@ export async function testSearch(
     };
   } catch (error) {
     if (error instanceof SearchError) {
-      return { ok: false, message: error.message };
+      return { ok: false, ...error.said };
     }
     throw error;
   }

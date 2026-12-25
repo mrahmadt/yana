@@ -185,7 +185,7 @@ describe('ChatGPT connection', () => {
     const { fetch, calls } = stubFetch(() => json({ error: { message: 'stop here' } }, 500));
     const credential = { provider: 'chatgpt' as const, tokens: tokens('rt-valid', Date.now() + 3_600_000) };
     const result = await testModel(credential, 'gpt-5.1', { fetch });
-    expect(result).toEqual({ ok: false, message: 'ChatGPT returned an error (HTTP 500).' });
+    expect(result).toMatchObject({ ok: false, message: 'ChatGPT returned an error (HTTP 500).' });
     const body = JSON.parse(calls[0]?.body ?? '{}');
     expect(calls[0]?.url).toBe('https://api.openai.com/v1/responses');
     expect(calls[0]?.headers.get('authorization')).toBe('Bearer old-access');
@@ -243,7 +243,7 @@ describe('ChatGPT connection', () => {
     it('sends a reply request again with the renewed access token', async () => {
       const { fetch, calls } = refusingApi(() => json({ error: { message: 'stop here' } }, 500));
       const result = await testModel(refused('rt-refused-reply'), 'gpt-5.1', { fetch, onCredentialChange: () => {} });
-      expect(result).toEqual({ ok: false, message: 'ChatGPT returned an error (HTTP 500).' });
+      expect(result).toMatchObject({ ok: false, message: 'ChatGPT returned an error (HTTP 500).' });
       expect(sent(calls)).toEqual([
         ['https://api.openai.com/v1/responses', 'Bearer old-access'],
         [TOKEN, null],

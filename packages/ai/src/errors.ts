@@ -1,3 +1,4 @@
+import { type Said, say } from '@app/text';
 import { APICallError } from 'ai';
 
 export type AiErrorCode =
@@ -24,20 +25,25 @@ export type AiErrorCode =
 export const REFUSED = /moderation|safety|content.?policy|prohibited.?content|content.?filter|flagged/i;
 
 // A failure of a provider. Its message is a short sentence that is safe to show a person: it never holds a key, a
-// token or anything that the provider sent back.
+// token or anything that the provider sent back. `said`: the message with its key, for the person's language.
 export class AiError extends Error {
+  readonly said: Said;
   constructor(
     readonly code: AiErrorCode,
-    message: string,
+    said: Said | string,
     // With `context`: the most input the model takes, in tokens, when the provider named it.
     readonly limit?: number,
   ) {
-    super(message);
+    super(typeof said === 'string' ? said : said.message);
     this.name = 'AiError';
+    this.said = typeof said === 'string' ? { message: said } : said;
   }
   // The provider's HTTP status, when it answered with one.
   status?: number;
 }
+
+// What a provider is called in a sentence: its name, or a text such as "The server".
+export type Label = string | Said;
 
 // A refusal of a request because what was sent is more than the model takes. A rate, a quota or an output limit is not
 // one, even when it speaks of tokens; a refusal that names the context and also counts the output is.
@@ -108,19 +114,18 @@ export function pdfRefusal(text: string): 'none' | 'tools' | 'size' | null {
   return NO_PDF.test(text) ? 'none' : null;
 }
 
-function pictureError(text: string, label: string): AiError | null {
+function pictureError(text: string, label: Label): AiError | null {
   // A refusal that names a PDF is of PDFs, also when it says "file" beside "image".
   const named = /\bpdfs?\b|application\/pdf/i.test(text);
   const pdf = named || !PICTURE_WORDS.test(text) ? pdfRefusal(text) : null;
-  if (pdf === 'none') return new AiError('pdf', `${label} says the model cannot read PDFs as they are.`);
-  if (pdf === 'tools') return new AiError('tool_pdf', `${label} says the model cannot take a PDF in a tool's result.`);
-  if (pdf === 'size') return new AiError('too_large', `${label} refused the PDFs as too large or too long.`);
+  if (pdf === 'none') return new AiError('pdf', say('providers.noPdf', { provider: label }));
+  if (pdf === 'tools') return new AiError('tool_pdf', say('providers.noToolPdf', { provider: label }));
+  if (pdf === 'size') return new AiError('too_large', say('providers.pdfTooLarge', { provider: label }));
   if (named) return null;
   const kind = pictureRefusal(text);
-  if (kind === 'none') return new AiError('images', `${label} says the model cannot see pictures.`);
-  if (kind === 'tools')
-    return new AiError('tool_images', `${label} says the model cannot take a picture in a tool's result.`);
-  if (kind === 'size') return new AiError('too_large', `${label} refused the pictures as too large or too many.`);
+  if (kind === 'none') return new AiError('images', say('providers.noPictures', { provider: label }));
+  if (kind === 'tools') return new AiError('tool_images', say('providers.noToolPictures', { provider: label }));
+  if (kind === 'size') return new AiError('too_large', say('providers.picturesTooLarge', { provider: label }));
   return null;
 }
 
@@ -176,32 +181,32 @@ function isTimeout(error: unknown): boolean {
 
 // The error for an HTTP answer that is not a success. `text` is what the provider said; it is read only to tell kinds
 // of failure apart and is never copied into the message.
-export function httpError(status: number, text: string, label: string): AiError {
+export function httpError(status: number, text: string, label: Label): AiError {
   return Object.assign(classify(status, text, label), { status });
 }
 
-function classify(status: number, text: string, label: string): AiError {
+function classify(status: number, text: string, label: Label): AiError {
   const pictures = status >= 400 && status < 500 && status !== 429 ? pictureError(text, label) : null;
   if (pictures) return pictures;
   const context = status !== 429 ? contextRefusal(text) : null;
   // A 413 is about the model's context only when it names a token limit; "Input too large" alone is the request's
   // size, so its pictures are not sent again.
   if (status === 413 && context?.limit === undefined)
-    return new AiError('too_large', `${label} refused the request as too large.`);
-  if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
+    return new AiError('too_large', say('providers.requestTooLarge', { provider: label }));
+  if (context) return new AiError('context', say('providers.chatTooLong', { provider: label }), context.limit);
   if (status === 401 || status === 403 || (status === 400 && UNKNOWN_KEY.test(text))) {
-    return new AiError('auth', `${label} did not accept the credentials. Check the API key, or sign in again.`);
+    return new AiError('auth', say('providers.refusedKey', { provider: label }));
   }
   if (status === 402 || ((status === 400 || status === 429) && OUT_OF_CREDIT.test(text))) {
-    return new AiError('rate_limited', `${label} says the account is out of credit or quota.`);
+    return new AiError('rate_limited', say('providers.noCredit', { provider: label }));
   }
   if (status === 429) {
-    return new AiError('rate_limited', `${label} is limiting requests. Try again in a moment.`);
+    return new AiError('rate_limited', say('providers.limited', { provider: label }));
   }
   if (status === 404) {
-    return new AiError('not_found', `${label} did not find the model.`);
+    return new AiError('not_found', say('providers.noModel', { provider: label }));
   }
-  return new AiError('provider', `${label} returned an error (HTTP ${status}).`);
+  return new AiError('provider', say('providers.httpError', { provider: label, status }));
 }
 
 // Turns whatever a provider call threw into an AiError. It reads the status and body of an AI SDK error without
@@ -253,7 +258,7 @@ export function cleanError(error: unknown): unknown {
   });
 }
 
-export function toAiError(error: unknown, label: string): AiError {
+export function toAiError(error: unknown, label: Label): AiError {
   if (error instanceof AiError) return error;
   for (const current of chain(error)) {
     if (typeof current.statusCode === 'number' && current.statusCode >= 400) {
@@ -265,11 +270,11 @@ export function toAiError(error: unknown, label: string): AiError {
   for (const current of chain(error)) {
     const text = [current.message, current.responseBody].filter((part) => typeof part === 'string').join('\n');
     const context = text ? contextRefusal(text) : null;
-    if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
+    if (context) return new AiError('context', say('providers.chatTooLong', { provider: label }), context.limit);
     const pictures = text ? pictureError(text, label) : null;
     if (pictures) return pictures;
   }
-  if (isTimeout(error)) return new AiError('network', `${label} did not answer in time.`);
-  if (isConnectionFailure(error)) return new AiError('network', `${label} could not be reached.`);
-  return new AiError('provider', `${label} failed unexpectedly.`);
+  if (isTimeout(error)) return new AiError('network', say('providers.slow', { provider: label }));
+  if (isConnectionFailure(error)) return new AiError('network', say('providers.unreachable', { provider: label }));
+  return new AiError('provider', say('providers.failed', { provider: label }));
 }
