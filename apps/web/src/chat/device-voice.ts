@@ -1,4 +1,11 @@
-import { type Language, type ReadAloudView, speechPieces, type Voice, type VoiceChoice } from '@app/contracts';
+import {
+  LANGUAGE_CODES,
+  type Language,
+  type ReadAloudView,
+  speechPieces,
+  type Voice,
+  type VoiceChoice,
+} from '@app/contracts';
 import { useEffect, useState } from 'react';
 import { i18n } from '../i18n';
 import { textDirection } from './direction';
@@ -49,7 +56,7 @@ export function findDeviceVoice(
 // Words that are common in one of the two languages and not used in the other.
 const COMMON = {
   en: new Set('the and is are was to of you your it that this for with have be on not will can'.split(' ')),
-  es: new Set('el los las y es son una por para con del que tu su está más pero como lo se'.split(' ')),
+  es: new Set('el los las y es una por para con del que tu su está más pero como lo se'.split(' ')),
 };
 
 // Which of Yana's languages a reply is written in; undefined when its words do not tell.
@@ -61,21 +68,27 @@ export function languageOf(text: string): Language | undefined {
   return en === es ? undefined : en > es ? 'en' : 'es';
 }
 
-const isIn = (voice: SpeechSynthesisVoice, language: string) => voice.lang.split(/[-_]/)[0] === language;
+const languagePart = (tag: string) => tag.split(/[-_]/)[0] ?? '';
 
-// How the device reads a reply: in the chosen voice when it speaks the reply's language, else in the device's usual
-// voice for that language, which `lang` asks for. Neither: the usual voice for `own`, the language of the page.
+// How the device reads a reply: in the chosen voice, unless it speaks another of Yana's languages than the reply is in;
+// else in a voice for the reply's language, which `lang` asks for. Neither: the device's usual voice, which speaks the
+// first of `own`, the device's languages.
 export function voiceFor(
   text: string,
   voices: SpeechSynthesisVoice[],
   chosen: SpeechSynthesisVoice | undefined,
-  own: string,
+  own: readonly string[] = navigator.languages,
 ): { voice?: SpeechSynthesisVoice; lang?: string } {
   const language = languageOf(text);
-  if (chosen && (!language || isIn(chosen, language))) return { voice: chosen, lang: chosen.lang };
-  if (!language || language === own) return {};
-  const able = voices.filter((voice) => isIn(voice, language));
-  return { lang: (able.find((voice) => voice.default) ?? able[0])?.lang ?? language };
+  if (chosen) {
+    const speaks = languagePart(chosen.lang);
+    if (!language || speaks === language || !LANGUAGE_CODES.some((code) => code === speaks))
+      return { voice: chosen, lang: chosen.lang };
+  }
+  if (!language || language === languagePart(own[0] ?? '')) return {};
+  const tags = voices.map((voice) => voice.lang).filter((tag) => languagePart(tag) === language);
+  // The person's own accent, then the American one: the first in a device's list is often the Australian one.
+  return { lang: tags.find((tag) => own.includes(tag)) ?? tags.find((tag) => tag === 'en-US') ?? tags[0] ?? language };
 }
 
 // Reads `text` on the device, piece after piece. Called from a tap: the iPhone speaks only when a tap starts it.
