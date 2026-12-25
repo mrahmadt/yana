@@ -1621,8 +1621,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The chat that a job or a video of a reply belongs to, locked: a group's while the assistant is in it, else the
   // assistant's own.
-  private async startedIn(tx: Pick<Db, 'select'>, row: Started): Promise<ChatRow | undefined> {
+  private async startedIn(tx: Pick<Db, 'select' | 'insert'>, row: Started): Promise<ChatRow | undefined> {
     const inGroup = await this.startedInGroup(tx, row);
+    // Its own chat is made when it is first opened, which may not have been yet.
+    if (!inGroup)
+      await tx.insert(chats).values({ userId: row.userId, assistantId: row.assistantId }).onConflictDoNothing();
     const [found] = await tx
       .select()
       .from(chats)
@@ -1739,7 +1742,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The end of a video's row and of its line, under its chat's lock. Null when it had ended already.
   private async endVideo(
-    tx: Pick<Db, 'execute' | 'select' | 'update'>,
+    tx: Pick<Db, 'execute' | 'select' | 'insert' | 'update'>,
     row: VideoRow,
     state: Exclude<BackgroundState, 'running'>,
   ) {

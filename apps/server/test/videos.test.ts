@@ -434,11 +434,14 @@ it('comes in the group where it was asked for, from the member that made it', as
   expect((await inGroup()).at(-1)?.tools).toMatchObject([{ video: { state: 'stopped' } }]);
   ai.calls = [kite({ name: 'late-kite' })];
   await say('@Kite one more', chatId);
+  // Also when its own chat was never opened.
+  await query('delete from chats where assistant_id = $1', [assistant]);
   const before = (await inGroup()).length;
   expect((await admin.patch(`/api/groups/${group}`, { assistantIds: [main, third] })).status).toBeLessThan(300);
   await finish();
   expect(await inGroup()).toHaveLength(before);
   expect((await messages()).at(-1)).toMatchObject({ routine: { kind: 'video', name: 'late-kite' } });
+  chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId;
   expect((await admin.get(`/api/assistants/${assistant}/files`)).json).toHaveLength(ownFiles + 1);
 });
 
