@@ -7,6 +7,7 @@ import json
 import os
 import stat
 import sys
+import time
 
 FOLDER = "/home/yana/Files"
 
@@ -40,6 +41,10 @@ def put(name, old, size):
     part = os.path.join(FOLDER, f".yana-{os.getpid()}")
     try:
         os.makedirs(FOLDER, exist_ok=True)
+        # What a computer that stopped in the middle left behind; a copy takes 5 minutes at most.
+        for left in os.scandir(FOLDER):
+            if left.name.startswith(".yana-") and time.time() - left.stat(follow_symlinks=False).st_mtime > 600:
+                os.unlink(left.path)
         left = size
         with open(part, "wb") as target:
             while left > 0 and (piece := sys.stdin.buffer.read(min(left, 1 << 20))):
