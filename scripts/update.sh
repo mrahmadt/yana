@@ -24,7 +24,7 @@ if [ -z "$version" ]; then
 fi
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "A version looks like 1.2.0."
 if [ "$version" = "$installed" ]; then
-  say "Yana $installed is the newest version."
+  say "Yana $installed is installed already."
   exit 0
 fi
 
