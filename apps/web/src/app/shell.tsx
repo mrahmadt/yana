@@ -14,7 +14,7 @@ import { LocationQuestion } from '../phone/location-question';
 import { TwoStepStep } from '../setup/step-basics';
 import { ActivityFeed } from './activity';
 import { lastSpace, settingsReturn, useBackupsAttention, useMe, useUpdatesAttention } from './data';
-import { useMenuSwipe } from './menu-swipe';
+import { swipeOpensMenu, useMenuSwipe } from './menu-swipe';
 import { NewSpaceDialog } from './new-space';
 import { SettingsNav } from './settings-nav';
 import { AccountMenu, Sidebar, SpaceMark } from './sidebar';
@@ -43,7 +43,9 @@ export function AppShell() {
   const [drawer, setDrawer] = useState<string | null>(null);
   const [pause, setPause] = useState<AccessPause | null>(null);
   const menu = useRef<HTMLElement>(null);
-  useMenuSwipe(menu, location.pathname, (open) => setDrawer(open ? location.pathname : null));
+  useMenuSwipe(menu, swipeOpensMenu(location.pathname, location.search), (open) =>
+    setDrawer(open ? location.pathname : null),
+  );
   const settingsMode = location.pathname.startsWith('/settings');
   // On a phone the settings menu is a page of its own (SettingsHome).
   const menuPage = /^\/settings\/?$/.test(location.pathname);

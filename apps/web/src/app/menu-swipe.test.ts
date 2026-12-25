@@ -26,6 +26,11 @@ it.each([
   '/s/1/g/3/files',
 ])('goes back on %s', (path) => expect(swipeOpensMenu(path)).toBe(false));
 
+it('opens the menu on the saved replies, and goes back from one that is open', () => {
+  expect(swipeOpensMenu('/s/1/saved-replies', '')).toBe(true);
+  expect(swipeOpensMenu('/s/1/saved-replies', '?reply=7')).toBe(false);
+});
+
 it('goes by a flick’s direction, and a slow swipe’s end', () => {
   expect(staysOpen(0.2, 0.8)).toBe(true);
   expect(staysOpen(0.8, -0.8)).toBe(false);
