@@ -330,7 +330,7 @@
       "complete": "Enviada al chat",
       "failed": "Falló la ejecución",
       "skipped": "Omitida porque había otra ejecución en curso",
-      "quiet": "Nada que contar",
+      "quiet": "Nada que informar",
       "waiting": "En espera"
     },
     "calls_one": "{{amount}} llamada a la IA",
@@ -599,7 +599,7 @@
       "subtitle": "Historial · horas en {{zone}}",
       "reported": "Con informe",
       "sent": "Enviado",
-      "quiet": "Nada que contar",
+      "quiet": "Nada que informar",
       "failed": "Falló",
       "skipped": "Omitida",
       "stopped": "Detenida",
@@ -1564,7 +1564,7 @@
       "after": "{{name}} no ve estos datos. {{host}} los recibe en cuanto se escriben."
     },
     "loginAsk": {
-      "title": "¿Dar tus datos de acceso a <host>{{host}}</host>?",
+      "title": "¿Dar tus datos de acceso de <host>{{host}}</host>?",
       "hint": "Van directo a tu caja fuerte. {{name}} los usa para iniciar sesión y nunca los ve.",
       "kept": "Tu caja fuerte tiene {{title}} para este sitio, pero {{name}} no puede usarlo.",
       "expired": "Tu caja fuerte tiene {{title}} para este sitio, pero caducó.",
@@ -1636,7 +1636,7 @@
     "payAsk": {
       "title": "¿Pagar <total>{{total}}</total>?",
       "titleNoTotal": "¿Pagar en <host>{{host}}</host>?",
-      "from": "<name>{{name}}</name> pregunta · <host>{{host}}</host>",
+      "from": "<name>{{name}}</name> lo pide · <host>{{host}}</host>",
       "noTotal": "Yana no pudo leer un total en esta página. Compruébalo en la pantalla de la computadora antes de permitir esto.",
       "button": "Va a presionar",
       "read": "Yana leyó el total y el botón en la página. No puede comprobar que sean verdaderos.",
@@ -2399,7 +2399,7 @@
       "failed": "Problemas",
       "active": "En curso",
       "reported": "Con informe",
-      "quiet": "Nada que contar",
+      "quiet": "Nada que informar",
       "other": "Omitidas"
     },
     "period": "Período",

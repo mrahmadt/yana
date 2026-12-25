@@ -42,7 +42,7 @@ before changing `ar.json` or `es.json`; add a word here when a new feature bring
 | files / folder | الملفات / مجلد | archivos / carpeta |
 | upload / download | رفع / تنزيل | subir / descargar |
 | vault | الخزنة | caja fuerte |
-| login (saved in the vault) | بيانات دخول | datos de acceso |
+| login (saved in the vault) | بيانات دخول | datos de acceso (counted: 1 acceso, 2 accesos) |
 | password | كلمة المرور | contraseña |
 | user name | اسم المستخدم | nombre de usuario |
 | key / API key | مفتاح / مفتاح API | clave / clave de API |
@@ -66,14 +66,14 @@ before changing `ar.json` or `es.json`; add a word here when a new feature bring
 | browser | المتصفح | navegador |
 | network | الشبكة | red |
 | web address, link | عنوان ويب، رابط | dirección web, enlace |
-| plugin | إضافة، إضافات | plugin |
+| plugin | إضافة، إضافات (زر الإضافة: «إضافة جديدة») | plugin |
 | skill | مهارة | habilidad |
 | tool | أداة | herramienta |
 | catalog | الكتالوج | catálogo |
 | connect / connection | ربط، اتصال / اتصال | conectar / conexión |
 | provider (of AI) | مزوّد | proveedor |
 | model | نموذج، نماذج | modelo |
-| effort | مستوى التفكير | nivel de esfuerzo |
+| effort | مستوى الجهد | nivel de esfuerzo |
 | web search | البحث في الويب | búsqueda web |
 | usage | الاستخدام | uso |
 | limit | حد | límite |
