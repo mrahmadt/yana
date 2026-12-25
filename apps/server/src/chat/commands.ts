@@ -9,12 +9,13 @@ import type {
   ReplyCost,
   ResetPreview,
 } from '@app/contracts';
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { AboutYouSuggestions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { aiUsage, assistants, backgroundAsks, chatSummaries, chats, messages } from '../db/schema';
+import { ConflictException, NotFoundException } from '../errors';
 import { MemoryService } from '../memory/memory.service';
 import { UsageService } from '../settings/usage.service';
 import { DB } from '../tokens';
@@ -53,14 +54,14 @@ export class ChatCommands {
       .for('update');
     // A private chat's: a group's chat has none of these yet.
     const assistantId = chat?.assistantId;
-    if (!assistantId) throw new NotFoundException('This chat no longer exists');
+    if (!assistantId) throw new NotFoundException('chat.gone');
     const [active] = await tx
       .select({ id: messages.id })
       .from(messages)
       .where(and(eq(messages.chatId, chatId), or(eq(messages.status, 'streaming'), eq(messages.delivery, 'waiting'))))
       .limit(1);
     if (active || this.chat.writing(chatId) || this.summaries.busy(chatId))
-      throw new ConflictException('This chat is still being updated. Wait a moment and try again.');
+      throw new ConflictException('chat.stillUpdating');
     return { assistantId };
   }
 
@@ -75,7 +76,7 @@ export class ChatCommands {
       })
       .from(messages)
       .where(eq(messages.chatId, chatId));
-    if (!row) throw new NotFoundException('This chat no longer exists');
+    if (!row) throw new NotFoundException('chat.gone');
     return { remove: row.remove, keep: row.total - row.remove, throughSeq: row.throughSeq, attempts: row.attempts };
   }
 
@@ -96,9 +97,7 @@ export class ChatCommands {
         throughSeq !== confirmed.throughSeq ||
         attempts !== confirmed.attempts
       )
-        throw new ConflictException(
-          'The messages have changed. Use /reset-messages again to check what will be deleted.',
-        );
+        throw new ConflictException('chat.resetChanged');
 
       const replies = await tx
         .select({ id: messages.id, attempt: messages.attempt })
@@ -233,7 +232,7 @@ export class ChatCommands {
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .innerJoin(assistants, eq(assistants.id, chats.assistantId))
       .where(and(eq(messages.id, messageId), eq(messages.chatId, chatId), eq(messages.role, 'assistant')));
-    if (!reply?.endedAt) throw new NotFoundException('This reply has not ended');
+    if (!reply?.endedAt) throw new NotFoundException('chat.replyNotEnded');
     // Its calls are made while it is written (Keep going moves its end), and its background asks' until they end; a
     // minute more for rows written just after.
     const [asks] = await this.db

@@ -1,15 +1,10 @@
-import {
-  type CanActivate,
-  type ExecutionContext,
-  ForbiddenException,
-  Inject,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { say } from '@app/text';
+import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import type { Auth } from './auth';
 import type { Db } from './db';
+import { ForbiddenException, UnauthorizedException } from './errors';
 import { SettingsStore } from './settings/settings-store';
 import { isSetupTokenValid } from './setup/links';
 import { AUTH, DB } from './tokens';
@@ -42,7 +37,7 @@ export class SessionGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthedRequest>();
     // A parallel /me read must leave renewal to get-session, which returns the new cookie.
     const user = await sessionUser(this.auth, request, request.headers['profile-prefetch'] === '1');
-    if (!user) throw new UnauthorizedException('Sign in to continue');
+    if (!user) throw new UnauthorizedException('signIn.continue');
     request.user = user;
     return true;
   }
@@ -60,9 +55,9 @@ export class SignedInGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthedRequest>();
     // An early read leaves a due renewal to get-session too.
     const user = await sessionUser(this.auth, request, request.headers['profile-prefetch'] === '1');
-    if (!user) throw new UnauthorizedException('Sign in to continue');
+    if (!user) throw new UnauthorizedException('signIn.continue');
     if (!user.twoFactorEnabled && (await this.settings.get()).mfaRequired)
-      throw new ForbiddenException({ code: 'TWO_STEP_REQUIRED', message: 'Set up two-step sign-in to continue' });
+      throw new ForbiddenException({ code: 'TWO_STEP_REQUIRED', ...say('signIn.twoStep') });
     request.user = user;
     return user;
   }
@@ -77,7 +72,7 @@ export class SignedInGuard implements CanActivate {
 export class AdminGuard extends SignedInGuard {
   override async canActivate(context: ExecutionContext): Promise<boolean> {
     const user = await this.user(context);
-    if (user.role !== 'admin') throw new ForbiddenException('Only the admin can do this');
+    if (user.role !== 'admin') throw new ForbiddenException('signIn.adminOnly');
     return true;
   }
 }
@@ -96,6 +91,6 @@ export class SetupTokenOrAdminGuard implements CanActivate {
     if (typeof token === 'string' && (await isSetupTokenValid(this.db, token))) return true;
     const user = await sessionUser(this.auth, request);
     if (user?.role === 'admin') return true;
-    throw new ForbiddenException('This setup link has expired or was already used');
+    throw new ForbiddenException('signIn.setupLinkUsed');
   }
 }

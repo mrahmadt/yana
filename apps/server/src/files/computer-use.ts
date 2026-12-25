@@ -1,10 +1,11 @@
 import type { ComputerUse } from '@app/contracts';
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
 import { assistants } from '../db/schema';
+import { NotFoundException } from '../errors';
 import { OPEN_WORK_MIN_WINDOW } from '../open-work/open-work.service';
 import { DB } from '../tokens';
 
@@ -23,7 +24,7 @@ export class ComputerUseService {
       .select({ on: assistants.computer })
       .from(assistants)
       .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
-    if (!assistant) throw new NotFoundException('This assistant no longer exists');
+    if (!assistant) throw new NotFoundException('assistants.gone');
     if (!this.computers.on) return 'no';
     const { reply } = await this.ai.assistantModels(assistantId);
     if (!reply || (await this.ai.windowOf(reply)).window < OPEN_WORK_MIN_WINDOW) return 'no';

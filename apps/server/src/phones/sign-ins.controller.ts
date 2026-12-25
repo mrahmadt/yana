@@ -21,11 +21,11 @@ import {
   Post,
   Req,
   Res,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { type Auth, authHeaders, oneTimeCode } from '../auth';
+import { UnauthorizedException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { AUTH } from '../tokens';
@@ -102,7 +102,7 @@ export class SignInsController {
 }
 
 const refused = (): never => {
-  throw new UnauthorizedException('This sign-in has ended. Start again.');
+  throw new UnauthorizedException('phones.signInEnded');
 };
 
 // The computer that shows the QR code.

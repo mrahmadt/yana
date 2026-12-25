@@ -1209,7 +1209,7 @@ function Editor({
         watch,
         schedule: scheduled ? { ...schedule, expectedNext } : null,
         ...(openWork !== !!task?.openWork && { openWork }),
-        ...((trigger === 'webhook' || watching) && computer !== !!task?.computer && { computer }),
+        ...((trigger === 'webhook' || watching) && { computer }),
         // Sent only when changed: an edit never re-sends a model that may have gone meanwhile.
         ...(!sameModel(model, task?.model ?? null) && { model }),
       });
@@ -1573,6 +1573,8 @@ function Editor({
                     checked={kind === 'schedule' ? scheduled : trigger === kind}
                     onChange={() => {
                       setTrigger(kind);
+                      // Allowed for one kind of start only: others can write on a page than call an address.
+                      setComputer(!!task?.computer && (kind === 'page' ? !!task.watch : task.webhook));
                       // Pages change in ways that matter to nobody: a new one starts with a message only when needed.
                       if (kind === 'page' && fresh) setOnlyWhenNeeded(true);
                     }}

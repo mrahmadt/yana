@@ -1,7 +1,8 @@
 import type { PluginProgram, ProgramRead } from '@app/contracts';
 import type { Client } from '@modelcontextprotocol/client';
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ComputersService } from '../computers/computers.service';
+import { BadRequestException } from '../errors';
 import { guardedFetch, type Held, readTools } from './mcp';
 import { connectProgram } from './program';
 import { programOf } from './program-text';
@@ -30,7 +31,7 @@ export class ProgramsService {
   // The program that a pasted text names, at an exact version that exists. Runs nothing.
   async read(text: string): Promise<ProgramRead> {
     const found = programOf(text);
-    if ('error' in found) throw new BadRequestException(found.error);
+    if ('error' in found) throw new BadRequestException({ message: found.error });
     const { env, version, ...rest } = found;
     const program = { ...rest, version: await this.version(rest, version) };
     return {
@@ -45,7 +46,7 @@ export class ProgramsService {
     const asked = said === 'latest' ? '' : said;
     const exact = /^\d+(\.\d+)+([-+.a-z0-9!]*)$/i.test(asked);
     if (asked && !exact && (runner === 'uvx' || !/^[a-z][a-z0-9._-]*$/i.test(asked)))
-      throw new BadRequestException(`Give one version of ${name}, or none for the newest.`);
+      throw new BadRequestException('plugins.oneVersion', { name });
     const where = runner === 'npx' ? 'npm' : 'PyPI';
     const url =
       runner === 'npx'
@@ -53,11 +54,13 @@ export class ProgramsService {
         : `https://pypi.org/pypi/${plainName(name)}/${exact ? `${encodeURIComponent(asked)}/` : ''}json`;
     const answer = await this.fetchImpl(url, { headers: { accept: 'application/json' } }).catch(() => null);
     if (answer?.status === 404 || answer?.status === 405)
-      throw new BadRequestException(`${where} has no ${name}${asked ? ` at ${asked}` : ''}.`);
+      throw asked
+        ? new BadRequestException('plugins.noPackageVersion', { where, name, version: asked })
+        : new BadRequestException('plugins.noPackage', { where, name });
     const data = answer?.ok ? ((await answer.json().catch(() => null)) as Record<string, unknown> | null) : null;
     const version = runner === 'npx' ? data?.version : (data?.info as { version?: unknown } | undefined)?.version;
     if (typeof version !== 'string' || !/^\d[A-Za-z0-9.+!-]{0,59}$/.test(version))
-      throw new BadRequestException(`${where} could not be read. Try again in a minute.`);
+      throw new BadRequestException('plugins.registryUnread', { where });
     return version;
   }
 

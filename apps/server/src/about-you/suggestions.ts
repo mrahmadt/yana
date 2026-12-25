@@ -1,10 +1,11 @@
 import { type AboutYouDecision, AboutYouSchema, type ChatEvent, type ChatMessage, type ToolCall } from '@app/contracts';
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, count, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 import type { Db } from '../db';
 import { aboutYouSuggestions, chats, messages, user } from '../db/schema';
+import { ConflictException, NotFoundException } from '../errors';
 import { describeSecret } from '../files/secrets';
 import { DB } from '../tokens';
 
@@ -252,20 +253,19 @@ export class AboutYouSuggestions {
           ),
         )
         .for('update', { of: aboutYouSuggestions });
-      if (!found || !person) throw new NotFoundException('This suggestion no longer exists');
+      if (!found || !person) throw new NotFoundException('aboutYou.suggestionGone');
       const { suggestion } = found;
-      if (suggestion.status !== 'waiting') throw new ConflictException('This was already answered.');
+      if (suggestion.status !== 'waiting') throw new ConflictException('aboutYou.answered');
       if (decision === 'add') {
         const about = person.aboutYou;
         // An addition already there counts as added, even when About you is full.
         const there = !suggestion.replaces && alreadyIn(about, suggestion.content);
         if (!there) {
           const result = applied(about, suggestion.content, suggestion.replaces);
-          if (!result) throw new ConflictException('About you has changed; the line to change is no longer there.');
-          if (makesSecret(result))
-            throw new ConflictException('This would put something like a password or a code in About you.');
+          if (!result) throw new ConflictException('aboutYou.lineGone');
+          if (makesSecret(result)) throw new ConflictException('aboutYou.secret');
           if (!AboutYouSchema.safeParse({ aboutYou: result.text }).success)
-            throw new ConflictException('About you would pass 8,000 characters. Shorten it in Settings first.');
+            throw new ConflictException('aboutYou.full');
           await tx.update(user).set({ aboutYou: result.text }).where(eq(user.id, userId));
         }
       }

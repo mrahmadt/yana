@@ -7,7 +7,14 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["**", "!**/drizzle/meta", "!packages/design", "!brand", "!apps/web/src/i18n/resources.d.ts"]
+    "includes": [
+      "**",
+      "!**/drizzle/meta",
+      "!packages/design",
+      "!brand",
+      "!apps/web/src/i18n/resources.d.ts",
+      "!packages/text/src/resources.d.ts"
+    ]
   },
   "formatter": {
     "enabled": true,

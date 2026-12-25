@@ -1,5 +1,5 @@
 import type { LocalMinute, Repeat } from '@app/contracts';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException } from '../errors';
 import { dueInstant, localMinute } from './clock';
 
 const MINUTE = 60000;
@@ -23,7 +23,7 @@ const instant = (ms: number, zone: string) => {
 export function intervalStart(sent: Date, rule: Extract<Repeat, { kind: 'interval' }>, zone: string) {
   const local = Date.parse(`${localMinute(sent, zone).replace(' ', 'T')}Z`);
   const first = local + minutesOf(rule) * MINUTE;
-  if (first >= Date.parse('9999-12-31')) throw new BadRequestException('Choose a shorter repeat.');
+  if (first >= Date.parse('9999-12-31')) throw new BadRequestException('routines.shorterRepeat');
   return parts(first);
 }
 
@@ -104,7 +104,7 @@ export function schedule(start: LocalMinute, rule: Repeat, zone: string, now: Da
       if (next.length === 3) return { next, dueAt, missed: Math.max(0, elapsed - 1) };
     }
   }
-  throw new BadRequestException('Choose a nearer start date or a shorter repeat.');
+  throw new BadRequestException('routines.nearerStart');
 }
 
 // Tool results use the server's language. The settings page formats these same parts in its own locale.

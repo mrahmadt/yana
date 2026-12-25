@@ -4353,7 +4353,13 @@ describe('routine work that watches a page', () => {
     // What others write on a page reaches the computer only when the person allows it.
     const allowed = { kind: 'work', message: 'Tell me about the tickets.', computer: true };
     expect((await admin.put(item, allowed)).json).toMatchObject({ computer: true });
-    expect((await edit({ url: `${base}/other` })).json).toMatchObject({ enabled: true, lastCheck: null });
+    expect((await edit({ every: 30 })).json).toMatchObject({ computer: true });
+    // Others write on another page.
+    expect((await edit({ url: `${base}/other` })).json).toMatchObject({
+      enabled: true,
+      lastCheck: null,
+      computer: false,
+    });
     shown.body = article('Another page.');
     expect(await check()).toMatchObject({ found: 'first' });
     expect(await history()).toEqual([]);

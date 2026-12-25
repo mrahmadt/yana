@@ -6,13 +6,10 @@ import {
   Get,
   Header,
   HttpCode,
-  HttpException,
-  HttpStatus,
   Inject,
   Injectable,
   Post,
   Req,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -20,6 +17,7 @@ import { and, eq, gt } from 'drizzle-orm';
 import type { Auth } from '../auth';
 import type { Db } from '../db';
 import { vaultUnlocks } from '../db/schema';
+import { BadRequestException, TooManyRequestsException, UnauthorizedException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { AUTH, DB } from '../tokens';
@@ -43,7 +41,7 @@ export class VaultUnlocks {
       headers: fromNodeHeaders(request.headers),
       query: { disableRefresh: true },
     });
-    if (!found) throw new UnauthorizedException('Sign in to continue');
+    if (!found) throw new UnauthorizedException('signIn.continue');
     return found.session.id;
   }
 
@@ -61,18 +59,14 @@ export class VaultUnlocks {
     const userId = request.user?.id ?? '';
     const now = Date.now();
     const recent = (this.wrong.get(userId) ?? []).filter((at) => now - at < TRIES_WINDOW_MS);
-    if (recent.length >= TRIES)
-      throw new HttpException(
-        'Too many wrong passwords. Wait 15 minutes, then try again.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+    if (recent.length >= TRIES) throw new TooManyRequestsException('signIn.tooManyPasswords');
     const right = await this.auth.api
       .verifyPassword({ body: { password }, headers: fromNodeHeaders(request.headers) })
       .then(() => true)
       .catch(() => false);
     if (!right) {
       this.wrong.set(userId, [...recent, now]);
-      throw new HttpException('That password isn’t right. Try again.', HttpStatus.BAD_REQUEST);
+      throw new BadRequestException('signIn.wrongPassword');
     }
     this.wrong.delete(userId);
   }

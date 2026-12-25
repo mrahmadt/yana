@@ -14,13 +14,10 @@ import type {
 } from '@app/contracts';
 import { FIRST_BACKUP_SCHEDULE } from '@app/contracts';
 import {
-  BadRequestException,
   type BeforeApplicationShutdown,
-  ConflictException,
   Inject,
   Injectable,
   Logger,
-  NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
@@ -28,6 +25,7 @@ import { ComputersService } from '../computers/computers.service';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, serverSettings, spaces, user } from '../db/schema';
+import { BadRequestException, ConflictException, NotFoundException } from '../errors';
 import { dueInstant, localMinute } from '../routines/clock';
 import { schedule as slots } from '../routines/schedule';
 import { SettingsStore } from '../settings/settings-store';
@@ -105,7 +103,7 @@ const reasonOf = (error: unknown): BackupFailure => {
 };
 
 type Block = Awaited<ReturnType<ComputersService['block']>>;
-const BUSY = 'A backup or a restore is already running';
+const BUSY = 'backups.busy';
 
 type Running = {
   startedAt: string;
@@ -355,7 +353,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
 
   // The key that the admin saves before backups are turned on. It is made once: asking again gives the same one.
   async firstKey(): Promise<string> {
-    if ((await this.stored()).on) throw new ConflictException('Backups are already on. Use Show key.');
+    if ((await this.stored()).on) throw new ConflictException('backups.alreadyOn');
     return await this.settings.addSecret(KEY, newRecoveryKey());
   }
 
@@ -367,7 +365,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
 
   async key(): Promise<string> {
     const key = await this.settings.secret(KEY);
-    if (!key) throw new BadRequestException('There is no recovery key yet');
+    if (!key) throw new BadRequestException('backups.noKey');
     return key;
   }
 
@@ -375,7 +373,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
   async start(by: string | null): Promise<void> {
     await this.tidied;
     const stored = await this.stored();
-    if (!stored.on) throw new BadRequestException('Turn on backups first');
+    if (!stored.on) throw new BadRequestException('backups.turnOnFirst');
     const key = await this.key();
     if (this.running) throw new ConflictException(BUSY);
     const running: Running = {
@@ -401,8 +399,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
 
   async remove(id: string): Promise<void> {
     const { own, before } = await this.read(keyIdOf(await this.key()));
-    if (![...own, ...before].some((backup) => backup.id === id))
-      throw new NotFoundException('This backup no longer exists');
+    if (![...own, ...before].some((backup) => backup.id === id)) throw new NotFoundException('backups.gone');
     await this.erase(id);
   }
 
@@ -486,9 +483,9 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     const { own, before } = await this.read(keyIdOf(key));
     const backup = [...own, ...before].find((each) => each.id === id);
     if (!backup?.volumes?.some((each) => each.kind === ref.kind && each.id === ref.id))
-      throw new NotFoundException('This backup no longer exists');
-    if (!(await this.known()).has(ref.id)) throw new NotFoundException('It no longer exists');
-    if (!this.computers.on) throw new BadRequestException('Computers are off on this server');
+      throw new NotFoundException('backups.gone');
+    if (!(await this.known()).has(ref.id)) throw new NotFoundException('backups.targetGone');
+    if (!this.computers.on) throw new BadRequestException('computers.off');
     if (this.running) throw new ConflictException(BUSY);
     const running = this.begin(by, ref);
     running.done = this.restoreOne(running, key, backup, ref)
