@@ -580,6 +580,7 @@ export default interface Resources {
       "hidePassword": "Hide password",
       "loading": "Loading…",
       "moreOptions": "More options",
+      "quoted": "“{{text}}”",
       "save": "Save",
       "showPassword": "Show password"
     },
@@ -3671,7 +3672,7 @@ export default interface Resources {
       },
       "openSite": "Open {{what}} in a new tab",
       "payments": {
-        "by": "{{name}} · {{at}}",
+        "by": "<name>{{name}}</name> · {{at}}",
         "change": "Change limit",
         "deleted": "A deleted assistant",
         "each": "At most {{amount}} for one purchase.",

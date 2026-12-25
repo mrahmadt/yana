@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
+import { commaList } from '../i18n/format';
 import { usePluginActions } from './data';
 import { PackageServerText, serverKey } from './package-servers';
 import { AddStep, AddTitle, PluginIcon } from './parts';
@@ -150,7 +151,7 @@ export function GitHubDialog({
         {preview && <Preview preview={preview} only={only !== undefined} listed={start !== undefined} />}
         {failed && !(list && !preview) && (
           <Notice tone="error">
-            <p>{failed}</p>
+            <p dir="auto">{failed}</p>
           </Notice>
         )}
         {list && !preview && (
@@ -336,9 +337,7 @@ function Preview({ preview, only, listed }: { preview: GitHubPreview; only: bool
       {preview.unused.length > 0 && (
         <p className="supporting">
           {t('plugins.includes.unused', {
-            parts: preview.unused
-              .map((part) => t(`plugins.parts.${part as 'commands'}`))
-              .join(t('sidebar.listSeparator')),
+            parts: commaList(preview.unused.map((part) => t(`plugins.parts.${part as 'commands'}`))),
           })}
         </p>
       )}

@@ -8,7 +8,7 @@
     "check": "tsc --noEmit",
     "dev": "vite",
     "text:types": "i18next-cli types",
-    "lint:text": "i18next-cli lint --quiet && node scripts/check-text.ts && i18next-cli types --ci --quiet"
+    "lint:text": "i18next-cli lint --quiet && node scripts/check-text.ts && i18next-cli types --ci --quiet && node scripts/check-translations.ts"
   },
   "devDependencies": {
     "@app/contracts": "workspace:*",

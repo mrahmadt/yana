@@ -232,7 +232,7 @@ export function ServerDialog({
         )}
         {failed && (
           <Notice tone="error">
-            <p>{failed}</p>
+            <p dir="auto">{failed}</p>
           </Notice>
         )}
         <div className="row spread vault-foot">

@@ -23,6 +23,7 @@ import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
 import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
+import { withoutMarks } from '../i18n/format';
 
 // The parts of the vault's item pages and forms that every kind uses.
 
@@ -50,7 +51,7 @@ export function KindTile({ kind }: { kind: VaultItem['kind'] }) {
   const Icon = KIND_ICON[kind];
   return (
     <span className="vault-icon" data-kind={kind}>
-      <Icon size={18} aria-hidden="true" />
+      <Icon size={18} className={kind === 'login' ? 'flip-rtl' : undefined} aria-hidden="true" />
     </span>
   );
 }
@@ -210,24 +211,27 @@ export function SecretDetail({
   label,
   what,
   mask,
+  maskInWords = false,
   item,
   path,
   field,
   text = false,
-  words = (value) => value,
+  words,
 }: {
   label: string;
   // The value's name inside a sentence: "the key", "the password".
   what: string;
   // What stands for the hidden value.
   mask: string;
+  // The mask is words, such as "8 codes", not dots: shown in the text font.
+  maskInWords?: boolean;
   item: VaultItem;
   path: string;
   // A login's hidden field; without it, the item's own value.
   field?: string;
   // Words, such as a note's, rather than a code: shown in the text font.
   text?: boolean;
-  // How the value is shown and copied, such as a day in words.
+  // How the value is shown and copied, such as a day in words. Without it, the value is copied exactly as saved.
   words?: (value: string) => string;
 }) {
   const { t } = useTranslation();
@@ -256,10 +260,10 @@ export function SecretDetail({
         ...(field && { field }),
       });
       void queryClient.invalidateQueries({ queryKey: ['vault-history', item.id] });
-      if (purpose === 'show') setShown(words(value));
+      if (purpose === 'show') setShown(words?.(value) ?? value);
       else
         setSaid(
-          (await copyText(words(value)))
+          (await copyText(words ? withoutMarks(words(value)) : value))
             ? { tone: 'success', text: t('vault.copied', { label }) }
             : { tone: 'error', text: t('vault.copyFailed') },
         );
@@ -280,7 +284,10 @@ export function SecretDetail({
     <div className="vault-field">
       <dt className="label">{label}</dt>
       <dd>
-        <span className={`vault-value${text ? '' : ' vault-mono'}${shown === null ? ' masked' : ''}`} dir="auto">
+        <span
+          className={`vault-value${text || (maskInWords && shown === null) ? '' : ' vault-mono'}${shown === null ? ' masked' : ''}`}
+          dir="auto"
+        >
           {shown ?? mask}
         </span>
         <span className="vault-actions">

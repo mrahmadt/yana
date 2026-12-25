@@ -1,6 +1,6 @@
 import { IMAGE_TYPES } from '../files/files';
 import { i18n } from '../i18n';
-import { formatDate } from '../i18n/format';
+import { formatDate, withoutMarks } from '../i18n/format';
 
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -11,11 +11,13 @@ const EXTENSIONS: Record<string, string> = {
 
 // The name of a picture pasted into the message box: "Pasted image Dec 18, 2026 3:04 PM.png".
 export function pastedName(type: string, now: Date): string {
-  return i18n.t('files.pastedName', {
+  const name = i18n.t('files.pastedName', {
     date: formatDate(now, { dateStyle: 'medium' }),
     time: formatDate(now, { timeStyle: 'short' }),
     ext: EXTENSIONS[type] ?? 'png',
   });
+  // A Spanish time ends in a period of its own ("3:04 p.m."), which the one of the extension replaces.
+  return withoutMarks(name).replace(/\.+(?=\.\w+$)/, '');
 }
 
 // What a paste into the message box does: its pictures become files of the message, and its text, if any, goes into

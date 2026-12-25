@@ -27,6 +27,7 @@ import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { i18n } from '../i18n';
+import { formatNumber } from '../i18n/format';
 import { OutLink } from '../i18n/links';
 import { StepFooter, type StepProps } from './footer';
 
@@ -913,7 +914,13 @@ function ChatGptSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
             hint={t('setup.ai.chatgpt.addressHint', { url: attempt.redirectUri })}
           >
             {(props) => (
-              <input {...props} className="input" value={pasted} onChange={(event) => setPasted(event.target.value)} />
+              <input
+                {...props}
+                className="input"
+                dir="ltr"
+                value={pasted}
+                onChange={(event) => setPasted(event.target.value)}
+              />
             )}
           </Field>
           <div>
@@ -1243,7 +1250,9 @@ function ModelTest({ connections }: { connections: Connection[] }) {
       {result?.ok && (
         <Notice tone={result.toolUse ? 'success' : 'warning'}>
           <p>
-            {t('setup.ai.test.answered', { seconds: (result.ms / 1000).toFixed(1) })}{' '}
+            {t('setup.ai.test.answered', {
+              seconds: formatNumber(result.ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+            })}{' '}
             {result.toolUse ? t('setup.ai.test.toolUse') : t('setup.ai.test.noToolUse')}
           </p>
         </Notice>

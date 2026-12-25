@@ -19,6 +19,7 @@ import { LoadProblem, PageState } from '../components/page-state';
 import { PickList } from '../components/pick-list';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
+import { commaList } from '../i18n/format';
 import { OutLink } from '../i18n/links';
 import { usePhone } from '../phone/bridge';
 import { PhoneLocation, usePlaces } from './at-place';
@@ -89,7 +90,7 @@ export function PlacesPage() {
               <div className="stack-8 grow">
                 <span className="label">{place.name}</span>
                 <span className="supporting">
-                  {place.address ?? t('places.noAddress')} · {t('places.radius', { meters: place.radiusM })}
+                  <bdi>{place.address ?? t('places.noAddress')}</bdi> · {t('places.radius', { meters: place.radiusM })}
                 </span>
               </div>
               <RowMenu
@@ -272,7 +273,7 @@ function PlaceDialog({
       value: pointText(row),
       icon: <MapPin size={18} aria-hidden="true" />,
       title: <bdi>{street}</bdi>,
-      text: rest.length > 0 && <bdi>{rest.join(', ')}</bdi>,
+      text: rest.length > 0 && <bdi>{commaList(rest)}</bdi>,
     };
   };
   const hereRow = (phone || canLocate()) && !(isHere && point) && (

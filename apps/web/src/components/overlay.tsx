@@ -290,8 +290,9 @@ export function MenuButton({
       className="menu-wrapper"
       onKeyDown={(event) => {
         if (event.key === 'Escape') close();
-        const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
-        if (forward || event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+        const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+        const forward = event.key === 'ArrowDown' || event.key === (rtl ? 'ArrowLeft' : 'ArrowRight');
+        if (forward || event.key === 'ArrowUp' || event.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) {
           const all = [
             ...(wrapper.current?.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]') ?? []),
           ];

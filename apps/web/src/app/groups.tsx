@@ -21,6 +21,7 @@ import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { Button, Field, Notice } from '../components/ui';
 import { i18n } from '../i18n';
+import { commaList, isolate } from '../i18n/format';
 import { useAssistants, useGroups } from './data';
 import type { ShellContext } from './shell';
 import { FirstSpace } from './shell';
@@ -37,7 +38,8 @@ function GroupMarks({ members }: { members: AssistantView[] }) {
 }
 
 // Names in a sentence, as the interface's language joins them: "You, Nora and Wren".
-const listOf = (names: string[]) => new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(names);
+const listOf = (names: string[]) =>
+  new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(names.map(isolate));
 
 // What the group is for: a few lines that every assistant in it reads.
 function PurposeField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -261,7 +263,7 @@ function GroupChatPage({
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const names = shown.members.map((member) => member.name).join(t('sidebar.listSeparator'));
+  const names = commaList(shown.members.map((member) => member.name));
 
   const remove = async () => {
     setBusy(true);
@@ -285,10 +287,10 @@ function GroupChatPage({
         <div className="chat-title">
           <h1>{group.name}</h1>
           <div className="supporting chat-subtitle">
-            <bdi className="nav-name">{names}</bdi>
+            <span className="nav-name">{names}</span>
           </div>
         </div>
-        <bdi className="supporting">{names}</bdi>
+        <span className="supporting">{names}</span>
         <span className="grow" />
         <RowMenu
           label={t('pages.optionsFor', { name: group.name })}

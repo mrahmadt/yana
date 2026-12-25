@@ -182,7 +182,7 @@ export function SkillDialog({
         </Field>
         {failed && (
           <Notice tone="error">
-            <p>{failed}</p>
+            <p dir="auto">{failed}</p>
           </Notice>
         )}
         <div className="row spread">

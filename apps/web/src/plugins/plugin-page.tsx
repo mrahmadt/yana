@@ -137,7 +137,7 @@ function OwnPage({
                 timeStyle: 'short',
               }),
             })}{' '}
-            {plugin.server.lastError}
+            <bdi>{plugin.server.lastError}</bdi>
           </p>
         </Notice>
       )}
@@ -453,7 +453,7 @@ function CheckAgain({ plugin }: { plugin: PluginView }) {
       )}
       {failed && (
         <Notice tone="error">
-          <p>{failed}</p>
+          <p dir="auto">{failed}</p>
         </Notice>
       )}
       <div className="row">

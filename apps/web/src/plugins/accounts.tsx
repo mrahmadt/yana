@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
+import { commaList } from '../i18n/format';
 import { isOf, useCatalog } from './catalog';
 import { usePluginActions } from './data';
 import { envOf, ProgramVariables, type Variable } from './program-variables';
@@ -43,7 +44,7 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
               <span className={`supporting${account.needsSignIn ? ' account-warning' : ''}`}>
                 {account.variables
                   ? account.variables.length > 0
-                    ? t('plugins.program.saved', { names: account.variables.join(t('sidebar.listSeparator')) })
+                    ? t('plugins.program.saved', { names: commaList(account.variables) })
                     : t('plugins.program.savedNone')
                   : t(
                       account.needsSignIn
@@ -82,7 +83,7 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
                   ? [
                       {
                         label: t('plugins.accounts.signInAgain'),
-                        icon: <LogIn size={16} aria-hidden="true" />,
+                        icon: <LogIn size={16} className="flip-rtl" aria-hidden="true" />,
                         onSelect: () => setAgain(account),
                       },
                     ]
@@ -271,7 +272,7 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
         )}
         {failed && (
           <Notice tone="error">
-            <p>{failed}</p>
+            <p dir="auto">{failed}</p>
           </Notice>
         )}
         <div className="row spread">
@@ -421,7 +422,7 @@ function RemoveAccount({ plugin, account, onClose }: { plugin: PluginView; accou
           {account.signIn && <p>{t('plugins.accounts.removeSignIn')}</p>}
           {failed && (
             <Notice tone="error">
-              <p>{failed}</p>
+              <p dir="auto">{failed}</p>
             </Notice>
           )}
         </>

@@ -119,7 +119,7 @@ export function AccountMenu({ me }: { me: Me }) {
           </div>
           <hr className="menu-separator" />
           <button type="button" role="menuitem" className="menu-item" onClick={signOut}>
-            <LogOut size={16} aria-hidden="true" />
+            <LogOut size={16} className="flip-rtl" aria-hidden="true" />
             {t('sidebar.signOut')}
           </button>
         </>

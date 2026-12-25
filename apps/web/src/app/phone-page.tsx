@@ -112,7 +112,9 @@ function ConnectPhone() {
       )}
       <div className="tight">
         <p className="supporting">{t('settings.phone.address')}</p>
-        <p dir="ltr">{origin}</p>
+        <p>
+          <bdi dir="ltr">{origin}</bdi>
+        </p>
       </div>
       {protocol === 'http:' && <Notice>{t('settings.phone.local')}</Notice>}
       <ConfirmDialog
@@ -315,7 +317,9 @@ function ThisPhone({ phone }: { phone: PhoneBridge }) {
   return (
     <section className="stack" aria-labelledby="phone-server">
       <h2 id="phone-server">{t('settings.phone.server')}</h2>
-      <p dir="ltr">{window.location.origin}</p>
+      <p>
+        <bdi dir="ltr">{window.location.origin}</bdi>
+      </p>
       <div>
         <Button onClick={() => void phone.call('change-server')}>{t('settings.phone.changeServer')}</Button>
       </div>

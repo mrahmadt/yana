@@ -74,7 +74,7 @@ describe('the line of a file read', () => {
 
   it('opens the preview of the file', () => {
     const html = opening(createElement(ToolLine, { call: read }));
-    expect(html).toContain(`<button type="button" class="link-button">Read <bdi>${ARABIC}</bdi></button>`);
+    expect(html).toContain(`<button type="button" class="link-button" dir="auto">Read <bdi>${ARABIC}</bdi></button>`);
   });
 
   it('only names a deleted file', () => {

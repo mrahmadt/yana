@@ -52,7 +52,7 @@ import { ConfirmDialog, Dialog, Disclosure, MenuButton, RowMenu } from '../compo
 import { PageHead } from '../components/page-head';
 import { LoadProblem, PageState } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
-import { formatDate, formatNumber } from '../i18n/format';
+import { formatDate, formatNumber, isolate } from '../i18n/format';
 import { ModeNote } from './approvals-page';
 import { useAssistants } from './data';
 import { SettingsPage } from './settings-pages';
@@ -286,7 +286,7 @@ function VaultPage({
                             setEditing(kind);
                           }}
                         >
-                          <Icon size={16} aria-hidden="true" />
+                          <Icon size={16} className={kind === 'login' ? 'flip-rtl' : undefined} aria-hidden="true" />
                           {t(`vault.kinds.${kind}.one`)}
                         </button>
                       );
@@ -363,7 +363,7 @@ function Empty({ onAdd, onImport }: { onAdd: (kind: AddableKind) => void; onImpo
           return (
             <li key={kind}>
               <button type="button" className="vault-kind" onClick={() => onAdd(kind)}>
-                <Icon size={20} aria-hidden="true" />
+                <Icon size={20} className={kind === 'login' ? 'flip-rtl' : undefined} aria-hidden="true" />
                 <span className="tight">
                   <span className="label">{t(`vault.kinds.${kind}.one`)}</span>
                   <span className="supporting">{t(`vault.kinds.${kind}.hint`)}</span>
@@ -1091,7 +1091,7 @@ function KeyForm({
               <div key={n} className="vault-pair">
                 <input
                   className="input vault-mono"
-                  dir="ltr"
+                  dir={name ? 'ltr' : undefined}
                   {...NO_FILL}
                   aria-label={t('vault.form.headerNameN', { n: n + 1 })}
                   placeholder={t('vault.form.name')}
@@ -1103,7 +1103,7 @@ function KeyForm({
                 />
                 <input
                   className="input vault-mono"
-                  dir="ltr"
+                  dir={value ? 'ltr' : undefined}
                   {...NO_FILL}
                   aria-label={t('vault.form.headerValueN', { n: n + 1 })}
                   placeholder={t('vault.form.value')}
@@ -1187,7 +1187,7 @@ function KeyForm({
 function useNames() {
   const { i18n } = useTranslation();
   const list = new Intl.ListFormat(i18n.language, { type: 'conjunction' });
-  return (people: AssistantView[]) => list.format(people.map((one) => one.name));
+  return (people: AssistantView[]) => list.format(people.map((one) => isolate(one.name)));
 }
 
 function split(item: VaultItem, assistants: AssistantView[]) {

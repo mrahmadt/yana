@@ -38,8 +38,8 @@ const form = (over: Partial<FileView>, assistantName?: string) =>
 
 describe('a description written by the assistant', () => {
   it('says who wrote it under the text', () => {
-    expect(form({ descriptionBy: 'assistant' }, 'Nora')).toContain('Written by Nora · 35 of 300 characters');
-    expect(form({ descriptionBy: 'assistant' })).toContain('Written by an assistant · ');
+    expect(form({ descriptionBy: 'assistant' }, 'Nora')).toContain('<bdi>Written by Nora</bdi> · 35 of 300 characters');
+    expect(form({ descriptionBy: 'assistant' })).toContain('<bdi>Written by an assistant</bdi> · ');
   });
 
   it('has no label when the person wrote it', () => {

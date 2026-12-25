@@ -392,7 +392,7 @@ export function CardForm({
               className: 'input vault-mono',
               type: 'password',
               inputMode: 'numeric',
-              dir: 'ltr',
+              dir: item?.cvc && !draft.cvc ? 'auto' : 'ltr',
               disabled: clearCvc,
               placeholder: item?.cvc ? t('vault.login.keepValue') : undefined,
             }}

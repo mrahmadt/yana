@@ -316,7 +316,7 @@ export function ProfilePage() {
           label={t('settings.profile.email')}
           hint={me.user.role === 'admin' ? t('settings.profile.emailHintAdmin') : t('settings.profile.emailHintMember')}
         >
-          {(props) => <input {...props} className="input" value={me.user.email} readOnly />}
+          {(props) => <input {...props} className="input" dir="ltr" value={me.user.email} readOnly />}
         </Field>
         {LANGUAGES.length > 1 && (
           <Field label={t('settings.profile.language')} hint={t('settings.profile.languageHint')}>
@@ -672,6 +672,7 @@ function AboutYouEditor({
                 {...props}
                 className="textarea"
                 rows={12}
+                dir="auto"
                 maxLength={8000}
                 readOnly={helping}
                 placeholder={placeholder}
@@ -882,7 +883,7 @@ export function PeoplePage() {
         />
       )}
       {error && <Notice tone="error">{error}</Notice>}
-      <ul className="list">
+      <ul className="list people-list">
         {people.data?.map((person) => (
           <li key={person.id}>
             <div className="row grow">
@@ -1012,6 +1013,7 @@ function PersonDialog({
                 {...props}
                 className="input"
                 type="text"
+                dir="ltr"
                 autoComplete="off"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
@@ -1073,6 +1075,7 @@ function ResetPasswordDialog({ person, onClose }: { person: Person | null; onClo
               {...props}
               className="input"
               type="text"
+              dir="ltr"
               autoComplete="off"
               value={password}
               onChange={(event) => setPassword(event.target.value)}

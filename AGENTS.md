@@ -19,3 +19,11 @@ Every screen on web, desktop, mobile and Yana Cloud follows Clarity, the Yana de
 - Every text that people read in the interface comes from `apps/web/src/locales/en.json` through `t()` or `Trans`.
   Follow "Interface text" in [docs/design/clarity.md](docs/design/clarity.md) and
   [docs/translating.md](docs/translating.md). After changing `en.json`, run `pnpm --filter @app/web run text:types`.
+- Yana's languages are English, Arabic and Spanish. Every change that adds, changes or removes an interface text
+  updates `en.json` and the file of every other language (`ar.json`, `es.json`) in the same change, with the words of
+  [docs/translation-words.md](docs/translation-words.md).
+- When the meaning of an English text changes, change its translations too. `pnpm lint` finds a missing key, value or
+  plural form, but it cannot see a changed meaning.
+- Check every new or changed screen in Arabic (right to left) as well.
+- These rules hold for the web now. They hold for desktop, mobile and the text that the server writes as soon as that
+  text can be translated ("What is still in English" in [docs/translating.md](docs/translating.md)).

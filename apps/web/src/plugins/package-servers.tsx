@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { errorText } from '../api';
 import { useAssistants } from '../app/data';
 import { Button } from '../components/ui';
+import { commaList } from '../i18n/format';
 import { usePluginActions, usePlugins } from './data';
 import { ProgramDialog } from './program-dialog';
 import { ServerDialog } from './server-dialog';
@@ -147,8 +148,8 @@ function GiveToo({ plugin, server, spaceId }: { plugin: PluginView; server: Plug
       <span className="supporting">
         <Trans
           i18nKey="plugins.package.without"
-          values={{ names: without.map((assistant) => assistant.name).join(t('sidebar.listSeparator')) }}
-          components={{ names: <bdi /> }}
+          values={{ names: commaList(without.map((assistant) => assistant.name)) }}
+          components={{ names: <span /> }}
         />
       </span>
       <span>
