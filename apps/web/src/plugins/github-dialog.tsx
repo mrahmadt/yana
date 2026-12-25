@@ -5,6 +5,7 @@ import { errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { commaList } from '../i18n/format';
+import { saidText } from '../i18n/said';
 import { usePluginActions } from './data';
 import { PackageServerText, serverKey } from './package-servers';
 import { AddStep, AddTitle, PluginIcon } from './parts';
@@ -344,9 +345,9 @@ function Preview({ preview, only, listed }: { preview: GitHubPreview; only: bool
       {preview.problems.length > 0 && (
         <Notice tone="warning">
           <ul className="stack-4">
-            {preview.problems.map((problem) => (
-              <li key={problem} dir="auto">
-                {problem}
+            {preview.problemTexts.map((problem) => (
+              <li key={problem.message} dir="auto">
+                {saidText(problem)}
               </li>
             ))}
           </ul>

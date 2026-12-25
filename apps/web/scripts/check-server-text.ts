@@ -13,30 +13,6 @@ const SOURCES = ['apps/server/src', 'packages/ai/src', 'packages/contracts/src',
 // Files whose texts are still English everywhere. A new file does not belong here, and a file leaves the list when its
 // texts have keys.
 export const STILL_ENGLISH = [
-  // The errors of AI providers, searches, plugins and computers, and the checks of the system.
-  'apps/server/src/ai/ai.service.ts',
-  'apps/server/src/computers/client.ts',
-  'apps/server/src/computers/computers.service.ts',
-  'apps/server/src/plugins/github.ts',
-  'apps/server/src/plugins/mcp.ts',
-  'apps/server/src/plugins/program.ts',
-  'apps/server/src/plugins/sign-in.ts',
-  'packages/ai/src/ai.ts',
-  'packages/ai/src/chatgpt.ts',
-  'packages/ai/src/copilot.ts',
-  'packages/ai/src/effort.ts',
-  'packages/ai/src/errors.ts',
-  'packages/ai/src/http.ts',
-  'packages/ai/src/list-models.ts',
-  'packages/ai/src/pictures.ts',
-  'packages/ai/src/speech.ts',
-  'packages/ai/src/transcribe.ts',
-  'packages/ai/src/videos.ts',
-  'packages/search/src/engines.ts',
-  'packages/search/src/http.ts',
-  'packages/search/src/page.ts',
-  'packages/search/src/search.ts',
-  'packages/search/src/settings.ts',
   // Why a reply or a job failed, and the lines of the tools.
   'apps/server/src/videos/jobs.ts',
 ];
@@ -44,8 +20,8 @@ export const STILL_ENGLISH = [
 // `./install.sh restore`.
 const TERMINAL = new Set(['apps/server/src/config.ts', 'apps/server/src/backups/restore.ts']);
 
-// The errors whose words reach a person. A plain `Error` is for the log.
-const ERRORS = /^(?!Error$|TypeError$|RangeError$)[A-Z]\w*(Exception|Error|Problem)$/;
+// The errors whose words reach a person. A plain `Error` is for the log, and only an AI model reads a `PageError`.
+const ERRORS = /^(?!Error$|TypeError$|RangeError$|PageError$)[A-Z]\w*(Exception|Error|Problem)$/;
 // The checks of a schema that take a message.
 const CHECKS = new Set(['min', 'max', 'length', 'regex', 'refine', 'email', 'url', 'int']);
 // A sentence rather than a code: two words, in any script. A value counts as a word.

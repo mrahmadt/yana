@@ -9,6 +9,7 @@ import { authClient, authErrorText } from '../auth';
 import { Kite } from '../components/kite';
 import { Loading } from '../components/loading';
 import { Button, Field, Notice, PasswordInput } from '../components/ui';
+import { saidText } from '../i18n/said';
 import { StepFooter, type StepProps } from './footer';
 
 // Three of the brand's assistants, over the welcome.
@@ -88,13 +89,13 @@ export function ChecksStep({ onNext, onBack }: StepProps) {
               <li key={check.id}>
                 <div className="stack-8">
                   <span className="label">
-                    {check.label}{' '}
+                    {saidText({ message: check.label, textKey: check.labelKey })}{' '}
                     <span className="supporting">
                       · {check.required ? t('setup.basics.checks.required') : t('setup.basics.checks.optional')}
                     </span>
                   </span>
                   <span className="supporting" dir="auto">
-                    {check.detail}
+                    {saidText({ message: check.detail, textKey: check.detailKey, textValues: check.detailValues })}
                   </span>
                 </div>
                 <span className={`status ${check.status}`}>

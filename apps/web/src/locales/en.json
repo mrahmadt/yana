@@ -159,7 +159,9 @@
     "play": "Play a sample",
     "stop": "Stop the sample",
     "couldNotPlay": "Couldn’t play a sample.",
-    "notPlayed": "The sample could not be played."
+    "notPlayed": "The sample could not be played.",
+    "female": "Female",
+    "male": "Male"
   },
   "openWork": {
     "loading": "Loading open work…",
