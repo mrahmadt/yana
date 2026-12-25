@@ -79,6 +79,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   lazy,
+  type ReactNode,
   Suspense,
   useCallback,
   useContext,
@@ -153,7 +154,7 @@ import { WithMentions } from './mention-chip';
 import { useMentionMenu } from './mention-menu';
 import { type Mentionable, Mentionables, mentionable, useSameTeam } from './mentions';
 import { MessageBox, type MessageBoxHandle } from './message-box';
-import { NeedsYouCard } from './needs-you-card';
+import { type ComputerTab, NeedsYouCard, OpenScreen, type ScreenFor } from './needs-you-card';
 import { readPaste } from './paste';
 import { PayAskCard } from './pay-ask-card';
 import { QuestionCard } from './question-card';
@@ -182,10 +183,25 @@ export type GroupChat = {
   members: AssistantView[];
   former?: AssistantView[];
   read: ReadMark;
+  // Opens the screen of a member's computer, for its cards.
+  openScreen: (assistantId: string, needsYou?: ScreenFor, view?: ComputerTab) => void;
 };
 
 // No one to name.
 const NO_ONE: Mentionable[] = [];
+
+// In a group, a reply's cards open the screen of the member that wrote it, while its computer is on.
+function MemberScreen({ group, children }: { group?: GroupChat; children: ReactNode }) {
+  const own = useContext(OpenScreen);
+  const id = useContext(ChatAssistant);
+  const open = group?.openScreen;
+  const on = group?.members.some((member) => member.id === id && member.computerOn);
+  const value = useMemo(
+    () => (open && id && on ? (needsYou?: ScreenFor, view?: ComputerTab) => open(id, needsYou, view) : null),
+    [open, id, on],
+  );
+  return <OpenScreen.Provider value={group ? value : own}>{children}</OpenScreen.Provider>;
+}
 
 // How a reply began, as the message that answers it quotes it: one line.
 function quoteOf(reply: ChatMessage): MessageQuote {
@@ -381,7 +397,9 @@ export function ChatView({
   // In a group, the last reply that the person's newest message gets: a line under it says so.
   const lastReply = (() => {
     if (!group || onItsWay) return null;
-    const replies = chat.messages.slice(chat.messages.findLastIndex((message) => message.role === 'user') + 1);
+    const replies = chat.messages
+      .slice(chat.messages.findLastIndex((message) => message.role === 'user') + 1)
+      .filter((message) => !message.routine);
     // Not once a reply was tried again after it.
     const last = replies.length === GROUP_REPLIES_MAX ? replies.at(-1) : undefined;
     return last && last.status !== 'streaming' ? last.id : null;
@@ -891,23 +909,25 @@ export function ChatView({
                                             : (assistant?.id ?? null)
                                         }
                                       >
-                                        <Reply
-                                          message={message}
-                                          name={group ? writerName(message.assistantId) : ownerName}
-                                          current={message === newest && !onItsWay}
-                                          onRetry={
-                                            (group ? retryable(message) : message === newest) && !chat.busy
-                                              ? () => void chat.retry(message)
-                                              : undefined
-                                          }
-                                          onKeepGoing={
-                                            message === newest && message.continuable
-                                              ? () => void chat.keepGoing(message)
-                                              : undefined
-                                          }
-                                          busy={chat.busy}
-                                          onSnooze={(choice) => chat.snooze(message, choice)}
-                                        />
+                                        <MemberScreen group={group}>
+                                          <Reply
+                                            message={message}
+                                            name={group ? writerName(message.assistantId) : ownerName}
+                                            current={message === newest && !onItsWay}
+                                            onRetry={
+                                              (group ? retryable(message) : message === newest) && !chat.busy
+                                                ? () => void chat.retry(message)
+                                                : undefined
+                                            }
+                                            onKeepGoing={
+                                              message === newest && message.continuable
+                                                ? () => void chat.keepGoing(message)
+                                                : undefined
+                                            }
+                                            busy={chat.busy}
+                                            onSnooze={(choice) => chat.snooze(message, choice)}
+                                          />
+                                        </MemberScreen>
                                       </ChatAssistant.Provider>
                                       {message.id === lastReply && (
                                         <p className="message-note">{t('groups.lastReply')}</p>

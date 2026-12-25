@@ -127,7 +127,7 @@ export class FilesController {
   @Post('groups/:id/files')
   uploadToGroup(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView> {
     const { name, content, from } = sent(request);
-    // No member has its computer in a group.
+    // Only a file that every member can read: one that needs a computer is added in an assistant's own chat.
     return this.files.upload(userId(request), { groupId: id }, name, content, from, 'no');
   }
 

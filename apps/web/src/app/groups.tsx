@@ -8,11 +8,12 @@ import {
 } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Folder, Pencil, Trash2 } from 'lucide-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, lazy, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { ChatView, type GroupChat } from '../chat/chat-view';
+import type { ComputerTab, ScreenFor } from '../chat/needs-you-card';
 import { useChat } from '../chat/use-chat';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
@@ -26,6 +27,8 @@ import { useAssistants, useGroups } from './data';
 import { useSavedMarks } from './saved-replies';
 import type { ShellContext } from './shell';
 import { FirstSpace } from './shell';
+
+const ScreenPanel = lazy(() => import('../chat/screen-panel').then((module) => ({ default: module.ScreenPanel })));
 
 // A group's members as small kites, one beside the other. They show who is in it, not what each is doing.
 function GroupMarks({ members }: { members: AssistantView[] }) {
@@ -248,6 +251,7 @@ function GroupChatPage({
   const navigate = useNavigate();
   const chat = useChat(group.id, space.id, me.user.id, true);
   const saved = useSavedMarks({ userId: me.user.id, spaceId: space.id });
+  const [screen, setScreen] = useState<{ assistantId: string; needsYou?: ScreenFor; view?: ComputerTab } | null>(null);
   // Its members as the space lists them now, in the group's order; one that was deleted is not among them. `former`:
   // the space's other assistants, whose earlier replies here keep their names.
   const shown: GroupChat = useMemo(
@@ -258,9 +262,11 @@ function GroupChatPage({
       members: group.members.flatMap((id) => assistants.find((assistant) => assistant.id === id) ?? []),
       former: assistants.filter((assistant) => !group.members.includes(assistant.id)),
       read: group.read,
+      openScreen: (assistantId, needsYou, view) => setScreen({ assistantId, needsYou, view }),
     }),
     [group, assistants],
   );
+  const watched = screen && shown.members.find((member) => member.id === screen.assistantId && member.computerOn);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -324,6 +330,18 @@ function GroupChatPage({
             {t('chat.tryAgain')}
           </Button>
         </Notice>
+      )}
+      {watched && (
+        <Suspense fallback={null}>
+          <ScreenPanel
+            key={screen.needsYou?.id ?? screen.assistantId}
+            assistant={watched}
+            open
+            needsYou={screen.needsYou}
+            view={screen.view}
+            onClose={() => setScreen(null)}
+          />
+        </Suspense>
       )}
       <ChatView group={shown} marks={saved.data} chat={chat} />
       {editing && <EditGroup group={group} assistants={assistants} onClose={() => setEditing(false)} />}
