@@ -491,7 +491,10 @@ describe('the versions of a file', () => {
     const { id } = await upload('bundle.md', 'mine');
     const zip = Buffer.from('PK\u0005\u0006'.padEnd(22, '\0'), 'latin1');
     computer.files.set('/home/yana/bundle.zip', zip);
-    expect((await save({ path: 'bundle.zip', replaces: id })).file).toMatchObject({ kind: 'other', name: 'bundle.zip' });
+    expect((await save({ path: 'bundle.zip', replaces: id })).file).toMatchObject({
+      kind: 'other',
+      name: 'bundle.zip',
+    });
     expect((await owner.raw('GET', `/api/files/${id}/content`)).body.equals(zip)).toBe(true);
     expect([(await owner.get(`/api/files/${id}/text`)).status, await text(id, 1)]).toEqual([400, 'mine']);
     await restore(id, 1);
