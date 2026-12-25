@@ -362,7 +362,7 @@
     "read": "تمت قراءة {{name}}",
     "readFailed": "تعذّرت قراءة {{name}}",
     "remembered": "تم التذكّر: {{note}}",
-    "reminderFailed": "تعذّر تغيير المهام المتكررة.",
+    "reminderFailed": "تعذّر تغيير الروتينات.",
     "reminderSet": "تم ضبط تذكير في {{when}}",
     "removedFromMemory": "تم الحذف من الذاكرة: {{note}}",
     "rewrote": "تمت إعادة كتابة {{name}}",

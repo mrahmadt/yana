@@ -40,7 +40,7 @@ import {
   type ServerQuestion,
   withBackgroundState,
 } from '@app/contracts';
-import { type Said, say, text, untranslated } from '@app/text';
+import { type Said, say, untranslated } from '@app/text';
 import {
   type BeforeApplicationShutdown,
   HttpException,
@@ -481,7 +481,10 @@ const keptSteps = (steps: SavedStep[]): SavedStep[] =>
                     },
           },
         };
-      const text = JSON.stringify(call.output ?? null);
+      // The keys of a line are for the page only.
+      const text = JSON.stringify(call.output ?? null, (name, value) =>
+        name === 'summaryKey' || name === 'summaryValues' ? undefined : value,
+      );
       return text.length > KEPT_OUTPUT ? { ...call, output: { cut: text.slice(0, KEPT_OUTPUT) } } : call;
     }),
   }));
