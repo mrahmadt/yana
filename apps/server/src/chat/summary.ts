@@ -392,7 +392,7 @@ export class SummaryService {
     if (pieceRoom < 500) return null;
     const who = (row: MessageRow) =>
       row.routine
-        ? `${job.assistant} (routine)`
+        ? `${job.group?.names.get(row.assistantId ?? '') ?? job.assistant} (routine)`
         : row.role === 'user'
           ? job.person
           : job.group

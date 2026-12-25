@@ -47,12 +47,10 @@ const Input = z.object({
 const failed = (error: string, summary: string): ToolOutcome => ({ output: { error }, status: 'failed', summary });
 
 // Why a reply has no computer: the person turned the assistant's off (`off`: the page offers to turn it on), the
-// reply is in a group, the server has no computers, or the model's context window is too small for its tools.
-export type NoComputer = 'off' | 'group' | 'server' | 'window';
+// server has no computers, or the model's context window is too small for its tools.
+export type NoComputer = 'off' | 'server' | 'window';
 const NO_COMPUTER: Record<NoComputer, string> = {
   off: 'Your computer is turned off, so this skill’s scripts cannot run now. The person now sees a button under your reply to turn it on: tell them in a line that the skill needs your computer, and that they can turn it on there and ask again.',
-  group:
-    'You have no computer in a group, so this skill’s scripts cannot run here. Tell the person that you can run it in your own chat.',
   server:
     'Computers are off on this Yana server, so this skill’s scripts cannot run. Tell the person that the server’s administrator can turn computers on.',
   window:

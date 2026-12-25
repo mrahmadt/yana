@@ -67,7 +67,6 @@ describe('load_skill', () => {
     // A skill without files needs no computer.
     expect(await make(10_000, 10_000, 'off').call({ name: 'plain' })).not.toHaveProperty('computerOffer');
     for (const [why, words] of [
-      ['group', 'in your own chat'],
       ['server', 'administrator can turn computers on'],
       ['window', 'larger context window'],
     ] as const) {
