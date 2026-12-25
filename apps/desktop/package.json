@@ -5,9 +5,12 @@
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
-    "build": "swc src -d dist --delete-dir-on-start --strip-leading-paths --ignore \"**/*.test.ts\" && cp ../web/src/locales/en.json dist/en.json && vite build",
+    "build": "swc src -d dist --delete-dir-on-start --strip-leading-paths --ignore \"**/*.test.ts\" && cp ../web/src/locales/*.json dist/ && vite build",
     "check": "tsc --noEmit",
     "start": "electron ."
+  },
+  "dependencies": {
+    "@app/contracts": "workspace:*"
   },
   "devDependencies": {
     "@app/web": "workspace:*",

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findText } from '../../scripts/check-text';
 import { translationProblems } from '../../scripts/check-translations';
@@ -60,6 +62,33 @@ describe('the interface text', () => {
     expect(documentLanguage('en')).toEqual({ lang: 'en', dir: 'ltr' });
     expect(documentLanguage('ar')).toEqual({ lang: 'ar', dir: 'rtl' });
     expect(documentLanguage('he').dir).toBe('rtl');
+  });
+});
+
+describe('index.html', () => {
+  const page = readFileSync(join(import.meta.dirname, '../../index.html'), 'utf8');
+  const script = page.match(/<\/div>\s*<!-- "Loading"[^>]*-->\s*<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
+
+  // What the page shows before the app starts, for the language remembered here and the device's.
+  const start = (remembered: string | null, languages: string[]) => {
+    const text = { textContent: 'Loading' };
+    const documentElement = { lang: 'en', dir: 'ltr' };
+    const document = { documentElement, querySelector: () => text };
+    new Function('localStorage', 'navigator', 'document', script)(
+      { getItem: () => remembered },
+      { languages },
+      document,
+    );
+    return { ...documentElement, text: text.textContent };
+  };
+
+  it('says "Loading" in the language that the app will start in', () => {
+    expect(start(null, ['ar-SA', 'en'])).toEqual({ lang: 'ar', dir: 'rtl', text: ar.app.starting });
+    expect(start(null, ['fr-FR', 'es-MX'])).toEqual({ lang: 'es', dir: 'ltr', text: es.app.starting });
+    expect(start('en', ['ar-SA'])).toEqual({ lang: 'en', dir: 'ltr', text: en.app.starting });
+    expect(start('es', ['ar-SA'])).toEqual({ lang: 'es', dir: 'ltr', text: es.app.starting });
+    expect(start(null, ['fr-FR'])).toEqual({ lang: 'en', dir: 'ltr', text: en.app.starting });
+    expect(page).toContain(`<span class="supporting">${en.app.starting}</span>`);
   });
 });
 

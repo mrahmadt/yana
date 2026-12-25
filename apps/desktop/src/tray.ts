@@ -14,7 +14,8 @@ function trayIcon(): Electron.NativeImage {
   return image;
 }
 
-export function createTray(actions: { open: () => void; changeServer: () => void }): Tray {
+// `renew`: to call when the language changes.
+export function createTray(actions: { open: () => void; changeServer: () => void }): { tray: Tray; renew: () => void } {
   const tray = new Tray(trayIcon());
   tray.setToolTip('Yana');
   const menu = () =>
@@ -37,8 +38,9 @@ export function createTray(actions: { open: () => void; changeServer: () => void
   // The menu is made when it opens, so Start at login shows what the system has now (it can be changed in System
   // Settings or Task Manager). Linux takes only a menu set beforehand.
   if (process.platform === 'linux') {
-    tray.setContextMenu(menu());
-    return tray;
+    const renew = () => tray.setContextMenu(menu());
+    renew();
+    return { tray, renew };
   }
   // On Windows a click on the icon opens Yana, as people expect there; the menu is on the right button. On macOS a
   // click shows the menu.
@@ -46,5 +48,5 @@ export function createTray(actions: { open: () => void; changeServer: () => void
   if (process.platform === 'darwin') tray.setIgnoreDoubleClickEvents(true);
   tray.on('right-click', () => tray.popUpContextMenu(menu()));
   tray.on('click', () => (process.platform === 'win32' ? actions.open() : tray.popUpContextMenu(menu())));
-  return tray;
+  return { tray, renew: () => {} };
 }

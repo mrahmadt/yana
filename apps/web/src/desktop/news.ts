@@ -1,5 +1,6 @@
 import { type NotificationKind, preview } from '@app/contracts';
 import { i18n } from '../i18n';
+import { isolate } from '../i18n/format';
 
 // System notifications in Yana Desktop: a reply finished, an assistant needs the person, it could not finish,
 // (`waiting`) it goes on only when the person writes, or a reminder arrived. Only while the person is not looking at
@@ -33,13 +34,13 @@ export type Teller = {
 };
 
 function title({ name, group, news }: Teller): string {
-  const who = name ?? i18n.t('desktop.news.someone');
+  const who = isolate(name ?? i18n.t('desktop.news.someone'));
   if (news === 'waiting') return i18n.t('desktop.news.waiting', { name: who });
   if (news === 'reminder') return i18n.t('desktop.news.reminder', { name: who });
   const key = ({ replied: 'replied', 'needs-you': 'needsYou', 'couldnt-finish': 'couldntFinish' } as const)[news];
   if (!group) return i18n.t(`desktop.news.${key}`, { name: who });
   if (group.name === null) return i18n.t(`desktop.news.${key}InSomeGroup`, { name: who });
-  return i18n.t(`desktop.news.${key}InGroup`, { name: who, group: group.name });
+  return i18n.t(`desktop.news.${key}InGroup`, { name: who, group: isolate(group.name) });
 }
 
 function body({ news, text }: Teller): string {

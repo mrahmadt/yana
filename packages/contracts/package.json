@@ -8,6 +8,11 @@
       "types": "./src/index.ts",
       "development": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./languages": {
+      "types": "./src/languages.ts",
+      "development": "./src/languages.ts",
+      "default": "./dist/languages.js"
     }
   },
   "scripts": {
