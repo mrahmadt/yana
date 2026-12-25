@@ -1,6 +1,5 @@
-import { say } from '@app/text';
 import { anthropicEfforts, listedEfforts, type ReasoningEffort } from './effort';
-import { AiError, isRecord, type Label } from './errors';
+import { AiError, isRecord } from './errors';
 import { getModelList } from './http';
 import type { AiOptions, ListedModel } from './types';
 
@@ -10,7 +9,7 @@ export type ListRequest = {
   provider: string;
   baseUrl: string;
   apiKey: string | undefined;
-  label: Label;
+  label: string;
   options: AiOptions;
 };
 
@@ -30,8 +29,8 @@ function modelsUrl(baseUrl: string, query: Record<string, string> = {}, path = '
   return url.toString();
 }
 
-function unreadable(label: Label): AiError {
-  return new AiError('provider', say('providers.modelListUnread', { provider: label }));
+function unreadable(label: string): AiError {
+  return new AiError('provider', `${label} sent a model list that could not be read.`);
 }
 
 // The kinds of model that a provider can name in `type` (Together AI) and that cannot chat.

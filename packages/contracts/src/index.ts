@@ -1,4 +1,4 @@
-import { problem, type Said, type TextValues } from '@app/text';
+import { problem, type Said } from '@app/text';
 import { z } from 'zod';
 import type { ApprovalMode } from './approvals';
 import type { LastMessage, ReadMark, ReplyMark } from './chat';
@@ -44,17 +44,7 @@ export type SetupProgress = {
 };
 
 export type CheckStatus = 'passed' | 'failed' | 'warning';
-// `label` and `detail` are the English, each beside the key of its text.
-export type SystemCheck = {
-  id: string;
-  label: string;
-  labelKey?: string;
-  status: CheckStatus;
-  required: boolean;
-  detail: string;
-  detailKey?: string;
-  detailValues?: TextValues;
-};
+export type SystemCheck = { id: string; label: string; status: CheckStatus; required: boolean; detail: string };
 
 export const ServerBasicsSchema = z.object({
   name: z.string().trim().min(1, problem('validation.enterName')).max(80),
@@ -74,9 +64,8 @@ export const LaterSchema = z.object({ step: z.enum(OPTIONAL_STEPS) });
 // AI connections
 
 export type ProviderKind = 'api_key' | 'server' | 'subscription';
-// `keyUrl`: the provider's page where a person gets an API key. `labelKey`: the key of a label that is a text rather
-// than a name.
-export type Provider = { id: string; label: string; labelKey?: string; kind: ProviderKind; keyUrl?: string };
+// `keyUrl`: the provider's page where a person gets an API key.
+export type Provider = { id: string; label: string; kind: ProviderKind; keyUrl?: string };
 
 // `efforts`: the reasoning effort levels the model accepts; empty when it has no effort setting.
 export type Model = { id: string; name: string; contextWindow: number | null; efforts: ReasoningEffort[] };
@@ -84,7 +73,6 @@ export type Connection = {
   id: string;
   provider: string;
   providerLabel: string;
-  providerLabelKey?: string;
   label: string;
   baseUrl: string | null;
   models: Model[];
@@ -608,7 +596,7 @@ export type ComputerView = {
   enabled: boolean;
   state: ComputerState;
   problem: string | null;
-  // The key of `problem`, when it is a text of Yana.
+  // The key of `problem`, when it is a common one.
   problemKey?: string;
   off: ComputerOffReason | null;
   // Background jobs that run on it now: Stop, Restart and Rebuild end them.

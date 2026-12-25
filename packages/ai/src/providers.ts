@@ -1,4 +1,3 @@
-import { text } from '@app/text';
 import type { ProviderInfo } from './types';
 
 // The AI SDK package that talks to a provider. Most providers copy OpenAI's API and share the OpenAI-compatible package.
@@ -118,8 +117,7 @@ export const KEY_PROVIDERS: readonly KeyProvider[] = [
   },
   {
     id: 'openai-compatible',
-    label: text('ai.ownServer'),
-    labelKey: 'ai.ownServer',
+    label: 'Your own server',
     kind: 'server',
     sdk: 'openai-compatible',
     baseUrl: null,
@@ -128,13 +126,7 @@ export const KEY_PROVIDERS: readonly KeyProvider[] = [
 ];
 
 export const PROVIDERS: readonly ProviderInfo[] = [
-  ...KEY_PROVIDERS.map(({ id, label, labelKey, kind, keyUrl }) => ({
-    id,
-    label,
-    ...(labelKey && { labelKey }),
-    kind,
-    ...(keyUrl && { keyUrl }),
-  })),
+  ...KEY_PROVIDERS.map(({ id, label, kind, keyUrl }) => ({ id, label, kind, ...(keyUrl && { keyUrl }) })),
   { id: 'chatgpt', label: 'ChatGPT', kind: 'subscription' },
   { id: 'github-copilot', label: 'GitHub Copilot', kind: 'subscription' },
 ];

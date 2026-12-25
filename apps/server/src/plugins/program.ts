@@ -1,5 +1,4 @@
 import type { Socket } from 'node:net';
-import { say } from '@app/text';
 import {
   type Client,
   deserializeMessage,
@@ -119,25 +118,12 @@ export function programProblem(
 ): ServerProblem {
   if (error instanceof ServerProblem) return error;
   if (error instanceof ComputerServiceError)
-    return new ServerProblem(
-      'unreachable',
-      say('plugins.couldNotStart', {
-        server: name,
-        reason: { ...error.said, message: error.message.replace(/\.$/, '') },
-      }),
-    );
+    return new ServerProblem('unreachable', `${name} could not start: ${error.message.replace(/\.$/, '')}.`);
   if (ended) {
-    const detail = plain(hidden(ended.said, secrets).slice(-600), 600);
-    const values = { server: name, code: ended.code };
-    return new ServerProblem(
-      'server',
-      detail ? say('plugins.stoppedSaying', { ...values, detail }) : say('plugins.stopped', values),
-    );
+    const said = plain(hidden(ended.said, secrets).slice(-600), 600);
+    return new ServerProblem('server', `${name} stopped (exit code ${ended.code})${said ? `: ${said}` : '.'}`);
   }
   const text = error instanceof Error ? error.message : String(error);
-  if (/timed? ?out|timeout/i.test(text)) return new ServerProblem('timeout', say('plugins.slow', { server: name }));
-  return new ServerProblem(
-    'server',
-    say('plugins.failed', { server: name, detail: plain(hidden(text, secrets), 300) }),
-  );
+  if (/timed? ?out|timeout/i.test(text)) return new ServerProblem('timeout', `${name} took too long to answer.`);
+  return new ServerProblem('server', `${name} failed: ${plain(hidden(text, secrets), 300)}`);
 }

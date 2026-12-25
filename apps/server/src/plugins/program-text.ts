@@ -1,5 +1,4 @@
 import type { PluginProgram } from '@app/contracts';
-import { type Said, say } from '@app/text';
 
 // The program that a text from its page names: a command (`npx -y notes-mcp`, also after `… mcp add notes --`), or the
 // settings of an app (`{"mcpServers": {"notes": {"command": "npx", …}}}`). `version`: as the text says it: a version, a tag
@@ -12,14 +11,15 @@ const PYPI = /^([a-z0-9][a-z0-9._-]*(?:\[[a-z0-9,._-]+\])?)(?:(?:==|@)([A-Za-z0-
 // What a page writes where the person's own value goes.
 const STANDS_FOR = /^(<.*>|\[.*\]|\$\{[^}]*\}|\$\w+|\.{3}|…|x{3,}|.*\byour\b.*|.*\byour[-_ ].*|.*[-_ ]here)$/i;
 
-export function programOf(text: string): ProgramText | { error: Said } {
+export function programOf(text: string): ProgramText | { error: string } {
   const found = fromSettings(text) ?? fromCommand(text);
   if ('error' in found) return found;
   const { tokens, env } = found;
   const at = tokens.findIndex((each) => /(^|[\\/])(npx|uvx)(\.cmd|\.exe)?$/i.test(each));
   if (at < 0)
     return {
-      error: say('plugins.programNeedsRunner'),
+      error:
+        'Yana runs programs that start with npx or uvx. Paste the command or the settings that the program’s page gives for one of these.',
     };
   const runner = /uvx/i.test((tokens[at] ?? '').split(/[\\/]/).pop() ?? '') ? 'uvx' : 'npx';
   // Variables before the command, and those of an app's own command (`--env A=b`).
@@ -40,22 +40,19 @@ export function programOf(text: string): ProgramText | { error: Said } {
     if (runner === 'npx' ? flag === '-p' || flag === '--package' : flag === '--from')
       from = value ?? rest.shift() ?? '';
     else if (['-y', '--yes', '-q', '--quiet', '--'].includes(each)) continue;
-    else if (each.startsWith('-')) return { error: say('plugins.programFlag', { runner, flag }) };
+    else if (each.startsWith('-')) return { error: `Yana cannot run ${runner} with ${flag}.` };
     else first = each;
   }
   args.push(...rest);
   const spec = from ?? first;
-  if (!spec || !first) return { error: say('plugins.programUnnamed', { runner }) };
+  if (!spec || !first) return { error: `Nothing follows ${runner}: name the package it runs.` };
   const parsed = (runner === 'npx' ? NPM : PYPI).exec(spec);
   if (!parsed?.[1])
     return {
-      error: say('plugins.programByName', {
-        where: runner === 'npx' ? 'npm' : 'PyPI',
-        given: spec.slice(0, 200),
-      }),
+      error: `Yana takes a package of ${runner === 'npx' ? 'npm' : 'PyPI'} by its name, not ${spec.slice(0, 200)}.`,
     };
   if (args.some((each) => /\$\{\w+|<[^<>]+>/.test(each) || (!each.startsWith('[') && STANDS_FOR.test(each))))
-    return { error: say('plugins.programPlaceholder') };
+    return { error: 'An argument stands for a value of yours. Put the value in its place.' };
   return {
     runner,
     package: parsed[1],
@@ -68,7 +65,7 @@ export function programOf(text: string): ProgramText | { error: Said } {
   };
 }
 
-type Found = { tokens: string[]; env: Record<string, string> } | { error: Said };
+type Found = { tokens: string[]; env: Record<string, string> } | { error: string };
 const record = (value: unknown) =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
@@ -81,7 +78,8 @@ function fromSettings(text: string): Found | null {
     try {
       file ??= record(JSON.parse(each));
     } catch {}
-  if (!file) return text.trim().startsWith('{') ? { error: say('plugins.settingsIncomplete') } : null;
+  if (!file)
+    return text.trim().startsWith('{') ? { error: 'These settings are not complete JSON. Copy all of them.' } : null;
   const servers =
     record(file.mcpServers) ??
     record(file.servers) ??
@@ -97,13 +95,13 @@ function fromSettings(text: string): Found | null {
           return one ? [one] : [];
         });
   const programs = named.filter((each) => typeof each.command === 'string');
-  if (programs.length > 1) return { error: say('plugins.settingsSeveral') };
+  if (programs.length > 1) return { error: 'These settings name several programs. Paste one of them at a time.' };
   const [one] = programs;
   if (!one)
     return {
       error: named.some((each) => typeof each.url === 'string')
-        ? say('plugins.settingsServer')
-        : say('plugins.settingsNoProgram'),
+        ? 'This is a server on the internet. Add it with Server by address.'
+        : 'These settings name no program.',
     };
   const env = Object.fromEntries(
     Object.entries(record(one.env) ?? {}).flatMap(([name, value]) =>
@@ -140,10 +138,10 @@ function fromCommand(text: string): Found {
       // One command only.
       if (each === '\n' && tokens.some((one) => /(^|\/)(npx|uvx)$/.test(one))) break;
     } else if (/[;&|<>`]/.test(each) || (each === '$' && line[n + 1] === '('))
-      return { error: say('plugins.oneCommand') };
+      return { error: 'Paste one command, without what a shell adds to it (;, |, >, &).' };
     else word = (word ?? '') + each;
   }
-  if (quote) return { error: say('plugins.openQuote') };
+  if (quote) return { error: 'A quote in this command is not closed.' };
   if (word !== null) tokens.push(word);
   return { tokens, env: {} };
 }

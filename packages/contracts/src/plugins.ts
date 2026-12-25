@@ -1,4 +1,4 @@
-import { problem, type Said } from '@app/text';
+import { problem } from '@app/text';
 import { z } from 'zod';
 
 // Skills follow the Agent Skills standard (agentskills.io): a name of lowercase letters, digits and single hyphens,
@@ -193,8 +193,6 @@ export type GitHubPreview = {
   servers: PackageServer[];
   unused: string[];
   problems: string[];
-  // The same, with their keys.
-  problemTexts: Said[];
 };
 
 // What a newer version of a package changes, before it is taken: the skills and servers that are new, changed or gone, with
@@ -214,8 +212,6 @@ export type PluginUpdate = {
   }[];
   servers: { server: PackageServer; change: Change }[];
   problems: string[];
-  // The same, with their keys.
-  problemTexts: Said[];
 };
 // To take it: the commit and folder that were shown.
 export const PluginUpdateSchema = GitHubAddSchema.pick({ commit: true, folder: true });
@@ -313,7 +309,7 @@ export const SignInStartSchema = z.object({
 export type SignInStartInput = z.output<typeof SignInStartSchema>;
 // The page to open, and whether the person pastes the address it ends on (no public address to come back to).
 export type SignInStart = { id: string; link: string; paste: boolean };
-export type SignInStatus = { state: 'waiting' | 'done' | 'failed'; error: string | null; errorKey?: string };
+export type SignInStatus = { state: 'waiting' | 'done' | 'failed'; error: string | null };
 // An app of the person's own that one of their accounts (`accountId`, of the plugin `plugin`) was signed in with, at the
 // same sign-in service. `returnKnown`: it was registered with the return address of today. Its secret stays on the server.
 export type SavedApp = { accountId: string; plugin: string; label: string; clientId: string; returnKnown: boolean };

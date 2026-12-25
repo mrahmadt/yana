@@ -159,9 +159,7 @@
     "play": "Reproducir una muestra",
     "stop": "Detener la muestra",
     "couldNotPlay": "No se pudo reproducir una muestra.",
-    "notPlayed": "No se pudo reproducir la muestra.",
-    "female": "Voz de mujer",
-    "male": "Voz de hombre"
+    "notPlayed": "No se pudo reproducir la muestra."
   },
   "openWork": {
     "loading": "Cargando el trabajo pendiente…",

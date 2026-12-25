@@ -259,7 +259,7 @@ describe('fallback', () => {
 describe('testSearch', () => {
   it('reports invalid settings without searching', async () => {
     const { fetch, sent } = stubFetch();
-    expect(await testSearch(settings({ engine: 'serper' }), { fetch })).toMatchObject({
+    expect(await testSearch(settings({ engine: 'serper' }), { fetch })).toEqual({
       ok: false,
       message: 'Serper needs an API key.',
     });
@@ -279,7 +279,7 @@ describe('testSearch', () => {
 
   it('returns the error message when the search fails', async () => {
     const { fetch } = stubFetch(new Response('', { status: 503 }));
-    expect(await testSearch(settings({}), { fetch })).toMatchObject({
+    expect(await testSearch(settings({}), { fetch })).toEqual({
       ok: false,
       message: 'DuckDuckGo answered with an error (HTTP 503).',
     });

@@ -32,7 +32,7 @@ import { disposition } from '../files/files.controller';
 import { FilesService } from '../files/files.service';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { DB } from '../tokens';
-import { ComputerServiceError, serviceSaid } from './client';
+import { ComputerServiceError, computerSaid } from './client';
 import { ComputersService } from './computers.service';
 import { ScreenService } from './screen.service';
 
@@ -92,7 +92,7 @@ export class ComputersController {
     if (!row.computer) throw new BadRequestException('computers.turnOnFirst');
     const view = await this.computers.view(row.id, true);
     if (view.state === 'problem')
-      throw new ConflictException(view.problem ? serviceSaid(view.problem) : say('computers.problem'));
+      throw new ConflictException(view.problem ? computerSaid(view.problem) : say('computers.problem'));
     if (view.state !== 'ready') await this.computers.start(row.id).catch(problem);
     return this.screens
       .link(request.headers, request.user?.id ?? '', row.id, mode)

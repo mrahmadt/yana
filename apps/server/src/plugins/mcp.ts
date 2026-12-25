@@ -3,7 +3,7 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { isIP } from 'node:net';
 import { PLUGIN_NAME_MAX } from '@app/contracts';
 import { isPublicAddress } from '@app/search';
-import { changed, type Said, say } from '@app/text';
+import { type Said, say } from '@app/text';
 import {
   Client,
   discoverOAuthServerInfo,
@@ -46,20 +46,15 @@ export const plain = (text: string, max: number) => {
 };
 
 export class ServerProblem extends Error {
+  readonly said: Said;
   constructor(
     readonly kind: 'address' | 'unreachable' | 'refused' | 'timeout' | 'server' | 'signIn',
-    // The message with its key, for the person's language.
-    readonly said: Said,
+    // With its key, for a common failure.
+    said: Said | string,
   ) {
-    super(said.message);
+    super(typeof said === 'string' ? said : said.message);
+    this.said = typeof said === 'string' ? { message: said } : said;
   }
-}
-
-// What a server's problem says with the plugin's name in the place of the server's address, which begins it. `hide`
-// takes secrets out.
-export function saidOfPlugin({ said }: ServerProblem, who: string, hide = (words: string) => words): Said {
-  const { message, textValues, ...rest } = changed(said, hide);
-  return { ...rest, message: message.replace(/^\S+/, who), textValues: { ...textValues, server: who } };
 }
 
 const blocked = () => Object.assign(new Error('blocked address'), { code: 'EBLOCKED' });
@@ -213,7 +208,7 @@ export function problemOf(error: unknown, address: string, signedIn = false): Se
   if (error instanceof SignInNeeded || cause instanceof SignInNeeded)
     return new ServerProblem('signIn', say('plugins.needsSignIn', { server: host }));
   if (error instanceof SignInRenewed || cause instanceof SignInRenewed)
-    return new ServerProblem('server', say('plugins.signInRenewed', { server: host }));
+    return new ServerProblem('server', `${host} refused the sign-in, so Yana renewed it. Try again.`);
   const text =
     error instanceof Error
       ? `${error.message} ${String((error as { cause?: { code?: string } }).cause?.code ?? '')}`
@@ -225,12 +220,12 @@ export function problemOf(error: unknown, address: string, signedIn = false): Se
       : new ServerProblem('refused', say('plugins.keyRefused', { server: host }));
   if (/timed? ?out|timeout/i.test(text)) return new ServerProblem('timeout', say('plugins.slow', { server: host }));
   if (/EBLOCKED|blocked address/.test(text))
-    return new ServerProblem('address', say('plugins.notPublic', { server: host }));
+    return new ServerProblem('address', `${host} is not a public address, so Yana does not connect to it.`);
   if (/fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|socket|network/i.test(text))
     return new ServerProblem('unreachable', say('plugins.unreachable', { server: host }));
   if (typeof status === 'number')
-    return new ServerProblem('server', say('plugins.httpError', { server: host, status }));
-  return new ServerProblem('server', say('plugins.answeredError', { server: host, detail: text.trim().slice(0, 300) }));
+    return new ServerProblem('server', `${host} answered with an error (HTTP ${status}).`);
+  return new ServerProblem('server', `${host} answered with an error: ${text.trim().slice(0, 300)}`);
 }
 
 export type ServerTool = {

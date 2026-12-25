@@ -12,7 +12,7 @@ import es from '../locales/es.json';
 import { documentLanguage, i18n, startI18n } from '.';
 import { commaList, formatBytes, formatList, formatMoney, formatNumber, formatUsd, withoutMarks } from './format';
 import { pickLanguage } from './languages';
-import { saidText } from './said';
+import { lineText, saidText } from './said';
 
 const texts = { ar, es };
 
@@ -87,9 +87,16 @@ describe('a sentence that the server wrote', () => {
     expect(saidText(say('settings.embeddingFailed', { reason }))).toBe(
       'لم يعمل نموذج embedding: لم يرد الخادم في الوقت المتاح.',
     );
-    const both = say('search.bothFailed', { main: say('search.noAddress'), backup: say('search.noAddress') });
-    expect(saidText(both)).toBe(
-      'لا يوجد عنوان URL صالح لـ SearXNG. المحرك الاحتياطي: لا يوجد عنوان URL صالح لـ SearXNG.',
+    expect(saidText(say('settings.embeddingFailed', { reason: { message: 'It broke.' } }))).toBe(
+      'لم يعمل نموذج embedding: \u2068It broke\u2069.',
+    );
+  });
+
+  it('shows the line of a tool call, and in English one without a key', () => {
+    const call = { id: '1', name: 'web_fetch', offset: 0, status: 'done' as const, summary: 'Read example.com' };
+    expect(lineText(call)).toBe('Read example.com');
+    expect(lineText({ ...call, summaryKey: 'toolLines.read', summaryValues: { name: 'example.com' } })).toBe(
+      'تمت قراءة \u2068example.com\u2069',
     );
   });
 

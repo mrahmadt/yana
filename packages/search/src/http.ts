@@ -4,16 +4,16 @@ import { engineInfo, type SearchEngineId } from './settings';
 export type SearchResult = { title: string; url: string; snippet: string };
 
 // The message is short plain English that is safe to show: it never holds a key or a response body.
-// `said`: the message with its key, for the person's language.
 export class SearchError extends Error {
   readonly engine: SearchEngineId;
+  // The message with its key, for a common failure.
   readonly said: Said;
 
-  constructor(engine: SearchEngineId, said: Said) {
-    super(said.message);
+  constructor(engine: SearchEngineId, said: Said | string) {
+    super(typeof said === 'string' ? said : said.message);
+    this.said = typeof said === 'string' ? { message: said } : said;
     this.name = 'SearchError';
     this.engine = engine;
-    this.said = said;
   }
 }
 
@@ -30,20 +30,20 @@ export const API_STATUSES: Statuses = { busy: [429], keyRefused: [401, 403], noC
 export const label = (engine: SearchEngineId) => engineInfo(engine).label;
 
 export const failed = (engine: SearchEngineId) =>
-  new SearchError(engine, say('search.unreadable', { engine: label(engine) }));
+  new SearchError(engine, `${label(engine)} gave an answer that could not be read.`);
 
 export function statusError(engine: SearchEngineId, status: number, statuses: Statuses, keySent: boolean): SearchError {
-  const named = { engine: label(engine) };
+  const name = label(engine);
   if (statuses.busy.includes(status)) {
-    return new SearchError(engine, say('search.busy', named));
+    return new SearchError(engine, say('search.busy', { engine: name }));
   }
   if (keySent && statuses.keyRefused.includes(status)) {
-    return new SearchError(engine, say('search.refusedKey', named));
+    return new SearchError(engine, `${name} refused the API key.`);
   }
   if (statuses.noCredit.includes(status)) {
-    return new SearchError(engine, say('search.noCredit', named));
+    return new SearchError(engine, `${name} says the account has no credit left.`);
   }
-  return new SearchError(engine, say('search.httpError', { ...named, status }));
+  return new SearchError(engine, `${name} answered with an error (HTTP ${status}).`);
 }
 
 export type Call = { engine: SearchEngineId; fetch: typeof fetch; signal: AbortSignal };

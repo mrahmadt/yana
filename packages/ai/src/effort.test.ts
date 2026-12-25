@@ -143,6 +143,6 @@ describe('reasoning effort in requests', () => {
       fetch,
       reasoningEffort: 'max',
     });
-    expect(result).toMatchObject({ ok: false, message: 'This model does not support the selected reasoning effort.' });
+    expect(result).toEqual({ ok: false, message: 'This model does not support the selected reasoning effort.' });
   });
 });

@@ -8,7 +8,6 @@ import { copyText } from '../chat/clipboard';
 import { AuthFrame } from '../components/auth-frame';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
-import { saidText } from '../i18n/said';
 import { usePluginActions } from './data';
 
 const hostOf = (address: string) => URL.parse(address)?.host ?? address;
@@ -65,7 +64,7 @@ export function SignInPanel({
     enabled: Boolean(started),
     refetchInterval: (query) => (query.state.data?.state === 'waiting' || !query.state.data ? 2000 : false),
   });
-  const { state, error, errorKey } = status.data ?? {};
+  const state = status.data?.state;
   // Once per sign-in, whatever the caller passes on each render.
   const reported = useRef<string | null>(null);
   useEffect(() => {
@@ -75,10 +74,10 @@ export function SignInPanel({
   }, [started, state, onSignedIn]);
   useEffect(() => {
     if (state === 'failed') {
-      setFailed(error ? saidText({ message: error, textKey: errorKey }) : t('plugins.signIn.failed'));
+      setFailed(status.data?.error ?? t('plugins.signIn.failed'));
       setStarted(null);
     }
-  }, [state, error, errorKey, t]);
+  }, [state, status.data?.error, t]);
 
   const start = async () => {
     if (own && !saved && !clientId.trim()) return setFailed(t('plugins.signIn.clientIdNeeded'));
