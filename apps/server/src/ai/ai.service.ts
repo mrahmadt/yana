@@ -564,18 +564,21 @@ export class AiService implements OnApplicationBootstrap {
     return (await this.voicesOf(connection.id)).some((item) => item.id === voice.id);
   }
 
-  // How replies are read aloud, and the connection that reads them: null when Read aloud is off or on the device, or
-  // when no connection can speak.
+  // How replies are read aloud, and the connection that reads them: null when Read aloud is off or on the device.
+  // Automatic is the device while no connection can speak.
   private async speaking(): Promise<{ view: ReadAloudView; connection: Connection | null }> {
     const choice = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).readAloud ?? { kind: 'automatic' };
     const off = { view: { mode: 'off' as const, provider: null, voice: null }, connection: null };
     if (choice.kind === 'off') return off;
-    if (choice.kind === 'device')
-      return { view: { mode: 'device', provider: null, voice: choice.voice ?? null }, connection: null };
+    const device = (voice: VoiceChoice | null) => ({
+      view: { mode: 'device' as const, provider: null, voice },
+      connection: null,
+    });
+    if (choice.kind === 'device') return device(choice.voice ?? null);
     const speakers = (await this.list()).filter((item) => item.speech);
     const connection =
       (choice.kind === 'connection' ? speakers.find((item) => item.id === choice.connectionId) : speakers[0]) ?? null;
-    if (!connection) return off;
+    if (!connection) return choice.kind === 'automatic' ? device(null) : off;
     // A default voice of another provider, from before the connection changed, is not used.
     const voice = choice.voice?.provider === connection.provider ? choice.voice : null;
     return { view: { mode: 'server', provider: connection.provider, voice }, connection };

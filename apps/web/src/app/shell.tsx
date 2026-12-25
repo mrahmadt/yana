@@ -1,9 +1,9 @@
 import type { Me, SpaceView } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Menu, Plus, X } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, Outlet, useLocation, useParams } from 'react-router';
+import { Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router';
 import type { AccessPause } from '../chat/events';
 import { AuthFrame } from '../components/auth-frame';
 import { AppLoading, Button, Logo, Notice } from '../components/ui';
@@ -13,7 +13,7 @@ import { PhoneRegistration } from '../phone/bridge';
 import { LocationQuestion } from '../phone/location-question';
 import { TwoStepStep } from '../setup/step-basics';
 import { ActivityFeed } from './activity';
-import { lastSpace, settingsReturn, useMe } from './data';
+import { lastSpace, settingsReturn, useBackupsAttention, useMe, useUpdatesAttention } from './data';
 import { NewSpaceDialog } from './new-space';
 import { SettingsNav } from './settings-nav';
 import { AccountMenu, Sidebar, SpaceMark } from './sidebar';
@@ -42,6 +42,8 @@ export function AppShell() {
   const [drawer, setDrawer] = useState<string | null>(null);
   const [pause, setPause] = useState<AccessPause | null>(null);
   const settingsMode = location.pathname.startsWith('/settings');
+  // On a phone the settings menu is a page of its own (SettingsHome).
+  const menuPage = /^\/settings\/?$/.test(location.pathname);
   const space = me.data && me.data.user.id === session.user?.id ? currentSpace(me.data, spaceId) : null;
 
   useEffect(() => {
@@ -96,7 +98,7 @@ export function AppShell() {
       </a>
       {open && <div className="drawer-backdrop" aria-hidden="true" onClick={() => setDrawer(null)} />}
       <aside
-        className={`sidebar ${open ? 'open' : ''}`}
+        className={`sidebar ${open ? 'open' : ''} ${menuPage ? 'whole' : ''}`}
         onClick={(event) => {
           if ((event.target as Element).closest('a[href]')) setDrawer(null);
         }}
@@ -146,6 +148,32 @@ export function AppShell() {
       </div>
     </div>
   );
+}
+
+const narrow = () => window.matchMedia('(max-width: 47.99rem)');
+
+function onNarrowChange(tell: () => void) {
+  const query = narrow();
+  query.addEventListener('change', tell);
+  return () => query.removeEventListener('change', tell);
+}
+
+// Settings, before a page is chosen: on a phone only the menu, which fills the screen. Beside the menu on a wider
+// screen, a page that needs the admin's attention, or the space's.
+export function SettingsHome() {
+  const { me, space } = useOutletContext<ShellContext>();
+  const admin = me.user.role === 'admin';
+  const backups = useBackupsAttention(admin);
+  const updates = useUpdatesAttention(admin);
+  if (useSyncExternalStore(onNarrowChange, () => narrow().matches)) return null;
+  const page = backups
+    ? 'server/backups'
+    : updates
+      ? 'server/updates'
+      : space
+        ? `space/${space.id}/details`
+        : 'account/profile';
+  return <Navigate to={`/settings/${page}`} replace />;
 }
 
 // Before the app has the person's account: the server is off, busy or out of reach.
