@@ -638,7 +638,7 @@ describe('file_to_computer', () => {
     await bring(id);
     const other = await upload('x.txt', Buffer.from('x'));
     await owner.patch(`/api/files/${other}`, { name: 'Invoice 12/2026.txt' });
-    expect((await bring(other)).status).toBe('done');
+    expect((await bring(other))?.status).toBe('done');
     expect(computer.copies.delete('Invoice 12_2026.txt')).toBe(true);
     expect([...computer.copies].map(([name, bytes]) => [name, bytes.toString()])).toEqual([
       ['deal.txt', 'Version two'],
