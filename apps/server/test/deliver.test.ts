@@ -449,6 +449,22 @@ describe('file_from_computer', () => {
     expect((await stranger.upload(`/api/assistants/${assistant}/files`, 'a.zip', zip)).status).toBe(404);
   });
 
+  it('deletes a space in which an assistant has replied; its usage stays', async () => {
+    // PostgreSQL follows the keys in the order they were made: after a restore from a backup, this one comes late.
+    await yana.db.pool.query(`alter table chats drop constraint chats_assistant_id_assistants_id_fk,
+      add constraint chats_assistant_id_assistants_id_fk foreign key (assistant_id) references assistants on delete cascade`);
+    const space = (await owner.post('/api/spaces', { name: 'Trip', assistantName: 'Guide' })).json;
+    const path = `/api/assistants/${space.mainAssistantId}/chat`;
+    await say((await owner.get(path)).json.chatId, { text: 'Hello' }, path);
+    const used = await yana.db.pool.query('select id from ai_usage where space_id = $1', [space.id]);
+    expect(used.rowCount).toBeGreaterThan(0);
+    expect((await owner.request('DELETE', `/api/spaces/${space.id}`)).status).toBe(204);
+    const left = await yana.db.pool.query('select space_id, assistant_id, chat_id from ai_usage where id = any($1)', [
+      used.rows.map((row) => row.id),
+    ]);
+    expect(left.rows).toEqual(used.rows.map(() => ({ space_id: null, assistant_id: null, chat_id: null })));
+  });
+
   it('leaves nothing of an upload that breaks off', async () => {
     const folders = () => readdirSync(yana.app.get<Config>(CONFIG).FILES_DIR).length;
     const before = folders();
@@ -508,7 +524,7 @@ describe('the versions of a file', () => {
     expect(await versions(id)).toMatchObject({ now: { version: 1, original: true }, kept: null });
     expect((await reply(write(id, 'two'))).tools[0]).toMatchObject({ status: 'done', file: { id, version: 2 } });
     await reply(write(id, 'three'));
-    expect(lastAsked()).toContain('The version before is kept');
+    expect(lastAsked()).toContain('An earlier version is kept');
     await reply({ name: 'file_edit', args: { id, find: 'three', replace: 'four' } });
     expect(await versions(id)).toMatchObject({
       now: { version: 4, changedBy: 'Nora', original: false, restoredAt: null },
