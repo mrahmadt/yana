@@ -1,7 +1,7 @@
 import type { Me, SpaceView } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Menu, Plus, X } from 'lucide-react';
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router';
 import type { AccessPause } from '../chat/events';
@@ -14,6 +14,7 @@ import { LocationQuestion } from '../phone/location-question';
 import { TwoStepStep } from '../setup/step-basics';
 import { ActivityFeed } from './activity';
 import { lastSpace, settingsReturn, useBackupsAttention, useMe, useUpdatesAttention } from './data';
+import { useMenuSwipe } from './menu-swipe';
 import { NewSpaceDialog } from './new-space';
 import { SettingsNav } from './settings-nav';
 import { AccountMenu, Sidebar, SpaceMark } from './sidebar';
@@ -41,6 +42,8 @@ export function AppShell() {
   const { spaceId, assistantId } = useParams();
   const [drawer, setDrawer] = useState<string | null>(null);
   const [pause, setPause] = useState<AccessPause | null>(null);
+  const menu = useRef<HTMLElement>(null);
+  useMenuSwipe(menu, location.pathname, (open) => setDrawer(open ? location.pathname : null));
   const settingsMode = location.pathname.startsWith('/settings');
   // On a phone the settings menu is a page of its own (SettingsHome).
   const menuPage = /^\/settings\/?$/.test(location.pathname);
@@ -98,6 +101,7 @@ export function AppShell() {
       </a>
       {open && <div className="drawer-backdrop" aria-hidden="true" onClick={() => setDrawer(null)} />}
       <aside
+        ref={menu}
         className={`sidebar ${open ? 'open' : ''} ${menuPage ? 'whole' : ''}`}
         onClick={(event) => {
           if ((event.target as Element).closest('a[href]')) setDrawer(null);
