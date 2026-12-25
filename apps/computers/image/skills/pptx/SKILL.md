@@ -129,6 +129,10 @@ Choose colors that match your topic — don't default to generic blue. Use these
 
 **Every slide needs a visual element** — image, chart, icon, or shape. Text-only slides are forgettable.
 
+**Draw the subject itself.** Icons and cards alone look like a template. For the opening slide and at least one or two others, draw a scene or object of this very subject as an SVG in the deck's colors (the product with its parts named, the place, the people), large, and put it in as a picture of at least 2000 px. A picture from generate_image also does. Look at it alone before you use it.
+
+**A title says the point, with its number** ("Revenue reaches SAR 44M in year 3"), not the topic ("Business model").
+
 **Layout options:**
 - Two-column (text left, illustration on right)
 - Icon + text rows (icon in colored circle, bold header, description below)
@@ -247,7 +251,7 @@ Look at every slide with `computer_look` (it takes the .pptx itself, up to 6 sli
 
 ## Numbers and people
 
-- Numbers you invent agree with each other: work out every total and share in code, the chart's too (fleet × rides × price × days gives the revenue shown), and keep the revenue a believable part of the market you state. Say once, small, that they are examples; not on every slide.
+- Numbers you invent agree with each other: work out every total and share in code, the chart's too (fleet × rides × price × days gives the revenue shown), and keep the revenue a believable part of the market you state. A reader who multiplies the numbers on a slide gets the result on that slide: show each factor there, the days in a year too. Say once, small, that they are examples; not on every slide.
 - Bars drawn as shapes have lengths in proportion on one scale from zero: 50 % fills half of the track. Prefer real charts. A chart has no title that repeats the heading beside it, uses the deck's font, and has labels that do not overlap.
 - When the person lets you invent, invent names too; no "[Name]" cards.
 - Set `pres.title` and `pres.author`.
