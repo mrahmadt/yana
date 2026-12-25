@@ -10,8 +10,15 @@ export function saidText({ message, textKey, textValues = {} }: Said): string {
   const values = Object.fromEntries(
     Object.entries(textValues).map(([name, value]) => [
       name,
-      // `count` stays a number: it picks the plural form.
-      typeof value === 'string' ? isolate(value) : name === 'count' ? value : formatNumber(value),
+      typeof value === 'string'
+        ? isolate(value)
+        : typeof value === 'object'
+          ? // A sentence inside another one: the outer text has the full stop.
+            saidText(value).replace(/\.$/, '')
+          : // `count` stays a number: it picks the plural form.
+            name === 'count'
+            ? value
+            : formatNumber(value),
     ]),
   );
   // The types know the web's own texts only.

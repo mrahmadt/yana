@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { say } from '@app/text';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findServerText } from '../../scripts/check-server-text';
 import { findText } from '../../scripts/check-text';
@@ -79,6 +80,17 @@ describe('a sentence that the server wrote', () => {
   it('shows in the language of the interface, with its values', () => {
     expect(saidText(taken)).toBe('لديك مكان باسم «\u2068Home\u2069» بالفعل. اختر اسمًا آخر.');
     expect(saidText({ message: '', textKey: 'places.full', textValues: { count: 50 } })).toContain('50 مكانًا');
+  });
+
+  it('puts a sentence of the server inside another one, with one full stop', () => {
+    const reason = say('providers.slow', { provider: say('providers.theServer') });
+    expect(saidText(say('settings.embeddingFailed', { reason }))).toBe(
+      'لم يعمل نموذج embedding: لم يرد الخادم في الوقت المتاح.',
+    );
+    const both = say('search.bothFailed', { main: say('search.noAddress'), backup: say('search.noAddress') });
+    expect(saidText(both)).toBe(
+      'لا يوجد عنوان URL صالح لـ SearXNG. المحرك الاحتياطي: لا يوجد عنوان URL صالح لـ SearXNG.',
+    );
   });
 
   it('leaves out the name of the field, which only the English has', () => {
