@@ -402,12 +402,12 @@ export const GroupEditSchema = z
   })
   .refine((edit) => Object.values(edit).some((value) => value !== undefined), problem('validation.nothingToChange'));
 
-// The members that a message to a group names with "@", by their labels (`teamLabels`): their places in `labels`, in
-// the order named, each once. A name counts in any case, the longest that fits, when "@" does not follow a word (as in
-// an address) and no letter or digit follows the name.
-export function mentionsIn(text: string, labels: string[]): number[] {
+// Where a text names members with "@", by their labels (`teamLabels`): the name's place in `labels`, and where it starts
+// (at its "@") and ends in the text. A name counts in any case, the longest that fits, when "@" does not follow a word
+// (as in an address) and no letter or digit follows the name.
+export function mentionSpans(text: string, labels: string[]): { index: number; from: number; to: number }[] {
   const longestFirst = labels.map((label, index) => ({ label, index })).sort((a, b) => b.label.length - a.label.length);
-  const named: number[] = [];
+  const spans: { index: number; from: number; to: number }[] = [];
   for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
     if (/[\p{L}\p{N}_.+-]/u.test(text.charAt(at - 1))) continue;
     const hit = longestFirst.find(
@@ -416,9 +416,14 @@ export function mentionsIn(text: string, labels: string[]): number[] {
         text.slice(at + 1, at + 1 + label.length).toLowerCase() === label.toLowerCase() &&
         !/[\p{L}\p{N}]/u.test(text.charAt(at + 1 + label.length)),
     );
-    if (hit && !named.includes(hit.index)) named.push(hit.index);
+    if (hit) spans.push({ index: hit.index, from: at, to: at + 1 + hit.label.length });
   }
-  return named;
+  return spans;
+}
+
+// The members that a message to a group names with "@": their places in `labels`, in the order named, each once.
+export function mentionsIn(text: string, labels: string[]): number[] {
+  return [...new Set(mentionSpans(text, labels).map((span) => span.index))];
 }
 
 // In a message to a group, "@everyone" asks every member: each answers once.
