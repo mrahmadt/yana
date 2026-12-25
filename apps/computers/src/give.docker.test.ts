@@ -24,7 +24,7 @@ describe.runIf(on)('putting a copy on a computer', { timeout: 180_000 }, () => {
   afterAll(async () => {
     await service.remove(id).catch(() => {});
     await service.removeSpace(space).catch(() => {});
-  });
+  }, 60_000);
 
   it('puts the same bytes there, read-only, also of 100 MB', async () => {
     const big = Buffer.alloc(100 * 1024 * 1024, 'yana');
