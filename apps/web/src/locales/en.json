@@ -2298,7 +2298,30 @@
         "copied": "Copied.",
         "copyFailed": "The command could not be copied. Select it and copy it yourself.",
         "back": "Yana is off for a few minutes, and work in progress is interrupted. If the new version does not start, the present one comes back with its data.",
-        "source": "This Yana is built from its source. It is off for a few minutes during the update. Make a backup first: this way of updating does not go back by itself."
+        "source": "This Yana is built from its source. It is off for a few minutes during the update. Make a backup first: this way of updating does not go back by itself.",
+        "button": "Install",
+        "ask": "Install Yana {{version}}?",
+        "computers": "The Install button works only while the service for the assistants’ computers runs. It is off on this server or does not answer."
+      },
+      "run": {
+        "title": "Updating to Yana {{version}}",
+        "working": "Yana still works while the new version is downloaded…",
+        "off": "Yana is off while it is updated…",
+        "leave": "You can leave this page. It goes on by itself when Yana is back.",
+        "updated": "Yana was updated to {{version}}.",
+        "notInstalled": "Yana {{version}} was not installed",
+        "open": "The update stopped before its end. On the server machine, open the Yana folder and run ./install.sh update to go on with it.",
+        "back": "The new version did not start, so the earlier one runs again with its data. The reason is in the updater’s log: docker logs yana-updater.",
+        "source": "This Yana is built from its source. Update it on the server machine.",
+        "version": "This version is not newer than the installed one.",
+        "busy": "A backup was running. Try again when it has finished.",
+        "restore": "A restore of the server did not finish. Finish it on the server machine first.",
+        "space": "The server does not have enough free disk space. Free some space, then try again.",
+        "database": "The database did not answer. Try again.",
+        "download": "The new version could not be downloaded. Check the server’s internet connection, then try again.",
+        "unfinished": "An earlier update was cut off. What to do is in the updater’s log: docker logs yana-updater.",
+        "finishing": "Yana is back. The update is being finished…",
+        "start": "The updater could not be started. The reason is in the log of Yana’s computers service on the server machine."
       }
     }
   },

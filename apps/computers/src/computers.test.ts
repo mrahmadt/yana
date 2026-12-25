@@ -93,6 +93,12 @@ function fakeDocker(options: { memGb?: number; image?: string | null } = {}) {
       throw new Error(`unexpected ${method} ${path}`);
     },
     // The ready mark exists once a container runs.
+    async raw() {
+      throw new Error('not used');
+    },
+    async pull() {
+      throw new Error('not used');
+    },
     async pipe() {
       throw new Error('not used');
     },

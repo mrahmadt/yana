@@ -358,6 +358,14 @@
     "wrote": "Wrote {{name}}",
     "youAsked": "You asked {{name}}: {{task}}"
   },
+  "updates": {
+    "backup": "A backup or a restore is running. Install the update when it has finished.",
+    "changed": "There is another new version now, or none. Look at the page again.",
+    "command": "This update can only be installed with the command on the server machine.",
+    "noAnswer": "The service for the assistants’ computers did not do this. Try again.",
+    "runs": "An update is already running",
+    "unfinished": "An earlier update did not finish. On the server machine, run ./install.sh update to go on with it."
+  },
   "validation": {
     "accountLabel": "Give the account a label",
     "argumentsTooLong": "The arguments are too long together",
