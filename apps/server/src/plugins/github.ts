@@ -43,7 +43,7 @@ const COMMIT = /^[0-9a-f]{40}$/;
 
 export type GitHubAddress = { owner: string; repo: string; ref: string[] };
 export type GitHubSkill = SkillInput & { files: Record<string, string> };
-export type GitHubRead = Omit<GitHubPreview, 'skills'> & { skills: GitHubSkill[]; problemTexts: Said[] };
+export type GitHubRead = Omit<GitHubPreview, 'skills'> & { skills: GitHubSkill[] };
 
 // `said`: the message with its key, for the person's language.
 export class GitHubProblem extends Error {

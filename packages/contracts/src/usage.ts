@@ -43,7 +43,6 @@ export type UsageTotals = {
 export type UsageModelRow = UsageTotals & {
   provider: string | null;
   providerLabel: string | null;
-  providerLabelKey?: string;
   model: string;
   name: string;
 };
