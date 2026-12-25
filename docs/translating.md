@@ -117,8 +117,10 @@ connection screens, notifications, approving a sign-in.
   element, the app reads it there (`preload.cjs`, `page-script.ts`) and remembers it. Before that, and with a server from
   before this, it is the device's language if Yana has it, else English.
 - What the system shows by itself follows the device's language, whatever the account's is: the reason beside a permission
-  question on an iPhone, and an iPhone notification that the app did not get to write. The system's own menu items,
-  buttons and questions keep the system's words.
+  question on an iPhone, and an iPhone notification that the app did not get to write. The buttons of the system's own
+  questions are the system's.
+- Yana Desktop's standard menu items (File, Edit, Copy, Quit…) have the words of Electron, which are English in every
+  language.
 - The phone app's screens set their own `direction`, so that Arabic needs no restart and an Arabic phone does not turn an
   English screen around. An address keeps `direction: 'ltr'`.
 - `fill()` in `apps/mobile/src/news-words.ts` puts the `{{values}}` into a text of the phone app.
