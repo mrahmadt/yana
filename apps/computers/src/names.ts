@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 // Everything about a computer in Docker is derived here from the assistant's and the space's ids, never taken from
 // the caller.
 
-export const IMAGE = 'yana-computer:local';
+export const IMAGE = process.env.COMPUTER_IMAGE || 'yana-computer:local';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);

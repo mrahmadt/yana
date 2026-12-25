@@ -23,6 +23,7 @@ import { Button, Field, Notice } from '../components/ui';
 import { i18n } from '../i18n';
 import { commaList, isolate } from '../i18n/format';
 import { useAssistants, useGroups } from './data';
+import { useSavedMarks } from './saved-replies';
 import type { ShellContext } from './shell';
 import { FirstSpace } from './shell';
 
@@ -246,6 +247,7 @@ function GroupChatPage({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const chat = useChat(group.id, space.id, me.user.id, true);
+  const saved = useSavedMarks({ userId: me.user.id, spaceId: space.id });
   // Its members as the space lists them now, in the group's order; one that was deleted is not among them. `former`:
   // the space's other assistants, whose earlier replies here keep their names.
   const shown: GroupChat = useMemo(
@@ -315,7 +317,15 @@ function GroupChatPage({
         />
       </header>
       {problem && <Notice tone="error">{problem}</Notice>}
-      <ChatView group={shown} marks={undefined} chat={chat} />
+      {saved.isError && !saved.data && (
+        <Notice tone="error">
+          <p>{t('savedReplies.loadFailed')}</p>
+          <Button onClick={() => void saved.refetch()} busy={saved.isFetching}>
+            {t('chat.tryAgain')}
+          </Button>
+        </Notice>
+      )}
+      <ChatView group={shown} marks={saved.data} chat={chat} />
       {editing && <EditGroup group={group} assistants={assistants} onClose={() => setEditing(false)} />}
       <ConfirmDialog
         open={deleting}
