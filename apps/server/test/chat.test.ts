@@ -620,6 +620,7 @@ describe('chat', () => {
           event.type === 'notices' ||
           event.type === 'computer' ||
           event.type === 'location' ||
+          event.type === 'places' ||
           event.type === 'groups' ||
           event.type === 'group-files'
             ? []
