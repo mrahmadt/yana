@@ -26,6 +26,7 @@ describe('amounts', () => {
     ['R$ 1.299,50', 1_299_500, 'BRL'],
     ['MX$350', 350_000, 'MXN'],
     ['Your order$20', 20_000, 'USD'],
+    ['Items$20', 20_000, 'USD'],
   ])('reads %s', (text, thousandths, currency) => {
     expect(moneyIn(text)).toMatchObject([{ thousandths, currency }]);
   });
