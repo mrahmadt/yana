@@ -40,6 +40,7 @@ import type { Db } from '../db';
 import {
   assistants,
   chats,
+  groupMembers,
   groups,
   messages,
   openWork,
@@ -62,7 +63,7 @@ import { CONFIG, DB } from '../tokens';
 import { askingRuns } from './asks';
 import { atPlaces, type PlaceDraft, placeValues, placeWords } from './at-place';
 import { dueInstant, localMinute } from './clock';
-import { dropWaiting } from './delivery';
+import { dropWaiting, writesThere } from './delivery';
 import { type Look, lookAt, pageProblem } from './page-watch';
 import { CheckProblem, sameCheck } from './plugin-check';
 import { PluginChecks } from './plugin-checks';
@@ -496,7 +497,8 @@ export class RoutinesService {
         group: { id: groups.id, name: groups.name },
       })
       .from(routines)
-      .leftJoin(groups, eq(groups.id, routines.groupId))
+      .leftJoin(groupMembers, writesThere)
+      .leftJoin(groups, eq(groups.id, groupMembers.groupId))
       .leftJoin(
         routineRuns,
         eq(
@@ -561,7 +563,8 @@ export class RoutinesService {
     const rows = await this.db
       .select({ ...fields, openWorkTitle: openWork.title, group: { id: groups.id, name: groups.name } })
       .from(routines)
-      .leftJoin(groups, eq(groups.id, routines.groupId))
+      .leftJoin(groupMembers, writesThere)
+      .leftJoin(groups, eq(groups.id, groupMembers.groupId))
       .leftJoin(openWork, eq(openWork.id, routines.openWorkId))
       .where(remindersOf(owner))
       .orderBy(routines.date, routines.time, routines.id);
@@ -870,7 +873,8 @@ export class RoutinesService {
     const rows = await this.db
       .select({ ...listed, group: { id: groups.id, name: groups.name } })
       .from(routines)
-      .leftJoin(groups, eq(groups.id, routines.groupId))
+      .leftJoin(groupMembers, writesThere)
+      .leftJoin(groups, eq(groups.id, groupMembers.groupId))
       .where(and(mine(call), eq(routines.kind, 'work')))
       .orderBy(routines.id);
     const starts = new Map((await atPlaces(this.db, call)).map((one) => [one.id, one]));

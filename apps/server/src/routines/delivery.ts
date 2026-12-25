@@ -2,7 +2,7 @@ import type { ChatMessage, RoutineMessage } from '@app/contracts';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { messageEvent, messageView } from '../chat/message-view';
 import type { Db } from '../db';
-import { chats, groupMembers, messages, routineEvents, routineRuns } from '../db/schema';
+import { chats, groupMembers, messages, routineEvents, routineRuns, routines } from '../db/schema';
 
 type Tx = Pick<Db, 'insert' | 'select' | 'update' | 'delete'>;
 
@@ -34,6 +34,12 @@ export async function groupToTell(
     .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.assistantId, assistantId)));
   return member?.groupId ?? null;
 }
+
+// The same in a query of `routines` with `groupMembers`.
+export const writesThere = and(
+  eq(groupMembers.groupId, routines.groupId),
+  eq(groupMembers.assistantId, routines.assistantId),
+);
 
 // Called in the same transaction that records the run. Share the chat lock with Send and reset;
 // only the caller, after commit, may tell the person's open pages.
