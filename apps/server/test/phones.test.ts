@@ -168,6 +168,44 @@ describe('phones', () => {
     await owner.put('/api/me/notifications', { off: [] });
   }, 60_000);
 
+  it('tells when a member of a group needs the person, with its name and the group’s', async () => {
+    const phone = await register(owner);
+    const second = await owner.post(`/api/spaces/${space}/assistants`, {
+      name: 'Travel',
+      personality: 'calm',
+      kite: null,
+      instructions: '',
+      about: '',
+    });
+    const group = (
+      await owner.post(`/api/spaces/${space}/groups`, { name: 'Trip', assistantIds: [assistant, second.json.id] })
+    ).json;
+    const [row] = await yana.db.db
+      .insert(messages)
+      .values({
+        chatId: group.chatId,
+        role: 'assistant',
+        assistantId: second.json.id,
+        status: 'streaming',
+        tools: [{ id: 'c1', name: 'notes__add', offset: 0, status: 'waiting', summary: 'Waiting' }],
+      })
+      .returning();
+    if (!row) throw new Error('No message');
+    yana.app.get(ChatEvents).publish(chat.userId, {
+      type: 'group-message',
+      chatId: group.chatId,
+      groupId: group.id,
+      message: { ...row, tools: row.tools } as unknown as ChatMessage,
+    });
+    await vi.waitFor(() => expect(news().map((push) => push.message.kind)).toEqual(['needs_you']), 15_000);
+    expect((await yana.browser().get(`/api/phone/news/${row.id}`, phone)).json).toMatchObject({
+      kind: 'needs-you',
+      name: 'Travel',
+      group: 'Trip',
+      path: `/s/${space}/g/${group.id}`,
+    });
+  });
+
   it('tells a reminder once, not when it is snoozed, and again when the snooze sends it', async () => {
     const phone = await register(owner);
     const saved = await owner.post(`/api/assistants/${assistant}/routines`, {

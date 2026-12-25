@@ -4747,7 +4747,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       Math.max(0, room - cost(instructions(true, '')) - cost(toolsText) - TOOL_ROOM),
       cost,
     );
-    taskHasAttachment = before.some((row) => row.seq > answered && row.role === 'user' && attached.texts.has(row.id));
+    taskHasAttachment = before.some(
+      (row) => (row.seq > answered || row.seq >= requestSeq) && row.role === 'user' && attached.texts.has(row.id),
+    );
     // While a file is in view, OpenAI's own search reads only pages it already holds (the owner's decision). It follows
     // the saved choice, so a recovered reply searches as the first try did, also after a file was deleted.
     if ((attached.inView || run.choices.fileTools) && ownSearch)
