@@ -263,8 +263,9 @@ translation in `ar.json` and `es.json` beside it (details in [docs/translating.m
 9. A change that adds, changes or removes a text updates `en.json` and the file of every other language in the same
    change, with the words of [docs/translation-words.md](../translation-words.md). When the English meaning changes,
    change the translations too: the check cannot see that.
-10. These rules hold for the web, desktop and mobile, and for the text that the server writes as soon as that text can be
-    translated ("What is still in English" in [docs/translating.md](../translating.md)). The desktop and phone apps' own
+10. These rules hold for the web, desktop and mobile, and for the server's errors and validation messages, whose texts
+    are in `packages/text` ("Texts that the server writes" in [docs/translating.md](../translating.md)). The rest of what
+    the server writes follows as soon as it can be translated ("What is still in English" in [docs/translating.md](../translating.md)). The desktop and phone apps' own
     texts are in the same files, under `desktop` and `mobile` ("The desktop and phone apps" there).
 
 `pnpm lint` fails on new text written in a screen and on a translation that lacks a key, a value or a plural form;

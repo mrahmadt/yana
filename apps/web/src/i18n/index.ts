@@ -1,4 +1,5 @@
 import type { Language } from '@app/contracts';
+import { en as serverEn } from '@app/text';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import en from '../locales/en.json';
@@ -6,7 +7,15 @@ import { LANGUAGES, pickLanguage } from './languages';
 
 // The interface's text (docs/translating.md). English is part of the app; another language's file is loaded only
 // for the people who get it, and a text that it lacks shows in English.
-const others = import.meta.glob<{ default: Record<string, unknown> }>(['../locales/*.json', '!../locales/en.json']);
+type File = { default: Record<string, unknown> };
+const others = import.meta.glob<File>(['../locales/*.json', '!../locales/en.json']);
+// The texts that the server writes (packages/text), in the namespace `server`: loaded in the same way, and shown by
+// `saidText` (said.ts).
+const LOCALES = '../../../../packages/text/src/locales';
+const serverOthers = import.meta.glob<File>([
+  '../../../../packages/text/src/locales/*.json',
+  '!../../../../packages/text/src/locales/en.json',
+]);
 
 // The language and direction of the page for a language.
 export function documentLanguage(lng: string): { lang: string; dir: 'ltr' | 'rtl' } {
@@ -29,8 +38,12 @@ export const deviceLanguage = () => pickLanguage(LANGUAGES, navigator.languages)
 export async function showLanguage(language: Language): Promise<void> {
   if (i18n.language !== language) {
     const load = others[`../locales/${language}.json`];
-    if (load && !i18n.hasResourceBundle(language, 'translation'))
-      i18n.addResourceBundle(language, 'translation', (await load()).default);
+    const loadServer = serverOthers[`${LOCALES}/${language}.json`];
+    if (load && loadServer && !i18n.hasResourceBundle(language, 'translation')) {
+      const [web, server] = await Promise.all([load(), loadServer()]);
+      i18n.addResourceBundle(language, 'translation', web.default);
+      i18n.addResourceBundle(language, 'server', server.default);
+    }
     await i18n.changeLanguage(language);
   }
   if (typeof document === 'undefined') return;
@@ -47,7 +60,8 @@ export async function startI18n(
   await i18n.use(initReactI18next).init({
     lng: 'en',
     fallbackLng: 'en',
-    resources: { en: { translation: en } },
+    resources: { en: { translation: en, server: serverEn } },
+    defaultNS: 'translation',
     // React escapes what it renders.
     interpolation: { escapeValue: false },
   });

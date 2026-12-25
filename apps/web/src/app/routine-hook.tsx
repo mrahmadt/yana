@@ -6,6 +6,7 @@ import {
   HookStandardSchema,
   type RoutineHook,
 } from '@app/contracts';
+import { saidOf } from '@app/text';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronLeft, Filter, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -14,6 +15,7 @@ import { Link } from 'react-router';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { Button, Field, Notice } from '../components/ui';
+import { saidText } from '../i18n/said';
 import { CopyField } from '../setup/step-remote';
 
 type Caller = 'github' | 'standard' | 'key';
@@ -481,7 +483,7 @@ function HookFilterForm({
         .map((field) => ({ path: field.path.trim(), values: list(field.values) })),
       events: github ? events : (saved?.events ?? []),
     });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? null);
+    if (!parsed.success) return setError(saidText(saidOf(parsed.error.issues[0]?.message ?? '')));
     void send('save', parsed.data);
   };
   const change = (index: number, part: 'path' | 'values', value: string) => {
