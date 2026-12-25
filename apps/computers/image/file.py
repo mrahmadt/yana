@@ -12,7 +12,7 @@ import hashlib
 import io
 import json
 import os
-import shutil
+import re
 import subprocess
 import sys
 import tempfile
@@ -26,6 +26,7 @@ MAX_MATCHES = 200
 MAX_PICTURES = 6
 PICTURE_SIDE = 1280
 OFFICE = {".docx", ".docm", ".dotx", ".doc", ".odt", ".rtf", ".pptx", ".pptm", ".potx", ".ppt", ".odp", ".xlsx", ".xlsm", ".xltx", ".xls", ".ods"}
+SHEETS = {".xlsx", ".xlsm", ".xltx", ".xls", ".ods"}
 VIDEOS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
 
 
@@ -292,8 +293,10 @@ def as_pdf(path):
             ["yana-pdf", path, kept],
             capture_output=True,
             text=True,
-            env={**os.environ, "YANA_SHEETS": "1", "YANA_PDF_SECONDS": "45"},
+            env={**os.environ, "YANA_SHEETS": "1", "YANA_PDF_SECONDS": "70"},
         )
+        if made.returncode == 3:
+            raise Refused("timeout", f"Making pages of {path} took too long: run yana-pdf on it with computer_run, then look at the PDF")
         if made.returncode != 0:
             raise Refused("unreadable", f"{path} could not be opened by LibreOffice: it may be broken. {made.stderr.strip()[-300:]}")
     return kept
@@ -302,6 +305,9 @@ def as_pdf(path):
 def look(request):
     """Pictures of a file as a person sees it: a picture, the pages of a PDF or an Office file, a web page, a video."""
     from PIL import Image, ImageOps
+
+    # The person's own photos, however large; a warning would get into the answer.
+    Image.MAX_IMAGE_PIXELS = None
 
     path = where(request)
     if not os.path.exists(path):
@@ -339,22 +345,40 @@ def look(request):
             if first > count:
                 raise Refused("no-page", f"{path} has {count} pages")
             last = min(last, first + MAX_PICTURES - 1)
-            subprocess.run(
-                ["pdftoppm", "-f", str(first), "-l", str(last), "-scale-to", str(PICTURE_SIDE), "-png", pdf, f"{work}/page"],
-                # What it says about odd fonts must not get into the answer.
-                stderr=subprocess.DEVNULL,
-                timeout=40,
-            )
-            for name, page in zip(sorted(os.listdir(work)), range(first, last + 1)):
-                add(Image.open(f"{work}/{name}"), f"page {page}")
+            sizes = subprocess.run(["pdfinfo", "-f", str(first), "-l", str(last), pdf], capture_output=True, text=True).stdout
+            for page in range(first, last + 1):
+                size = re.search(rf"^Page +{page} size: +([\d.]+) x ([\d.]+)", sizes, re.M)
+                # A long sheet as a whole would be too small to read: its start is shown at a size that can be read.
+                cut = ending in SHEETS and size and max(float(size[1]), float(size[2])) > 1500
+                how = ["-r", "110" if cut and float(size[1]) < 800 else "80", "-x", "0", "-y", "0", "-W", str(PICTURE_SIDE), "-H", str(PICTURE_SIDE)] if cut else ["-scale-to", str(PICTURE_SIDE)]
+                shot = f"{work}/{page}"
+                subprocess.run(
+                    ["pdftoppm", "-f", str(page), "-l", str(page), *how, "-singlefile", "-png", pdf, shot],
+                    # What it says about odd fonts must not get into the answer.
+                    stderr=subprocess.DEVNULL,
+                    timeout=20,
+                )
+                if os.path.exists(f"{shot}.png"):
+                    add(Image.open(f"{shot}.png"), f"page {page}" + (", only its top left part: the sheet is larger" if cut else ""))
             found |= {"totalPages": count, "pages": f"{first}-{last}" if last > first else str(first)}
         elif ending in (".html", ".htm", ".svg"):
             width = min(1920, max(320, int(request.get("width") or 1280)))
             shot = f"{work}/page.png"
-            made = subprocess.run(["yana-page-picture", path, shot, str(width), str(max(1000, width))], capture_output=True, text=True)
+            made = subprocess.run(["yana-page-picture", path, shot, str(width), str(900 if width > 600 else 844), "whole"], capture_output=True, text=True)
             if made.returncode != 0:
                 raise Refused("unreadable", made.stderr.strip()[-300:])
-            add(Image.open(shot), f"at {width} pixels wide")
+            # The whole page from top to bottom, in parts that can be read.
+            whole = Image.open(shot)
+            count = max(1, -(-whole.height // PICTURE_SIDE))
+            first, last = pages_of(request.get("pages"), count)
+            if first > count:
+                raise Refused("no-page", f"{path} has {count} parts of {PICTURE_SIDE} pixels")
+            last = min(last, first + MAX_PICTURES - 1)
+            for part in range(first, last + 1):
+                top = (part - 1) * PICTURE_SIDE
+                label = f"at {width} pixels wide" + (f", part {part} from the top" if count > 1 else "")
+                add(whole.crop((0, top, whole.width, min(whole.height, top + PICTURE_SIDE))), label)
+            found |= {"totalPages": count, "pages": f"{first}-{last}" if last > first else str(first)}
         elif ending in VIDEOS:
             info = subprocess.run(
                 ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True, text=True
@@ -400,7 +424,7 @@ def main():
         answer = {"ok": False, "error": "timeout", "message": "It took too long; try a smaller folder, or fewer pages"}
     except UnicodeDecodeError:
         answer = {"ok": False, "error": "not-text", "message": "The file is not text; use computer_run to change it"}
-    except (OSError, ValueError) as error:
+    except Exception as error:  # Every failure is an answer.
         answer = {"ok": False, "error": "failed", "message": str(error)}
     # ASCII, so that a file name that is not UTF-8 is still printed.
     print(json.dumps(answer))

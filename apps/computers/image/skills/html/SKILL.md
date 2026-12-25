@@ -5,7 +5,8 @@ The person gets one `.html` file that they open in Files or in a browser.
 
 - **One file, nothing from the internet**: CSS and JavaScript inside, pictures as data URIs, icons as inline SVG (the Lucide icons are in `/usr/local/lib/node_modules/lucide-static/icons/`). A page that loads a library, a font or a picture from another site stays broken in the preview. Draw charts with inline SVG or `<canvas>` in your own code.
 - `<!doctype html>`, `<html lang>` (and `dir="rtl"` for Arabic and the like), `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`, a real `<title>`.
-- In the preview `localStorage`, cookies and `alert`, `confirm` or `prompt` do not work: put storage in `try … catch` and show messages in the page.
+- In the preview, what a page saves (`localStorage`) lasts only while it is open, and there are no cookies. Show messages in the page rather than with `alert`.
+- Make pictures small before you put them in (JPEG or WebP, 1600 px at most): a file above 2 MB opens as its source.
 - It works at 360 px wide and at 1280 px, with the keyboard, and with large numbers and empty or wrong input. Form fields have labels.
 
 ## Design

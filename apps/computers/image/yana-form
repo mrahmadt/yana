@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// yana-form list <in.pdf>: the fields of a PDF form as JSON. yana-form fill <in.pdf> <values.json> <out.pdf>: fills them
+// in ({"name": "text", "box": true, "choice": "O+"}), each field drawn again with its own border, color and size.
+const fs = require('node:fs');
+const { PDFDocument, PDFTextField, PDFCheckBox, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFHexString, TextAlignment } = require('pdf-lib');
+
+const KINDS = [[PDFTextField, 'text'], [PDFCheckBox, 'checkbox'], [PDFDropdown, 'choice'], [PDFOptionList, 'list'], [PDFRadioGroup, 'radio']];
+// What the standard font of a PDF does not hold.
+const OTHER = /[^\u0000-\u00ff\u2010-\u2026\u20ac]/;
+const kindOf = (field) => KINDS.find(([type]) => field instanceof type)?.[1] ?? 'other';
+const valueOf = (field, kind) =>
+  kind === 'text' ? (field.getText() ?? '') : kind === 'checkbox' ? field.isChecked() : field.getSelected?.();
+
+async function main([op, input, ...rest]) {
+  if (!input || !(op === 'list' || (op === 'fill' && rest.length === 2)))
+    throw new Error('Usage: yana-form list <in.pdf> | yana-form fill <in.pdf> <values.json> <out.pdf>');
+  const pdf = await PDFDocument.load(fs.readFileSync(input));
+  const form = pdf.getForm();
+  const fields = new Map(form.getFields().map((field) => [field.getName(), field]));
+  if (op === 'list') {
+    const pages = new Map(pdf.getPages().map((page, index) => [page.ref.toString(), index + 1]));
+    const list = [...fields].map(([name, field]) => {
+      const kind = kindOf(field);
+      const widget = field.acroField.getWidgets()[0];
+      const { x, y, width, height } = widget?.getRectangle() ?? {};
+      return {
+        name, kind, page: pages.get(widget?.P()?.toString()), at: [x, y, width, height].map((n) => Math.round(n)),
+        ...(field.getOptions && { options: field.getOptions() }),
+        ...(kind === 'text' && field.getMaxLength() !== undefined && { maxLength: field.getMaxLength() }),
+        value: valueOf(field, kind),
+      };
+    });
+    console.log(list.length ? JSON.stringify(list, null, 1) : 'This PDF has no fields to fill in.');
+    return;
+  }
+  const values = JSON.parse(fs.readFileSync(rest[0], 'utf8'));
+  // The standard font holds western letters only; this one also has Arabic, Greek and Cyrillic.
+  const more = Object.values(values).some((value) => OTHER.test(String(value)));
+  let font;
+  if (more) {
+    pdf.registerFontkit(require('@pdf-lib/fontkit'));
+    font = await pdf.embedFont(fs.readFileSync('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'), { subset: false });
+  }
+  for (const [name, value] of Object.entries(values)) {
+    const field = fields.get(name);
+    if (!field) throw new Error(`There is no field "${name}". Fields: ${[...fields.keys()].join(', ')}`);
+    const kind = kindOf(field);
+    const other = OTHER.test(String(value));
+    const rightToLeft = /[\u0590-\u08ff]/.test(String(value));
+    if (kind === 'checkbox') value ? field.check() : field.uncheck();
+    else if (kind === 'text') {
+      if (!other) field.setText(String(value));
+      else {
+        // A line with Arabic is drawn from right to left as a whole, so numbers and western words in it are turned around for
+        // the drawing; the field keeps the text as it was given.
+        field.setText(!rightToLeft ? String(value) : String(value).replace(/[0-9A-Za-z\u0660-\u0669](?:[0-9A-Za-z\u0660-\u0669 .,:/@+-]*[0-9A-Za-z\u0660-\u0669])?/g, (run) => [...run].reverse().join('')));
+        if (rightToLeft) field.setAlignment(TextAlignment.Right);
+        if (!field.isMultiline()) field.setFontSize(Math.min(11, field.acroField.getWidgets()[0].getRectangle().height * 0.45));
+        field.updateAppearances(font);
+        field.acroField.setValue(PDFHexString.fromText(String(value)));
+      }
+    } else if (field.select) {
+      field.select(value);
+      if (other && field.updateAppearances) field.updateAppearances(font);
+    } else throw new Error(`"${name}" is not a field that can be filled in.`);
+  }
+  fs.writeFileSync(rest[1], await pdf.save());
+}
+
+main(process.argv.slice(2)).catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});

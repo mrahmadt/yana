@@ -15,7 +15,8 @@ case "${1,,}" in
     # Each sheet of a workbook on a page of its own only when asked (yana-file's look).
     filter=pdf; [ -n "${YANA_SHEETS:-}" ] && filter='pdf:calc_pdf_Export:{"SinglePageSheets":{"type":"boolean","value":"true"}}'
     timeout "${YANA_PDF_SECONDS:-110}" soffice "-env:UserInstallation=file://$work/office" --headless --convert-to "$filter" \
-      --outdir "$work/out" "$work/in.${1##*.}" >"$work/log" 2>&1 || true
+      --outdir "$work/out" "$work/in.${1##*.}" >"$work/log" 2>&1 || late=$?
+    [ "${late:-0}" -eq 124 ] && { echo "It took too long" >&2; exit 3; }
     mv "$work/out/in.pdf" "$work/out.pdf" 2>/dev/null || true
     ;;
 esac

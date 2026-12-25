@@ -16,7 +16,7 @@ To make a new picture from words use `generate_image`, and `generate_video` for 
 
 - Work on a copy, keep the original's quality settings where you can, and never make a picture larger than it was without saying so.
 - Cutting with `-c copy` starts at the nearest key frame: encode again when the cut must be exact.
-- Matplotlib and Arabic: pass the text through `arabic_reshaper` and `bidi.algorithm.get_display`, with the font "Noto Sans Arabic"; or draw the chart as SVG in HTML, which needs neither.
+- Matplotlib and Arabic: pass the text through `arabic_reshaper` and `bidi.algorithm.get_display`, with `plt.rcParams["font.family"] = ["Noto Sans Arabic", "Noto Sans"]` (the first has no Latin letters); or draw the chart as SVG in HTML, which needs neither.
 
 ## Verify (always)
 
