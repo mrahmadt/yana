@@ -269,30 +269,30 @@ export const FILES = ['files'];
 export type WhoseFile = { id: string; name: string; group: boolean; computer: boolean; chat: string };
 
 // The tiles of a list of files, and the dialogs that their menus open. `named`: each tile says whose it is.
-export function FileTiles<File extends FileView>({
+export function FileTiles<Item extends FileView>({
   files,
   listKey,
   ownerOf,
   foldersOf,
   named = false,
 }: {
-  files: File[];
+  files: Item[];
   // The key under which the list was read.
   listKey: string[];
-  ownerOf: (file: File) => WhoseFile;
+  ownerOf: (file: Item) => WhoseFile;
   // The folders that a file can be moved to: those of its owner.
-  foldersOf: (file: File) => { name: string; count: number }[];
+  foldersOf: (file: Item) => { name: string; count: number }[];
   named?: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const [moving, setMoving] = useState<File | null>(null);
-  const [describing, setDescribing] = useState<File | null>(null);
-  const [renaming, setRenaming] = useState<File | null>(null);
+  const [moving, setMoving] = useState<Item | null>(null);
+  const [describing, setDescribing] = useState<Item | null>(null);
+  const [renaming, setRenaming] = useState<Item | null>(null);
   const [previewing, setPreviewing] = useState<{ file: FileRef; whose: WhoseFile } | null>(null);
-  const [deleting, setDeleting] = useState<File | null>(null);
+  const [deleting, setDeleting] = useState<Item | null>(null);
   const [removing, setRemoving] = useState(false);
   const reload = () => queryClient.invalidateQueries({ queryKey: FILES });
 
@@ -315,7 +315,7 @@ export function FileTiles<File extends FileView>({
   // The answer is the file as it is now: the list shows it at once, and is read again for when it was last used.
   const change = async (file: FileView, body: { description?: string; name?: string; folder?: string }) => {
     const saved = await api<FileView>('PATCH', `/api/files/${file.id}`, body);
-    queryClient.setQueryData<File[]>(listKey, (list) =>
+    queryClient.setQueryData<Item[]>(listKey, (list) =>
       list?.map((item) => (item.id === saved.id ? { ...item, ...saved } : item)),
     );
     void reload();
@@ -328,25 +328,27 @@ export function FileTiles<File extends FileView>({
   return (
     <>
       {error && <Notice tone="error">{error}</Notice>}
-      <ul className="file-tiles">
-        {files.map((file) => {
-          const whose = ownerOf(file);
-          return (
-            <FileTile
-              key={file.id}
-              file={file}
-              whose={named ? whose : undefined}
-              computer={whose.computer ? whose.name : null}
-              onView={() => setPreviewing({ file, whose })}
-              onUse={() => sendToChat(whose, file)}
-              onDelete={() => setDeleting(file)}
-              onDescribe={() => setDescribing(file)}
-              onMove={() => setMoving(file)}
-              onRename={() => setRenaming(file)}
-            />
-          );
-        })}
-      </ul>
+      {files.length > 0 && (
+        <ul className="file-tiles">
+          {files.map((file) => {
+            const whose = ownerOf(file);
+            return (
+              <FileTile
+                key={file.id}
+                file={file}
+                whose={named ? whose : undefined}
+                computer={whose.computer ? whose.name : null}
+                onView={() => setPreviewing({ file, whose })}
+                onUse={() => sendToChat(whose, file)}
+                onDelete={() => setDeleting(file)}
+                onDescribe={() => setDescribing(file)}
+                onMove={() => setMoving(file)}
+                onRename={() => setRenaming(file)}
+              />
+            );
+          })}
+        </ul>
+      )}
       <DescribeDialog
         file={describing}
         assistantName={describedBy && !describedBy.group ? describedBy.name : undefined}
@@ -462,9 +464,18 @@ export function FileTile({
           <FileMeta file={file} short />
         </span>
         {whose && (
-          <Link to={whose.chat} className="file-tile-owner" title={t('files.openChat', { name: whose.name })}>
-            <bdi>{whose.name}</bdi>
-            {whose.group && ` ${t('files.ofGroup')}`}
+          <Link
+            to={whose.chat}
+            className="file-tile-owner"
+            // The name alone sets its direction, and with it the end that is cut.
+            dir={whose.group ? undefined : 'auto'}
+            title={t('files.openChat', { name: whose.name })}
+          >
+            {whose.group ? (
+              <Trans i18nKey="files.ofGroup" values={{ name: whose.name }} components={{ name: <bdi /> }} />
+            ) : (
+              whose.name
+            )}
           </Link>
         )}
         {file.description && (

@@ -2118,15 +2118,16 @@ p.vault-mono[dir],
   block-size: 100%;
 }
 
+/* One row; a second one when the words of a language need it. */
 .nav-tiles {
-  display: grid;
-  grid-auto-columns: minmax(max-content, 1fr);
-  grid-auto-flow: column;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-4);
 }
 
 .nav-tile {
   display: grid;
+  flex: 1 0 auto;
   justify-items: center;
   gap: var(--space-4);
   padding-block: var(--space-8);
@@ -4700,6 +4701,9 @@ form + .file-versions {
   z-index: 1;
   align-self: flex-start;
   max-inline-size: 100%;
+  /* A finger's room, in the gaps around it. */
+  margin-block: calc(-1 * var(--space-4));
+  padding-block: var(--space-4);
   overflow: hidden;
   color: var(--color-ink-muted);
   font-size: var(--text-supporting-size);
@@ -4926,6 +4930,8 @@ form + .file-versions {
 
 /* Chips that filter the list under them; on a narrow page they scroll sideways. */
 .filter-chips {
+  /* Holds the hidden words of its chips, which would widen the page. */
+  position: relative;
   display: flex;
   min-inline-size: 0;
   gap: var(--space-8);

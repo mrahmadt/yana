@@ -145,6 +145,9 @@ function SpaceFiles({ spaceId }: { spaceId: string }) {
                 }}
               />
             )}
+            <p className="visually-hidden" role="status">
+              {(search.trim() || owner) && t('files.folderCount', { count: found.length })}
+            </p>
             {found.length === 0 && (
               <PageState icon={Search} title={t('files.noMatches')} text={t('files.noMatchesHint')} />
             )}
