@@ -1634,7 +1634,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // The line's reply is in another chat when the assistant left the group where it started the job.
     for (const each of rows)
       if (chat?.id === each.chatId) this.publish(chat, each);
-      else await this.tell({ chatId: each.chatId, messageId: each.id });
+      else await this.tell({ chatId: each.chatId, messageId: each.id }).catch(() => {});
     return true;
   }
 
@@ -4263,7 +4263,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const earlierRead = read.some(
       (row) =>
         (task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0)) ||
-        (row.routine?.kind === 'job' && row.seq > jobsSince) ||
+        (row.routine?.kind === 'job' && row.seq > jobsSince && (!group || row.assistantId === run.assistantId)) ||
         // In a group, also what any member read while answering the same request: its words may carry what it read.
         (row.role === 'assistant' &&
           row.seq > requestSeq &&
