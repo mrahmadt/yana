@@ -326,7 +326,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       .select({ id: spaces.id })
       .from(spaces)
       .where(and(eq(spaces.id, spaceId), eq(spaces.userId, userId)));
-    if (!space) throw new NotFoundException('This space no longer exists');
+    if (!space) throw new NotFoundException('spaces.gone');
     const rows = await this.db
       .select()
       .from(files)
