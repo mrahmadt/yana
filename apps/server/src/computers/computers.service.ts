@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import type { ComputerView } from '@app/contracts';
+import type { ComputerFiles, ComputerView } from '@app/contracts';
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -401,6 +401,34 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     return this.use(assistantId, state, () => this.need().take(assistantId, path, keep, signal), signal);
   }
 
+  // The same for the person, from the computer window: also while the person has control, when the assistant waits.
+  recentFiles(assistantId: string): Promise<ComputerFiles> {
+    return this.use(
+      assistantId,
+      () => {},
+      () => this.need().recent(assistantId),
+      undefined,
+      true,
+    );
+  }
+
+  takeForPerson<T>(
+    assistantId: string,
+    path: string,
+    keep: (content: AsyncIterable<Uint8Array>, size: number) => Promise<T>,
+    signal: AbortSignal,
+    // Of any size, for a download.
+    whole: boolean,
+  ): Promise<T> {
+    return this.use(
+      assistantId,
+      () => {},
+      () => this.need().take(assistantId, path, keep, signal, whole),
+      signal,
+      true,
+    );
+  }
+
   // Puts a read-only copy of one of the person's files on the computer, with the file's newest content, and gives its
   // path. `open`: the file's name and bytes, asked for once the computer runs.
   giveCopy(
@@ -755,13 +783,14 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     if (waited) state('running');
   }
 
-  // Work for the assistant on its computer. A computer that is not running is started first, and `state` is told before
+  // Work for the assistant on its computer (`person`: for its person, who does not wait for the person's own control). A computer that is not running is started first, and `state` is told before
   // and after; one in Problem fails at once with its reason. While the work runs, the computer is not put to sleep.
   private async use<T>(
     assistantId: string,
     state: (now: WorkState) => void,
     work: (timeZone: string) => Promise<T>,
     signal?: AbortSignal,
+    person = false,
   ): Promise<T> {
     const client = this.need();
     const [assistant] = await this.db
@@ -780,7 +809,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         await this.start(assistantId);
         state('running');
       };
-      await this.whileControlled(assistantId, signal, state);
+      if (!person) await this.whileControlled(assistantId, signal, state);
       if (!(await client.one(assistantId)).running) await wake();
       else await this.touch(assistantId);
       try {

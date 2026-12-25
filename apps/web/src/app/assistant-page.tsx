@@ -28,7 +28,7 @@ import { Link, Navigate, NavLink, Outlet, useLocation, useOutletContext, usePara
 import { api } from '../api';
 import { ChatView } from '../chat/chat-view';
 import type { Mentionable } from '../chat/mention-menu';
-import { OpenScreen, type ScreenFor } from '../chat/needs-you-card';
+import { type ComputerTab, OpenScreen, type ScreenFor } from '../chat/needs-you-card';
 import { useChat } from '../chat/use-chat';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
@@ -110,7 +110,7 @@ function AssistantFrame({
   // Where the chat was left when another tab was opened.
   const place = useRef<number | null>(null);
   // The screen panel: closed, open, or open for a Needs you (in control, with I'm done).
-  const [screen, setScreen] = useState<null | { needsYou?: ScreenFor }>(null);
+  const [screen, setScreen] = useState<null | { needsYou?: ScreenFor; view?: ComputerTab }>(null);
   const assistant = useQuery({
     queryKey: ['assistant', assistantId],
     queryFn: () => {
@@ -210,11 +210,12 @@ function AssistantFrame({
             assistant={view}
             open
             needsYou={screen.needsYou}
+            view={screen.view}
             onClose={() => setScreen(null)}
           />
         </Suspense>
       )}
-      <OpenScreen.Provider value={view.computerOn ? (needsYou) => setScreen({ needsYou }) : null}>
+      <OpenScreen.Provider value={view.computerOn ? (needsYou, view) => setScreen({ needsYou, view }) : null}>
         <div className={inChat ? 'assistant-chat' : 'assistant-tab'}>
           <Outlet context={{ ...context, assistant: view, chat, saved, team, place } satisfies AssistantContext} />
         </div>
