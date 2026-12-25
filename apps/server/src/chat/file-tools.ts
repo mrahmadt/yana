@@ -127,7 +127,8 @@ const TEXT_ONLY_HERE =
 // The card of a file that a tool gives.
 export const cardOf = ({ id, name, kind, version }: FileView): MessageFile => ({ id, name, kind, version });
 // Told with every change, so that the model does not say that what was there is lost.
-const BEFORE_KEPT = 'The version before is kept: the person can view or restore it in Files.';
+const BEFORE_KEPT =
+  'An earlier version is kept, which the person can view or restore in Files: of a file that they added, always their original; of another, the version before this change.';
 export const beforeKept = (file: FileView) => (file.changed ? { note: BEFORE_KEPT } : {});
 export const errorOf = (error: unknown) =>
   error instanceof Error && 'getStatus' in error ? error.message : 'The file could not be saved. Try once more.';
