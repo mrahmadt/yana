@@ -8,6 +8,7 @@ import { LoadProblem } from '../components/page-state';
 import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
+import { saidText } from '../i18n/said';
 import { StepFooter, type StepProps } from './footer';
 
 export function SearchStep({ onNext, onBack, onLater, inSettings, justSaved = false }: StepProps) {
@@ -203,7 +204,7 @@ export function SearchStep({ onNext, onBack, onLater, inSettings, justSaved = fa
             </p>
           </Notice>
         )}
-        {result && !result.ok && <Notice tone="error">{result.message}</Notice>}
+        {result && !result.ok && <Notice tone="error">{saidText(result)}</Notice>}
       </div>
       {inSettings ? (
         <SaveBar

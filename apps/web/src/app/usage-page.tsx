@@ -26,6 +26,7 @@ import { LoadProblem } from '../components/page-state';
 import { Tabs } from '../components/tabs';
 import { Notice } from '../components/ui';
 import { formatDate, formatDateRange, formatNumber, formatUsd, formatUsdPlain } from '../i18n/format';
+import { saidText } from '../i18n/said';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
 import { PersonMark } from './sidebar';
@@ -255,7 +256,9 @@ function rowsOf(data: Report, view: View, t: TFunction): Row[] {
           ? t('usage.route.chatgpt')
           : row.provider === 'openai-compatible'
             ? t('usage.route.own')
-            : (row.providerLabel ?? t('usage.route.gone')),
+            : row.providerLabel
+              ? saidText({ message: row.providerLabel, textKey: row.providerLabelKey })
+              : t('usage.route.gone'),
     }));
   if (view === 'activity' && 'activity' in data)
     return data.activity.map((row: UsageKindRow) => ({

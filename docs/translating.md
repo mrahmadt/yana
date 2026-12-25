@@ -95,6 +95,15 @@ throw new ConflictException('places.full', { count: PLACES_MAX });
 - `sayOf('title', 'vaultProblems.titleMissing')` (`apps/server/src/http.ts`) is a text about one field outside a schema.
 - `say(key, values)` gives the English, the key and the values together, to pass on or to save; `text(key, values)` gives
   the English only.
+- A value can be a sentence itself: `say('settings.embeddingFailed', { reason: error.said })`. `saidText` shows it in the
+  same language and takes off its full stop, which the outer text of the other languages writes.
+- What a provider, GitHub, a plugin's server or Docker says stays in its own words, as a value after a colon:
+  `{{server}} answered with an error: {{detail}}`.
+- The errors that reach a person or a model (`AiError`, `SearchError`, `ServerProblem`, `GitHubProblem`,
+  `ComputerServiceError`) hold the English in `message`, which a model gets, and the same with its key in `said`, for a
+  page.
+- The computer service (`apps/computers`) writes English only. `serviceSaid` in `apps/server/src/computers/client.ts`
+  finds the key of its sentences for a person; a test compares them with its source.
 - Words that no screen shows, for a program that calls the API wrongly or for an AI model, are
   `untranslated('No such ask')`. What a model reads stays English.
 - Better Auth's errors have their code as the key, under `auth`. A test compares their English with Better Auth's.
@@ -167,8 +176,11 @@ connection screens, notifications, approving a sign-in.
 
 ## What is still in English
 
-- **Text that the server writes, for now:** the errors of AI providers, search engines, plugins and computers, the checks
-  on the System page, the "Searched the web: …" lines of a reply, and why a reply, a routine or a job failed.
+- **Text that the server saves, for now:** the "Searched the web: …" lines of a reply, and why a reply, a routine, a job,
+  a plugin's server or a sign-in to a plugin failed.
+- **A few rare errors of the computer service**, which hold a name or are for its own setup.
+- **The name "Personal" of the first space:** it is saved as a name, which its owner can change.
+- **What a provider says of its voices**, but for "Female" and "Male".
 - **Rare validation messages:** Zod's own words for a request that no form of Yana sends ("Invalid input: expected
   string…").
 - **What is not for a screen:** the log, `./install.sh` and what an AI model reads. These stay English.

@@ -29,6 +29,7 @@ import { type HearVoice, playSound, VoiceSelect } from '../components/voice-sele
 import { i18n } from '../i18n';
 import { formatNumber } from '../i18n/format';
 import { OutLink } from '../i18n/links';
+import { saidText } from '../i18n/said';
 import { StepFooter, type StepProps } from './footer';
 
 // The name of a reasoning effort, in the interface's language.
@@ -49,6 +50,8 @@ type ModelSource = { id: string; label: string } & Partial<Record<List, Model[]>
 function findModel(connections: ModelSource[], ref: ModelRef | null, list: List = 'models'): Model | undefined {
   return connections.find((item) => item.id === ref?.connectionId)?.[list]?.find((model) => model.id === ref?.model);
 }
+
+const providerName = (provider: Provider) => saidText({ message: provider.label, textKey: provider.labelKey });
 
 export function useConnections() {
   return useQuery({ queryKey: ['ai', 'connections'], queryFn: () => api<Connection[]>('GET', '/api/ai/connections') });
@@ -464,7 +467,9 @@ function ConnectionRow({
       <div className="stack-8">
         <span className="label">{connection.label}</span>
         {connection.providerLabel !== connection.label && (
-          <span className="supporting">{connection.providerLabel}</span>
+          <span className="supporting">
+            {saidText({ message: connection.providerLabel, textKey: connection.providerLabelKey })}
+          </span>
         )}
         {error && <span className="field-error">{error}</span>}
       </div>
@@ -738,9 +743,9 @@ function AddConnectionDialog({
             setFromMore(item.kind !== 'subscription' && !COMMON.includes(item.id));
           }}
         >
-          <SpaceMark space={{ id: item.id, name: item.label, photo: null }} />
+          <SpaceMark space={{ id: item.id, name: providerName(item), photo: null }} />
           <span className="tight grow">
-            <span className="label">{item.label}</span>
+            <span className="label">{providerName(item)}</span>
             {isKnown(item.id) && <span className="supporting">{t(`setup.ai.add.about.${item.id}`)}</span>}
           </span>
           <ChevronRight className="flip-rtl" size={16} aria-hidden="true" />
@@ -752,9 +757,9 @@ function AddConnectionDialog({
   return (
     <Dialog
       open={open}
-      title={provider ? t('setup.ai.add.connectTo', { name: provider.label }) : t('setup.ai.add.title')}
+      title={provider ? t('setup.ai.add.connectTo', { name: providerName(provider) }) : t('setup.ai.add.title')}
       intro={!provider && t('setup.ai.add.intro')}
-      icon={provider && <SpaceMark space={{ id: provider.id, name: provider.label, photo: null }} />}
+      icon={provider && <SpaceMark space={{ id: provider.id, name: providerName(provider), photo: null }} />}
       onClose={onClose}
     >
       {!provider ? (
@@ -809,7 +814,9 @@ function AddConnectionDialog({
                   <>
                     {provider.keyUrl && (
                       <>
-                        <OutLink href={provider.keyUrl}>{t('setup.ai.add.getKey', { name: provider.label })}</OutLink>
+                        <OutLink href={provider.keyUrl}>
+                          {t('setup.ai.add.getKey', { name: providerName(provider) })}
+                        </OutLink>
                         <br />
                       </>
                     )}
@@ -956,7 +963,7 @@ function CopilotSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
           return;
         }
         setAttempt(null);
-        if (result.status === 'failed') setError(result.message);
+        if (result.status === 'failed') setError(saidText(result));
         else await added.current();
       } catch (cause) {
         if (!stopped) setError(errorText(cause));
@@ -1257,7 +1264,7 @@ function ModelTest({ connections }: { connections: Connection[] }) {
           </p>
         </Notice>
       )}
-      {result && !result.ok && <Notice tone="error">{result.message}</Notice>}
+      {result && !result.ok && <Notice tone="error">{saidText(result)}</Notice>}
     </>
   );
 }
