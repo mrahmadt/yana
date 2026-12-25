@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { replyTitle } from './reply-title';
+import { replyTitle, withoutNames } from './reply-title';
 
 describe('saved reply titles', () => {
   it('skips sample headings and empty introductions in favor of a useful heading', () => {
@@ -25,4 +25,12 @@ describe('saved reply titles', () => {
     expect(replyTitle('The name is `__init__`.')).toBe('The name is __init__.');
     expect(replyTitle('Here it is.', 'What is order_line_id?')).toBe('What is order_line_id?');
   });
+});
+
+it('leaves out the names that a message to a group begins with', () => {
+  const labels = ['Travel', 'Travel Pro', 'Money'];
+  expect(withoutNames('@travel pro, @Money how much is it?', labels)).toBe('how much is it?');
+  expect(withoutNames('@everyone ideas?', labels)).toBe('ideas?');
+  expect(withoutNames('@Nobody ask @Money', labels)).toBe('@Nobody ask @Money');
+  expect(withoutNames('@Travel', labels)).toBe('');
 });
