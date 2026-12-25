@@ -77,6 +77,15 @@ export class RoutinesController {
     return this.hooks.rotate(scope(request, id), routineId, parseBody(HookKeySchema, body ?? {}).replace);
   }
 
+  @Get(':routineId/hook/filter')
+  savedFilter(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+  ) {
+    return this.hooks.filter(scope(request, id), routineId);
+  }
+
   // The GitHub secret is in this answer only.
   @Put(':routineId/hook/filter')
   filter(
