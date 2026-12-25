@@ -763,7 +763,7 @@
     "note": "«No preguntar nunca» está activado, así que ahora tus asistentes no preguntan.",
     "noteAuto": "«Automático» está activado, así que un control de seguridad decide cuándo preguntan tus asistentes.",
     "noteLink": "Aprobaciones",
-    "noteCard": "«No preguntar nunca» está activado: si este espacio tiene límite de gasto, tus asistentes escriben sus datos sin preguntar."
+    "noteCard": "«No preguntar nunca» está activado: si este espacio tiene límite de gasto, tus asistentes escriben los datos de la tarjeta sin preguntar."
   },
   "later": {
     "updates": {
@@ -2796,7 +2796,7 @@
       "noneHint": "Pon uno para rechazar los pagos que superen un importe antes de que te lleguen.",
       "set": "Poner un límite",
       "change": "Cambiar límite",
-      "resets": "Se renueva: {{date}}",
+      "resets": "Se renueva: {{date}}.",
       "each": "Máximo {{amount}} por compra.",
       "eachTitle": "Máximo {{amount}} por compra",
       "empty": "Aún no hay pagos. Aquí aparece cada vez que se presiona un botón que paga.",
