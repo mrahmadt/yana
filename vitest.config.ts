@@ -11,6 +11,7 @@ export default defineConfig({
       'packages/ai',
       'packages/contracts',
       'packages/search',
+      'packages/text',
     ],
   },
 });

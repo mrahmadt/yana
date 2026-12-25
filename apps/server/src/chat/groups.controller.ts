@@ -1,14 +1,12 @@
 import { type ChatView, GroupCreateSchema, GroupEditSchema, type GroupView, type ReplyMark } from '@app/contracts';
+import { untranslated } from '@app/text';
 import {
-  BadRequestException,
   Body,
-  ConflictException,
   Controller,
   Delete,
   Get,
   HttpCode,
   Inject,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -21,6 +19,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { assistants, chats, groupMembers, groups, messages, spaces } from '../db/schema';
+import { BadRequestException, ConflictException, NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { DB } from '../tokens';
@@ -57,7 +56,7 @@ export class GroupsController {
       .select({ id: spaces.id })
       .from(spaces)
       .where(and(eq(spaces.id, id), eq(spaces.userId, owner)));
-    if (!space) throw new NotFoundException('This space no longer exists');
+    if (!space) throw new NotFoundException('spaces.gone');
     await this.ofSpace(owner, id, assistantIds);
     const groupId = await this.db.transaction(async (tx) => {
       const [group] = await tx
@@ -94,10 +93,7 @@ export class GroupsController {
           .select({ id: messages.id })
           .from(messages)
           .where(and(eq(messages.chatId, before.chatId), eq(messages.status, 'streaming')));
-        if (writing)
-          throw new ConflictException(
-            'An assistant is still replying. Change the group’s assistants when it has ended.',
-          );
+        if (writing) throw new ConflictException('groups.stillReplying');
         await tx.delete(groupMembers).where(eq(groupMembers.groupId, id));
         await tx
           .insert(groupMembers)
@@ -139,7 +135,7 @@ export class GroupsController {
     @Query('before') before?: string,
   ): Promise<ChatView> {
     const seq = before === undefined ? undefined : Number.parseInt(before, 10);
-    if (seq !== undefined && !(seq > 0)) throw new BadRequestException('before is a message’s seq');
+    if (seq !== undefined && !(seq > 0)) throw new BadRequestException(untranslated('before is a message’s seq'));
     return this.chat.openGroup(userId(request), id, seq);
   }
 
@@ -149,12 +145,12 @@ export class GroupsController {
       .select({ id: assistants.id })
       .from(assistants)
       .where(and(inArray(assistants.id, assistantIds), eq(assistants.userId, owner), eq(assistants.spaceId, spaceId)));
-    if (found.length !== assistantIds.length) throw new BadRequestException('Choose assistants of this space.');
+    if (found.length !== assistantIds.length) throw new BadRequestException('groups.assistantsOfSpace');
   }
 
   private async one(owner: string, id: string): Promise<GroupView> {
     const [group] = await this.views(and(eq(groups.id, id), eq(groups.userId, owner)));
-    if (!group) throw new NotFoundException('This group no longer exists');
+    if (!group) throw new NotFoundException('groups.gone');
     return group;
   }
 

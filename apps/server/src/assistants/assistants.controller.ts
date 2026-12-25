@@ -1,18 +1,10 @@
 import { type AssistantDraft, AssistantDraftInputSchema } from '@app/contracts';
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Inject,
-  Post,
-  Req,
-  ServiceUnavailableException,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Inject, Post, Req, UseGuards } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants } from '../db/schema';
+import { BadRequestException, ServiceUnavailableException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { DB } from '../tokens';
@@ -43,10 +35,10 @@ export class AssistantsController {
     };
     for (let attempt = 0; attempt < 2; attempt++) {
       const text = await this.ai.replyWithDefault(call, { kind: 'draft', userId: request.user?.id });
-      if (text === null) throw new BadRequestException('Connect an AI and choose a default model first.');
+      if (text === null) throw new BadRequestException('assistants.connectAiFirst');
       const draft = parseDraft(input.mode, text);
       if (draft) return draft;
     }
-    throw new ServiceUnavailableException('The AI could not write a draft. Try again.');
+    throw new ServiceUnavailableException('assistants.draftFailed');
   }
 }

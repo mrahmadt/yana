@@ -1,3 +1,4 @@
+import { problem } from '@app/text';
 import { z } from 'zod';
 
 // Skills follow the Agent Skills standard (agentskills.io): a name of lowercase letters, digits and single hyphens,
@@ -25,24 +26,21 @@ export function skillNameOf(text: string): string {
 }
 
 export const SkillSchema = z.object({
-  name: z
-    .string()
-    .max(SKILL_NAME_MAX)
-    .regex(SKILL_NAME, 'Use lowercase letters, digits and single hyphens, with no hyphen at the start or end'),
-  description: z.string().trim().min(1, 'Say when to use it').max(SKILL_DESCRIPTION_MAX),
-  instructions: z.string().trim().min(1, 'Write the instructions').max(SKILL_INSTRUCTIONS_MAX),
+  name: z.string().max(SKILL_NAME_MAX).regex(SKILL_NAME, problem('validation.skillName')),
+  description: z.string().trim().min(1, problem('validation.sayWhen')).max(SKILL_DESCRIPTION_MAX),
+  instructions: z.string().trim().min(1, problem('validation.writeSkill')).max(SKILL_INSTRUCTIONS_MAX),
 });
 export type SkillInput = z.output<typeof SkillSchema>;
 
 // A plugin the person writes: its name for people and its skills, each name once.
 export const OwnPluginSchema = z.object({
-  name: z.string().trim().min(1, 'Type a name').max(PLUGIN_NAME_MAX),
+  name: z.string().trim().min(1, problem('validation.typeName')).max(PLUGIN_NAME_MAX),
   skills: z
     .array(SkillSchema)
     .min(1)
     .max(PLUGIN_SKILLS_MAX)
     .refine((skills) => new Set(skills.map((skill) => skill.name)).size === skills.length, {
-      message: 'Two skills have the same name',
+      message: problem('validation.sameSkillName'),
     }),
 });
 export type OwnPluginInput = z.output<typeof OwnPluginSchema>;
@@ -86,7 +84,7 @@ export const PluginProgramSchema = z.object({
   args: z
     .array(z.string().max(1_000))
     .max(50)
-    .refine((args) => JSON.stringify(args).length <= 2_500, { message: 'The arguments are too long together' }),
+    .refine((args) => JSON.stringify(args).length <= 2_500, { message: problem('validation.argumentsTooLong') }),
 });
 export type PluginProgram = z.output<typeof PluginProgramSchema>;
 // A server that a package from GitHub names: its address, and the header it takes a key in, when the package says so; or
@@ -106,11 +104,8 @@ export const ProgramReadSchema = z.object({ text: z.string().trim().min(1).max(1
 // that the text gives.
 export type ProgramRead = { program: PluginProgram; page: string; variables: { name: string; value: string }[] };
 const ProgramEnvSchema = z
-  .record(
-    z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,99}$/, 'Use letters, digits and _ in a variable’s name'),
-    z.string().max(4_000),
-  )
-  .refine((env) => JSON.stringify(env).length <= 8_000, { message: 'The values are too long together' });
+  .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,99}$/, problem('validation.variableName')), z.string().max(4_000))
+  .refine((env) => JSON.stringify(env).length <= 8_000, { message: problem('validation.valuesTooLong') });
 // To try or add it: its variables, and the assistant whose computer tries it, which then uses it.
 export const ProgramAddSchema = z.object({
   program: PluginProgramSchema,
@@ -227,13 +222,13 @@ const KeyHeaderSchema = z.object({
   name: z
     .string()
     .trim()
-    .regex(/^[A-Za-z0-9-]{1,100}$/, 'Use letters, digits and hyphens in the header name')
+    .regex(/^[A-Za-z0-9-]{1,100}$/, problem('validation.headerName'))
     .refine(
       (name) =>
         !/^(host|content-length|content-type|connection|transfer-encoding|accept|mcp-session-id|mcp-protocol-version)$/i.test(
           name,
         ),
-      'This header is set by Yana itself',
+      problem('validation.headerOfYana'),
     ),
   value: z.string().trim().min(1).max(4_000),
 });
@@ -283,7 +278,7 @@ const AccountLabelSchema = z
       .replace(/\s+/g, ' ')
       .trim(),
   )
-  .pipe(z.string().min(1, 'Give the account a label').max(ACCOUNT_LABEL_MAX));
+  .pipe(z.string().min(1, problem('validation.accountLabel')).max(ACCOUNT_LABEL_MAX));
 
 // Another account of a server: its label, and its key header. `firstLabel`: a label for the only account so far, when
 // it has none (with two, every account has one).

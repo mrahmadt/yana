@@ -23,14 +23,13 @@ import {
   SendMessageSchema,
   speakable,
 } from '@app/contracts';
+import { untranslated } from '@app/text';
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
   HttpCode,
   Inject,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -44,6 +43,7 @@ import {
 import type { FastifyReply } from 'fastify';
 import { Observable } from 'rxjs';
 import { AiService } from '../ai/ai.service';
+import { BadRequestException, NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { ChatService } from './chat.service';
@@ -78,7 +78,7 @@ export class ChatController {
     @Query('spaceId', new ParseUUIDPipe({ optional: true })) spaceId?: string,
   ): Promise<ChatView> {
     const seq = before === undefined ? undefined : Number.parseInt(before, 10);
-    if (seq !== undefined && !(seq > 0)) throw new BadRequestException('before is a message’s seq');
+    if (seq !== undefined && !(seq > 0)) throw new BadRequestException(untranslated('before is a message’s seq'));
     return this.chat.open(userId(request), id, seq, spaceId);
   }
 
@@ -208,7 +208,7 @@ export class ChatController {
   @Post('background-asks/:askId/stop')
   @HttpCode(204)
   async stopBackground(@Req() request: AuthedRequest, @Param('askId') askId: string): Promise<void> {
-    if (askId.length > 300) throw new NotFoundException('No such ask');
+    if (askId.length > 300) throw new NotFoundException(untranslated('No such ask'));
     await this.chat.stopBackground(userId(request), askId);
   }
 
@@ -223,7 +223,7 @@ export class ChatController {
   @Post('videos/:videoId/stop')
   @HttpCode(204)
   async stopVideo(@Req() request: AuthedRequest, @Param('videoId') videoId: string): Promise<void> {
-    if (videoId.length > 300) throw new NotFoundException('No such video');
+    if (videoId.length > 300) throw new NotFoundException(untranslated('No such video'));
     await this.chat.stopVideo(userId(request), videoId);
   }
 

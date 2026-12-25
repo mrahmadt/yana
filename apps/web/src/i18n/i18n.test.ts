@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { findServerText } from '../../scripts/check-server-text';
 import { findText } from '../../scripts/check-text';
 import { translationProblems } from '../../scripts/check-translations';
 import { pastedName } from '../chat/paste';
@@ -10,6 +11,7 @@ import es from '../locales/es.json';
 import { documentLanguage, i18n, startI18n } from '.';
 import { commaList, formatBytes, formatList, formatMoney, formatNumber, formatUsd, withoutMarks } from './format';
 import { pickLanguage } from './languages';
+import { saidText } from './said';
 
 const texts = { ar, es };
 
@@ -62,6 +64,35 @@ describe('the interface text', () => {
     expect(documentLanguage('en')).toEqual({ lang: 'en', dir: 'ltr' });
     expect(documentLanguage('ar')).toEqual({ lang: 'ar', dir: 'rtl' });
     expect(documentLanguage('he').dir).toBe('rtl');
+  });
+});
+
+describe('a sentence that the server wrote', () => {
+  const taken = {
+    message: 'You already have a place named “Home”. Choose another name.',
+    textKey: 'places.nameTaken',
+    textValues: { name: 'Home' },
+  };
+  beforeAll(() => startI18n(['ar-SA']));
+  afterAll(() => i18n.changeLanguage('en'));
+
+  it('shows in the language of the interface, with its values', () => {
+    expect(saidText(taken)).toBe('لديك مكان باسم «\u2068Home\u2069» بالفعل. اختر اسمًا آخر.');
+    expect(saidText({ message: '', textKey: 'places.full', textValues: { count: 50 } })).toContain('50 مكانًا');
+  });
+
+  it('leaves out the name of the field, which only the English has', () => {
+    expect(saidText({ message: 'name: Enter a name', textKey: 'validation.enterName' })).toBe('أدخل اسمًا');
+  });
+
+  it('is the server’s English without a key, or with one that this page does not know', () => {
+    expect(saidText({ message: 'Something new' })).toBe('Something new');
+    expect(saidText({ message: 'Something new', textKey: 'places.ofTomorrow' })).toBe('Something new');
+  });
+
+  it('is what the server sent, word for word, in English', async () => {
+    await i18n.changeLanguage('en');
+    expect(saidText({ message: 'name: Enter a name', textKey: 'validation.enterName' })).toBe('name: Enter a name');
   });
 });
 
@@ -211,6 +242,42 @@ describe('check-text', () => {
           {ok ? 1 : 2}
         </div>
       );`),
+    ).toEqual([]);
+  });
+});
+
+describe('check-server-text', () => {
+  const found = (source: string) => findServerText('x.ts', source).map((finding) => finding.text);
+
+  it('finds a sentence in an error, a schema and an answer, also through a constant or a condition', () => {
+    expect(
+      found(`
+        import { NotFoundException } from '@nestjs/common';
+        const GONE = 'It is gone';
+        throw new NotFoundException(GONE);
+        throw new PlaceError(ok ? 'Try it again' : \`No \${name} here\`);
+        const name = z.string().min(1, 'Enter a name');
+        return { ok: false, message: 'It did not work' };
+      `),
+    ).toEqual([
+      'NotFoundException of @nestjs/common (use the one in errors.ts)',
+      'It is gone',
+      'Try it again',
+      'No {…} here',
+      'Enter a name',
+      'It did not work',
+    ]);
+  });
+
+  it('leaves out keys, codes, marked words and errors for the log', () => {
+    expect(
+      found(`
+        throw new NotFoundException('files.gone');
+        throw new NotFoundException(untranslated('No such ask'));
+        throw new AiError('unsupported');
+        throw new Error('The queue has stopped');
+        const name = z.string().min(1, problem('validation.enterName')).describe('The name of it');
+      `),
     ).toEqual([]);
   });
 });

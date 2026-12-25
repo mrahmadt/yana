@@ -1,5 +1,7 @@
-// Calls to Yana Server. Errors carry the server's message, which is written for people.
+// Calls to Yana Server. Errors carry the server's message, which is written for people, in their language.
+import type { Said } from '@app/text';
 import { i18n } from './i18n';
+import { saidText } from './i18n/said';
 
 export class ApiError extends Error {
   constructor(
@@ -69,12 +71,12 @@ async function request(
     let message: string = i18n.t('common.failed');
     let code: string | undefined;
     try {
-      const data = (await response.json()) as { message?: string | string[]; error?: unknown };
+      const data = (await response.json()) as Omit<Said, 'message'> & { message?: string | string[]; error?: unknown };
       if (typeof data.error === 'string') code = data.error;
       const text = Array.isArray(data.message) ? data.message[0] : data.message;
       // The server's own words for a fault it did not expect say nothing to a person.
       const known = text === 'Internal server error' ? undefined : text;
-      message = remotePause(response, data.error)?.message ?? (known || message);
+      message = remotePause(response, data.error)?.message ?? (known ? saidText({ ...data, message: known }) : message);
     } catch {}
     throw new ApiError(message, response.status, code);
   }
