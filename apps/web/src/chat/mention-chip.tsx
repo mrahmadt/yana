@@ -11,10 +11,10 @@ export function MentionPictures({ member }: { member: Mentionable }) {
   );
 }
 
-// A name in a message: the assistant's picture and its name, which open its page. `text`: the name as it was written,
-// with its "@", which is copied and read aloud but not seen. The message box draws the same in message-box.tsx.
-export function MentionChip({ member, text }: { member: Mentionable; text: string }) {
-  const [first, rest] = firstWord(text.slice(1));
+// A name in a message: the assistant's picture and its name, which open its page. The "@" is
+// copied and read aloud but not seen. The message box draws the same in message-box.tsx.
+export function MentionChip({ member }: { member: Mentionable }) {
+  const [first, rest] = firstWord(member.label);
   const inside = (
     <>
       <span className="mention-start">
@@ -40,6 +40,6 @@ export function WithMentions({ text, team, start }: { text: string; team: Mentio
   return mentionPieces(text, team, start).map((piece) => {
     const key = at;
     at += piece.text.length;
-    return piece.member ? <MentionChip key={key} member={piece.member} text={piece.text} /> : piece.text;
+    return piece.member ? <MentionChip key={key} member={piece.member} /> : piece.text;
   });
 }
