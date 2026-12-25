@@ -21,6 +21,7 @@ import { acceptHooks, RoutineHooks } from './routines/hooks';
 import { RoutineScheduler } from './routines/scheduler';
 import { SettingsStore } from './settings/settings-store';
 import { AUTH } from './tokens';
+import { UpdatesService } from './updates/updates.service';
 import { serveWeb } from './web';
 
 // Better Auth works on Web Requests. Inside its scope every body stays raw bytes for Better Auth to read.
@@ -105,6 +106,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   await remote.start();
   if (config.MODEL_CATALOG !== 'off') await app.get(ModelCatalogService).start(config.MODEL_CATALOG_SOURCE);
   await app.get(PluginCatalogService).start();
+  await app.get(UpdatesService).start();
   app.enableShutdownHooks();
   await app.init();
   // The reply service has launched the shared durable runtime.

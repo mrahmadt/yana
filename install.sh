@@ -33,6 +33,23 @@ local_address() {
   if [ -z "$ip" ] && command -v hostname >/dev/null 2>&1; then ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"; fi
   printf '%s' "${ip:-localhost}"
 }
+# The path of Docker's socket on this machine.
+docker_socket() {
+  local host
+  # Docker Desktop shares its socket with containers at the usual path, whatever the context says.
+  if [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)" == *"Docker Desktop"* ]]; then
+    printf '/var/run/docker.sock'
+    return
+  fi
+  host="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}"
+  case "$host" in
+  unix://*) printf '%s' "${host#unix://}" ;;
+  "") [ -S /var/run/docker.sock ] && printf '/var/run/docker.sock' ;;
+  esac
+}
+
+# Installs a newer version, the newest one unless a number is given:  ./install.sh update [1.2.0]
+if [ "${1:-}" = update ]; then SOCKET="$(docker_socket || true)" exec ./scripts/update.sh "${2:-}"; fi
 
 say "Yana installer"
 say ""
@@ -93,19 +110,6 @@ fi
 
 # Assistants' computers: the computer service needs the path of Docker's socket on this machine and a secret of its
 # own. Added to an existing .env too; settings already there are kept.
-docker_socket() {
-  local host
-  # Docker Desktop shares its socket with containers at the usual path, whatever the context says.
-  if [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)" == *"Docker Desktop"* ]]; then
-    printf '/var/run/docker.sock'
-    return
-  fi
-  host="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}"
-  case "$host" in
-  unix://*) printf '%s' "${host#unix://}" ;;
-  "") [ -S /var/run/docker.sock ] && printf '/var/run/docker.sock' ;;
-  esac
-}
 if ! grep -qE '^COMPUTERS_SECRET=.+' .env; then
   socket="$(docker_socket || true)"
   if [ -n "$socket" ]; then
@@ -157,12 +161,18 @@ port="$(grep -E '^YANA_PORT=' .env | cut -d= -f2)"
 port="${port:-3000}"
 
 say ""
-say "Building and starting Yana. The first time takes a few minutes…"
+if grep -q '^x-yana-version:' compose.yaml; then
+  get=pull
+  say "Downloading and starting Yana. The first time takes a few minutes…"
+else
+  get=build
+  say "Building and starting Yana. The first time takes a few minutes…"
+fi
 # The computers' image needs the internet and about 3 GB of disk. When it cannot be built, Yana is still updated, with
 # computers off until the next run.
-if grep -qE '^COMPOSE_PROFILES=.*computers' .env && ! docker compose build computer-image computers; then
+if grep -qE '^COMPOSE_PROFILES=.*computers' .env && ! docker compose "$get" computer-image computers; then
   say ""
-  say "The computers' image could not be built (see above). Yana starts without computers; run ./install.sh again later."
+  say "The computers' image could not be made ready (see above). Yana starts without computers; run ./install.sh again later."
   export COMPOSE_PROFILES=
 fi
 docker compose up -d --build

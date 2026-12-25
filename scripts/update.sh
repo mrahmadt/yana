@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Installs a newer version of Yana. Run it as:  ./install.sh update
+# The work is done by the updater of that version (scripts/updater/update.sh), in a container that goes on when this
+# terminal closes. When the new version does not start, the present one comes back with its data.
+set -euo pipefail
+
+say() { printf '%s\n' "$*"; }
+fail() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+
+cd "$(dirname "$0")/.."
+[ -f .env ] || fail "Yana is not installed here yet. Run ./install.sh first."
+grep -q '^x-yana-version:' compose.yaml || fail "This Yana is built from its source. To update it:  git pull && ./install.sh"
+[ -n "${SOCKET:-}" ] || fail "Docker's socket was not found on this machine."
+setting() { sed -n "s/^$1=//p" .env | tail -1 | sed 's/^"\(.*\)"$/\1/'; }
+
+installed="$(sed -n 's/^x-yana-version: *"\(.*\)"$/\1/p' compose.yaml)"
+version="${1:-}"
+if [ -z "$version" ]; then
+  version="$(docker compose exec -T server yana latest-version)" ||
+    fail "The newest version could not be found (see above). To install one by its number:  ./install.sh update 1.2.0"
+fi
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "A version looks like 1.2.0."
+if [ "$version" = "$installed" ]; then
+  say "Yana $installed is the newest version."
+  exit 0
+fi
+
+# From where the installed images came.
+image="$(sed -n 's/^ *image: *\(.*\)\/yana-server@.*$/\1/p' compose.yaml)/yana-updater:$version"
+project="$(setting COMPOSE_PROJECT_NAME)"
+updater="${project:-yana}-updater"
+if [ -n "$(docker ps -q --filter "name=^$updater\$")" ]; then
+  say "An update runs already. Following it…"
+else
+  docker pull --quiet "$image" >/dev/null || fail "Version $version could not be downloaded."
+  # The one of the update before, and its image.
+  old="$(docker inspect -f '{{.Config.Image}}' "$updater" 2>/dev/null || true)"
+  docker rm "$updater" >/dev/null 2>&1 || true
+  if [ -n "$old" ] && [ "$old" != "$image" ]; then docker image rm "$old" >/dev/null 2>&1 || true; fi
+  folder="$(pwd -P)"
+  docker run -d --name "$updater" --restart unless-stopped -e DIR="$folder" -v "$folder:$folder" \
+    -v "$SOCKET:/var/run/docker.sock" "$image" >/dev/null
+fi
+
+# Docker starts the updater again when it was cut off.
+while [ "$(docker inspect -f '{{.State.Status}}' "$updater")" != exited ]; do
+  docker logs --follow --since 1s "$updater" 2>&1 | grep -v '^RESULT ' || true
+  sleep 1
+done
+result="$(docker logs "$updater" 2>&1 | sed -n 's/^RESULT //p' | tail -1)"
+say ""
+case "$result" in
+updated) say "Yana is updated to $version." ;;
+back) fail "The update did not work. Yana $installed runs again, with its data. See why:  docker logs $updater" ;;
+failed) fail "The update did not work, and Yana did not start again. See why:  docker logs $updater" ;;
+busy) fail "Nothing was changed. Wait until the backup has finished, then try again." ;;
+restore) fail "Nothing was changed. A restore did not finish. Run it again:  ./install.sh restore <backup folder>" ;;
+download) fail "Nothing was changed: the download failed. Try again later." ;;
+*) fail "Nothing was changed." ;;
+esac
+
+restrict=./scripts/restrict-computers.sh
+if [ "$(setting COMPUTERS_NETWORK)" = restricted ] && ! cmp -s "$restrict" /usr/local/sbin/yana-restrict-computers; then
+  say "Updating the rules that keep computers off your private network. This needs sudo."
+  sudo "$restrict" on quiet || say "The rules could not be updated. Try again later:  sudo $restrict on"
+fi
