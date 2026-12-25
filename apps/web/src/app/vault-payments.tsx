@@ -195,16 +195,20 @@ function Recent({
                       <bdi dir="ltr">{one.site}</bdi>
                     </span>
                     <span className="supporting">
-                      {t('vault.payments.by', {
-                        name: one.assistant ?? t('vault.payments.deleted'),
-                        at: formatDate(one.at, {
-                          timeZone,
-                          month: 'short',
-                          day: 'numeric',
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        }),
-                      })}
+                      <Trans
+                        i18nKey="vault.payments.by"
+                        values={{
+                          name: one.assistant ?? t('vault.payments.deleted'),
+                          at: formatDate(one.at, {
+                            timeZone,
+                            month: 'short',
+                            day: 'numeric',
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          }),
+                        }}
+                        components={{ name: <bdi /> }}
+                      />
                     </span>
                   </span>
                   <span className={total(one) ? 'label pay-amount' : 'supporting'}>

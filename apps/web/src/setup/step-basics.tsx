@@ -93,7 +93,9 @@ export function ChecksStep({ onNext, onBack }: StepProps) {
                       · {check.required ? t('setup.basics.checks.required') : t('setup.basics.checks.optional')}
                     </span>
                   </span>
-                  <span className="supporting">{check.detail}</span>
+                  <span className="supporting" dir="auto">
+                    {check.detail}
+                  </span>
                 </div>
                 <span className={`status ${check.status}`}>
                   <Icon size={16} aria-hidden="true" />

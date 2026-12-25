@@ -10,7 +10,8 @@
     "showPassword": "Show password",
     "hidePassword": "Hide password",
     "moreOptions": "More options",
-    "failedTitle": "Something went wrong"
+    "failedTitle": "Something went wrong",
+    "quoted": "“{{text}}”"
   },
   "saveBar": {
     "unsaved": "Unsaved changes",
@@ -2758,7 +2759,7 @@
       "empty": "No payments yet. Each press that pays is listed here.",
       "unknown": "Total not read",
       "deleted": "A deleted assistant",
-      "by": "{{name}} · {{at}}",
+      "by": "<name>{{name}}</name> · {{at}}",
       "more": "More actions for the payment on {{site}}",
       "remove": "Remove",
       "removeTitle": "Remove this payment?",

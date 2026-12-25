@@ -88,8 +88,8 @@ describe('dates, numbers and lists', () => {
     for (const region of ['ar-SA', 'ar-EG', 'en-US']) {
       await device([region], ['en', 'ar', 'es']);
       await showAccountLanguage(person('ar'));
-      expect(day({ dateStyle: 'long' })).toBe('25 ديسمبر 2026');
-      expect(formatNumber(1234.5)).toBe('1,234.5');
+      expect(day({ dateStyle: 'long' })).toBe('\u206825 ديسمبر 2026\u2069');
+      expect(formatNumber(1234.5)).toBe('\u20681,234.5\u2069');
     }
   });
 

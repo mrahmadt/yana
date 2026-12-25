@@ -1,8 +1,15 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findText } from '../../scripts/check-text';
+import { translationProblems } from '../../scripts/check-translations';
+import { pastedName } from '../chat/paste';
+import ar from '../locales/ar.json';
 import en from '../locales/en.json';
+import es from '../locales/es.json';
 import { documentLanguage, i18n, startI18n } from '.';
+import { commaList, formatBytes, formatList, formatMoney, formatNumber, formatUsd, withoutMarks } from './format';
 import { pickLanguage } from './languages';
+
+const texts = { ar, es };
 
 describe('pickLanguage', () => {
   it('takes the first wanted language that is turned on, by its base code', () => {
@@ -17,9 +24,9 @@ describe('pickLanguage', () => {
 });
 
 describe('the interface text', () => {
-  beforeAll(() => startI18n(['ar-SA', 'en-US']));
+  beforeAll(() => startI18n(['fr-FR']));
 
-  it('is English while English is the only language', () => {
+  it('is English on a device in a language that Yana does not have', () => {
     expect(i18n.language).toBe('en');
     expect(i18n.t('signIn.title')).toBe('Welcome back');
   });
@@ -40,6 +47,12 @@ describe('the interface text', () => {
     await i18n.changeLanguage('ar');
     expect(i18n.t('common.save')).toBe('حفظ');
     expect(i18n.t('common.cancel')).toBe('Cancel');
+    await i18n.changeLanguage('en');
+  });
+
+  it('is Spanish on a Spanish device', async () => {
+    await startI18n(['es-MX', 'en-US']);
+    expect(i18n.t('common.save')).toBe('Guardar');
     await i18n.changeLanguage('en');
   });
 
@@ -72,6 +85,57 @@ describe('the English file', () => {
         expect(keys.has(`${plural[1]}_other`), key).toBe(true);
       }
     }
+  });
+});
+
+describe('check-translations', () => {
+  const english = {
+    save: 'Save',
+    open: 'Open <page>{{name}}</page>',
+    files_one: '{{count}} file',
+    files_other: '{{count}} files',
+  };
+  const spanish = {
+    save: 'Guardar',
+    open: 'Abrir <page>{{name}}</page>',
+    files_one: 'Un archivo',
+    files_many: '{{count}} de archivos',
+    files_other: '{{count}} archivos',
+  };
+
+  it('accepts a full file, whose forms for one number may say it in words', () => {
+    expect(translationProblems('es', english, spanish)).toEqual([]);
+    const { files_one, files_many, files_other, ...rest } = spanish;
+    const arabic = {
+      ...rest,
+      files_zero: 'لا ملفات',
+      files_one: 'ملف واحد',
+      files_two: 'ملفان',
+      files_few: '{{count}} ملفات',
+      files_many: '{{count}} ملفًا',
+      files_other: '{{count}} ملف',
+    };
+    expect(translationProblems('ar', english, arabic)).toEqual([]);
+    expect(translationProblems('ar', english, { ...arabic, files_few: 'ملفات' })).toEqual([
+      'ar: files_few  lacks {{count}} of the English text',
+    ]);
+  });
+
+  it('names each missing key, unknown key and missing plural form', () => {
+    const { save, files_many, ...rest } = spanish;
+    expect(translationProblems('es', english, { ...rest, old: 'Viejo', files_two: 'Dos' })).toEqual([
+      'es: save  is missing',
+      'es: files_many  plural form "many" is missing',
+      'es: old  is not a key of en.json',
+      'es: files_two  is not a key of en.json',
+    ]);
+  });
+
+  it('names values and tags that differ from the English', () => {
+    expect(translationProblems('es', english, { ...spanish, open: 'Abrir <page>{{nombre}}' })).toEqual([
+      'es: open  lacks {{name}} </page> of the English text',
+      'es: open  has {{nombre}}, which the English text lacks',
+    ]);
   });
 });
 
@@ -125,11 +189,46 @@ describe('check-text', () => {
 describe('formatBytes', () => {
   beforeAll(() => startI18n(['en']));
 
-  it('writes a size as before, in steps of 1000', async () => {
-    const { formatBytes } = await import('./format');
+  it('writes a size as before, in steps of 1000', () => {
     expect(formatBytes(512)).toBe('512 bytes');
     expect(formatBytes(1500)).toBe('1.5 KB');
     expect(formatBytes(12_000_000)).toBe('12 MB');
     expect(formatBytes(2_500_000_000_000_000)).toBe('2500 TB');
+  });
+});
+
+describe('values and lists in a sentence', () => {
+  // The page's own switch reaches only the languages that are turned on; this one also those that are not.
+  const show = async (language: 'ar' | 'es' | 'en') => {
+    if (language !== 'en') i18n.addResourceBundle(language, 'translation', { ...texts[language] });
+    await i18n.changeLanguage(language);
+  };
+  beforeAll(() => startI18n(['en']));
+  afterAll(() => i18n.changeLanguage('en'));
+
+  it('keeps each value in its own order in Arabic, and writes US dollars as "$19.19"', async () => {
+    await show('ar');
+    expect(formatBytes(4200)).toBe('\u20684.2 KB\u2069');
+    expect(formatNumber(3_186_000, { useGrouping: false })).toBe('\u20683186000\u2069');
+    expect(formatUsd('19.19')).toBe('\u2068$19.19\u2069');
+    expect(formatMoney(19_190, 'USD')).toBe('\u2068$19.19\u2069');
+    expect(commaList(['Nora', 'سارة'])).toBe('\u2068Nora\u2069، \u2068سارة\u2069');
+  });
+
+  it.each(['en', 'es'] as const)('adds no invisible marks in %s', async (language) => {
+    await show(language);
+    expect(formatBytes(4200)).toMatch(/^4[.,]2 KB$/);
+    expect(commaList(['Nora', 'سارة'])).toBe('Nora, سارة');
+    expect(formatUsd('19.19') + formatList(['a', 'b'])).not.toMatch(/[\u2066-\u2069]/);
+  });
+
+  it('takes the marks off a value that is copied', async () => {
+    await show('ar');
+    expect(withoutMarks(formatBytes(4200))).toBe('4.2 KB');
+  });
+
+  it('names a pasted picture without invisible marks', async () => {
+    await show('ar');
+    expect(pastedName('image/png', new Date('2026-12-25T12:00:00Z'))).not.toMatch(/[\u200E\u200F\u2066-\u2069]/);
   });
 });

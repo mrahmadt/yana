@@ -7,6 +7,39 @@
   font-display: swap;
 }
 
+/* Arabic letters. The range keeps the files from loading until a page shows some. */
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("../../../packages/design/fonts/IBMPlexSansArabic-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("../../../packages/design/fonts/IBMPlexSansArabic-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("../../../packages/design/fonts/IBMPlexSansArabic-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("../../../packages/design/fonts/IBMPlexSansArabic-Bold.ttf") format("truetype");
+  font-weight: 700 800;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFC;
+}
+
 *,
 *::before,
 *::after {
@@ -283,6 +316,10 @@ a {
   animation: bone-shimmer 1.6s ease-in-out infinite;
 }
 
+.bone:dir(rtl) {
+  animation-direction: reverse;
+}
+
 .bone-line {
   inline-size: 70%;
   block-size: var(--space-12);
@@ -530,11 +567,70 @@ a {
   border-block-end: none;
 }
 
+/* Beside a long email address or long badges, the badges go to the next line. */
+.people-list > li > .grow {
+  min-inline-size: min-content;
+}
+
 .code,
 .markdown code,
 .markdown pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow-wrap: anywhere;
+}
+
+/* Code, codes, keys and addresses read left to right in every language. */
+code,
+.code,
+.user-code,
+input:is([type="email"], [type="url"], [type="tel"], [type="password"], [autocomplete="one-time-code"]) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* A name, a title or a value has its own direction, but starts on the side where the page's text starts. */
+bdi,
+.user-code,
+.plugin-tool,
+.notice [dir],
+:is(
+  h1,
+  strong,
+  .label,
+  .supporting,
+  .field-error,
+  .vault-value,
+  .saved-title,
+  .open-work-title,
+  .routine-summary-text
+)[dir],
+.routine-summary-value > [dir],
+p.vault-mono[dir],
+.agenda-list .switch-text .label {
+  text-align: -webkit-match-parent;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: Chrome knows the prefixed value only, Firefox this one. */
+  text-align: match-parent;
+}
+
+/* The hint of an empty box reads as the page does; what is typed has its own direction. */
+:is(input, textarea)[dir="auto"]:placeholder-shown {
+  direction: inherit;
+  unicode-bidi: isolate;
+}
+
+/* A field for a code whose hint is words ("Saved: leave empty to keep it"). */
+.vault-mono[dir="auto"]:placeholder-shown {
+  font-family: inherit;
+}
+
+[dir="rtl"] .vault-secret-input > [dir="auto"]:placeholder-shown {
+  text-align: right;
+}
+
+/* The button inside the box's end stays at the end of the value. */
+.password-field,
+.vault-secret-input {
+  direction: ltr;
 }
 
 .user-code {
@@ -813,6 +909,7 @@ a {
 .setup-footer .end {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-8);
   margin-inline-start: auto;
 }
@@ -2023,7 +2120,7 @@ a {
 
 .nav-tiles {
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-columns: minmax(max-content, 1fr);
   grid-auto-flow: column;
   gap: var(--space-4);
 }
@@ -3958,6 +4055,7 @@ a {
 }
 
 .settings-contents {
+  white-space: normal;
   color: var(--color-ink-muted);
   font-size: var(--text-metadata-size);
   line-height: var(--text-metadata-line-height);
@@ -4327,6 +4425,11 @@ a {
   background: var(--color-ink-muted);
   content: "";
   animation: app-loading-slide 1.4s ease-in-out infinite alternate;
+}
+
+.app-loading-line:dir(rtl) {
+  direction: ltr;
+  transform: scaleX(-1);
 }
 
 @keyframes app-loading-slide {
@@ -7137,6 +7240,11 @@ a.file-card:hover {
   border-radius: var(--radius-control);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* A command of several lines starts at the left in every language. */
+.ssh-command .vault-value {
+  text-align: start;
 }
 
 .ssh-command {

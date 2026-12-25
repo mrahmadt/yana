@@ -193,7 +193,7 @@ export function HookDetails({
         <>
           <div className="row">
             <Button disabled={busy} onClick={() => open(null)}>
-              <ChevronLeft size={16} aria-hidden="true" />
+              <ChevronLeft size={16} className="flip-rtl" aria-hidden="true" />
               {t('routines.connect.back')}
             </Button>
           </div>

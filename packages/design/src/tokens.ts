@@ -93,9 +93,14 @@ export const colors: Record<Theme, Record<ColorRole, string>> = {
 
 export const fonts = {
   // Screens, controls and page titles.
-  sans: { family: 'Rethink Sans', fallback: 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif' },
+  sans: {
+    family: 'Rethink Sans',
+    // The letters that Rethink Sans and Gabarito lack.
+    arabic: 'IBM Plex Sans Arabic',
+    fallback: 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif',
+  },
   // Brand and display uses set by the brand kit only.
-  display: { family: 'Gabarito', fallback: 'system-ui, "Noto Sans", sans-serif' },
+  display: { family: 'Gabarito', arabic: 'IBM Plex Sans Arabic', fallback: 'system-ui, "Noto Sans", sans-serif' },
 } as const;
 
 // Sizes and line heights in CSS px on the web and logical units on native. Honor browser zoom and native text scaling.

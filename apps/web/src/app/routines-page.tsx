@@ -54,7 +54,7 @@ import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { Gone, isGone, LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, Switch } from '../components/ui';
-import { formatDate, formatNumber } from '../i18n/format';
+import { commaList, formatDate, formatNumber } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
 import { AtPlaceForm, AtPlaces, NO_PLACE, PlaceFields, PlaceStartText, usePlaces } from './at-place';
 import { modelName, useModelChoices } from './model-names';
@@ -1333,7 +1333,7 @@ function Editor({
           {!task?.webhook
             ? t('routines.summary.webhookNew')
             : callers.length
-              ? t('routines.summary.callers', { names: callers.join(', ') })
+              ? t('routines.summary.callers', { names: commaList(callers) })
               : t('routines.summary.noCallers')}
         </span>
         {task?.webhook && !task.enabled && <span className="supporting">{t('routines.webhook.paused')}</span>}
@@ -1663,12 +1663,12 @@ function Editor({
           <span />
         ) : stepping && view !== 'type' ? (
           <Button disabled={busy} onClick={back}>
-            <ChevronLeft size={16} aria-hidden="true" />
+            <ChevronLeft size={16} className="flip-rtl" aria-hidden="true" />
             {t('routines.steps.back')}
           </Button>
         ) : fresh && view === 'summary' ? (
           <Button disabled={busy} onClick={back}>
-            <ChevronLeft size={16} aria-hidden="true" />
+            <ChevronLeft size={16} className="flip-rtl" aria-hidden="true" />
             {t('routines.steps.back')}
           </Button>
         ) : (
