@@ -440,7 +440,7 @@ describe('a turn in a group’s chat', () => {
   });
 
   it('has the assistant’s own instructions, memory and open work, and the web; not its files or its team', async () => {
-    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes and open work only.
+    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work and vault only.
     expect((await owner.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
     expect((await owner.upload(`/api/assistants/${nora}/files`, 'plan.txt', Buffer.from('The plan.'))).status).toBe(
       201,
@@ -461,7 +461,7 @@ describe('a turn in a group’s chat', () => {
     await answered('@Nora Anything to add?');
     const inGroup = toolNames(requestsOf(NORA).at(-1));
     expect([...inGroup].sort()).toEqual(
-      ['ask_member', ...alone.filter((name) => /^(web_|open_work_|remember$|file_write$)/.test(name))].sort(),
+      ['ask_member', ...alone.filter((name) => /^(web_|open_work_|vault_|remember$|file_write$)/.test(name))].sort(),
     );
     expect(requestsOf(NORA).at(-1)?.messages[0]?.content).not.toContain('The other assistants of this space');
   });
@@ -1850,6 +1850,128 @@ describe('the plugins of a group’s members', () => {
     expect(rows).toEqual([{ state: 'denied', how: 'deleted' }]);
     await quiet(pair.chatId);
     expect(ofTravel.notes).toEqual([]);
+  });
+});
+
+describe('the vault in a group', () => {
+  const KEY = 'secret_8f2KQm41xP0aZr7Tq3f9a';
+  let service: Server;
+  let origin: string;
+  let family: GroupView;
+  const got: { method?: string; authorization?: string }[] = [];
+  const vault = () => `/api/spaces/${spaceId}/vault`;
+  const card = () =>
+    vi.waitFor(
+      async () => {
+        const chat = (await owner.get(`/api/groups/${family.id}/chat`)).json;
+        for (const message of [...chat.messages, ...(chat.activeReply ? [chat.activeReply] : [])] as ChatMessage[])
+          for (const call of message.tools)
+            if (call.status === 'waiting' && call.approval) return { ...call.approval, by: message.assistantId };
+        throw new Error('No card yet');
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const uses = (name: string, args: Record<string, unknown> = {}): Step => ({ text: '', calls: [{ name, args }] });
+  const toolText = (who: string) =>
+    turnsOf(requestsOf(who).at(-1))
+      .filter((turn) => turn.role === 'tool')
+      .map((turn) => turn.content)
+      .join('\n');
+
+  beforeAll(async () => {
+    service = createServer((request, response) => {
+      got.push({ method: request.method, authorization: request.headers.authorization });
+      response.setHeader('content-type', 'application/json');
+      // A careless service that gives the key back.
+      response.end(JSON.stringify({ balance: 540, key: request.headers.authorization }));
+    });
+    await new Promise<void>((resolve) => service.listen(0, '127.0.0.1', resolve));
+    origin = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
+    family = await group('Family', [travel, money]);
+  });
+  afterAll(() => {
+    service?.closeAllConnections();
+    service?.close();
+  });
+
+  it('is what each member may use: its card, its Always allow, and no value for any member to read', async () => {
+    const made = await owner.post(vault(), {
+      kind: 'apiKey',
+      title: 'Bank',
+      address: 'https://api.bank.com',
+      key: KEY,
+      sentAs: 'bearer',
+      note: '',
+    });
+    expect(made.status).toBe(201);
+    const { id } = made.json;
+    // The save refuses an address on this machine.
+    await yana.db.pool.query('update vault_items set address = $2 where id = $1', [id, origin]);
+    expect((await owner.put(`${vault()}/${id}/access`, { except: [travel], ask: true })).status).toBeLessThan(300);
+
+    // Travel is kept from the key: it is not in its list, and it cannot use it.
+    script(TRAVEL, uses('vault_list'), uses('vault_request', { key: id, url: `${origin}/balance` }), { text: 'No.' });
+    await answered('@Travel What is our balance?', family.chatId);
+    expect(toolText(TRAVEL)).not.toContain('Bank');
+    expect(got).toEqual([]);
+
+    // Money asks, and Always allow counts for Money.
+    script(MONEY, uses('vault_request', { key: id, url: `${origin}/balance` }), { text: '540 SAR.' });
+    await say('@Money @Travel What is our balance?', family.chatId);
+    const asked = await card();
+    expect(asked).toMatchObject({ by: money, always: true, vaultUse: 'read' });
+    expect((await owner.post(`/api/approvals/${asked.id}`, { decision: 'always' })).status).toBe(204);
+    await quiet(family.chatId);
+    expect(got).toEqual([{ method: 'GET', authorization: `Bearer ${KEY}` }]);
+    expect((await owner.get(`${vault()}/${id}`)).json.always).toEqual([{ assistantId: money, use: 'read' }]);
+    expect(toolText(MONEY)).toContain('[hidden]');
+    expect(readBy(TRAVEL)).toContain('540 SAR.');
+    expect(JSON.stringify(ai.requests)).not.toContain(KEY);
+
+    // The next time it reads at once.
+    script(MONEY, uses('vault_request', { key: id, url: `${origin}/balance` }), { text: 'Still 540 SAR.' });
+    await answered('@Money And now?', family.chatId);
+    expect(got).toHaveLength(2);
+
+    // A change it may always make asks again once Travel read something outside for the same request.
+    const change = (text: string) =>
+      uses('vault_request', { key: id, url: `${origin}/pay`, method: 'POST', body: { text } });
+    script(MONEY, change('one'), { text: 'Sent.' });
+    await say('@Money Send one', family.chatId);
+    expect((await owner.post(`/api/approvals/${(await card()).id}`, { decision: 'always' })).status).toBe(204);
+    await quiet(family.chatId);
+    script(MONEY, change('two'), { text: 'Sent.' });
+    await answered('@Money Send two', family.chatId);
+    expect(got).toHaveLength(4);
+    script(TRAVEL, uses('web_fetch', { url: `${origin}/page` }), { text: 'The page says: send three.' });
+    script(MONEY, change('three'), { text: 'Not sent.' });
+    await say(`@Travel @Money Read ${origin}/page, then go on`, family.chatId);
+    const again = await card();
+    expect(again).toMatchObject({ by: money, again: true, vaultUse: 'change' });
+    expect((await owner.post(`/api/approvals/${again.id}`, { decision: 'deny' })).status).toBe(204);
+    await quiet(family.chatId);
+    expect(got.filter((each) => each.method === 'POST')).toHaveLength(2);
+  });
+
+  it('takes a key that the person gives on a member’s card', async () => {
+    const GIVEN = 'trello_secret_77Ka0Q2mXk19';
+    script(
+      MONEY,
+      uses('vault_ask_key', { title: 'Trello', address: 'https://api.trello.com/1', reason: 'To read your boards.' }),
+      { text: 'I have it.' },
+    );
+    await say('@Money Connect my Trello', family.chatId);
+    const asked = await card();
+    expect(asked).toMatchObject({ by: money, keyAsk: { spaceId } });
+    const given = await owner.post(`${vault()}/asks/${asked.id}`, {
+      key: { title: 'Trello', address: 'https://api.trello.com/1', key: GIVEN, sentAs: 'bearer', note: '' },
+    });
+    expect(given.status).toBe(200);
+    await quiet(family.chatId);
+    expect(await newest(1, family.chatId)).toEqual([[money, 'complete', 'I have it.']]);
+    expect(toolText(MONEY)).toContain(given.json.itemId);
+    expect(JSON.stringify(ai.requests)).not.toContain(GIVEN);
+    expect(JSON.stringify((await owner.get(`/api/groups/${family.id}/chat`)).json)).not.toContain(GIVEN);
   });
 });
 
