@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { ComputersService } from '../src/computers/computers.service';
@@ -20,6 +21,9 @@ function startFakeComputers() {
     newImage: false,
     downloading: false,
     lastSpec: null as unknown,
+    // The files of every computer, by their path: their bytes, or how many zeros.
+    files: new Map<string, string | number>(),
+    breakOff: false,
   };
   const server: Server = createServer((request, response) => {
     let text = '';
@@ -45,6 +49,33 @@ function startFakeComputers() {
         );
       if (kind === 'computers' && id) {
         const found = computers.get(id);
+        if (action === 'recent')
+          return found?.running
+            ? send(200, {
+                files: [...state.files].map(([path, of]) => ({
+                  path,
+                  size: typeof of === 'number' ? of : Buffer.byteLength(of),
+                  changed: 1,
+                })),
+                partial: false,
+              })
+            : send(409, { error: 'asleep', message: 'The computer is not running' });
+        if (action?.startsWith('content?')) {
+          const asked = new URL(request.url ?? '', 'http://x').searchParams;
+          const of = state.files.get(asked.get('path') ?? '');
+          if (of === undefined || (Number(of) > 100 * 1024 * 1024 && !asked.has('whole')))
+            return send(422, { error: 'file', message: 'It does not exist.' });
+          const size = typeof of === 'number' ? of : Buffer.byteLength(of);
+          response.writeHead(200, { 'content-length': size });
+          if (state.breakOff) {
+            response.write('x');
+            return void setTimeout(() => response.destroy(), 50);
+          }
+          const zeros = async function* () {
+            for (let left = size; left > 0; left -= 1 << 20) yield Buffer.alloc(Math.min(left, 1 << 20));
+          };
+          return void Readable.from(typeof of === 'number' ? zeros() : [Buffer.from(of)]).pipe(response);
+        }
         if (action === 'screen-passwords') return send(200, { control: 'control1', watch: 'watch123' });
         if (request.method === 'GET') return send(200, { exists: Boolean(found), running: Boolean(found?.running) });
         if (action === 'ensure') {
@@ -475,6 +506,77 @@ describe('computers', () => {
     ws.close();
     await work;
     expect(states).toEqual(['waiting', 'running']);
+  });
+
+  it('gives the person the computer’s files: a list, a download of any size, a copy in Files', async () => {
+    const { main, helper } = await space('Recover');
+    const path = `/api/assistants/${main}/computer/files`;
+    const at = (file: string) => `${path}/content?path=${encodeURIComponent(file)}`;
+    const save = (file: string) => owner.post(`${path}/save`, { path: file });
+    const report = '/home/yana/Downloads/تقرير.txt';
+    fake.state.files = new Map<string, string | number>([
+      [report, 'first'],
+      ['/shared/big.bin', 300 * 1024 * 1024],
+      ['/home/yana/pack.zip', 'PK not really a zip\0'],
+    ]);
+    // Asleep: it is started.
+    expect((await owner.get(path)).json).toMatchObject({ partial: false, files: [{ path: report, size: 5 }, {}, {}] });
+    expect((await owner.get(`/api/assistants/${main}/computer`)).json.state).toBe('ready');
+
+    const headers = { cookie: owner.cookie() };
+    const got = await fetch(yana.url + at(report), { headers });
+    expect(await got.text()).toBe('first');
+    expect(got.headers.get('content-type')).toBe('application/octet-stream');
+    expect(got.headers.get('content-disposition')).toContain(
+      `attachment; filename="_____.txt"; filename*=UTF-8''${encodeURIComponent('تقرير.txt')}`,
+    );
+    let size = 0;
+    for await (const part of (await fetch(yana.url + at('/shared/big.bin'), { headers }))
+      .body as never as AsyncIterable<Uint8Array>)
+      size += part.length;
+    expect(size).toBe(300 * 1024 * 1024);
+    fake.state.breakOff = true;
+    await expect(fetch(yana.url + at(report), { headers }).then((answer) => answer.text())).rejects.toThrow();
+    fake.state.breakOff = false;
+
+    expect((await save(report)).json).toEqual({ name: 'تقرير.txt', result: 'saved' });
+    expect((await save(report)).json).toEqual({ name: 'تقرير.txt', result: 'same' });
+    fake.state.files.set(report, 'second');
+    expect((await save(report)).json).toEqual({ name: 'تقرير (2).txt', result: 'saved' });
+    expect((await save(report)).json).toEqual({ name: 'تقرير (2).txt', result: 'same' });
+    expect((await save('/home/yana/pack.zip')).json).toEqual({ name: 'pack.zip', result: 'saved' });
+    expect((await save('/shared/big.bin')).status).toBe(404);
+    const kept = (await owner.get(`/api/assistants/${main}/files`)).json as { name: string; kind: string }[];
+    expect(kept.map(({ name, kind }) => `${name} ${kind}`).sort()).toEqual([
+      'pack.zip other',
+      'تقرير (2).txt text',
+      'تقرير.txt text',
+    ]);
+
+    // Nobody else, no other path, not without a computer.
+    const lina = { name: 'Lina', email: 'lina@example.com', password: 'correct horse 3' };
+    await owner.post('/api/people', lina);
+    const stranger = yana.browser();
+    await stranger.post('/api/auth/sign-in/email', { email: lina.email, password: lina.password });
+    for (const answer of [
+      await stranger.get(path),
+      await stranger.get(at(report)),
+      await stranger.post(`${path}/save`, { path: report }),
+    ])
+      expect(answer.status).toBe(404);
+    expect((await owner.get(at('/etc/passwd'))).status).toBe(404);
+    expect((await owner.get(`${path}/content?path=relative`)).status).toBe(400);
+    expect((await owner.get(`${path}/content`)).status).toBe(400);
+    await owner.patch(`/api/assistants/${helper}`, { computer: false });
+    expect((await owner.get(`/api/assistants/${helper}/computer/files`)).status).toBe(400);
+
+    // Also while the person has control, when the assistant's own work waits.
+    const { json } = await owner.post(`/api/assistants/${main}/computer/screen`, { mode: 'control' });
+    const ws = new WebSocket(`${yana.url.replace('http', 'ws')}/api/screen?link=${json.link}`, { headers });
+    await new Promise((resolve) => ws.once('message', resolve));
+    expect((await owner.get(path)).status).toBe(200);
+    expect((await save(report)).json.result).toBe('same');
+    ws.close();
   });
 
   it('says why computers are off when the service is away', async () => {

@@ -595,6 +595,18 @@ export type ComputerView = {
   sizes?: ComputerSizeChoices;
 };
 
+// The newest files on an assistant's computer: its home and the space's shared folder.
+export type ComputerFile = {
+  path: string;
+  size: number;
+  // When it last changed or came there, in milliseconds.
+  changed: number;
+};
+// `partial`: there were too many folders to look in all of them.
+export type ComputerFiles = { files: ComputerFile[]; partial: boolean };
+// `same`: Files had it already.
+export type ComputerFileSaved = { name: string; result: 'saved' | 'same' };
+
 export type ComputerSizeChoices = {
   default: ComputerSize;
   // The default's CPUs and memory (the admin's Custom size too).
