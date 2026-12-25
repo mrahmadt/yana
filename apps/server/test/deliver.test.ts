@@ -428,7 +428,7 @@ describe('file_from_computer', () => {
     ] as const)
       expect((await upload(name, bytes)).json).toMatchObject({ statusCode: 400, error: 'computer-off' });
     await say(chat, { text: 'Look again.' });
-    expect(lastAsked()).toContain('which you do not have now');
+    expect(lastAsked()).toContain('which is off now');
     await owner.patch(`/api/assistants/${assistant}`, { computer: true });
     expect(folders()).toBe(before);
 
