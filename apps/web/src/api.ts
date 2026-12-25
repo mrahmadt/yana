@@ -5,6 +5,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    // What the server calls this refusal, where the page does more than show its words.
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -65,14 +67,16 @@ async function request(
   }
   if (!response.ok) {
     let message: string = i18n.t('common.failed');
+    let code: string | undefined;
     try {
       const data = (await response.json()) as { message?: string | string[]; error?: unknown };
+      if (typeof data.error === 'string') code = data.error;
       const text = Array.isArray(data.message) ? data.message[0] : data.message;
       // The server's own words for a fault it did not expect say nothing to a person.
       const known = text === 'Internal server error' ? undefined : text;
       message = remotePause(response, data.error)?.message ?? (known || message);
     } catch {}
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, code);
   }
   return response;
 }

@@ -241,6 +241,9 @@ function jobsTool(
   };
 }
 
+// The line of a file taken to the computer, by which a later reply knows that it was.
+export const tookLine = (name: string) => `Took ${clean(name)} to the computer`;
+
 // The tool that runs commands on the assistant's computer. A reply's commands run one at a time, in the order they were
 // called. The folder a command ends in is where the next one starts, for the rest of the reply; also after a restart,
 // as saved results are given back.
@@ -596,7 +599,7 @@ export function computerTools(options: {
           note: 'A read-only copy. Write what you make from it to another folder. The file in Files stays as it is.',
         },
         status: 'done',
-        summary: `Took ${clean(file.name)} to the computer`,
+        summary: tookLine(file.name),
       };
     } catch (error) {
       if (signal.aborted) return failed('The reply was stopped.');

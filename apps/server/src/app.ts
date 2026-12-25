@@ -49,12 +49,14 @@ async function mountAuth(fastify: FastifyInstance, auth: Auth, origin: string) {
   });
 }
 
-// A file's raw bytes, on the upload's address only, read up to FILE_MAX_BYTES and a little more (the service says
-// "larger than 10 MB" past the limit). Any other address refuses an octet-stream body before reading any of it.
+// A file for Files comes as the request itself, which its route reads to the disk. A recording comes as its bytes, read
+// up to FILE_MAX_BYTES and a little more. Any other address refuses an octet-stream body before reading any of it.
 function acceptUploads(fastify: FastifyInstance) {
   const limit = FILE_MAX_BYTES + 64 * 1024;
   fastify.addContentTypeParser('application/octet-stream', (request, payload, done) => {
-    if (!UPLOAD_PATH.test(request.url.split('?')[0] ?? ''))
+    const address = request.url.split('?')[0] ?? '';
+    if (UPLOAD_PATH.test(address)) return done(null, payload);
+    if (address !== '/api/dictation')
       return done(new UnsupportedMediaTypeException('This address takes no file'), undefined);
     const chunks: Buffer[] = [];
     let size = 0;

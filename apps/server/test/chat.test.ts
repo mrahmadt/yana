@@ -6041,9 +6041,9 @@ describe('files', () => {
     const over = await upload('over.txt', Buffer.alloc(10 * 1024 * 1024 + 1, 'a'));
     expect(over.status).toBe(400);
     expect(over.json.message).toContain('10 MB');
-    // Far past the limit, the answer still comes, as 413.
+    // Far past the limit, the answer still comes.
     const huge = await upload('huge.txt', Buffer.alloc(11 * 1024 * 1024, 'a'));
-    expect(huge.status).toBe(413);
+    expect(huge.status).toBe(400);
     expect(huge.json.message).toContain('10 MB');
     // Another address takes no file.
     const elsewhere = await admin.raw('POST', `/api/chats/${chat}/messages`, Buffer.from('x'), {

@@ -5,6 +5,7 @@ import {
   FILE_DESCRIPTION_MAX,
   FILE_FOLDER_MAX,
   type FileView,
+  isUnreadable,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -32,6 +33,7 @@ import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { LoadProblem, PageState } from '../components/page-state';
 import { Button, Field, Notice } from '../components/ui';
+import { ComputerNeeded } from '../files/computer-needed';
 import {
   attachState,
   downloadAddress,
@@ -39,6 +41,7 @@ import {
   type FileRef,
   FileThumb,
   NEW_TAB,
+  needsComputer,
   openView,
   uploadFile,
   viewAddress,
@@ -106,7 +109,9 @@ export function FilesPage() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Why some of the files picked were not uploaded, one line each.
-  const [refused, setRefused] = useState<{ name: string; reason: string }[]>([]);
+  const [refused, setRefused] = useState<{ name: string; reason: string; computerOff: boolean }[]>([]);
+  // The computer was turned on for a file that was refused: the page says to add it again.
+  const [computerOn, setComputerOn] = useState(false);
   // The folder chip chosen; null shows every file.
   const [folder, setFolder] = useState<string | null>(null);
   const [moving, setMoving] = useState<FileView | null>(null);
@@ -144,13 +149,14 @@ export function FilesPage() {
     setUploading(true);
     setError(null);
     setRefused([]);
-    const failed: { name: string; reason: string }[] = [];
+    setComputerOn(false);
+    const failed: typeof refused = [];
     await runLimited(
       picked.map((file) => async () => {
         try {
           await uploadFile(groupId ? { groupId } : assistantId, file, 'files');
         } catch (cause) {
-          failed.push({ name: file.name, reason: errorText(cause) });
+          failed.push({ name: file.name, reason: errorText(cause), computerOff: needsComputer(cause) });
         }
       }),
     );
@@ -184,6 +190,8 @@ export function FilesPage() {
     void reload();
   };
 
+  // Its assistant can open the files that Yana cannot read; a group has no computer.
+  const hasComputer = !groupId && openComputer !== null;
   const sendToChat = (file: FileRef) => navigate(chat, { state: attachState(assistantId, file) });
 
   return (
@@ -249,6 +257,17 @@ export function FilesPage() {
             ))}
           </Notice>
         )}
+        {(computerOn || refused.some((item) => item.computerOff)) && (
+          <ComputerNeeded
+            assistantId={assistantId}
+            name={name}
+            on={computerOn}
+            onTurnedOn={() => {
+              setRefused((list) => list.filter((item) => !item.computerOff));
+              setComputerOn(true);
+            }}
+          />
+        )}
         {folders.length > 0 && (
           <FolderChips folders={folders} total={files.data.length} chosen={shownFolder} onChoose={setFolder} />
         )}
@@ -269,6 +288,7 @@ export function FilesPage() {
               <FileTile
                 key={file.id}
                 file={file}
+                computer={hasComputer ? name : null}
                 onView={() => setPreviewing(file)}
                 onUse={() => sendToChat(file)}
                 onDelete={() => setDeleting(file)}
@@ -319,7 +339,7 @@ export function FilesPage() {
           setRenaming(null);
         }}
       />
-      <FilePreview file={previewing} onClose={() => setPreviewing(null)} onUse={sendToChat} />
+      <FilePreview file={previewing} onClose={() => setPreviewing(null)} onUse={sendToChat} computer={hasComputer} />
       <ConfirmDialog
         open={deleting !== null}
         title={t('files.deleteTitle', { name: deleting?.name ?? '' })}
@@ -342,6 +362,7 @@ export function FilesPage() {
 // One file: its picture, name, details and description. The whole tile opens the file; the rest is in its ⋯ menu.
 export function FileTile({
   file,
+  computer = null,
   onView,
   onUse,
   onDelete,
@@ -350,6 +371,8 @@ export function FileTile({
   onRename,
 }: {
   file: FileView;
+  // The name of the assistant that can open files on its computer; null for none.
+  computer?: string | null;
   onView: () => void;
   onUse: () => void;
   onDelete: () => void;
@@ -365,6 +388,7 @@ export function FileTile({
     link.download = name;
     link.click();
   };
+  const unreadable = isUnreadable(file.kind);
   const ending = /\.([^.\s]{1,5})$/.exec(name)?.[1];
   return (
     <li className="file-tile">
@@ -396,12 +420,17 @@ export function FileTile({
             {file.description}
           </p>
         )}
+        {unreadable && computer && !file.description && (
+          <p className="file-tile-description">
+            <Trans i18nKey="files.onlyOnComputer" values={{ name: computer }} components={{ name: <bdi /> }} />
+          </p>
+        )}
       </div>
       <RowMenu
         label={t('files.moreActions', { name })}
         items={[
-          // What cannot go to a model.
-          ...(file.kind === 'video' || file.kind === 'other' ? [] : [{ label: t('files.useInChat'), onSelect: onUse }]),
+          // One that Yana cannot read goes only to an assistant that can open it on its computer.
+          ...(unreadable && !computer ? [] : [{ label: t('files.useInChat'), onSelect: onUse }]),
           { label: t('files.view'), onSelect: file.kind === 'pdf' ? () => openView(file.id, file.version) : onView },
           { label: t('files.download'), onSelect: download },
           { label: t('files.describe'), onSelect: onDescribe },
