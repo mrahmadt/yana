@@ -28,6 +28,7 @@ import {
   withOpenAiEffort,
 } from './effort';
 import { AiError, isRecord, toAiError } from './errors';
+import { withGoingOn } from './go-on';
 import {
   hasTranscription,
   listAnthropicModels,
@@ -775,7 +776,9 @@ export type ChatTool = {
 // each model call (`step`, from 0) what it took.
 export type ReplyPart =
   | { type: 'text'; text: string }
-  | { type: 'usage'; step: number; usage: Usage; incomplete?: true }
+  // `cut`: it ended at its length limit, so what came is not all of it. `wentOn`: the usage is that of several calls
+  // (see withGoingOn).
+  | { type: 'usage'; step: number; usage: Usage; incomplete?: true; cut?: true; wentOn?: true }
   // The provider ran it (`own`) and may say what it looked for with the call or with its result.
   | { type: 'tool-call'; id: string; name: string; input?: unknown; own?: true; queries?: string[] }
   | {
@@ -977,6 +980,10 @@ function checked(
   );
 }
 
+// The durable wrappers' own failures, which no provider gave.
+const isDurableFailure = (error: unknown) =>
+  error instanceof Error && (error.name.startsWith('DBOS') || /workflow is deterministic/.test(error.message));
+
 // A reply to a conversation, in the order it comes. With tools, the AI SDK's own loop calls them, one at a time, and
 // goes on, for at most `maxSteps` calls of the model. A model server that refuses tools is asked again without them,
 // with `systemWithoutTools`, before anything came. It ends early, without an error, when `options.signal` aborts; any other failure is thrown as an AiError, also
@@ -1010,7 +1017,9 @@ export async function* streamReply(
     // The effort limits; without them, at most `maxSteps` model calls.
     effort?: Effort;
     // A completed provider call may be followed by a long tool that the person stops.
-    onModelUsage?: (step: number, usage: Usage) => Promise<void>;
+    onModelUsage?: (step: number, usage: Usage, wentOn?: true) => Promise<void>;
+    // How often an answer that is cut at its length limit goes on by itself, in each model call; not set: never.
+    goOn?: number;
     // Asked after each step that called Yana's tools, with the number of steps so far: true ends the reply there, so
     // that another reply takes its task on with the person's new messages. It must give the same answer when a
     // recovered reply asks again (the server saves it as a step).
@@ -1057,13 +1066,22 @@ export async function* streamReply(
       // Each call with an id of its own in the reply, also after Keep going (`callIds`: the ids that it has already).
       // Whether the model's own tools gave it outside material yet, for the checks before Yana's tools run.
       let ownRead = false;
-      const reading = withOwnReads(durable as Parameters<typeof withOwnReads>[0], () => {
+      const whole = request.goOn
+        ? withGoingOn(
+            durable as Parameters<typeof withGoingOn>[0],
+            request.goOn,
+            () => wentOn.add(current),
+            isDurableFailure,
+          )
+        : durable;
+      const reading = withOwnReads(whole as Parameters<typeof withOwnReads>[0], () => {
         ownRead = true;
       });
       const model = request.callIds
         ? withOwnCallIds(reading as Parameters<typeof withOwnCallIds>[0], new Set(request.callIds))
         : reading;
       let current = 0;
+      const wentOn = new Set<number>();
       let fitting = request.fit;
       let lastTurn = false;
       let handoff = false;
@@ -1095,13 +1113,14 @@ export async function* streamReply(
         maxRetries: request.maxRetries ?? 1,
         onError: quiet,
         ...(request.onModelUsage && {
-          onLanguageModelCallEnd: ({ usage }) => request.onModelUsage?.(current, usageOf(usage)),
+          onLanguageModelCallEnd: ({ usage }) =>
+            request.onModelUsage?.(current, usageOf(usage), wentOn.has(current) || undefined),
         }),
         maxOutputTokens: request.maxOutputTokens,
         ...((request.fit || effort || request.imageLimit) && {
           prepareStep: ({ stepNumber, messages, steps }) => {
             current = stepNumber;
-            const input = stepNumber === 1 ? steps[0]?.usage.inputTokens : undefined;
+            const input = stepNumber === 1 && !wentOn.has(0) ? steps[0]?.usage.inputTokens : undefined;
             if (fitting && input) fitting = { ...fitting, ...fitting.counted?.(input) };
             const fit = fitting;
             const system = tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system);
@@ -1173,10 +1192,13 @@ export async function* streamReply(
           reported.clear();
           yield {
             type: 'usage',
-            step: step++,
+            step,
             usage: usageOf(part.usage),
             ...(part.finishReason !== 'stop' && { incomplete: true as const }),
+            ...(part.finishReason === 'length' && { cut: true as const }),
+            ...(wentOn.has(step) && { wentOn: true as const }),
           };
+          step++;
         }
         if (part.type === 'text-delta' && part.text !== '') {
           gave = true;
@@ -1240,8 +1262,7 @@ export async function* streamReply(
     } catch (error) {
       if (options.signal?.aborted) return;
       // The durable wrappers' own failures, as a saved step that no longer matches the code, are not the provider's.
-      if (error instanceof Error && (error.name.startsWith('DBOS') || /workflow is deterministic/.test(error.message)))
-        throw error;
+      if (isDurableFailure(error)) throw error;
       if (
         ownSearch &&
         !gave &&

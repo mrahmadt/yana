@@ -20,7 +20,7 @@ async function startFakeAi() {
     // `ids`: the calls' ids, as a provider that gives the same id twice.
     script: [] as (
       | { calls: { name: string; args: Record<string, unknown> }[]; ids?: string[] }
-      | { text: string }
+      | { text: string; finish?: 'length' }
       | { hold: true }
     )[],
     requests: [] as { messages: { role: string; content: string }[]; tools?: { function: { name: string } }[] }[],
@@ -82,7 +82,7 @@ async function startFakeAi() {
           role: 'assistant',
           content: next && 'text' in next ? next.text : reply ? 'Done.' : check ? state.verdict : 'ok',
         });
-        send(response, {}, 'stop');
+        send(response, {}, (next && 'finish' in next && next.finish) || 'stop');
       }
       response.end('data: [DONE]\n\n');
     });
@@ -775,6 +775,31 @@ describe('approvals across a restart', () => {
     expect((await admin.get(path)).json.routines).toHaveLength(1);
     expect((await admin.post(`${path}/undo/${receipt}`)).status).toBe(204);
     expect((await admin.get(path)).json.routines).toHaveLength(0);
+  });
+
+  it('goes on with an answer that was cut, also after a restart, and says when it is still cut', async () => {
+    const chat = await newChat();
+    const asked = ai.requests.length;
+    ai.script.push({ text: 'One two th', finish: 'length' }, { hold: true }, { text: 'ree.' });
+    const id = await chat.say('Count to three.');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    ai.held = false;
+    await yana.restart(async () => ai.drop());
+    expect(await chat.ended(id)).toMatchObject({ status: 'complete', text: 'One two three.', error: null });
+    // The part that was saved is not asked again.
+    expect(ai.requests.length - asked).toBe(3);
+    const cut = { text: 'More. ', finish: 'length' as const };
+    ai.script.push(cut, cut, cut);
+    expect(await chat.ended(await chat.say('Now a long one.'))).toMatchObject({
+      status: 'complete',
+      text: 'More. More. More. ',
+      error: 'This answer was too long, so it stopped early. Ask for it in smaller parts.',
+    });
+    ai.script.push(...[1, 2, 3].map(() => ({ text: '', finish: 'length' as const })));
+    expect(await chat.ended(await chat.say('And one that is all thinking.'))).toMatchObject({
+      status: 'failed',
+      error: 'This answer was too long, so it stopped early. Ask for it in smaller parts.',
+    });
   });
 
   it('waits again after a restart, with its card, and goes on when allowed', async () => {
