@@ -8,6 +8,7 @@ import type {
   PageCheck,
   PageWatch,
   PayLimit,
+  PluginCheck,
   PluginProgram,
   Reminder,
   Repeat,
@@ -434,8 +435,10 @@ export const routines = pgTable(
     hookFilter: jsonb('hook_filter').$type<HookFilter>(),
     hookIgnored: integer('hook_ignored').notNull().default(0),
     hookIgnoredAt: timestamp('hook_ignored_at', { withTimezone: true }),
-    // Started when a web page changes: the page, what the last check found, the page's lines then, and the next check.
+    // Started when a web page changes, or when a plugin has something new: what to check, what the last check found, what
+    // was there then (the page's lines, or the marks of the items seen), and the next check.
     watch: jsonb('watch').$type<PageWatch>(),
+    pluginCheck: jsonb('plugin_check').$type<PluginCheck>(),
     watchState: jsonb('watch_state').$type<PageCheck & { failures: number; failingSince: string | null }>(),
     watchText: text('watch_text'),
     nextCheckAt: timestamp('next_check_at', { withTimezone: true }),
@@ -462,7 +465,7 @@ export const routines = pgTable(
   (table) => [
     index('routines_assistant_idx').on(table.assistantId),
     index('routines_place_idx').on(table.placeId).where(sql`${table.placeId} is not null`),
-    index('routines_check_idx').on(table.nextCheckAt).where(sql`${table.watch} is not null`),
+    index('routines_check_idx').on(table.nextCheckAt).where(sql`${table.nextCheckAt} is not null`),
     index('routines_open_work_idx').on(table.openWorkId).where(sql`${table.openWorkId} is not null`),
   ],
 );

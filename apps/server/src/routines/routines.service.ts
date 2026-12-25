@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto';
 import {
   type AssistantWork,
   isPageFailure,
+  isToolFailure,
   type LocalMinute,
   type ModelRef,
+  PAGE_CHECK,
   type PageWatch,
   PageWatchSchema,
   type PlaceRoutine,
   PlaceRoutineInputSchema,
+  type PluginCheck,
   type Reminder,
   type ReminderDraft,
   ReminderInputSchema,
@@ -52,12 +55,15 @@ import { BadRequestException, ConflictException, NotFoundException } from '../er
 import { parseBody } from '../http';
 import { looksLikeSecret } from '../memory/secret-like';
 import { itemIdOf, shortId } from '../open-work/open-work.service';
+import type { ServerChoice } from '../plugins/server-tools';
 import { CONFIG, DB } from '../tokens';
 import { askingRuns } from './asks';
 import { atPlaces, type PlaceDraft, placeValues, placeWords } from './at-place';
 import { dueInstant, localMinute } from './clock';
 import { dropWaiting } from './delivery';
 import { type Look, lookAt, pageProblem } from './page-watch';
+import { CheckProblem, sameCheck } from './plugin-check';
+import { PluginChecks } from './plugin-checks';
 import { intervalStart, pattern, schedule } from './schedule';
 import type { RoutineCommand } from './tool';
 
@@ -74,7 +80,11 @@ export type ChatWrite = RoutineOwner & {
   // The address to open for a page that the model names, as for its web tools; null for one it made up. Without it (the
   // server's WEB_ADDRESS_RULE is off), any public address.
   allowedPage?: (url: string) => Promise<string | null>;
+  // The plugin tool that this reply has by that name.
+  pluginTool?: (name: string) => ServerChoice | undefined;
 };
+// Minutes between two checks of a program, unless the person says otherwise.
+const PROGRAM_EVERY = 60;
 type Changes = ReminderDraft | { enabled: boolean };
 type Clock = { timeZone: string; now: Date };
 const fields = {
@@ -91,7 +101,7 @@ const fields = {
   done: routines.done,
   openWorkId: routines.openWorkId,
 };
-// Without the kept text of a watched page, which only its checks read.
+// Without the kept text of a watched page (or the marks of a plugin's items), which only its checks read.
 const { watchText: _text, ...listed } = getTableColumns(routines);
 type Listed = Omit<typeof routines.$inferSelect, 'watchText'>;
 export const mine = ({ userId, assistantId }: RoutineOwner) =>
@@ -181,26 +191,40 @@ const pageError = (error: PageError) => {
   return reason === 'page_gone' ? ('routines.pageGone' as const) : ('routines.pageUnreadable' as const);
 };
 
+// A card's check without what is only shown.
+const checkIn = ({ found: _found, ...check }: NonNullable<WorkPlan['check']>): PluginCheck => check;
+
 // The chat card and the actual write use the same local schedule and reporting rules.
-function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, clock: Clock) {
+// `made`: a plugin's check from a chat's proposal, the only place that makes one.
+function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, clock: Clock, made?: PluginCheck) {
   if (draft.version && draft.version !== row?.occurrenceId) throw stale();
   if (sensitive(draft)) throw new BadRequestException('routines.secretInInstructions');
   const prior = row && timing(row);
   const { message, name } = draft;
-  // One trigger: a schedule, the address, a page, or none (by hand only). A new one replaces the old one.
-  const webhook = draft.webhook ?? (draft.schedule || draft.watch ? false : (row?.webhook ?? false));
-  const watch = draft.watch === undefined ? (draft.schedule || webhook ? null : (row?.watch ?? null)) : draft.watch;
+  // One trigger: a schedule, the address, a page, a plugin's check, or none (by hand only). A new one replaces the old one.
+  const webhook = draft.webhook ?? (draft.schedule || draft.watch || made ? false : (row?.webhook ?? false));
+  const other = !!draft.schedule || webhook || !!made;
+  const watch = draft.watch === undefined ? (other ? null : (row?.watch ?? null)) : draft.watch;
+  if (draft.check && !row?.pluginCheck) throw stale();
+  const kept = other || watch || draft.check === null ? null : (row?.pluginCheck ?? null);
+  const check = made ?? (kept && { ...kept, every: draft.check?.every ?? kept.every });
+  const sameTool = !!check && sameCheck(check, row?.pluginCheck);
   const samePage = !!watch && row?.watch?.url === watch.url && row.watch.phrase === watch.phrase;
-  const standing = webhook ? row?.webhook : watch ? !!row?.watch && (samePage || !row.autoPaused) : null;
+  const same = samePage || sameTool;
+  const standing = webhook
+    ? row?.webhook
+    : watch || check
+      ? !!(watch ? row?.watch : row?.pluginCheck) && (same || !row?.autoPaused)
+      : null;
   const when =
-    webhook || watch
+    webhook || watch || check
       ? null
       : draft.schedule === undefined
         ? prior
         : draft.schedule && definition(prior, { ...draft.schedule, message, name }, clock);
   const onlyWhenNeeded = draft.onlyWhenNeeded ?? row?.onlyWhenNeeded ?? false;
   const endAfterReport = draft.endAfterReport ?? row?.endAfterReport ?? false;
-  if (endAfterReport && (!(when?.repeat || watch) || !onlyWhenNeeded))
+  if (endAfterReport && (!(when?.repeat || watch || check) || !onlyWhenNeeded))
     throw new BadRequestException('routines.onlyMatching');
   return {
     message,
@@ -221,10 +245,13 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
           : true,
     done: when ? (when.done ?? prior?.done ?? false) : false,
     webhook,
-    // The same page keeps what was seen on it: only another page or other words start with a new first look.
+    // The same page or check keeps what was seen: only another one starts with a new first look.
     watch,
-    ...(!samePage && { watchState: null, watchText: null }),
-    nextCheckAt: watch ? clock.now : null,
+    pluginCheck: check,
+    ...(!same && { watchState: null, watchText: null }),
+    nextCheckAt: watch || check ? clock.now : null,
+    // A filter is about the items of one check: it goes with it.
+    ...((check || row?.pluginCheck) && !sameTool && { hookFilter: null, hookIgnored: 0, hookIgnoredAt: null }),
     // Leaving the address forgets its key and secrets: coming back starts with none.
     hookKey: webhook ? row?.hookKey : null,
     hookGithub: webhook ? row?.hookGithub : null,
@@ -233,22 +260,32 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
     model: draft.model === undefined ? row?.model : draft.model,
     // Left out keeps the setting: the chat never sets it.
     openWork: draft.openWork ?? row?.openWork ?? false,
-    // Leaving the address or the page forgets it, as the key.
-    // Allowed for those who can start it: another kind of start, or another page, asks again.
+    // Allowed for those who can start it: another kind of start, another page or another check asks again.
     computer:
-      (webhook || !!watch) &&
-      (draft.computer ?? ((webhook ? row?.webhook : row?.watch?.url === watch?.url) && row?.computer) ?? false),
+      (webhook || !!watch || !!check) &&
+      (draft.computer ??
+        ((webhook ? row?.webhook : watch ? row?.watch?.url === watch.url : sameTool) && row?.computer) ??
+        false),
   };
 }
 
 function planOf(
   row: Omit<
     ReturnType<typeof workValues>,
-    'hookKey' | 'hookGithub' | 'hookStandard' | 'model' | 'watchState' | 'watchText' | 'nextCheckAt'
+    | 'hookKey'
+    | 'hookGithub'
+    | 'hookStandard'
+    | 'hookFilter'
+    | 'hookIgnored'
+    | 'hookIgnoredAt'
+    | 'model'
+    | 'watchState'
+    | 'watchText'
+    | 'nextCheckAt'
   >,
   clock: Clock,
 ): WorkPlan {
-  const { date, time, repeat, name, message, onlyWhenNeeded, endAfterReport, done, webhook, watch } = row;
+  const { date, time, repeat, name, message, onlyWhenNeeded, endAfterReport, done, webhook, watch, pluginCheck } = row;
   const start = row.start ?? (date && time ? { date, time } : null);
   const next =
     !date || !time || !start || done
@@ -263,7 +300,8 @@ function planOf(
     endAfterReport,
     webhook,
     ...(watch && { watch }),
-    paused: (!!start || webhook || !!watch) && !row.enabled && !done,
+    ...(pluginCheck && { check: pluginCheck }),
+    paused: (!!start || webhook || !!watch || !!pluginCheck) && !row.enabled && !done,
     done,
     schedule: start ? { date: start.date, time: start.time, repeat, next } : null,
   };
@@ -333,6 +371,7 @@ export class RoutinesService {
     @Inject(DB) private readonly db: Db,
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(PluginChecks) private readonly checks: PluginChecks,
   ) {}
 
   async clock(db: Pick<Db, 'select'>, { userId, assistantId }: RoutineOwner, lock = false) {
@@ -484,6 +523,7 @@ export class RoutinesService {
         lastRunAt: (lastFinished ?? lastFired)?.toISOString() ?? null,
         webhook: task.webhook,
         watch: task.watch,
+        check: task.pluginCheck,
         lastCheck: task.watchState && {
           at: task.watchState.at,
           found: task.watchState.found,
@@ -610,29 +650,31 @@ export class RoutinesService {
     row: typeof routines.$inferSelect | null,
     draft: WorkDraft | { enabled: boolean },
     clock: Clock,
+    made?: PluginCheck,
   ): Promise<AssistantWork> {
     if (row && row.kind !== 'work') throw missing();
     const prior = row && timing(row);
     let values: Partial<typeof routines.$inferInsert>;
     if ('enabled' in draft) {
-      if (row?.webhook || row?.watch) values = row.enabled === draft.enabled ? {} : { enabled: draft.enabled };
+      if (row?.webhook || row?.nextCheckAt) values = row.enabled === draft.enabled ? {} : { enabled: draft.enabled };
       else if (!prior) throw missing();
       else values = prior.enabled === draft.enabled ? {} : switched(prior, draft.enabled, clock);
-    } else values = workValues(row, draft, clock);
+    } else values = workValues(row, draft, clock, made);
     // A deliberate restart begins a new streak. A mere edit never reactivates a paused schedule or address.
     if (row && values.enabled && !row.enabled) {
       values = { ...values, failures: 0, causes: [], autoPaused: false };
       // Its next check compares with the last look before the pause. The count of failed checks starts again.
       const state = 'watchState' in values ? null : row.watchState;
-      if (row.watch && values.watch !== null)
+      if (row.nextCheckAt && values.nextCheckAt !== null)
         values = {
           ...values,
           nextCheckAt: clock.now,
           ...(state && { watchState: { ...state, failures: 0, failingSince: null } }),
         };
-    } else if (values.date === null && !values.webhook && !values.watch) {
+    } else if (values.date === null && !values.webhook && !values.nextCheckAt) {
       values.autoPaused = false;
-      if (row?.watch) values.causes = row.causes.filter((cause) => !isPageFailure(cause));
+      if (row?.nextCheckAt)
+        values.causes = row.causes.filter((cause) => !isPageFailure(cause) && !isToolFailure(cause));
     }
     // Requests that wait were sent for the routine as it was.
     if (row?.webhook && Object.keys(values).length) await dropWaiting(tx, row.id);
@@ -680,11 +722,11 @@ export class RoutinesService {
       if ('kind' in change && change.kind === 'work')
         return this.work(tx, owner, id ? await this.idle(tx, owner, id) : null, change, clock);
       if (id && 'enabled' in change) {
-        // An address or a watched page can be paused while it runs: the run finishes, and nothing more starts.
+        // An address, a watched page or a plugin's check can be paused while it runs: the run finishes, and nothing more starts.
         const [hook] = await tx
           .select()
           .from(routines)
-          .where(and(mine(owner), eq(routines.id, id), or(eq(routines.webhook, true), isNotNull(routines.watch))))
+          .where(and(mine(owner), eq(routines.id, id), or(eq(routines.webhook, true), isNotNull(routines.nextCheckAt))))
           .for('update');
         if (hook) return this.work(tx, owner, hook, change, clock);
         const item = await this.idle(tx, owner, id);
@@ -852,7 +894,7 @@ export class RoutinesService {
 
   // The saved place that a command names, with when to start.
   private async startOf(db: Pick<Db, 'select'>, { userId }: RoutineOwner, input: RoutineCommand) {
-    if (input.date || input.time || input.minutes || input.repeat || input.webhook || input.page)
+    if (input.date || input.time || input.minutes || input.repeat || input.webhook || input.page || input.tool)
       throw new BadRequestException(untranslated('Choose a place or a time, not both.'));
     if (!input.event) throw new BadRequestException(untranslated('Give event: arrive or leave.'));
     const [place] = await db
@@ -868,7 +910,7 @@ export class RoutinesService {
 
   // The page that a command names, or the task's own with what the command changes; undefined when it is about none.
   private async pageOf(call: ChatWrite, before: PageWatch | null, input: RoutineCommand) {
-    if (!input.page && input.says === undefined && !input.checkEvery) return;
+    if (!input.page && input.says === undefined && !(input.checkEvery && before)) return;
     if (input.date || input.time || input.minutes || input.repeat || input.webhook)
       throw new BadRequestException(untranslated('Choose a page or a time, not both.'));
     if (!input.page && !before)
@@ -889,6 +931,22 @@ export class RoutinesService {
     return { ...watch, url };
   }
 
+  // The check of a plugin that a command makes, tried once; or the task's own with another interval.
+  private async checkOf(call: ChatWrite, before: PluginCheck | null, input: RoutineCommand) {
+    const other = input.date || input.time || input.minutes || input.repeat || input.webhook || input.page;
+    if (!input.tool) return before && input.checkEvery && !other ? { ...before, every: input.checkEvery } : undefined;
+    if (other) throw new BadRequestException(untranslated('Choose a tool of a plugin or another start, not both.'));
+    const check = await this.checks.resolve(call.pluginTool?.(input.tool), input.tool, input.input ?? {});
+    try {
+      const { items, parts, program } = await this.checks.items(call, check, false, call.signal);
+      const every = input.checkEvery ?? before?.every ?? (program ? PROGRAM_EVERY : PAGE_CHECK.usual);
+      return { ...check, every, ...(parts && { parts }), found: items.length };
+    } catch (error) {
+      if (error instanceof CheckProblem) throw new BadRequestException(error.said);
+      throw error;
+    }
+  }
+
   private async propose(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
     const clock = await this.clock(this.db, call);
     if (input.id && (input.place || (await atPlaces(this.db, call, input.id)).length))
@@ -904,11 +962,13 @@ export class RoutinesService {
       : [];
     if (input.id && (!row || sensitive(row))) throw missing();
     const previous = row ? timing(row) : null;
-    const watch = start ? undefined : await this.pageOf(call, row?.watch ?? null, input);
+    const tried = start ? undefined : await this.checkOf(call, row?.pluginCheck ?? null, input);
+    const watch = start || tried ? undefined : await this.pageOf(call, row?.watch ?? null, input);
     // Shown on the card. What is there when the person saves is the starting point.
     const look = watch && watch.url !== row?.watch?.url ? await this.look(watch) : null;
     const manual =
       start ||
+      tried ||
       watch ||
       input.webhook ||
       (row && !previous && !input.date && !input.time && !input.minutes && !input.repeat);
@@ -925,8 +985,9 @@ export class RoutinesService {
     if (start && draft.endAfterReport)
       throw new BadRequestException(untranslated('Use once instead of endAfterReport with a place.'));
     const after = {
-      ...planOf(workValues(row ?? null, draft, clock), clock),
+      ...planOf(workValues(row ?? null, draft, clock, tried && checkIn(tried)), clock),
       ...(start && { place: start }),
+      ...(tried && { check: tried }),
       ...(watch && look && { watch: { ...watch, title: look.title, ...(watch.phrase && { says: look.says }) } }),
     };
     if (after.done) throw new BadRequestException(untranslated('This task has ended. Choose a new date or schedule.'));
@@ -987,7 +1048,7 @@ export class RoutinesService {
           (first && Date.parse(first) <= clock.now.getTime())
         )
           throw new ConflictException('routines.taskChanged');
-        const { schedule, name, message, onlyWhenNeeded, endAfterReport, webhook, watch, place } = after;
+        const { schedule, name, message, onlyWhenNeeded, endAfterReport, webhook, watch, check, place } = after;
         const saved = place
           ? await this.atPlace(
               tx,
@@ -1015,6 +1076,7 @@ export class RoutinesService {
                 endAfterReport,
                 webhook,
                 watch: watch ? { url: watch.url, phrase: watch.phrase, every: watch.every } : null,
+                ...(!check && { check: null }),
                 version: before?.version,
                 schedule: schedule && {
                   date: schedule.date,
@@ -1024,6 +1086,7 @@ export class RoutinesService {
                 },
               },
               clock,
+              check && checkIn(check),
             );
         action.proposal = { ...card, decision: 'saved', routineId: saved.id };
         action.summary = `Saved assistant task ${JSON.stringify((name || message).slice(0, 100))} (id ${saved.id}).`;
@@ -1046,7 +1109,7 @@ export class RoutinesService {
   async fromChat(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
     if (input.action === 'list_work') return this.listWork(call, input.offset ?? 0);
     if (input.action === 'propose') return this.propose(call, input);
-    if (input.onlyWhenNeeded || input.endAfterReport || input.webhook || input.page)
+    if (input.onlyWhenNeeded || input.endAfterReport || input.webhook || input.page || input.tool)
       throw new BadRequestException(untranslated('Use propose for assistant work.'));
     if (input.action === 'list') {
       const { timeZone, routines: rows } = await this.reminders(call, await this.clock(this.db, call));

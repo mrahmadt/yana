@@ -4381,6 +4381,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ...(!run.groupId && { keepView: (view) => this.plugins.keepView(run.id, view) }),
       });
     if (servers) run.closeServers = servers.close;
+    const pluginTool = (name: string) => run.choices?.servers?.find((each) => each.name === name);
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
       ...(askTool && { ask_assistant: askTool }),
@@ -4438,12 +4439,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             workflowId: run.workflowId,
             sentAt: new Date(run.choices.reminderAt),
             listBudget: () => pageRoom,
+            pluginTool,
             ...(this.config.WEB_ADDRESS_RULE !== 'off' && {
               allowedPage: (url: string) => this.allowedAddress(run, url),
             }),
           },
           changeRestriction,
           Boolean(run.choices.places),
+          (name, input, call) => {
+            const ask = (servers && pluginTool(name)?.readOnly && servers.own[name]?.approval?.(input, call)) || null;
+            return ask && { ...ask, as: name };
+          },
         ),
       }),
       ...webTools({
