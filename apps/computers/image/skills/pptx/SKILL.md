@@ -247,7 +247,7 @@ Look at every slide with `computer_look` (it takes the .pptx itself, up to 6 sli
 
 ## Numbers and people
 
-- Numbers you invent agree with each other: work out every total and share, and keep the revenue a believable part of the market you state. Say once, small, that they are examples; not on every slide.
+- Numbers you invent agree with each other: work out every total and share in code, the chart's too (fleet × rides × price × days gives the revenue shown), and keep the revenue a believable part of the market you state. Say once, small, that they are examples; not on every slide.
 - Bars drawn as shapes have lengths in proportion on one scale from zero: 50 % fills half of the track. Prefer real charts. A chart has no title that repeats the heading beside it, uses the deck's font, and has labels that do not overlap.
 - When the person lets you invent, invent names too; no "[Name]" cards.
 - Set `pres.title` and `pres.author`.
