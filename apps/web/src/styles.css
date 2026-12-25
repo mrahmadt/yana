@@ -567,6 +567,11 @@ a {
   border-block-end: none;
 }
 
+/* Beside a long email address or long badges, the badges go to the next line. */
+.people-list > li > .grow {
+  min-inline-size: min-content;
+}
+
 .code,
 .markdown code,
 .markdown pre {
@@ -583,6 +588,45 @@ input:is([type="email"], [type="url"], [type="tel"], [type="password"], [autocom
   unicode-bidi: isolate;
 }
 
+/* A name, a title or a value has its own direction, but starts on the side where the page's text starts. */
+bdi,
+.user-code,
+.plugin-tool,
+.notice [dir],
+:is(
+  h1,
+  strong,
+  .label,
+  .supporting,
+  .field-error,
+  .vault-value,
+  .saved-title,
+  .open-work-title,
+  .routine-summary-text
+)[dir],
+.routine-summary-value > [dir],
+p.vault-mono[dir],
+.agenda-list .switch-text .label {
+  text-align: -webkit-match-parent;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: Chrome knows the prefixed value only, Firefox this one. */
+  text-align: match-parent;
+}
+
+/* The hint of an empty box reads as the page does; what is typed has its own direction. */
+:is(input, textarea)[dir="auto"]:placeholder-shown {
+  direction: inherit;
+  unicode-bidi: isolate;
+}
+
+/* A field for a code whose hint is words ("Saved: leave empty to keep it"). */
+.vault-mono[dir="auto"]:placeholder-shown {
+  font-family: inherit;
+}
+
+[dir="rtl"] .vault-secret-input > [dir="auto"]:placeholder-shown {
+  text-align: right;
+}
+
 /* The button inside the box's end stays at the end of the value. */
 .password-field,
 .vault-secret-input {
@@ -594,7 +638,6 @@ input:is([type="email"], [type="url"], [type="tel"], [type="password"], [autocom
   font-size: var(--text-page-title-size);
   line-height: var(--text-page-title-line-height);
   letter-spacing: 0.1em;
-  text-align: match-parent;
 }
 
 /* The code draws its own light quiet zone, so it scans in dark mode too. */
@@ -855,8 +898,7 @@ input:is([type="email"], [type="url"], [type="tel"], [type="password"], [autocom
 
 .setup-footer {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-8);
   padding-block-start: var(--space-16);
@@ -866,6 +908,7 @@ input:is([type="email"], [type="url"], [type="tel"], [type="password"], [autocom
 .setup-footer .end {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-8);
   margin-inline-start: auto;
 }
@@ -2070,7 +2113,7 @@ input:is([type="email"], [type="url"], [type="tel"], [type="password"], [autocom
 
 .nav-tiles {
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-columns: minmax(max-content, 1fr);
   grid-auto-flow: column;
   gap: var(--space-4);
 }
@@ -4005,6 +4048,7 @@ input:is([type="email"], [type="url"], [type="tel"], [type="password"], [autocom
 }
 
 .settings-contents {
+  white-space: normal;
   color: var(--color-ink-muted);
   font-size: var(--text-metadata-size);
   line-height: var(--text-metadata-line-height);
@@ -7186,6 +7230,11 @@ a.file-card:hover {
   border-radius: var(--radius-control);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* A command of several lines starts at the left in every language. */
+.ssh-command .vault-value {
+  text-align: start;
 }
 
 .ssh-command {

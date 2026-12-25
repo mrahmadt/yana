@@ -62,7 +62,7 @@ export function PackageUpdate({ plugin }: { plugin: PluginView }) {
       {update && !none && <Changes update={update} />}
       {failed && (
         <Notice tone="error">
-          <p>{failed}</p>
+          <p dir="auto">{failed}</p>
         </Notice>
       )}
       <div className="row">

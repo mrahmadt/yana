@@ -210,6 +210,7 @@ export function SecretDetail({
   label,
   what,
   mask,
+  maskInWords = false,
   item,
   path,
   field,
@@ -221,6 +222,8 @@ export function SecretDetail({
   what: string;
   // What stands for the hidden value.
   mask: string;
+  // The mask is words, such as "8 codes", not dots: shown in the text font.
+  maskInWords?: boolean;
   item: VaultItem;
   path: string;
   // A login's hidden field; without it, the item's own value.
@@ -280,7 +283,10 @@ export function SecretDetail({
     <div className="vault-field">
       <dt className="label">{label}</dt>
       <dd>
-        <span className={`vault-value${text ? '' : ' vault-mono'}${shown === null ? ' masked' : ''}`} dir="auto">
+        <span
+          className={`vault-value${text || (maskInWords && shown === null) ? '' : ' vault-mono'}${shown === null ? ' masked' : ''}`}
+          dir="auto"
+        >
           {shown ?? mask}
         </span>
         <span className="vault-actions">

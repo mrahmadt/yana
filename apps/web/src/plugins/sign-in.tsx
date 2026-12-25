@@ -169,7 +169,7 @@ export function SignInPanel({
         )}
         {failed && (
           <Notice tone="error">
-            <p>{failed}</p>
+            <p dir="auto">{failed}</p>
           </Notice>
         )}
       </section>
@@ -293,7 +293,7 @@ export function SignInPanel({
       )}
       {failed && (
         <Notice tone="error">
-          <p>{failed}</p>
+          <p dir="auto">{failed}</p>
         </Notice>
       )}
       <div className="row">
@@ -342,7 +342,7 @@ export function SignInAgain({
         />
         {failed && (
           <Notice tone="error">
-            <p>{failed}</p>
+            <p dir="auto">{failed}</p>
           </Notice>
         )}
         <div className="row">
