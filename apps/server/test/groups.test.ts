@@ -1810,7 +1810,7 @@ describe('a group’s files', () => {
     }
   });
 
-  it('tells about 100 MB once, and asks about files that no member has used for 3 months', async () => {
+  it('tells about 1 GB once, and asks about files that no member has used for 3 months', async () => {
     const { FilesService } = await import('../src/files/files.service');
     const service = yana.app.get(FilesService);
     const attic = await group('Attic', [travel, money]);
@@ -1818,7 +1818,7 @@ describe('a group’s files', () => {
     const add = async (name: string) =>
       (await owner.upload(`/api/groups/${attic.id}/files?from=files`, name, Buffer.from(`${name}\n`))).json as FileView;
     const large = await add('large.txt');
-    await yana.db.pool.query('update files set size = 104857600 where id = $1', [large.id]);
+    await yana.db.pool.query('update files set size = 1073741824 where id = $1', [large.id]);
     const page = await listen();
     await add('after.txt');
     await add('after-2.txt');

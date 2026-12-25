@@ -383,9 +383,15 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     return this.use(assistantId, state, (timeZone) => this.need().file(assistantId, { ...request, timeZone }), signal);
   }
 
-  // One file of its home or the shared folder.
-  take(assistantId: string, path: string, signal: AbortSignal, state: (now: WorkState) => void): Promise<Buffer> {
-    return this.use(assistantId, state, () => this.need().take(assistantId, path, signal), signal);
+  // One file of its home or the shared folder, given to `keep` as it comes.
+  take<T>(
+    assistantId: string,
+    path: string,
+    keep: (content: AsyncIterable<Uint8Array>) => Promise<T>,
+    signal: AbortSignal,
+    state: (now: WorkState) => void,
+  ): Promise<T> {
+    return this.use(assistantId, state, () => this.need().take(assistantId, path, keep, signal), signal);
   }
 
   // Starts a plugin's program on the assistant's computer, woken for it: a byte stream to the program, which ends with

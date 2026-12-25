@@ -2510,11 +2510,12 @@
     "officeText": "This is the text that Yana reads from this file. Download it to see it as it looks. Page headers, comments and text inside pictures are not in it.",
     "deleted": "This file was deleted.",
     "imageFailed": "This picture could not be shown. It may have been deleted.",
+    "notShown": "Yana can’t show this file. Download it to open it.",
     "videoFailed": "Yana can’t play this video here. You can still download it.",
     "showingRows_one": "Showing {{shown}} of {{count}} row",
     "showingRows_other": "Showing {{shown}} of {{count}} rows",
     "notices": {
-      "storage": "{{name}}’s files reached 100 MB",
+      "storage": "{{name}}’s files reached 1 GB",
       "review": "Review files",
       "notNow": "Not now",
       "groupUnusedHelp": "You are not asked again about a file you keep. A file is deleted only after you confirm.",

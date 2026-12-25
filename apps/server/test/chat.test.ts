@@ -6425,14 +6425,14 @@ describe('files', () => {
     }
   });
 
-  it('tells about 100 MB once a month, and asks about files the assistant has not used for 3 months', async () => {
+  it('tells about 1 GB once a month, and asks about files the assistant has not used for 3 months', async () => {
     const { FilesService } = await import('../src/files/files.service');
     const service = yana.app.get(FilesService);
     const notices = async () => (await admin.get(`/api/assistants/${assistant}/notices`)).json;
-    // The total crosses 100 MB: one notice, also when the next upload crosses it again. The test's own file, so that it
+    // The total crosses 1 GB: one notice, also when the next upload crosses it again. The test's own file, so that it
     // also runs alone.
     const large = (await upload('large.txt', 'large\n')).json;
-    await yana.db.pool.query('update files set size = 104857600 where id = $1', [large.id]);
+    await yana.db.pool.query('update files set size = 1073741824 where id = $1', [large.id]);
     const page = await listen(admin);
     await upload('after.txt', 'after\n');
     await page.until((event) => event.type === 'notices' && event.assistantId === assistant);

@@ -31,7 +31,7 @@ if not stat.S_ISREG(info.st_mode):
 if not real.startswith(ROOTS):
     refuse(f"{path} is outside your home and /shared. Copy the file into your home first.")
 if info.st_size > most:
-    refuse(f"{path} is {info.st_size / 1048576:.1f} MB; Files takes at most {most // 1048576} MB.")
+    refuse(f"{path} is {info.st_size / 1048576:.1f} MB; Files takes at most {most // 1048576} MB. Tell the person where it is on your computer.")
 sys.stdout.buffer.write(json.dumps({"size": info.st_size}).encode() + b"\n")
 with os.fdopen(handle, "rb") as source:
     left = info.st_size
