@@ -1,3 +1,4 @@
+import type { Language } from '@app/contracts';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import en from '../locales/en.json';
@@ -12,24 +13,40 @@ export function documentLanguage(lng: string): { lang: string; dir: 'ltr' | 'rtl
   return { lang: lng, dir: i18n.dir(lng) };
 }
 
-// Picks the language, loads its file and marks the page. The app renders after this.
-export async function startI18n(wanted: readonly string[] = navigator.languages ?? []): Promise<void> {
-  const lng = pickLanguage(LANGUAGES, wanted);
-  const resources: Record<string, { translation: Record<string, unknown> }> = { en: { translation: en } };
-  const load = others[`../locales/${lng}.json`];
-  if (lng !== 'en' && load) resources[lng] = { translation: (await load()).default };
+const LAST_LANGUAGE = 'yana.language';
+
+// The signed-in person's language, kept in this browser so that a reload starts in it.
+export const lastLanguage = {
+  get: () => localStorage.getItem(LAST_LANGUAGE),
+  set: (language: Language) => localStorage.setItem(LAST_LANGUAGE, language),
+  clear: () => localStorage.removeItem(LAST_LANGUAGE),
+};
+
+// The first language of the device that is turned on.
+export const deviceLanguage = () => pickLanguage(LANGUAGES, navigator.languages);
+
+// Shows the interface in a language: loads its file the first time and marks the page. The page stays as it is.
+export async function showLanguage(language: Language): Promise<void> {
+  if (i18n.language === language) return;
+  const load = others[`../locales/${language}.json`];
+  if (load && !i18n.hasResourceBundle(language, 'translation'))
+    i18n.addResourceBundle(language, 'translation', (await load()).default);
+  await i18n.changeLanguage(language);
+  if (typeof document !== 'undefined') Object.assign(document.documentElement, documentLanguage(language));
+}
+
+// Starts in the person's last language here, else the device's. The app renders after this.
+export async function startI18n(
+  wanted: readonly string[] = [lastLanguage.get() ?? '', ...navigator.languages],
+): Promise<void> {
   await i18n.use(initReactI18next).init({
-    lng: resources[lng] ? lng : 'en',
+    lng: 'en',
     fallbackLng: 'en',
-    resources,
+    resources: { en: { translation: en } },
     // React escapes what it renders.
     interpolation: { escapeValue: false },
   });
-  if (typeof document !== 'undefined') {
-    const { lang, dir } = documentLanguage(i18n.language);
-    document.documentElement.lang = lang;
-    document.documentElement.dir = dir;
-  }
+  await showLanguage(pickLanguage(LANGUAGES, wanted));
 }
 
 export { i18n };

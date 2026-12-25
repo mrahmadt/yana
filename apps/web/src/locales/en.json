@@ -1879,6 +1879,8 @@
       "email": "Email address",
       "emailHintAdmin": "You sign in with it. Change it in People.",
       "emailHintMember": "You sign in with it. Ask the admin to change it.",
+      "language": "Language",
+      "languageHint": "For Yana’s screens, dates and numbers, on all your devices.",
       "timeZone": "Time zone",
       "timeZoneHint": "Used for times and routines, unless a space chooses another.",
       "serverTimeZone": "The server's time zone ({{zone}})"
