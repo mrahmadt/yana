@@ -266,7 +266,7 @@ function mentionChips(team: Mentionable[]) {
 
 function Mention({ member, children }: { member?: string; children?: ReactNode }) {
   const named = useContext(Mentionables).find((one) => one.id === member);
-  return named ? <MentionChip member={named} text={String(children)} /> : children;
+  return named ? <MentionChip member={named} /> : children;
 }
 
 const components = { pre: CodeBlock, a: ExternalLink, img: ImageLink, mention: Mention };

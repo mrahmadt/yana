@@ -40,7 +40,7 @@ const words = (html: string) => html.replace(/<[^>]+>/g, '');
 
 describe('a name in a message', () => {
   it('is a link to the assistant; everyone is not', () => {
-    const html = page(createElement(WithMentions, { text: '@Nora and @everyone', team, start: false }));
+    const html = page(createElement(WithMentions, { text: '@nora and @everyone', team, start: false }));
     expect(html).toContain('<a class="mention-chip" href="/s/1/a/n"');
     expect(html).toContain('<span class="mention-chip">');
     expect(words(html)).toBe('@Nora and @everyone');
