@@ -1,22 +1,33 @@
 #!/usr/bin/env python3
 """yana-file '<json>': the assistant's file tools, run as yana. Takes one JSON object with `op` (read, write, edit,
-list, search), `cwd` and the operation's fields; prints one JSON object: `ok: true` with the result, or `ok: false` with
+list, search, look), `cwd` and the operation's fields; prints one JSON object: `ok: true` with the result, or `ok: false` with
 `error` (a code) and `message`.
 
 A file's version is its size and change time. A write or edit of an existing file sends the version the assistant
 last saw (`expect`); a file it has not seen, or that changed since, is refused, so that a stale copy never overwrites
 newer work."""
 
+import base64
+import hashlib
+import io
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 from datetime import datetime
 
 MAX_TEXT = 200_000
 MAX_LINES = 2000
 MAX_ENTRIES = 500
 MAX_MATCHES = 200
+# The most pictures one look gives, and the longest side of each in pixels.
+MAX_PICTURES = 6
+PICTURE_SIDE = 1280
+OFFICE = {".docx", ".docm", ".dotx", ".doc", ".odt", ".rtf", ".pptx", ".pptm", ".potx", ".ppt", ".odp", ".xlsx", ".xlsm", ".xltx", ".xls", ".ods"}
+SHEETS = {".xlsx", ".xlsm", ".xltx", ".xls", ".ods"}
+VIDEOS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
 
 
 class Refused(Exception):
@@ -134,7 +145,7 @@ def read_pdf(request, path, size):
         parts.append(f"--- Page {page} ---\n{text.strip()}")
     text = "\n\n".join(parts)
     if not any(part.split("\n", 1)[1:] and part.split("\n", 1)[1].strip() for part in parts):
-        text += "\n\n(No text on these pages: the PDF may be scanned. Convert pages to pictures with computer_run, such as pdftoppm.)"
+        text += "\n\n(No text on these pages: the PDF may be scanned. Look at them with computer_look if you have it; else read them with pytesseract.)"
     return {
         "path": path,
         "kind": "pdf",
@@ -270,7 +281,132 @@ def search(request):
     return {"path": path, "matches": lines[:MAX_MATCHES], "more": len(lines) > MAX_MATCHES}
 
 
-OPS = {"read": read, "write": write, "edit": edit, "list": list_folder, "search": search}
+def as_pdf(path):
+    # Kept while the file stays the same: the next pages of a long document come at once.
+    folder = os.path.join(tempfile.gettempdir(), ".yana-look")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    kept = os.path.join(folder, hashlib.sha256(f"{path}:{version(path)}".encode()).hexdigest() + ".pdf")
+    if not os.path.exists(kept):
+        for old in os.scandir(folder):
+            os.unlink(old.path)
+        made = subprocess.run(
+            ["yana-pdf", path, kept],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "YANA_SHEETS": "1", "YANA_PDF_SECONDS": "70"},
+        )
+        if made.returncode == 3:
+            raise Refused("timeout", f"Making pages of {path} took too long: run yana-pdf on it with computer_run, then look at the PDF")
+        if made.returncode != 0:
+            raise Refused("unreadable", f"{path} could not be opened by LibreOffice: it may be broken. {made.stderr.strip()[-300:]}")
+    return kept
+
+
+def look(request):
+    """Pictures of a file as a person sees it: a picture, the pages of a PDF or an Office file, a web page, a video."""
+    from PIL import Image, ImageOps
+
+    # The person's own photos, however large; a warning would get into the answer.
+    Image.MAX_IMAGE_PIXELS = None
+
+    path = where(request)
+    if not os.path.exists(path):
+        missing(path)
+    if os.path.isdir(path):
+        raise Refused("is-folder", f"{path} is a folder")
+    ending = os.path.splitext(path)[1].lower()
+    with open(path, "rb") as handle:
+        head = handle.read(8)
+    found = {"path": path, "version": version(path)}
+    pictures = []
+
+    def add(image, label):
+        image = ImageOps.exif_transpose(image)
+        if image.mode in ("RGBA", "LA", "P"):
+            image = image.convert("RGBA")
+            white = Image.new("RGBA", image.size, "white")
+            image = Image.alpha_composite(white, image)
+        image = image.convert("RGB")
+        image.thumbnail((PICTURE_SIDE, PICTURE_SIDE))
+        out = io.BytesIO()
+        image.save(out, "JPEG", quality=85)
+        pictures.append(
+            {"label": label, "width": image.width, "height": image.height, "data": base64.b64encode(out.getvalue()).decode()}
+        )
+
+    with tempfile.TemporaryDirectory() as work:
+        if head.startswith(b"%PDF") or ending in OFFICE:
+            pdf = path if head.startswith(b"%PDF") else as_pdf(path)
+            info = subprocess.run(["pdfinfo", pdf], capture_output=True, text=True).stdout
+            count = next((int(line.split()[1]) for line in info.splitlines() if line.startswith("Pages:")), 0)
+            if count == 0:
+                raise Refused("unreadable", f"{path} has no pages that can be read; it may be locked with a password")
+            first, last = pages_of(request.get("pages"), count)
+            if first > count:
+                raise Refused("no-page", f"{path} has {count} pages")
+            last = min(last, first + MAX_PICTURES - 1)
+            sizes = subprocess.run(["pdfinfo", "-f", str(first), "-l", str(last), pdf], capture_output=True, text=True).stdout
+            for page in range(first, last + 1):
+                size = re.search(rf"^Page +{page} size: +([\d.]+) x ([\d.]+)", sizes, re.M)
+                # A long sheet as a whole would be too small to read: its start is shown at a size that can be read.
+                cut = ending in SHEETS and size and max(float(size[1]), float(size[2])) > 1500
+                how = ["-r", "110" if cut and float(size[1]) < 800 else "80", "-x", "0", "-y", "0", "-W", str(PICTURE_SIDE), "-H", str(PICTURE_SIDE)] if cut else ["-scale-to", str(PICTURE_SIDE)]
+                shot = f"{work}/{page}"
+                subprocess.run(
+                    ["pdftoppm", "-f", str(page), "-l", str(page), *how, "-singlefile", "-png", pdf, shot],
+                    # What it says about odd fonts must not get into the answer.
+                    stderr=subprocess.DEVNULL,
+                    timeout=20,
+                )
+                if os.path.exists(f"{shot}.png"):
+                    add(Image.open(f"{shot}.png"), f"page {page}" + (", only its top left part: the sheet is larger" if cut else ""))
+            found |= {"totalPages": count, "pages": f"{first}-{last}" if last > first else str(first)}
+        elif ending in (".html", ".htm", ".svg"):
+            width = min(1920, max(320, int(request.get("width") or 1280)))
+            shot = f"{work}/page.png"
+            made = subprocess.run(["yana-page-picture", path, shot, str(width), str(900 if width > 600 else 844), "whole"], capture_output=True, text=True)
+            if made.returncode != 0:
+                raise Refused("unreadable", made.stderr.strip()[-300:])
+            # The whole page from top to bottom, in parts that can be read.
+            whole = Image.open(shot)
+            count = max(1, -(-whole.height // PICTURE_SIDE))
+            first, last = pages_of(request.get("pages"), count)
+            if first > count:
+                raise Refused("no-page", f"{path} has {count} parts of {PICTURE_SIDE} pixels")
+            last = min(last, first + MAX_PICTURES - 1)
+            for part in range(first, last + 1):
+                top = (part - 1) * PICTURE_SIDE
+                label = f"at {width} pixels wide" + (f", part {part} from the top" if count > 1 else "")
+                add(whole.crop((0, top, whole.width, min(whole.height, top + PICTURE_SIDE))), label)
+            found |= {"totalPages": count, "pages": f"{first}-{last}" if last > first else str(first)}
+        elif ending in VIDEOS:
+            info = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True, text=True
+            )
+            try:
+                length = float(info.stdout.strip())
+            except ValueError:
+                raise Refused("unreadable", f"{path} could not be read as a video") from None
+            for at in range(MAX_PICTURES):
+                second = length * (at + 0.5) / MAX_PICTURES
+                frame = f"{work}/{at}.png"
+                subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{second:.2f}", "-i", path, "-frames:v", "1", frame], stderr=subprocess.DEVNULL, timeout=20)
+                if os.path.exists(frame):
+                    add(Image.open(frame), f"at {second:.1f} s")
+            found["seconds"] = round(length, 1)
+        else:
+            try:
+                add(Image.open(path), "the picture")
+            except (OSError, ValueError):
+                raise Refused(
+                    "not-seen", f"{path} is not a picture, PDF, Office file, HTML page or video; read it with computer_read"
+                ) from None
+    if not pictures:
+        raise Refused("unreadable", f"{path} gave no picture; it may be broken")
+    return {**found, "pictures": pictures}
+
+
+OPS = {"look": look, "read": read, "write": write, "edit": edit, "list": list_folder, "search": search}
 
 
 def main():
@@ -285,10 +421,10 @@ def main():
     except PermissionError as error:
         answer = {"ok": False, "error": "permission", "message": f"Permission denied: {error.filename}; use sudo with computer_run"}
     except subprocess.TimeoutExpired:
-        answer = {"ok": False, "error": "timeout", "message": "It took longer than 25 seconds; search a smaller folder"}
+        answer = {"ok": False, "error": "timeout", "message": "It took too long; try a smaller folder, or fewer pages"}
     except UnicodeDecodeError:
         answer = {"ok": False, "error": "not-text", "message": "The file is not text; use computer_run to change it"}
-    except (OSError, ValueError) as error:
+    except Exception as error:  # Every failure is an answer.
         answer = {"ok": False, "error": "failed", "message": str(error)}
     # ASCII, so that a file name that is not UTF-8 is still printed.
     print(json.dumps(answer))
