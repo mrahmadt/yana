@@ -7,6 +7,7 @@ The person gets one `.html` file that they open in Files or in a browser.
 - `<!doctype html>`, `<html lang>` (and `dir="rtl"` for Arabic and the like), `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`, a real `<title>`.
 - In the preview, what a page saves (`localStorage`) lasts only while it is open, and there are no cookies. Show messages in the page rather than with `alert`.
 - Make pictures small before you put them in (JPEG or WebP, 1600 px at most): a file above 2 MB opens as its source.
+- A calculator or filter shows its result while the person types, without a button, and never an old result beside new input. Large numbers have thousands separators, in the fields too.
 - It works at 360 px wide and at 1280 px, with the keyboard, and with large numbers and empty or wrong input. Form fields have labels.
 
 ## Design
@@ -17,7 +18,7 @@ Work as a designer with a point of view about this very subject, not from a temp
 - What generated pages look like, so avoid it unless asked: cream background with a serif title and a terracotta accent; near black with one neon accent; a kit of identical rounded cards with soft grey shadows; purple or blue gradients; a small label in capitals over every heading; numbered markers where there is no order; emoji as icons; fade-in on every section.
 - Boldness in one place, everything around it quiet. Structure (lines, boxes, labels) only where it tells something.
 - Lines under 80 characters, a clear scale of sizes, enough contrast, visible keyboard focus, `prefers-reduced-motion` respected.
-- Words: plain, active, sentence case. A button says what it does ("Work out the payment", not "Submit"). Errors say what is wrong and how to fix it. Real content, no lorem ipsum.
+- Words: plain, active, sentence case. A button says what it does ("Download the table", not "Submit"). Errors say what is wrong and how to fix it. Real content, no lorem ipsum.
 
 ## Verify (always)
 

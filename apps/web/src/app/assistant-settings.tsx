@@ -20,7 +20,7 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
-import { asChoice, asVoice, findDeviceVoice, speakSample, useDeviceVoices } from '../chat/device-voice';
+import { asChoice, asVoice, canReadAloud, findDeviceVoice, speakSample, useDeviceVoices } from '../chat/device-voice';
 import { LookChoice, PersonalityChoice } from '../components/assistant-look';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
@@ -185,7 +185,7 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
           onChange={(look) => setDraft({ ...draft, ...look })}
         />
         <PersonalityChoice value={draft.personality} onChange={(personality) => setDraft({ ...draft, personality })} />
-        {me.readAloud.mode !== 'off' && (
+        {canReadAloud(me.readAloud) && (
           <VoiceSelect
             label={t('assistantSettings.profile.voice')}
             voices={voices.list}

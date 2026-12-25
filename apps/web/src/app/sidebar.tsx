@@ -268,7 +268,6 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
   const separator = t('sidebar.listSeparator');
   const backups = useBackupsAttention(me.user.role === 'admin');
   const updates = useUpdatesAttention(me.user.role === 'admin');
-  const attention = backups ? 'backups' : updates && 'updates';
   const settingsLabel = [
     t('settings.title'),
     backups && t('settings.backups.attention'),
@@ -373,14 +372,9 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
       <hr className="nav-rule" />
       <div className="nav-foot">
         <AccountMenu me={me} />
-        <NavLink
-          to={attention ? `/settings/server/${attention}` : `/settings/space/${space.id}/details`}
-          className="icon-button"
-          aria-label={settingsLabel}
-          title={settingsLabel}
-        >
+        <NavLink to="/settings" className="icon-button" aria-label={settingsLabel} title={settingsLabel}>
           <Settings size={18} aria-hidden="true" />
-          {attention && <CircleAlert size={16} className="nav-alert" aria-hidden="true" />}
+          {(backups || updates) && <CircleAlert size={16} className="nav-alert" aria-hidden="true" />}
         </NavLink>
       </div>
     </>

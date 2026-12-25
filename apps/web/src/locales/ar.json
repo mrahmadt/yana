@@ -1100,7 +1100,7 @@
         "dictationDevice": "إملاء الهاتف نفسه",
         "readAloud": "القراءة بصوت عالٍ",
         "readAloudHint": "يقرأ الردود بصوت عالٍ.",
-        "noSpeakers": "لا يمكن لأي من اتصالاتك القراءة بصوت عالٍ بعد. يمكن ذلك عبر Google أو xAI أو Groq أو Mistral أو OpenRouter، وكذلك من أي هاتف أو كمبيوتر.",
+        "noSpeakers": "لا يمكن لأي من اتصالاتك القراءة بصوت عالٍ، لذلك يستخدم كل هاتف أو كمبيوتر صوته. أما Google و xAI و Groq و Mistral و OpenRouter فيمكنها القراءة بصوت عالٍ.",
         "automatic": "تلقائي",
         "readAloudDevice": "صوت الهاتف أو الكمبيوتر نفسه",
         "off": "متوقف",
