@@ -6333,6 +6333,11 @@ a.file-card:hover {
   line-height: var(--text-body-line-height);
 }
 
+/* Under the name of the group's member that asks. */
+.reply-writer + .tool-lines > .approval:first-child {
+  margin-block-start: var(--space-8);
+}
+
 .approval-card {
   display: flex;
   flex-direction: column;
