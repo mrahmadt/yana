@@ -222,6 +222,7 @@ import { practiceTools } from './practice-tool';
 import { allowsAction, CHECK_MESSAGES } from './safety-check';
 import { chosenIn, SELECTOR_HISTORY, selectorRequest } from './selector';
 import {
+  GO_ON,
   HOPEFUL,
   multiplierOf,
   newestLines,
@@ -231,6 +232,7 @@ import {
   rawTokens,
   roomOf,
   summaryBudget,
+  TOO_LONG,
   UNCALIBRATED,
   windowFor,
 } from './size';
@@ -389,6 +391,9 @@ type Run = {
   summary?: SummaryJob;
   // It ended because the provider refused it as too long.
   tooLong?: boolean;
+  // Whether an answer that is cut at its length limit goes on, and whether its last model call ended there.
+  goesOn?: boolean;
+  cut?: boolean;
   // It ended at a step boundary for the person's messages to join its task: what it did, for the reply that goes on.
   handoff: SavedStep[] | null;
   // Whether it asks at its step boundaries for messages that wait (a workflow that began on a build without this
@@ -490,6 +495,8 @@ const FILES_PATCH = 'files-in-view';
 // The patch that checks each call before it runs, outside its saved step (approvals, the limit of calls in one step),
 // and gives each call an id of its own in the reply.
 const CALLS_PATCH = 'calls-checked';
+// The patch that lets an answer that was cut at its length limit go on: each asking is a step.
+const GO_ON_PATCH = 'go-on';
 const LEFT_OUT = '(left out to fit the window)';
 
 // Where a part of a file's text in a request is, and what takes its place when the file was deleted.
@@ -2341,6 +2348,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       live.boundaries = await patched(JOIN_PATCH);
       live.fileStep = await patched(FILES_PATCH);
       live.checked = await patched(CALLS_PATCH);
+      live.goesOn = await patched(GO_ON_PATCH);
       return this.write(live);
     }
     const [found] = await this.db
@@ -2401,6 +2409,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.boundaries = await patched(JOIN_PATCH);
     run.fileStep = await patched(FILES_PATCH);
     run.checked = await patched(CALLS_PATCH);
+    run.goesOn = await patched(GO_ON_PATCH);
     run.continues = found.row.continues;
     if (claimed) {
       run.seq = claimed.seq;
@@ -2943,7 +2952,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         run.handoff !== null ||
         run.text.trim() !== '' ||
         run.tools.some((call) => call.status === 'done' || call.approval !== undefined);
-      await (said ? this.finish(run, 'complete') : this.finish(run, 'failed', EMPTY_REPLY));
+      // Still cut after going on: what came stays, and the person is told that it is not all.
+      const why = run.cut ? TOO_LONG : null;
+      await (said ? this.finish(run, 'complete', why) : this.finish(run, 'failed', why ?? EMPTY_REPLY));
     } catch (error) {
       // A saved step that no longer matches this build: the reply cannot go on, and the workflow fails with it.
       if (isDurableError(error)) {
@@ -3048,7 +3059,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     };
     for await (const part of this.ai.streamReply(run.model.ref, request, run.controller.signal, meta)) {
       if (run.ended) break;
-      if (part.type === 'usage') continue;
+      if (part.type === 'usage') {
+        run.cut = part.cut;
+        continue;
+      }
       if (part.type === 'source') {
         addSource(run.sources, part);
         continue;
@@ -4952,6 +4966,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // A request that ended the reply (Stop, no answer): no other model call.
       stopNow: () => run.stopNow,
       ...(run.checked && { callIds: initialCallIds }),
+      ...(run.goesOn && { goOn: GO_ON }),
       // After each step that called tools: whether the person's messages wait to join, saved once as a step.
       ...(run.boundaries && {
         // In a group a message that waits joins the turn when the reply ends, not the reply at a step.

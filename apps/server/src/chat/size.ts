@@ -13,8 +13,13 @@ const LOWEST = 0.6;
 const HIGHEST = 3;
 // What each message adds beyond its text.
 export const PER_MESSAGE = 4;
-// What a reply may write: a quarter of the window, at most this, and at most the model's own output limit.
-const MAX_OUTPUT = 8192;
+// What one model call may write: a quarter of the window, at most this, and at most the model's own output limit; less
+// when that limit is not known.
+const MAX_OUTPUT = 16_384;
+const UNKNOWN_OUTPUT = 8192;
+// How often an answer that is cut there goes on by itself, and what the person reads when it is still cut then.
+export const GO_ON = 2;
+export const TOO_LONG = 'This answer was too long, so it stopped early. Ask for it in smaller parts.';
 const MARGIN = 64;
 // A summary takes at most this share of the room, and the history since it is summarized past half of the rest.
 const SUMMARY_SHARE = 0.25;
@@ -62,7 +67,7 @@ export function taskFit(
 }
 
 export function outputShare(window: number, maxOutput: number | null): number {
-  return Math.max(256, Math.min(MAX_OUTPUT, Math.floor(window / 4), maxOutput ?? MAX_OUTPUT));
+  return Math.max(256, Math.min(MAX_OUTPUT, Math.floor(window / 4), maxOutput ?? UNKNOWN_OUTPUT));
 }
 
 // What a model call may send: the window less what the reply may write.
