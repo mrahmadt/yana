@@ -44,7 +44,9 @@ function authProblem(error: unknown): never {
       throw new BadRequestException('people.emailTaken');
     // The page shows the code's text when it knows one (`auth` in packages/text).
     throw new BadRequestException(
-      error.body?.message ? { message: error.body.message, textKey: `auth.${code}` } : say('people.failed'),
+      error.body?.message
+        ? { message: error.body.message, ...(code && { textKey: `auth.${code}` }) }
+        : say('people.failed'),
     );
   }
   throw error;

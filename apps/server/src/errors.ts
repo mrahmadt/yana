@@ -2,11 +2,10 @@ import { STATUS_CODES } from 'node:http';
 import { type Said, say, type TextKey, type ValuesOf } from '@app/text';
 import * as nest from '@nestjs/common';
 
-// The errors that the API answers with. Each takes the key of a text (packages/text) and its values, or a `Said`
-// (with what else the answer tells the page); the
-// answer keeps Nest's `{ statusCode, message, error }`, with the English in `message`, and gains `textKey` and
-// `textValues`, which the web shows in the person's language. Nest's own classes would take a sentence instead of a
-// key, so nothing else imports them (scripts/check-server-text.ts in apps/web).
+// The errors that the API answers with. Each takes the key of a text (packages/text) and its values, or a `Said`, with
+// what else the answer tells the page. The answer keeps Nest's `{ statusCode, message, error }`, with the English in
+// `message`, and gains `textKey` and `textValues`, which the web shows in the person's language. Nest's own classes
+// would take a sentence instead of a key, so nothing else uses them (apps/web/scripts/check-server-text.ts).
 type Args<K extends TextKey> = [key: K, ...values: ValuesOf<K>] | [said: Said & { [more: string]: unknown }];
 
 function body<K extends TextKey>(status: number, args: Args<K>) {

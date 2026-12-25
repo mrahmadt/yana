@@ -43,7 +43,8 @@ the same change.
 | `apps/web/src/i18n/format.ts` | Dates, times, numbers and lists |
 | `apps/web/src/i18n/links.tsx` | `OutLink`, a link that leaves the app inside a sentence shown with `Trans` |
 | `apps/web/src/i18n/resources.d.ts` | The keys and their English, for the type check. Generated: never edit it |
-| `apps/web/i18next.config.ts` | Settings of `i18next-cli` |
+| `packages/text/src/resources.d.ts` | The same for the texts that the server writes. Generated: never edit it |
+| `apps/web/i18next.config.ts`, `i18next.server.config.ts` | Settings of `i18next-cli`, for the web's and the server's texts |
 | `apps/web/scripts/check-text.ts` | Finds text written in a screen where `i18next-cli lint` does not look |
 | `apps/web/scripts/check-server-text.ts` | Finds a sentence without a key in the server's errors |
 | `apps/web/scripts/check-translations.ts` | Compares every language's file with `en.json`, also in `packages/text` |
@@ -107,12 +108,12 @@ throw new ConflictException('places.full', { count: PLACES_MAX });
   `resources.d.ts` fails `i18next-cli types --ci`.
 - `pnpm lint` also runs `scripts/check-server-text.ts`: a sentence without a key in an error, in a schema or as the
   `message` of an answer fails. `STILL_ENGLISH` in it names the files whose texts are still to come; add none.
-- `pnpm lint` also runs `scripts/check-translations.ts`. It fails when a file in `src/locales` or in `packages/text` lacks a key or a plural
-  form, has a key that `en.json` lacks, or has other `{{values}}` or tags than the English text, and it names the
-  language and the key. It reads every file there, also of a language that is not turned on.
+- `pnpm lint` also runs `scripts/check-translations.ts`. It fails when a file in `src/locales` or in `packages/text`
+  lacks a key or a plural form, has a key that `en.json` lacks, or has other `{{values}}` or tags than the English
+  text, and it names the language and the key. It reads every file there, also of a language that is not turned on.
 
-Every file of the web app is checked for text in a screen; there is no list of exceptions. The code of the desktop and phone apps is not:
-look there yourself that no text is written in a screen. A name or a command that the checks take
+Every file of the web app is checked for text in a screen; there is no list of exceptions. The code of the desktop and
+phone apps is not: look there yourself that no text is written in a screen. A name or a command that the checks take
 for text gets `{/* i18next-instrument-ignore: a name, not text */}` on the line before it.
 
 ## Adding a language

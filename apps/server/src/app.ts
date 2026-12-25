@@ -1,8 +1,8 @@
-import { untranslated } from '@app/text';
 import 'reflect-metadata';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { FILE_MAX_BYTES } from '@app/contracts';
+import { untranslated } from '@app/text';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { FastifyInstance } from 'fastify';

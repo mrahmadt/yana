@@ -145,7 +145,7 @@ export class GroupsController {
       .select({ id: assistants.id })
       .from(assistants)
       .where(and(inArray(assistants.id, assistantIds), eq(assistants.userId, owner), eq(assistants.spaceId, spaceId)));
-    if (found.length !== assistantIds.length) throw new BadRequestException('vault.assistantsOfSpace');
+    if (found.length !== assistantIds.length) throw new BadRequestException('groups.assistantsOfSpace');
   }
 
   private async one(owner: string, id: string): Promise<GroupView> {
