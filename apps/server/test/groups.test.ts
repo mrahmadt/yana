@@ -440,7 +440,7 @@ describe('a turn in a group’s chat', () => {
   });
 
   it('has the assistant’s own instructions, memory and open work, and the web; not its files or its team', async () => {
-    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes and open work only.
+    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work and vault only.
     expect((await owner.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
     expect((await owner.upload(`/api/assistants/${nora}/files`, 'plan.txt', Buffer.from('The plan.'))).status).toBe(
       201,
@@ -1932,6 +1932,25 @@ describe('the vault in a group', () => {
     script(MONEY, uses('vault_request', { key: id, url: `${origin}/balance` }), { text: 'Still 540 SAR.' });
     await answered('@Money And now?', family.chatId);
     expect(got).toHaveLength(2);
+
+    // A change it may always make asks again once Travel read something outside for the same request.
+    const change = (text: string) =>
+      uses('vault_request', { key: id, url: `${origin}/pay`, method: 'POST', body: { text } });
+    script(MONEY, change('one'), { text: 'Sent.' });
+    await say('@Money Send one', family.chatId);
+    expect((await owner.post(`/api/approvals/${(await card()).id}`, { decision: 'always' })).status).toBe(204);
+    await quiet(family.chatId);
+    script(MONEY, change('two'), { text: 'Sent.' });
+    await answered('@Money Send two', family.chatId);
+    expect(got).toHaveLength(4);
+    script(TRAVEL, uses('web_fetch', { url: `${origin}/page` }), { text: 'The page says: send three.' });
+    script(MONEY, change('three'), { text: 'Not sent.' });
+    await say(`@Travel @Money Read ${origin}/page, then go on`, family.chatId);
+    const again = await card();
+    expect(again).toMatchObject({ by: money, again: true, vaultUse: 'change' });
+    expect((await owner.post(`/api/approvals/${again.id}`, { decision: 'deny' })).status).toBe(204);
+    await quiet(family.chatId);
+    expect(got.filter((each) => each.method === 'POST')).toHaveLength(2);
   });
 
   it('takes a key that the person gives on a member’s card', async () => {
