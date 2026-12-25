@@ -1704,6 +1704,7 @@ export default interface Resources {
         },
         "title": "Start with an idea"
       },
+      "inGroup": "Writes in the group <name>{{name}}</name>",
       "instructions": "Instructions",
       "intro": "What {{name}} does on its own, in the order it happens.",
       "lateReminder": "Reminder · Due {{date}} ({{zone}})",

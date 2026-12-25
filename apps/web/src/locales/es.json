@@ -553,6 +553,7 @@
       "row": "Lee el trabajo pendiente",
       "reminder": "Del trabajo pendiente: <title>{{title}}</title>"
     },
+    "inGroup": "Escribe en el grupo <name>{{name}}</name>",
     "ideas": {
       "title": "Empieza con una idea",
       "checkIn": {

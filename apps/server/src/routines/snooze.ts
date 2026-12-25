@@ -16,7 +16,7 @@ import {
 import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { ChatEvents } from '../chat/events';
-import { messageView } from '../chat/message-view';
+import { messageEvent, messageView } from '../chat/message-view';
 import type { Db } from '../db';
 import { chats, messages, openWork } from '../db/schema';
 import { NotFoundException } from '../errors';
@@ -53,15 +53,13 @@ export class ReminderSnooze {
 
   // The chat first, then the message, as Send and reset lock them.
   async set(userId: string, chatId: string, messageId: string, choice: Choice | null): Promise<ChatMessage> {
-    const { row, changed, assistantId } = await this.db.transaction(async (tx) => {
+    const { row, changed, chat } = await this.db.transaction(async (tx) => {
       const [chat] = await tx
-        .select({ assistantId: chats.assistantId, deletedThrough: chats.deletedThrough })
+        .select()
         .from(chats)
         .where(and(eq(chats.id, chatId), eq(chats.userId, userId)))
         .for('update');
-      // A reminder is in an assistant's own chat.
-      const assistantId = chat?.assistantId;
-      if (!chat || !assistantId) throw missing();
+      if (!chat) throw missing();
       const [message] = await tx
         .select()
         .from(messages)
@@ -75,9 +73,11 @@ export class ReminderSnooze {
           ),
         )
         .for('update');
-      if (!message) throw missing();
+      // In a group's chat, the member that wrote it: none once that was deleted.
+      const assistantId = chat.assistantId ?? message?.assistantId;
+      if (!message || !assistantId) throw missing();
       const routine = message.routine as Reminder;
-      if (!choice && !message.snoozeAt) return { row: message, changed: false, assistantId };
+      if (!choice && !message.snoozeAt) return { row: message, changed: false, chat };
       let until: Date | null = null;
       let zone = routine.snoozeZone;
       if (choice) {
@@ -99,10 +99,10 @@ export class ReminderSnooze {
         .where(eq(messages.id, message.id))
         .returning();
       if (!saved) throw missing();
-      return { row: saved, changed: true, assistantId };
+      return { row: saved, changed: true, chat };
     });
     const view = messageView(row);
-    if (changed) this.events.publish(userId, { type: 'message', chatId, assistantId, message: view });
+    if (changed) this.events.publish(userId, messageEvent(chat, view));
     return view;
   }
 
@@ -125,13 +125,8 @@ export class ReminderSnooze {
 
   private async send(id: string, chatId: string) {
     const sent = await this.db.transaction(async (tx) => {
-      const [found] = await tx
-        .select({ userId: chats.userId, assistantId: chats.assistantId, deletedThrough: chats.deletedThrough })
-        .from(chats)
-        .where(eq(chats.id, chatId))
-        .for('update', { skipLocked: true });
-      if (!found?.assistantId) return;
-      const chat = { ...found, assistantId: found.assistantId };
+      const [chat] = await tx.select().from(chats).where(eq(chats.id, chatId)).for('update', { skipLocked: true });
+      if (!chat) return;
       const [message] = await tx
         .select()
         .from(messages)
@@ -144,7 +139,8 @@ export class ReminderSnooze {
         .set({ snoozeAt: null, routine: { ...routine, snoozedUntil: null, revision: (routine.revision ?? 0) + 1 } })
         .where(eq(messages.id, id))
         .returning();
-      if (!original || message.seq <= chat.deletedThrough) return;
+      const assistantId = chat.assistantId ?? message.assistantId;
+      if (!original || !assistantId || message.seq <= chat.deletedThrough) return;
       // A reminder for an item of open work is not sent again once the item is done or deleted.
       if (routine.openWorkId) {
         const [item] = await tx
@@ -153,7 +149,7 @@ export class ReminderSnooze {
           .where(and(eq(openWork.id, routine.openWorkId), eq(openWork.status, 'open')));
         if (!item) return { chat, original };
       }
-      const copy = await deliver(tx, chat, message.text, {
+      const copy = await deliver(tx, { userId: chat.userId, assistantId, groupId: chat.groupId }, message.text, {
         kind: 'reminder',
         dueAt: message.snoozeAt.toISOString(),
         // The zone of the space when it was snoozed, so the copy's due time reads as chosen.
@@ -165,12 +161,7 @@ export class ReminderSnooze {
     });
     if (!sent) return;
     const { chat, original, copy } = sent;
-    this.events.publish(chat.userId, {
-      type: 'message',
-      chatId,
-      assistantId: chat.assistantId,
-      message: messageView(original),
-    });
+    this.events.publish(chat.userId, messageEvent(chat, messageView(original)));
     if (copy) this.events.publish(chat.userId, copy);
   }
 }

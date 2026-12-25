@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { AiError } from '@app/ai';
 import type { ChatMessage, ModelRef, Personality, PlaceEvent, RoutineFailure, ToolCall } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, or, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import { earlierPicture, IMAGES_IN_VIEW, keptPicture, pictureType, SCREENS_IN_VIEW } from '../chat/attachments';
 import { computerTools, REPEATS_BY_RESULT } from '../chat/computer-tools';
@@ -45,6 +45,7 @@ import { CONFIG, DB } from '../tokens';
 import { VaultPaymentsService } from '../vault/payments';
 import { hidden, VaultTools } from '../vault/tools';
 import { notAllowed, RoutineAsks } from './asks';
+import { groupToTell } from './delivery';
 import { pageStart } from './page-watch';
 import { checkStart } from './plugin-check';
 import { githubEvent, githubShort } from './signatures';
@@ -264,7 +265,10 @@ export class RoutineWork {
       .where(
         and(
           eq(chats.userId, task.userId),
-          eq(chats.assistantId, task.assistantId),
+          // In its assistant's chat, and in the group where it writes.
+          task.groupId
+            ? or(eq(chats.assistantId, task.assistantId), eq(chats.groupId, task.groupId))
+            : eq(chats.assistantId, task.assistantId),
           sql`${messages.routine}->>'kind' = 'work' and ${messages.routine}->>'routineId' = ${task.id}`,
           // A report written from open work carries it: without access now, the run does not get it back that way.
           task.openWork ? undefined : sql`coalesce(${messages.routine}->>'openWork', 'false') <> 'true'`,
@@ -424,7 +428,9 @@ export class RoutineWork {
       },
     };
     const assistantName = `${input.assistantName} (routine)`;
-    const owner = { assistantId: task.assistantId };
+    // What it makes goes where its report goes.
+    const group = await groupToTell(this.db, task);
+    const owner = group ? { groupId: group } : { assistantId: task.assistantId };
     const writer = { assistantId: task.assistantId, replyId: runId };
     // The pictures of the screen are for the model only, and only the newest go in a call. After a restart they are gone:
     // it looks again.

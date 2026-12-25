@@ -165,6 +165,8 @@ export const isToolFailure = (reason: RoutineFailure) => reason.startsWith('tool
 export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   id: string;
   occurrenceId: string;
+  // The group where it was asked for, and writes.
+  group?: { id: string; name: string };
   schedule: RoutineSchedule | null;
   onlyWhenNeeded: boolean;
   endAfterReport: boolean;
@@ -211,7 +213,7 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
 // place was deleted, until the person chooses another.
 export type PlaceRoutine = Pick<
   AssistantWork,
-  'id' | 'message' | 'onlyWhenNeeded' | 'running' | 'asks' | 'failure' | 'autoPaused' | 'enabled'
+  'id' | 'group' | 'message' | 'onlyWhenNeeded' | 'running' | 'asks' | 'failure' | 'autoPaused' | 'enabled'
 > & {
   kind: 'reminder' | 'work';
   name: string | null;
@@ -353,8 +355,13 @@ export type Reminder = Omit<ReminderDraft, 'version' | 'expectedNext'> & {
   openWorkId?: string | null;
   // Its title, in the Routines list only.
   openWorkTitle?: string;
+  // The group where it was asked for, and writes. In the Routines list only.
+  group?: { id: string; name: string };
 };
-export type RoutineSchedule = Omit<Reminder, 'id' | 'name' | 'kind' | 'message' | 'openWorkId' | 'openWorkTitle'>;
+export type RoutineSchedule = Omit<
+  Reminder,
+  'id' | 'name' | 'kind' | 'message' | 'openWorkId' | 'openWorkTitle' | 'group'
+>;
 export type Routine = Reminder | AssistantWork;
 export const scheduleOf = (row: Routine) => (row.kind === 'work' ? row.schedule : row);
 export const needsAttention = (row: Routine) => row.kind === 'work' && (row.autoPaused || !!row.failure);

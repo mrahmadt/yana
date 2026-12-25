@@ -538,6 +538,7 @@
       "row": "Reads open work",
       "reminder": "For open work: <title>{{title}}</title>"
     },
+    "inGroup": "Writes in the group <name>{{name}}</name>",
     "ideas": {
       "title": "Start with an idea",
       "checkIn": {

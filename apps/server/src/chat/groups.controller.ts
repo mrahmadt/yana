@@ -122,6 +122,8 @@ export class GroupsController {
       .from(messages)
       .where(and(eq(messages.chatId, group.chatId), eq(messages.status, 'streaming')));
     if (writing) await this.chat.stop(owner, group.chatId, writing.id, writing.attempt);
+    // A routine's card that waits here asks no more.
+    await this.chat.closeApprovalsOf({ chatId: group.chatId });
     await this.db.delete(groups).where(and(eq(groups.id, id), eq(groups.userId, owner)));
     this.events.publish(owner, { type: 'groups' });
   }
