@@ -15,7 +15,7 @@ import {
 } from '../files/files.service';
 import { describeSecret } from '../files/secrets';
 import { cutAt, PDF_PAGES_READ } from './attachments';
-import type { RunTool, ToolOutcome } from './tools';
+import { type RunTool, type ToolOutcome, toolLine } from './tools';
 
 type FileRow = typeof files.$inferSelect;
 
@@ -188,7 +188,7 @@ export function fileWriteTool(options: {
         const failed = (error: string): ToolOutcome => ({
           output: { error },
           status: 'failed',
-          summary: 'Couldn’t write a file',
+          ...toolLine('toolLines.writeFailed'),
         });
         try {
           if (input.id) {
@@ -210,7 +210,7 @@ export function fileWriteTool(options: {
                 ...beforeKept(after),
               },
               status: 'done',
-              summary: `Rewrote ${after.name}`,
+              ...toolLine('toolLines.rewrote', { name: after.name }),
               file: cardOf(after),
             };
           }
@@ -229,7 +229,7 @@ export function fileWriteTool(options: {
           return {
             output: { id: saved.id, name: saved.name, chars: input.content.length },
             status: 'done',
-            summary: `Wrote ${saved.name}`,
+            ...toolLine('toolLines.wrote', { name: saved.name }),
             file: cardOf(saved),
           };
         } catch (error) {
@@ -305,7 +305,7 @@ export function fileTools(options: {
     const failed = (error: string): ToolOutcome => ({
       output: { error },
       status: 'failed',
-      summary: `Couldn’t read ${name}`,
+      ...toolLine('toolLines.readFailed', { name }),
     });
     if (input.pages === undefined) {
       if (input.offset !== undefined && !input.whole) return null;
@@ -317,7 +317,7 @@ export function fileTools(options: {
       return {
         output: { id: row.id, name, pdf: true, pages: total },
         status: 'done',
-        summary: `Read ${name}`,
+        ...toolLine('toolLines.read', { name }),
         file: card(row),
         document: { fileId: row.id, name, pages: total, cost, bytes: row.size },
       };
@@ -354,7 +354,7 @@ export function fileTools(options: {
         ...(wanted.length > 0 && !pictured && { note: noLook(options.images.sees) }),
       },
       status: 'done',
-      summary: `Read ${name}`,
+      ...toolLine('toolLines.read', { name }),
       file: card(row),
       ...(pictured && { images: wanted.map((page) => pagePicture(row, name, page)) }),
     };
@@ -421,7 +421,7 @@ export function fileTools(options: {
           return {
             output: { id: row.id, name, image: true },
             status: 'done',
-            summary: `Read ${name}`,
+            ...toolLine('toolLines.read', { name }),
             file: card(row),
             image: { fileId: row.id, name, width: row.width ?? 0, height: row.height ?? 0 },
           };
@@ -444,7 +444,7 @@ export function fileTools(options: {
           return {
             output: { error: `This file has ${text.length} characters; the offset is past its end.` },
             status: 'failed',
-            summary: `Couldn’t read ${shownName(row)}`,
+            ...toolLine('toolLines.readFailed', { name: shownName(row) }),
           };
         let start = input.offset ?? 0;
         const code = text.charCodeAt(start);
@@ -458,7 +458,7 @@ export function fileTools(options: {
         return {
           output: { id: row.id, name: shownName(row), start, end, total: text.length, partRead: true },
           status: 'done',
-          summary: `Read ${shownName(row)}`,
+          ...toolLine('toolLines.read', { name: shownName(row) }),
           file: card(row),
         };
       },
