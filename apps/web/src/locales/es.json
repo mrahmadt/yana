@@ -800,12 +800,6 @@
     "noteLink": "Aprobaciones",
     "noteCard": "«No preguntar nunca» está activado: si este espacio tiene límite de gasto, tus asistentes escriben los datos de la tarjeta sin preguntar."
   },
-  "later": {
-    "updates": {
-      "title": "Actualizaciones",
-      "text": "Una comprobación diaria para ver si hay una versión nueva de Yana, y el botón «Instalar»."
-    }
-  },
   "setup": {
     "basics": {
       "welcome": {
@@ -1874,7 +1868,6 @@
       }
     },
     "saved": "Guardado.",
-    "laterStep": "Esto llega en un paso posterior.",
     "notifications": {
       "intro": "Yana Desktop y la app del teléfono te avisan cuando no estás mirando Yana. Elige de qué te avisan, en todas las computadoras y teléfonos donde las uses.",
       "replied": "Respuestas",
@@ -2287,6 +2280,33 @@
         "withComputers": "El servidor y las computadoras de los asistentes",
         "serverOnly": "Solo el servidor",
         "zoned": "{{plan}} ({{zone}})"
+      }
+    },
+    "updates": {
+      "loading": "Cargando las actualizaciones…",
+      "loadFailed": "No se pudieron cargar las actualizaciones",
+      "attention": "Hay una versión nueva de Yana",
+      "installed": "Yana {{version}} está instalada en este servidor.",
+      "check": "Comprobar ahora",
+      "upToDate": "Yana está actualizada.",
+      "off": "La comprobación de versiones nuevas está desactivada: el archivo .env de la máquina del servidor contiene UPDATE_CHECK=off.",
+      "failed": "Yana no pudo comprobar si hay una versión nueva. Lo intenta de nuevo cada hora.",
+      "checked": "Última comprobación correcta: {{time}}. Yana lo comprueba una vez al día.",
+      "neverChecked": "Yana todavía no ha comprobado si hay una versión nueva.",
+      "ready": "Yana {{version}} está lista",
+      "published": "Publicada el {{date}}",
+      "computers": "Esta actualización vuelve a crear las computadoras de los asistentes. Sus archivos y sesiones se conservan. Los programas instalados con sudo se eliminan.",
+      "rules": "Esta actualización pide la contraseña de sudo en la máquina del servidor, porque cambiaron las reglas de red de las computadoras de los asistentes.",
+      "later": "Recordármelo en una semana",
+      "reminder": "Yana te lo recordará de nuevo el {{date}}.",
+      "install": {
+        "title": "Instalar la actualización",
+        "run": "En la máquina del servidor, abre la carpeta de Yana y ejecuta:",
+        "copy": "Copiar comando",
+        "copied": "Copiado.",
+        "copyFailed": "No se pudo copiar el comando. Selecciónalo y cópialo tú.",
+        "back": "Yana se apaga unos minutos y el trabajo en curso se interrumpe. Si la versión nueva no se inicia, vuelve la actual con sus datos.",
+        "source": "Esta Yana se compila desde su código fuente. Se apaga unos minutos durante la actualización. Haz antes una copia de seguridad: esta forma de actualizar no vuelve atrás por sí sola."
       }
     }
   },

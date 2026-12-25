@@ -781,12 +781,6 @@
     "noteLink": "Approvals",
     "noteCard": "Never ask is on: with a spending limit in this space, your assistants fill it in without asking."
   },
-  "later": {
-    "updates": {
-      "title": "Updates",
-      "text": "A daily check for a new version of Yana, and Install."
-    }
-  },
   "setup": {
     "basics": {
       "welcome": {
@@ -1839,7 +1833,6 @@
       }
     },
     "saved": "Saved.",
-    "laterStep": "This comes in a later step.",
     "notifications": {
       "intro": "Yana Desktop and the phone app notify you while you are not looking at Yana. Choose what they notify you about, on every computer and phone where you use them.",
       "replied": "Replies",
@@ -2247,6 +2240,33 @@
         "withComputers": "Server and assistants’ computers",
         "serverOnly": "Only the server",
         "zoned": "{{plan}} ({{zone}})"
+      }
+    },
+    "updates": {
+      "loading": "Loading updates…",
+      "loadFailed": "Updates could not be loaded",
+      "attention": "A new version of Yana is ready",
+      "installed": "Yana {{version}} is installed on this server.",
+      "check": "Check now",
+      "upToDate": "Yana is up to date.",
+      "off": "The check for new versions is off: UPDATE_CHECK=off is set in the .env file on the server machine.",
+      "failed": "Yana could not check for a new version. It tries again every hour.",
+      "checked": "Last successful check: {{time}}. Yana checks once a day.",
+      "neverChecked": "Yana has not checked for a new version yet.",
+      "ready": "Yana {{version}} is ready",
+      "published": "Published on {{date}}",
+      "computers": "This update makes the assistants’ computers again. Their files and sign-ins stay. Programs installed with sudo are removed.",
+      "rules": "This update asks for the sudo password on the server machine, because the network rules for the assistants’ computers changed.",
+      "later": "Remind me in a week",
+      "reminder": "Yana reminds you again on {{date}}.",
+      "install": {
+        "title": "Install the update",
+        "run": "On the server machine, open the Yana folder and run:",
+        "copy": "Copy command",
+        "copied": "Copied.",
+        "copyFailed": "The command could not be copied. Select it and copy it yourself.",
+        "back": "Yana is off for a few minutes, and work in progress is interrupted. If the new version does not start, the present one comes back with its data.",
+        "source": "This Yana is built from its source. It is off for a few minutes during the update. Make a backup first: this way of updating does not go back by itself."
       }
     }
   },

@@ -175,6 +175,8 @@ export const serverSettings = pgTable('server_settings', {
   plugins: jsonb('plugins'),
   // Backups: whether they are on, how many to keep, and why the last one failed.
   backups: jsonb('backups'),
+  // Updates of Yana: the last check, the newest release, and until when the mark in the menus is hidden.
+  updates: jsonb('updates'),
   updatedAt: timestamp('updated_at')
     .defaultNow()
     .$onUpdate(() => new Date())
