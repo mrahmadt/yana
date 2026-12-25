@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
+import type { Readable } from 'node:stream';
 import { NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import {
@@ -235,6 +236,12 @@ export function computerTools(options: {
       replaces?: string,
     ) => ReturnType<FilesService['deliver']>;
   };
+  // One of the person's files, for a copy of it on the computer: its name now, and its bytes. Null: not in Files.
+  fromFiles?: (id: string) => Promise<{
+    name: string;
+    open: () => Promise<{ name: string; size: number; content: Readable }>;
+    taken: () => Promise<void>;
+  } | null>;
   computers: ComputersService;
   assistantId: string;
   workflowId: string;
@@ -505,6 +512,36 @@ export function computerTools(options: {
     }
   }
 
+  // A file of the person, copied to the computer.
+  async function bringOne(value: unknown, { signal, show }: Parameters<RunTool['run']>[1]): Promise<ToolOutcome> {
+    const { id } = bringInput.parse(value);
+    const file = await options.fromFiles?.(id);
+    const failed = (error: string): ToolOutcome => ({
+      output: { error },
+      status: 'failed',
+      summary: `Couldn’t take ${file ? clean(file.name) : 'a file'} to the computer`,
+    });
+    if (!file) return failed('This file is not in Files. Look for it with files_find.');
+    if (signal.aborted) return failed('The reply was stopped, so this did not run.');
+    try {
+      const path = await options.computers.giveCopy(options.assistantId, id, file.open, signal, (state) =>
+        show?.(stateLine(state) ?? `Taking ${clean(file.name)} to the computer…`),
+      );
+      await file.taken();
+      return {
+        output: {
+          path,
+          note: 'A read-only copy. Write what you make from it to another folder. The file in Files stays as it is.',
+        },
+        status: 'done',
+        summary: `Took ${clean(file.name)} to the computer`,
+      };
+    } catch (error) {
+      if (signal.aborted) return failed('The reply was stopped.');
+      return failed(error instanceof ComputerServiceError ? options.hide(error.message) : errorOf(error));
+    }
+  }
+
   // A text for the model, cut to the room left and charged to it.
   const fitted = (text: string) => {
     const cut = cutOutput(clean(text), Math.min(MAX_OUTPUT, Math.max(1_000, options.maxChars())));
@@ -528,6 +565,9 @@ export function computerTools(options: {
       .uuid()
       .optional()
       .describe('For a changed version: the id of the file in Files that this one takes the place of.'),
+  });
+  const bringInput = z.object({
+    id: z.uuid().describe('The id of the file, from files_find or from the conversation.'),
   });
   const quoted = (text: string) => `\`${short(options.hide(text))}\``;
   const readInput = z.object({
@@ -1720,6 +1760,15 @@ export function computerTools(options: {
         input: deliverInput,
         pending: (value: unknown) => `Saving ${quoted(pathOf(value))} to Files…`,
         run: (value: unknown, context: Parameters<RunTool['run']>[1]) => inQueue(() => deliverOne(value, context)),
+      },
+    }),
+    ...(options.fromFiles && {
+      file_to_computer: {
+        description:
+          'Copies one of the person’s files from Files to your computer, by its id, and gives the path of the copy: to convert it, fill it in, upload it to a site, unpack it or work on it with a program. Taking it again brings its newest version.',
+        input: bringInput,
+        pending: 'Taking a file to the computer…',
+        run: (value: unknown, context: Parameters<RunTool['run']>[1]) => inQueue(() => bringOne(value, context)),
       },
     }),
     ...(options.jobs && { computer_jobs: jobsTool(options.jobs, { hide: options.hide, lineOf, fitted }) }),

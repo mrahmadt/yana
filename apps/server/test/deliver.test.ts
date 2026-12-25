@@ -72,6 +72,9 @@ const startFakeComputer = () => {
     running: false,
     office: { kind: 'excel', text: '' },
     started: 0,
+    // The copies in ~/Files, by name, and why the next one is refused.
+    copies: new Map<string, Buffer>(),
+    full: '',
     // The path of a file whose connection breaks in the middle.
     breaks: '',
   };
@@ -81,11 +84,25 @@ const startFakeComputer = () => {
       response.end(JSON.stringify(body));
     };
     if (request.headers.authorization !== `Bearer ${SECRET}`) return send(401, null);
-    await buffer(request);
+    const sent = await buffer(request);
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://x');
     if (pathname === '/office') return send(200, state.office);
     if (pathname === '/status') return send(200, { docker: true, image: true, machine: { cpus: 8, memoryGb: 16 } });
-    if (pathname === '/computers') return send(200, []);
+    if (pathname === '/computers') return send(200, state.running ? [{ assistantId: assistant, running: true }] : []);
+    if (pathname.endsWith('/drop')) {
+      for (const name of JSON.parse(sent.toString()).names) state.copies.delete(name);
+      return send(204, undefined);
+    }
+    if (pathname.endsWith('/copy')) {
+      if (!state.running) return send(409, { error: 'asleep', message: 'The computer is not running' });
+      if (state.full) return send(422, { error: 'file', message: state.full });
+      const name = searchParams.get('name') ?? '';
+      if (/^\.|\//.test(name)) return send(400, undefined);
+      state.copies.delete(searchParams.get('old') ?? '');
+      expect(sent.length).toBe(Number(searchParams.get('size')));
+      state.copies.set(name, sent);
+      return send(200, { name });
+    }
     if (pathname.endsWith('/ensure')) {
       state.running = true;
       state.started += 1;
@@ -593,6 +610,73 @@ describe('the versions of a file', () => {
     expect(await versions(id)).toMatchObject({ now: { version: 2, changedBy: 'Nora' }, kept: { original: true } });
     expect((await restore(id, 1)).status).toBe(200);
     expect(await text(id)).toBe('ours');
+  });
+});
+
+describe('file_to_computer', () => {
+  const upload = async (name: string, bytes: Buffer) =>
+    (await owner.upload(`/api/assistants/${assistant}/files?from=files`, name, bytes)).json.id as string;
+  const bring = async (id: string) => {
+    ai.script = [{ name: 'file_to_computer', args: { id } }];
+    return (await say(chat, { text: 'Make it a PDF.' })).tools[0];
+  };
+
+  it('copies a file of Files to a woken computer, its newest version when taken again', async () => {
+    const id = await upload('contract.txt', Buffer.from('Version one'));
+    await yana.db.pool.query('update files set last_used_at = null where id = $1', [id]);
+    computer.running = false;
+    expect(await bring(id)).toMatchObject({ status: 'done', summary: 'Took contract.txt to the computer' });
+    expect(computer.running).toBe(true);
+    expect(computer.copies.get('contract.txt')?.toString()).toBe('Version one');
+    expect(lastAsked()).toContain('/home/yana/Files/contract.txt');
+    expect(lastAsked()).toContain('take it to your computer with file_to_computer');
+    const file = (await list()).find((each) => each.id === id);
+    expect(file?.lastUsedAt).not.toBeNull();
+    ai.script = [{ name: 'file_write', args: { id, content: 'Version two' } }];
+    await say(chat, { text: 'Change it.' });
+    await owner.patch(`/api/files/${id}`, { name: 'deal.txt' });
+    await bring(id);
+    const other = await upload('x.txt', Buffer.from('x'));
+    await owner.patch(`/api/files/${other}`, { name: 'Invoice 12/2026.txt' });
+    expect((await bring(other))?.status).toBe('done');
+    expect(computer.copies.delete('Invoice 12_2026.txt')).toBe(true);
+    expect([...computer.copies].map(([name, bytes]) => [name, bytes.toString()])).toEqual([
+      ['deal.txt', 'Version two'],
+    ]);
+  });
+
+  it('says why a file did not get there', async () => {
+    const id = await upload('plan.txt', Buffer.from('Plan'));
+    computer.full = 'The file could not be put on the computer: No space left on device.';
+    expect(await bring(id)).toMatchObject({ status: 'failed', summary: 'Couldn’t take plan.txt to the computer' });
+    expect(lastAsked()).toContain('No space left on device');
+    computer.full = '';
+    expect(await bring(spaceId)).toMatchObject({ status: 'failed', summary: 'Couldn’t take a file to the computer' });
+  });
+
+  it('removes a copy when its file is deleted, after 7 days, and as a sleeping computer starts', async () => {
+    const [gone, old, kept] = [
+      await upload('gone.txt', Buffer.from('1')),
+      await upload('old.txt', Buffer.from('2')),
+      await upload('kept.txt', Buffer.from('3')),
+    ];
+    for (const id of [gone, old, kept]) await bring(id);
+    await owner.raw('DELETE', `/api/files/${gone}`);
+    await vi.waitFor(() => expect(computer.copies.has('gone.txt')).toBe(false));
+    expect(computer.copies.has('old.txt')).toBe(true);
+    // Asleep: removed at its next start.
+    computer.running = false;
+    await yana.db.pool.query("update computer_copies set taken_at = now() - interval '8 days' where file_id = $1", [
+      old,
+    ]);
+    const again = await upload('again.txt', Buffer.from('4'));
+    await bring(again);
+    expect(computer.copies.has('old.txt')).toBe(false);
+    expect(computer.copies.has('kept.txt')).toBe(true);
+    const rows = await yana.db.pool.query('select file_id from computer_copies where file_id = any($1)', [
+      [gone, old, kept],
+    ]);
+    expect(rows.rows).toEqual([{ file_id: kept }]);
   });
 });
 

@@ -301,7 +301,13 @@ export function FilesPage() {
       <ConfirmDialog
         open={deleting !== null}
         title={t('files.deleteTitle', { name: deleting?.name ?? '' })}
-        body={<DeleteFileBody assistantName={groupId ? undefined : name} changed={deleting?.changed} />}
+        body={
+          <DeleteFileBody
+            assistantName={groupId ? undefined : name}
+            changed={deleting?.changed}
+            computer={!groupId && assistant.data?.computer}
+          />
+        }
         confirmLabel={t('files.deleteConfirm')}
         busy={removing}
         onClose={() => setDeleting(null)}

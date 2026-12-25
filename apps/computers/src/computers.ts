@@ -90,6 +90,7 @@ const JOB_READ_BYTES = 100_000;
 export const MAX_TAKEN_BYTES = 100 * 1024 * 1024;
 const TAKE_MS = 300_000;
 const takeScript = readFileSync(new URL('../reader/take.py', import.meta.url), 'utf8');
+const giveScript = readFileSync(new URL('../reader/give.py', import.meta.url), 'utf8');
 
 const GIB = 1024 ** 3;
 // Memory kept back for Yana itself and the system.
@@ -495,6 +496,64 @@ export function computers(
     return { size, content: stream };
   }
 
+  // Puts a copy of one of the person's files in ~/Files, read-only, in the place of the copy named `old`; gives the name
+  // it has there. The content ends early when the caller leaves: nothing of it stays then.
+  async function give(
+    assistantId: string,
+    { name, old, size }: { name: string; old: string; size: number },
+    content: AsyncIterable<Uint8Array>,
+  ): Promise<{ name: string }> {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const { stream, ended } = await docker.command(computerName(assistantId), [
+      ...['python3', '-I', '-c', giveScript],
+      ...['put', name, old, String(size)],
+    ]);
+    const timer = setTimeout(() => stream.destroy(), TAKE_MS);
+    let said = '';
+    let over = false;
+    stream.on('data', (part: Buffer) => {
+      said = (said + part.toString()).slice(0, 10_000);
+    });
+    const done = new Promise<void>((resolve) => {
+      for (const event of ['end', 'close'])
+        stream.once(event, () => {
+          over = true;
+          resolve();
+        });
+    });
+    try {
+      for await (const part of content) {
+        // It ended before all came, as on a full disk: its line says why.
+        if (over) break;
+        if (!stream.write(part))
+          await Promise.race([new Promise<void>((resolve) => stream.once('drain', resolve)), done]);
+      }
+      await done;
+    } finally {
+      clearTimeout(timer);
+      stream.destroy();
+    }
+    let answer: { name?: unknown; error?: unknown } | null = null;
+    try {
+      answer = JSON.parse(said);
+    } catch {}
+    if (typeof answer?.error === 'string') throw new ComputerError('file', answer.error.slice(0, 5_000));
+    if (typeof answer?.name !== 'string')
+      throw new ComputerError('docker', `The computer did not take the file: ${(await ended()).problem.slice(-300)}`);
+    return { name: answer.name };
+  }
+
+  // Removes such copies, by their names in ~/Files.
+  async function drop(assistantId: string, names: string[]): Promise<void> {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const { code, output } = await docker.exec(
+      computerName(assistantId),
+      ['python3', '-I', '-c', giveScript, 'drop', ...names],
+      { user: 'yana' },
+    );
+    if (code !== 0) throw new ComputerError('docker', `The copies were not removed: ${output.slice(-300)}`);
+  }
+
   // Chrome is not started with the computer: whoever looks at a screen with no window in front finds Chrome there,
   // started now (and given a moment to draw). With a window in front (a program the assistant opened, or Chrome
   // itself) nothing is started, so that Chrome does not cover it. A failure is left to the call that follows.
@@ -664,6 +723,8 @@ export function computers(
     run,
     file,
     take,
+    give,
+    drop,
     screen,
     program,
     jobs,

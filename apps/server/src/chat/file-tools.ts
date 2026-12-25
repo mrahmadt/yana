@@ -133,6 +133,8 @@ export const errorOf = (error: unknown) =>
   error instanceof Error && 'getStatus' in error ? error.message : 'The file could not be saved. Try once more.';
 
 const EDIT_LINE = '- Change a text file with file_edit (a part of it), or file_write with its id (all of it).';
+const TO_COMPUTER_LINE =
+  '- To answer a question from one of the person’s files, read it in Files with file_read. When the work needs a program (to convert a file, fill it in, upload it to a site, unpack it, sum a long sheet exactly, or open a kind that file_read cannot), take it to your computer with file_to_computer: it puts a read-only copy in ~/Files, which is removed after 7 days. Write what you make to another folder, then give it to the person as a new file; use replaces only when they asked you to change that very file.';
 const DELIVER_GUIDE = [
   'Giving the person files:',
   '- The person sees Files, not your computer: a file that is only on your computer has not reached them. file_from_computer saves a copy of a file of your computer in Files, and its card shows under your answer: say in a line or two what it holds, without repeating it.',
@@ -150,7 +152,7 @@ const DELIVER_GUIDE = [
 // `computer`: the assistant can save files from its computer (file_from_computer).
 export const fileWriteGuide = (group: boolean, edit: boolean, pictures = false, computer = false) =>
   computer
-    ? `${DELIVER_GUIDE}${edit ? `\n${EDIT_LINE}` : ''}`
+    ? `${DELIVER_GUIDE}${edit ? `\n${TO_COMPUTER_LINE}\n${EDIT_LINE}` : ''}`
     : [
         'Writing files:',
         `- When the person asks for a file, a report or a long document to keep, save it with file_write as Markdown, HTML or CSV. It goes to ${group ? "this group's files" : 'your Files'} and its card shows under your answer: say in a line or two what it holds, without repeating it.`,

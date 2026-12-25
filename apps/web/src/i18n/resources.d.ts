@@ -639,6 +639,7 @@ export default interface Resources {
       "currentFolder": "Current folder",
       "deleteBody": "The file is deleted for good. Messages that used it will show “File removed”. What {{assistant}} already wrote stays.",
       "deleteConfirm": "Delete file",
+      "deleteCopy": "If {{assistant}} has a copy of it on its computer, that copy is removed too. Files that {{assistant}} made from it stay.",
       "deleteNamed": "Delete {{name}}",
       "deleteTitle": "Delete {{name}}?",
       "deleted": "This file was deleted.",
