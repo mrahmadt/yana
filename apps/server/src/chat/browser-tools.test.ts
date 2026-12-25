@@ -341,6 +341,31 @@ describe('browser tools', () => {
     expect(read.output).toMatchObject({ browser: expect.stringContaining('restarted') });
   });
 
+  it('asks before files go to a website, and once for the same file there', async () => {
+    const { tools, call } = setup([
+      { answer: page() },
+      { answer: page({ ok: false, error: 'No field.', completed: 0 }) },
+    ]);
+    const steps = (...paths: string[]) => ({ steps: [{ kind: 'upload', paths }] });
+    const ask = (input: unknown) => tools.browser_act?.approval?.(input) ?? null;
+    tools.browser_open?.completed?.(await call('browser_open', { url: 'https://www.example.com/shop/' }));
+    expect(ask({ steps: [{ kind: 'click', ref: 'e1' }] })).toBeNull();
+    expect(ask(steps('~/Files/cv.pdf'))).toEqual({ action: 'upload cv.pdf to example.com', as: 'browser_upload' });
+    expect(ask(steps('a.pdf', 'b.pdf', '/shared/c.pdf'))).toMatchObject({
+      action: 'upload 3 files to example.com',
+      detail: 'a.pdf, b.pdf, c.pdf',
+    });
+    // Allowed, but the page had no file field: the next try does not ask again; another file does.
+    tools.browser_act?.completed?.(await call('browser_act', steps('~/Files/cv.pdf')));
+    expect(ask(steps('~/Files/cv.pdf'))).toBeNull();
+    expect(ask(steps('~/Files/cv.pdf', '~/letter.pdf'))?.action).toBe('upload cv.pdf and letter.pdf to example.com');
+    const mixed = {
+      steps: [...steps('~/x').steps, { kind: 'fill_login', ref: 'e1', login: 'Shop', field: 'username' }],
+    };
+    expect(ask(mixed)).toBeNull();
+    expect((await call('browser_act', mixed)).output).toMatchObject({ error: expect.stringContaining('of their own') });
+  });
+
   describe('a press that pays', () => {
     const payment = {
       url: 'https://www.example.com/pay',
