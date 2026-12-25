@@ -36,7 +36,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 - One page means one page: when it runs over by a few lines, cut words or space, not the text size below 9.5 pt.
 - Arabic and other languages written from right to left: `<html lang="ar" dir="rtl">`, font "Noto Naskh Arabic" or "Noto Sans Arabic", line height 1.7, no letter spacing; numbers, codes and Latin names inside in `<bdi>`.
 - Give the page a real `<title>`: it becomes the PDF's title.
-- An invoice: the seller and the buyer, number, date and due date, lines with quantity, price and amount, subtotal, tax with its rate, and a total that stands out. Work out the sums with code. Leave out what you do not know (tax number, IBAN) or mark it, and tell the person.
+- An invoice: the seller and the buyer, number, date and due date, lines with quantity, price and amount, subtotal, tax with its rate, and a total that stands out. Work out the sums with code. Names stand exactly as the person wrote them in this request. All amounts, also the subtotal, tax and total, end on the same right edge as the Amount column. Leave out what you do not know (tax number, IBAN) or mark it, and tell the person.
 
 ## Verify (always)
 
