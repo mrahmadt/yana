@@ -47,6 +47,8 @@ export type ToolOutcome = {
   document?: PdfRef;
   // The login of the vault whose sign-in the person allowed on this call's card.
   allowedLogin?: string;
+  // The files that a call of browser_act was let attach, each with its site: not asked for again in this reply.
+  allowedUploads?: string[];
   // browser_act stopped before a press that pays: what it pays, and the step, for browser_pay.
   payment?: { payment: Payment; step: BrowserStep };
   // The site a payment card was filled in on.
