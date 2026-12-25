@@ -28,16 +28,14 @@ import {
   type VoiceList,
   VoiceSampleRequestSchema,
 } from '@app/contracts';
+import { untranslated } from '@app/text';
 import {
-  BadRequestException,
   Body,
-  ConflictException,
   Controller,
   Delete,
   Get,
   HttpCode,
   Inject,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -45,7 +43,6 @@ import {
   Put,
   Query,
   Req,
-  ServiceUnavailableException,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
@@ -59,6 +56,7 @@ import { lastMessages } from '../chat/last-message';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
 import { aiUsage, approvals, assistants, chats, files, messages, openWork, routines, spaces, user } from '../db/schema';
+import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '../errors';
 import { DescribeService } from '../files/describe';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
@@ -115,8 +113,6 @@ const assistantDetail = (row: AssistantRow, view: AssistantView): AssistantDetai
   computerSize: row.computerSize,
   alwaysOn: row.alwaysOn,
 });
-
-const EFFORT_NAMES = { quick: 'Quick', balanced: 'Balanced', thorough: 'Thorough' } as const;
 
 const userId = (request: AuthedRequest) => request.user?.id ?? '';
 
@@ -181,7 +177,7 @@ export class AppController {
   @HttpCode(200)
   async dictation(@Req() request: AuthedRequest): Promise<Dictated> {
     if (!Buffer.isBuffer(request.body) || request.body.length === 0)
-      throw new BadRequestException('Send the recording as application/octet-stream');
+      throw new BadRequestException(untranslated('Send the recording as application/octet-stream'));
     return { text: await this.ai.dictate(new Uint8Array(request.body)) };
   }
 
@@ -191,7 +187,7 @@ export class AppController {
   async aboutYouHelp(@Req() request: AuthedRequest, @Body() body: unknown): Promise<AboutYouHelpStep> {
     const input = parseBody(AboutYouHelpSchema, body);
     if (input.finish && !input.notes.trim() && input.answers.every((item) => 'skipped' in item))
-      throw new BadRequestException('There’s nothing to write yet. Answer a question first.');
+      throw new BadRequestException('aboutYou.nothingToWrite');
     let space: { name: string; general: string } | undefined;
     if (input.spaceId) {
       const own = await this.ownSpace(request, input.spaceId);
@@ -208,13 +204,12 @@ export class AppController {
     };
     for (let attempt = 0; attempt < 2; attempt++) {
       const text = await this.ai.replyWithDefault(call, { kind: 'about-you', userId: userId(request) });
-      if (text === null) throw new BadRequestException('Writing help needs an AI connection and a default model.');
+      if (text === null) throw new BadRequestException('assistants.writingNeedsAi');
       const step = parseAboutYouHelp(text, input);
-      if (step === 'too_long')
-        throw new BadRequestException('Your notes are nearly full. Shorten them first, then try again.');
+      if (step === 'too_long') throw new BadRequestException('aboutYou.notesFull');
       if (step) return step;
     }
-    throw new ServiceUnavailableException('The AI couldn’t answer. Your answers are kept; try again.');
+    throw new ServiceUnavailableException('aboutYou.aiFailed');
   }
 
   @Get('me')
@@ -224,7 +219,7 @@ export class AppController {
       .select()
       .from(user)
       .where(eq(user.id, userId(request)));
-    if (!row) throw new NotFoundException('No account');
+    if (!row) throw new NotFoundException(untranslated('No account'));
     const settings = await this.settings.get();
     const rows = await this.db.select().from(spaces).where(eq(spaces.userId, row.id)).orderBy(asc(spaces.createdAt));
     return {
@@ -312,10 +307,7 @@ export class AppController {
         .from(user)
         .where(eq(user.id, userId(request)))
         .for('update');
-      if (before !== undefined && row && row.aboutYou !== before)
-        throw new ConflictException(
-          'About you changed while you were editing it, perhaps because you added a suggestion. Nothing was saved. Your text is still in the box: save again to replace About you with it.',
-        );
+      if (before !== undefined && row && row.aboutYou !== before) throw new ConflictException('aboutYou.changed');
       await tx
         .update(user)
         .set({ aboutYou })
@@ -390,7 +382,7 @@ export class AppController {
       .set(input)
       .where(and(eq(spaces.id, id), eq(spaces.userId, userId(request))))
       .returning();
-    if (!row) throw new NotFoundException('This space no longer exists');
+    if (!row) throw new NotFoundException('spaces.gone');
     return spaceView(row);
   }
 
@@ -401,7 +393,7 @@ export class AppController {
   async deleteSpace(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
     const owner = userId(request);
     const [total] = await this.db.select({ n: count() }).from(spaces).where(eq(spaces.userId, owner));
-    if ((total?.n ?? 0) <= 1) throw new BadRequestException('Your last space cannot be deleted');
+    if ((total?.n ?? 0) <= 1) throw new BadRequestException('spaces.lastOne');
     const inside = await this.db
       .select({ id: assistants.id })
       .from(assistants)
@@ -425,7 +417,7 @@ export class AppController {
         await this.computers.recordRemovals(tx, { assistantIds: inside.map((each) => each.id), spaceIds: [id] });
       return gone;
     });
-    if (deleted.length === 0) throw new NotFoundException('This space no longer exists');
+    if (deleted.length === 0) throw new NotFoundException('spaces.gone');
     await this.manual.abortDeleted();
     this.computers.removeSoon();
   }
@@ -506,22 +498,24 @@ export class AppController {
     if (input.backgroundModel) await this.ai.requireModel(input.backgroundModel, 'models');
     if (input.voice) await this.ai.requireVoice(input.voice);
     if (input.chatSearch === 'semantic' && !(await this.search.embeddingModel()))
-      throw new BadRequestException('Semantic search needs an embedding model.');
+      throw new BadRequestException('assistants.semanticNeedsModel');
     if (input.computerSize) {
       const choice = (await this.serverSettings.computerSizes()).sizes.find((each) => each.size === input.computerSize);
-      if (!choice) throw new BadRequestException('This size is not offered on this server');
-      if (!choice.fits) throw new BadRequestException('This size does not fit this server');
+      if (!choice) throw new BadRequestException('assistants.sizeNotOffered');
+      if (!choice.fits) throw new BadRequestException('assistants.sizeDoesNotFit');
     }
     if (input.effortLevel) {
       const { highestLevel } = await this.serverSettings.effort();
       if (EFFORT_LEVELS.indexOf(input.effortLevel) > EFFORT_LEVELS.indexOf(highestLevel))
-        throw new BadRequestException(`Choose an effort level up to ${EFFORT_NAMES[highestLevel]}`);
+        throw new BadRequestException(
+          highestLevel === 'quick' ? 'assistants.effortUpToQuick' : 'assistants.effortUpToBalanced',
+        );
     }
     // Nothing sent: nothing to write.
     const [updated] = Object.values(input).some((value) => value !== undefined)
       ? await this.db.update(assistants).set(input).where(eq(assistants.id, row.id)).returning()
       : [row];
-    if (!updated) throw new NotFoundException('This assistant no longer exists');
+    if (!updated) throw new NotFoundException('assistants.gone');
     // Turned off: the files that waited to be described are not.
     if (input.describeFiles === false) await this.describer.cancel(row.id);
     if (input.chatSearch === 'semantic') this.search.schedule(row.id);
@@ -544,8 +538,7 @@ export class AppController {
   @HttpCode(204)
   async deleteAssistant(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
     const { row, space } = await this.ownAssistant(request, id);
-    if (space.mainAssistantId === row.id)
-      throw new BadRequestException('Make another assistant the main one before deleting this one');
+    if (space.mainAssistantId === row.id) throw new BadRequestException('assistants.mainFirst');
     // Its replies that wait for an approval are woken and end first.
     await this.chat.closeApprovalsOf({ assistantIds: [row.id] });
     // Its cards for About you go with its chat; what the person dismissed stays, so that it is not suggested again.
@@ -648,7 +641,7 @@ export class AppController {
       .select()
       .from(spaces)
       .where(and(eq(spaces.id, id), eq(spaces.userId, userId(request))));
-    if (!space) throw new NotFoundException('This space no longer exists');
+    if (!space) throw new NotFoundException('spaces.gone');
     return space;
   }
 
@@ -658,7 +651,7 @@ export class AppController {
       .from(assistants)
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .where(and(eq(assistants.id, id), eq(assistants.userId, userId(request))));
-    if (!found) throw new NotFoundException('This assistant no longer exists');
+    if (!found) throw new NotFoundException('assistants.gone');
     return found;
   }
 }

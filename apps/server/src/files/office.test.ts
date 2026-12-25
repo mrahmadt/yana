@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { text } from '@app/text';
 import { describe, expect, it } from 'vitest';
 import { OFFICE_OFF, officeHint, readOffice } from './office';
 
@@ -21,5 +22,7 @@ describe('officeHint', () => {
 });
 
 it('says that a server without computers cannot read them', async () => {
-  await expect(readOffice(null, 'contract.docx', fixture('contract.docx'), '')).rejects.toThrow(OFFICE_OFF);
+  await expect(readOffice(null, 'contract.docx', fixture('contract.docx'), 'files.notText')).rejects.toThrow(
+    text(OFFICE_OFF),
+  );
 });

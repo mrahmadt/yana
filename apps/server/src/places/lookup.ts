@@ -1,5 +1,6 @@
 import type { PlaceFound, PlaceLookup } from '@app/contracts';
 import { sendOnce } from '@app/search';
+import { type Said, say } from '@app/text';
 
 // One GET to a public address, with no redirect followed: its status, where a redirect leads and its text.
 export type Send = (
@@ -10,7 +11,11 @@ export type Send = (
 export const sendPublic: Send = (url, headers) => sendOnce(url, { headers, timeoutMs: 10_000 });
 
 // Why a lookup found nothing, in words for the person and the assistant.
-export class LookupError extends Error {}
+export class LookupError extends Error {
+  constructor(readonly said: Said) {
+    super(said.message);
+  }
+}
 
 const MAX_FOUND = 3;
 // Nominatim's usage policy: an identifying User-Agent and at most one request a second.
@@ -86,7 +91,7 @@ async function longLink(raw: string, send: Send): Promise<string> {
     if (isGoogle(host)) return url;
     if (!SHORT_HOSTS.has(host)) break;
   }
-  throw new LookupError('That link did not lead to a place on Google Maps.');
+  throw new LookupError(say('places.linkNoPlace'));
 }
 
 async function google(text: string, key: string, send: Send): Promise<PlaceFound[]> {
@@ -100,15 +105,17 @@ async function google(text: string, key: string, send: Send): Promise<PlaceFound
   try {
     body = JSON.parse(answer.text ?? '');
   } catch {
-    throw new LookupError('Google gave an answer that could not be read. Try again later.');
+    throw new LookupError(say('places.googleUnreadable'));
   }
   if (body.status === 'ZERO_RESULTS') return [];
   // Google's reason (billing off, API not enabled) helps the admin; it never holds the key.
   if (body.status === 'REQUEST_DENIED')
     throw new LookupError(
-      `Google refused the key${body.error_message ? `: ${body.error_message.replaceAll(key, '…').slice(0, 300)}` : '.'} An admin can check it under Server → Places.`,
+      body.error_message
+        ? say('places.googleRefusedWhy', { reason: body.error_message.replaceAll(key, '…').slice(0, 300) })
+        : say('places.googleRefused'),
     );
-  if (body.status !== 'OK') throw new LookupError('Google could not look up the address now. Try again later.');
+  if (body.status !== 'OK') throw new LookupError(say('places.googleFailed'));
   return (body.results ?? [])
     .flatMap((row) => {
       const point = row.geometry?.location;
@@ -134,13 +141,13 @@ async function openStreetMap(text: string, send: Send, gapMs: number): Promise<P
   });
   osmTurn = turn.catch(() => undefined);
   const answer = await turn;
-  if (answer.status === 429) throw new LookupError('OpenStreetMap is busy. Try again in a minute.');
-  if (answer.status !== 200) throw new LookupError('OpenStreetMap could not look up the address now. Try again later.');
+  if (answer.status === 429) throw new LookupError(say('places.osmBusy'));
+  if (answer.status !== 200) throw new LookupError(say('places.osmFailed'));
   let rows: { lat?: string; lon?: string; display_name?: string }[];
   try {
     rows = JSON.parse(answer.text ?? '');
   } catch {
-    throw new LookupError('OpenStreetMap gave an answer that could not be read. Try again later.');
+    throw new LookupError(say('places.osmUnreadable'));
   }
   return (Array.isArray(rows) ? rows : [])
     .flatMap((row) => {
@@ -174,7 +181,7 @@ export async function lookUp(
     return await find(text, options);
   } catch (error) {
     if (error instanceof LookupError) throw error;
-    throw new LookupError('The lookup service could not be reached. Try again later.');
+    throw new LookupError(say('places.lookupUnreachable'));
   }
 }
 
@@ -191,14 +198,14 @@ async function find(
     try {
       url = new URL(typed);
     } catch {
-      throw new LookupError('That link could not be read.');
+      throw new LookupError(say('places.linkUnreadable'));
     }
     const long = SHORT_HOSTS.has(url.hostname) ? await longLink(typed, send) : typed;
     const pin = pinOfLink(long);
     if (pin) return { source: 'link', found: [pin] };
     // A shared place may name itself without a point: look up its name and address.
     const named = placeTextOfLink(long);
-    if (!named) throw new LookupError('That link has no exact pin. In Google Maps, drop a pin and share that link.');
+    if (!named) throw new LookupError(say('places.linkNoPin'));
     return find(named, options);
   }
   if (options.googleKey) return { source: 'google', found: oneSpot(await google(typed, options.googleKey, send)) };

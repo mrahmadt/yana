@@ -1,3 +1,4 @@
+import { problem } from '@app/text';
 import { z } from 'zod';
 
 // Payments that assistants made with a press the person allowed, and a space's limits on them. Amounts are in
@@ -57,7 +58,10 @@ export const PayLimitSchema = z
     // The most for one purchase.
     each: amount,
   })
-  .refine((limit) => limit.total !== null || limit.each !== null, { message: 'Set an amount.', path: ['total'] });
+  .refine((limit) => limit.total !== null || limit.each !== null, {
+    message: problem('validation.setAmount'),
+    path: ['total'],
+  });
 export type PayLimit = z.output<typeof PayLimitSchema>;
 
 export type VaultPayment = {

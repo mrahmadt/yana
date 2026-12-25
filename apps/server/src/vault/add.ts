@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { VAULT_LIMIT, type VaultItem } from '@app/contracts';
-import { BadRequestException, ConflictException } from '@nestjs/common';
 import { and, count, eq, ne, notExists, or, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { spaces, vaultItemExclusions, vaultItems } from '../db/schema';
+import { BadRequestException, ConflictException } from '../errors';
+import { sayOf } from '../http';
 import type { SecretBox } from '../secret-box';
 import { recordEvent } from './events';
 import type { LoginDetails, Prepared, Row } from './kinds';
@@ -34,7 +35,7 @@ export async function contactOf(tx: Pick<Db, 'select'>, spaceId: string, prepare
     .select({ id: vaultItems.id })
     .from(vaultItems)
     .where(and(eq(vaultItems.id, contactId), eq(vaultItems.spaceId, spaceId), eq(vaultItems.kind, 'contact')));
-  if (!found) throw new BadRequestException('contactId: Choose a contact of this vault.');
+  if (!found) throw new BadRequestException(sayOf('contactId', 'vaultProblems.contactNotFound'));
 }
 
 // A name commands get must be the only one of its vault: a command variable's, or an API key's given to commands.
@@ -43,7 +44,7 @@ export async function variableFree(tx: Pick<Db, 'select'>, spaceId: string, prep
   if (!prepared.variable) return;
   const field = prepared.details && 'sentAs' in prepared.details ? 'commandVar' : 'name';
   if (await variableTaken(tx, spaceId, prepared.variable, id))
-    throw new BadRequestException(`${field}: This vault already gives commands a variable with this name.`);
+    throw new BadRequestException(sayOf(field, 'vaultProblems.variableTaken'));
 }
 
 export async function variableTaken(tx: Pick<Db, 'select'>, spaceId: string, variable: string, id: string) {
@@ -86,8 +87,7 @@ export async function addItem(
     // Counted under the space's lock, so two adds at once cannot pass the limit.
     await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for('update');
     const [counted] = await tx.select({ n: count() }).from(vaultItems).where(eq(vaultItems.spaceId, spaceId));
-    if ((counted?.n ?? 0) >= VAULT_LIMIT)
-      throw new ConflictException(`This vault is full: ${VAULT_LIMIT} items. Remove an item first.`);
+    if ((counted?.n ?? 0) >= VAULT_LIMIT) throw new ConflictException('vault.full', { count: VAULT_LIMIT });
     const [added] = await tx
       .insert(vaultItems)
       .values({

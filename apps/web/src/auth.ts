@@ -1,6 +1,7 @@
 import { twoFactorClient } from 'better-auth/client/plugins';
 import { createAuthClient } from 'better-auth/react';
 import { i18n } from './i18n';
+import { saidText } from './i18n/said';
 
 export const authClient = createAuthClient({ basePath: '/api/auth', plugins: [twoFactorClient()] });
 
@@ -13,5 +14,6 @@ export function authErrorText(error: { message?: string; code?: string; status?:
     return i18n.t('auth.wrongCode');
   if (error.code === 'PASSWORD_TOO_SHORT') return i18n.t('auth.shortPassword');
   if (error.code === 'INVALID_PASSWORD') return i18n.t('auth.wrongPassword');
-  return error.message || i18n.t('common.failed');
+  // The other codes have their texts under `auth` in packages/text.
+  return error.message ? saidText({ message: error.message, textKey: `auth.${error.code}` }) : i18n.t('common.failed');
 }

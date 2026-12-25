@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { LOCATION_ASK_MINUTES, type Location, type LocationAsk, mapsUrlOf } from '@app/contracts';
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { ChatEvents } from '../chat/events';
 import type { RunTool, ToolOutcome } from '../chat/tools';
+import { NotFoundException } from '../errors';
 import { PhonesService } from '../phones/phones.service';
 
 type Answer = Location | 'refused' | 'no-answer';
@@ -50,7 +51,7 @@ export class LocationAsks {
 
   answer(userId: string, id: string, location: Location | null): void {
     const ask = this.asks.get(userId);
-    if (ask?.id !== id) throw new NotFoundException('This question has ended.');
+    if (ask?.id !== id) throw new NotFoundException('places.questionEnded');
     ask.done(location ?? 'refused');
   }
 }

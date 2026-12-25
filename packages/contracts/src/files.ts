@@ -1,3 +1,4 @@
+import { problem } from '@app/text';
 import { z } from 'zod';
 
 // An assistant's files, within one person's account.
@@ -76,13 +77,22 @@ export const FILE_DESCRIPTION_MAX = 300;
 // empty folder takes the file out of its folder; `keep` answers the card of unused files.
 export const FILE_FOLDER_MAX = 40;
 export const FileUpdateSchema = z.object({
-  description: z.string().trim().max(FILE_DESCRIPTION_MAX, 'At most 300 characters').optional(),
-  name: z.string().trim().min(1, 'Write a name').max(255, 'At most 255 characters').optional(),
+  description: z
+    .string()
+    .trim()
+    .max(FILE_DESCRIPTION_MAX, problem('validation.atMostCharacters', { count: FILE_DESCRIPTION_MAX }))
+    .optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, problem('validation.writeName'))
+    .max(255, problem('validation.atMostCharacters', { count: 255 }))
+    .optional(),
   folder: z
     .string()
     .trim()
-    .max(FILE_FOLDER_MAX, 'At most 40 characters')
-    .refine((folder) => !/[/\\\n]/.test(folder), 'A folder name has no / or line break')
+    .max(FILE_FOLDER_MAX, problem('validation.atMostCharacters', { count: FILE_FOLDER_MAX }))
+    .refine((folder) => !/[/\\\n]/.test(folder), problem('validation.folderName'))
     .optional(),
   keep: z.literal(true).optional(),
 });

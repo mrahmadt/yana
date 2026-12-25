@@ -1,9 +1,9 @@
 import type { PlaceRoutine, PlaceRoutineInputSchema } from '@app/contracts';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from '../db';
 import { places, routineRuns, routines } from '../db/schema';
+import { BadRequestException, NotFoundException } from '../errors';
 import { looksLikeSecret } from '../memory/secret-like';
 import { askingRuns } from './asks';
 
@@ -60,17 +60,16 @@ export async function placeValues(
   const restarted = { enabled: true, done: false, failures: 0, causes: [], autoPaused: false };
   if ('enabled' in change) {
     if (!change.enabled) return { enabled: false };
-    if (!row || row.done || !row.placeId)
-      throw new BadRequestException('Edit this routine and choose its place to start it again.');
+    if (!row || row.done || !row.placeId) throw new BadRequestException('routines.placeAgain');
     return row.enabled ? {} : restarted;
   }
   if (looksLikeSecret(`${change.name ?? ''} ${change.message}`))
-    throw new BadRequestException('Keep passwords and codes out of routines.');
+    throw new BadRequestException('routines.secretInRoutine');
   const [place] = await tx
     .select({ id: places.id })
     .from(places)
     .where(and(eq(places.id, change.placeId), eq(places.userId, userId)));
-  if (!place) throw new NotFoundException('This place no longer exists.');
+  if (!place) throw new NotFoundException('routines.placeGone');
   const moved = row?.placeId !== change.placeId || row.placeEvent !== change.event;
   return {
     name: change.name,

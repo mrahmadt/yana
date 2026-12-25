@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { untranslated } from '@app/text';
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance } from 'fastify';
 
@@ -36,7 +37,8 @@ export async function serveWeb(fastify: FastifyInstance, dir: string) {
     },
   });
   fastify.get('/*', (request, reply) => {
-    if (request.url.startsWith('/api/')) return reply.status(404).send({ statusCode: 404, message: 'Not found' });
+    if (request.url.startsWith('/api/'))
+      return reply.status(404).send({ statusCode: 404, ...untranslated('Not found') });
     return reply.sendFile('index.html');
   });
 }

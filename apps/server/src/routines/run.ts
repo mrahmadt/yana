@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { DBOS } from '@dbos-inc/dbos-sdk';
-import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { enqueueWork, WORK_FLOW, workflowState, workWorkflowId } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { aiUsage, assistants, routineRuns, routines } from '../db/schema';
+import { ConflictException } from '../errors';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { RoutineAsks } from './asks';
@@ -74,7 +75,7 @@ export class ManualRuns implements OnModuleDestroy {
         })
         .onConflictDoNothing()
         .returning();
-      if (!run) throw new ConflictException('This routine is already running.');
+      if (!run) throw new ConflictException('routines.running');
       if (row.kind === 'work') await enqueueWork(client, run.id);
       const event =
         row.kind === 'reminder'
@@ -100,7 +101,7 @@ export class ManualRuns implements OnModuleDestroy {
       .set({ status: 'stopped', finishedAt: sql`clock_timestamp()`, retryAt: null, failure: null })
       .where(active(runId))
       .returning({ attempts: routineRuns.attempts });
-    if (!won) throw new ConflictException('This run has already ended.');
+    if (!won) throw new ConflictException('routines.runEnded');
     const workflowId = workWorkflowId(runId, won.attempts);
     this.live.get(workflowId)?.controller.abort();
     await DBOS.cancelWorkflow(workflowId).catch((error) =>

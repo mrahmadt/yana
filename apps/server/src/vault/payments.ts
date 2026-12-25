@@ -14,7 +14,6 @@ import {
   HttpCode,
   Inject,
   Injectable,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Put,
@@ -25,6 +24,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Payment } from '../computers/client';
 import type { Db } from '../db';
 import { assistants, spaces, user, vaultPayLimits, vaultPayments } from '../db/schema';
+import { NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { SettingsStore } from '../settings/settings-store';
@@ -192,7 +192,7 @@ export class VaultPaymentsController {
       .select({ id: spaces.id })
       .from(spaces)
       .where(and(eq(spaces.id, spaceId), eq(spaces.userId, request.user?.id ?? '')));
-    if (!space) throw new NotFoundException('This space no longer exists');
+    if (!space) throw new NotFoundException('spaces.gone');
   }
 
   @Get()

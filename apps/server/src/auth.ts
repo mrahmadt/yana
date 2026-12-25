@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { text, untranslated } from '@app/text';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthEndpoint, createAuthMiddleware } from 'better-auth/api';
@@ -76,12 +77,12 @@ export function createAuth(opts: {
       before: createAuthMiddleware(async (ctx) => {
         // Two-step sign-in starts with an authenticator app: a phone's approval only takes the place of its code.
         if (ctx.path === '/two-factor/enable' && ctx.body?.method === 'otp')
-          throw new APIError('BAD_REQUEST', { message: 'Set up two-step sign-in with an authenticator app' });
+          throw new APIError('BAD_REQUEST', untranslated('Set up two-step sign-in with an authenticator app'));
         if (ctx.path !== '/sign-up/email') return;
         if ((await hasUsers(db)) || !(await isSetupTokenValid(db, ctx.headers?.get('x-setup-token')))) {
           throw new APIError('FORBIDDEN', {
             code: 'SETUP_LINK_REQUIRED',
-            message: 'This setup link has expired or was already used. Ask for a new one.',
+            message: text('auth.SETUP_LINK_REQUIRED'),
           });
         }
       }),
