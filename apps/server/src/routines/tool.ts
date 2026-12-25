@@ -1,6 +1,6 @@
 import { HttpException } from '@nestjs/common';
 import { z } from 'zod';
-import type { RunTool, ToolOutcome } from '../chat/tools';
+import { type RunTool, type ToolOutcome, toolLine } from '../chat/tools';
 import type { ChatWrite, RoutinesService } from './routines.service';
 
 const input = z.object({
@@ -77,7 +77,7 @@ export const outsideCall = (name: string) =>
 
 const refused = (error: string): ToolOutcome => ({
   status: 'failed',
-  summary: 'Couldn’t change routines.',
+  ...toolLine('toolLines.reminderFailed'),
   output: { error },
 });
 

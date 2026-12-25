@@ -15,6 +15,7 @@ import type {
   RoutineMessage,
   ServerQuestion,
 } from '@app/contracts';
+import type { TextValues } from '@app/text';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -638,6 +639,9 @@ export const messages = pgTable(
     attempt: integer('attempt').notNull().default(1),
     // Why a reply failed, as a sentence for the person.
     error: text('error'),
+    // The key of `error` in packages/text and its values, for a common reason: the web shows it in the person's language.
+    errorKey: text('error_key'),
+    errorValues: jsonb('error_values').$type<TextValues>(),
     // A reply's tool calls as the page shows them (`ToolCall` in the contracts), in the order they were made.
     tools: jsonb('tools').notNull().default(sql`'[]'::jsonb`),
     // The DBOS workflow that writes this try of the reply; a recovered workflow writes only while it is still this one.
