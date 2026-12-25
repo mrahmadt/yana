@@ -678,6 +678,10 @@ export const messages = pgTable(
   ],
 );
 
+// Whose reply a message is, in a query of `messages` with its `chats`: the chat's assistant, or in a group's chat the
+// member that wrote it.
+export const writerId = sql<string | null>`coalesce(${chats.assistantId}, ${messages.assistantId})`;
+
 // A receipt for a change made by the assistant. It outlives cancellation, but not a chat reset.
 export const routineChanges = pgTable(
   'routine_changes',
