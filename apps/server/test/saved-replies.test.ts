@@ -74,6 +74,7 @@ describe('saved replies', () => {
         text,
         sources,
         assistantName: 'Nora',
+        groupName: null,
         kite: expect.any(String),
         savedAt: expect.any(String),
       },
