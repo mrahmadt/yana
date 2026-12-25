@@ -367,7 +367,8 @@ export function FileBody({ file }: { file: FileTextView }) {
       <iframe
         className="file-page"
         title={file.name}
-        sandbox="allow-scripts allow-forms allow-downloads allow-popups allow-popups-to-escape-sandbox"
+        allow="clipboard-write *"
+        sandbox="allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"
         srcDoc={pageOf(file.text)}
       />

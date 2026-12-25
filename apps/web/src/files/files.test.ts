@@ -181,7 +181,7 @@ describe('FileBody', () => {
   it('shows an HTML file as its page, in a closed frame where its scripts run and nothing loads', () => {
     const html = render({ id: 'f', name: 'report.html', kind: 'code', text: '<h1>Report</h1>', truncated: false });
     expect(html).toContain(
-      '<iframe class="file-page" title="report.html" sandbox="allow-scripts allow-forms allow-downloads allow-popups allow-popups-to-escape-sandbox"',
+      '<iframe class="file-page" title="report.html" allow="clipboard-write *" sandbox="allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"',
     );
     // With this one, the page's scripts would reach Yana as the person.
     expect(html).not.toContain('allow-same-origin');
