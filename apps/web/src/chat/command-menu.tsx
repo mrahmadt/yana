@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Command, commandDraft } from './commands';
+import type { MessageBoxHandle } from './message-box';
 
 // The picker and /help share the same command descriptions.
 export function CommandDescription({ command }: { command: Command }) {
@@ -43,7 +44,7 @@ export function useMenuInView(list: RefObject<HTMLDivElement | null>, visible: b
 
 // Suggestions edit the draft. Only submitting a complete command runs an action.
 export function useCommandMenu(
-  box: RefObject<HTMLTextAreaElement | null>,
+  box: RefObject<MessageBoxHandle | null>,
   draft: string,
   setDraft: (text: string) => void,
   disabled: (command: Command | null) => boolean,
@@ -72,7 +73,7 @@ export function useCommandMenu(
     setIndex(-1);
     setOpen(false);
     setDraft(text);
-    // Picking an already complete name does not change the textarea value or move its caret.
+    // Picking an already complete name does not change the box's text or move its caret.
     if (text === draft) box.current?.setSelectionRange(text.length, text.length);
   }
 
@@ -93,7 +94,7 @@ export function useCommandMenu(
     run(command, argument);
   }
 
-  function keyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+  function keyDown(event: KeyboardEvent<HTMLElement>): boolean {
     if (!match || event.nativeEvent.isComposing) return false;
     if (event.key === 'Escape' && visible) {
       setOpen(false);
