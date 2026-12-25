@@ -1,3 +1,4 @@
+import { say } from '@app/text';
 import { AiError, httpError, isRecord, toAiError } from './errors';
 import { readBytes } from './http';
 import { hasTranscription } from './list-models';
@@ -16,12 +17,12 @@ export async function transcribe(
 ): Promise<string> {
   const provider = KEY_PROVIDERS.find(({ id }) => id === credential.provider);
   if (!provider || 'tokens' in credential || !hasTranscription(provider.id))
-    throw new AiError('unsupported', 'This connection cannot turn speech into text.');
-  const label = provider.kind === 'server' ? 'The server' : provider.label;
+    throw new AiError('unsupported', say('providers.writesNoSpeech'));
+  const label = provider.kind === 'server' ? say('providers.theServer') : provider.label;
   const baseUrl = (provider.baseUrl ?? credential.baseUrl?.trim() ?? '').replace(/\/+$/, '');
   const apiKey = credential.apiKey?.trim();
-  if (!baseUrl) throw new AiError('provider', 'The connection has no server address.');
-  if (!apiKey && provider.kind === 'api_key') throw new AiError('auth', `The ${label} connection has no API key.`);
+  if (!baseUrl) throw new AiError('provider', say('providers.noAddress'));
+  if (!apiKey && provider.kind === 'api_key') throw new AiError('auth', say('providers.noKey', { provider: label }));
 
   const google = provider.id === 'google';
   const headers: Record<string, string> = { accept: 'application/json' };
@@ -49,7 +50,7 @@ export async function transcribe(
     const answer = (await readBytes(response, label)).toString('utf8');
     if (!response.ok) throw httpError(response.status, answer, label);
     const text = wordsOf(google, answer);
-    if (text === null) throw new AiError('provider', `${label} sent no text for this recording.`);
+    if (text === null) throw new AiError('provider', say('providers.noTranscript', { provider: label }));
     return text.trim();
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;

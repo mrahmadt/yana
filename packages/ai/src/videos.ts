@@ -1,3 +1,4 @@
+import { type Said, say } from '@app/text';
 import type { Usage } from './ai';
 import { AiError, httpError, isRecord, REFUSED, toAiError } from './errors';
 import { readBytes, send } from './http';
@@ -18,7 +19,7 @@ export type VideoRequest = {
 // How a video is at its provider. `usd`: what the provider said it cost, as a decimal number in text.
 export type VideoState =
   | { state: 'running' }
-  | { state: 'failed'; message: string }
+  | ({ state: 'failed' } & Said)
   | { state: 'done'; url: string; usage: Usage | null; usd: string | null };
 
 // The providers whose video models Yana lists and calls.
@@ -27,9 +28,9 @@ export const makesVideos = (provider: string) => ['google', 'openrouter'].includ
 function connection(credential: Credential) {
   const provider = KEY_PROVIDERS.find(({ id }) => id === credential.provider);
   if (!provider || 'tokens' in credential || !makesVideos(provider.id))
-    throw new AiError('unsupported', 'This connection cannot make videos.');
+    throw new AiError('unsupported', say('providers.makesNoVideos'));
   const key = credential.apiKey?.trim() ?? '';
-  if (!key) throw new AiError('auth', `The ${provider.label} connection has no API key.`);
+  if (!key) throw new AiError('auth', say('providers.noKey', { provider: provider.label }));
   const google = provider.id === 'google';
   return {
     google,
@@ -58,11 +59,11 @@ async function ask(
     if ([400, 403, 422].includes(answer.status) && REFUSED.test(answer.text)) throw new AiError('refused', no(label));
     throw httpError(answer.status, answer.text, label);
   }
-  if (!isRecord(answer.json)) throw new AiError('provider', `${label} sent an answer that could not be read.`);
+  if (!isRecord(answer.json)) throw new AiError('provider', say('providers.answerUnread', { provider: label }));
   return answer.json;
 }
 
-const no = (label: string) => `${label} did not make this video because of its rules on what videos may show.`;
+const no = (label: string) => say('providers.videoRules', { provider: label });
 
 const nearest = <T>(offered: readonly T[], distance: (value: T) => number): T | undefined =>
   offered.reduce<T | undefined>(
@@ -119,12 +120,9 @@ export async function startVideo(
     // A length or a shape that a model does not offer is refused, so its own are read first.
     const models = (await ask(to, 'videos/models', options)).data;
     const model = (Array.isArray(models) ? models : []).find((each) => isRecord(each) && each.id === modelId);
-    if (!model) throw new AiError('not_found', `${to.label} no longer offers the model chosen for Videos.`);
+    if (!model) throw new AiError('not_found', say('providers.videoModelGone', { provider: to.label }));
     if (image && !strings(model.supported_frame_images).includes('first_frame'))
-      throw new AiError(
-        'unsupported',
-        'The model chosen for Videos cannot start from a picture: the admin can choose another in the AI settings.',
-      );
+      throw new AiError('unsupported', say('providers.videoNeedsWords'));
     const lengths = numbers(model.supported_durations).filter((each) => each > 0);
     started = await ask(to, 'videos', options, {
       model: modelId,
@@ -144,7 +142,7 @@ export async function startVideo(
     });
   }
   if (typeof started.id !== 'string' || !started.id)
-    throw new AiError('provider', `${to.label} did not say which video it started.`);
+    throw new AiError('provider', say('providers.videoUnnamed', { provider: to.label }));
   return started.id;
 }
 
@@ -161,8 +159,7 @@ export async function videoState(credential: Credential, id: string, options: Ai
           .flatMap((step) => (isRecord(step) && Array.isArray(step.content) ? step.content : []))
           .find((part) => isRecord(part) && part.type === 'video')?.uri
       : strings(job.unsigned_urls)[0];
-    if (typeof url !== 'string')
-      return { state: 'failed', message: `${to.label} sent no video. It may not allow what was asked for.` };
+    if (typeof url !== 'string') return { state: 'failed', ...say('providers.noVideo', { provider: to.label }) };
     return {
       state: 'done',
       url,
@@ -184,9 +181,9 @@ export async function videoState(credential: Credential, id: string, options: Ai
   if (['failed', 'cancelled', 'expired', 'incomplete'].includes(String(job.status)))
     return {
       state: 'failed',
-      message: REFUSED.test(JSON.stringify(job.error ?? ''))
+      ...(REFUSED.test(JSON.stringify(job.error ?? ''))
         ? no(to.label)
-        : `${to.label} could not make this video. It may not allow what was asked for.`,
+        : say('providers.videoFailed', { provider: to.label })),
     };
   return { state: 'running' };
 }
@@ -197,7 +194,7 @@ export async function fetchVideo(credential: Credential, url: string, options: A
   const from = new URL(url);
   const own = new URL(to.base).hostname;
   if (from.protocol !== 'https:' || (from.hostname !== own && !from.hostname.endsWith(`.${own}`)))
-    throw new AiError('provider', `${to.label} gave an address for the video that is not its own.`);
+    throw new AiError('provider', say('providers.videoElsewhere', { provider: to.label }));
   const signal = AbortSignal.any([AbortSignal.timeout(DOWNLOAD_MS), ...(options.signal ? [options.signal] : [])]);
   const get = options.fetch ?? fetch;
   try {

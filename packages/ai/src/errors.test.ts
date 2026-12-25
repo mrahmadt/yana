@@ -1,3 +1,4 @@
+import { say } from '@app/text';
 import { APICallError } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { listModels } from './ai';
@@ -16,6 +17,16 @@ describe('httpError', () => {
     [500, '', 'provider'],
   ])('maps HTTP %i to %s', (status, text, code) => {
     expect(httpError(status, text, 'OpenAI').code).toBe(code);
+  });
+
+  it('keeps the key of its text, also of "The server" in the place of a name', () => {
+    const error = httpError(500, '', say('providers.theServer'));
+    expect(error.message).toBe('The server returned an error (HTTP 500).');
+    expect(error.said).toEqual({
+      message: error.message,
+      textKey: 'providers.httpError',
+      textValues: { provider: { message: 'The server', textKey: 'providers.theServer' }, status: 500 },
+    });
   });
 
   it('tells a model that takes no pictures, and not a picture that is too large or damaged', () => {
