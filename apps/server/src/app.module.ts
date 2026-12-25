@@ -10,6 +10,8 @@ import { AssistantsController } from './assistants/assistants.controller';
 import { createAuth } from './auth';
 import { BackupsController } from './backups/backups.controller';
 import { BackupsService } from './backups/backups.service';
+import { CornerCards } from './cards/corner-cards';
+import { CornerCardsController } from './cards/corner-cards.controller';
 import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
 import { ChatSearch } from './chat/chat-search';
@@ -93,6 +95,7 @@ export class AppModule {
         ServerSettingsController,
         BackupsController,
         UpdatesController,
+        CornerCardsController,
         RemoteAccessController,
         AssistantsController,
         AppController,
@@ -149,6 +152,7 @@ export class AppModule {
         ServerSettingsService,
         BackupsService,
         UpdatesService,
+        CornerCards,
         UsageService,
         RemoteAccessService,
         ChatEvents,

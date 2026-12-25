@@ -12,6 +12,7 @@ import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { backupTime } from './backups-page';
+import { cornerCard } from './corner-card';
 import { UPDATES_ATTENTION } from './data';
 import { SettingsPage } from './settings-pages';
 import { follow, isOpen, started } from './updates-follow';
@@ -170,10 +171,12 @@ export function UpdatesPage() {
   useEffect(() => {
     if (query.isError) setWasOff(true);
   }, [query.isError]);
-  // The mark in the menus follows what this page shows.
+  // The mark in the menus and the corner card follow what this page shows.
   const attention = view && view.newer !== null && view.remindAt === null;
   useEffect(() => {
-    if (attention !== undefined) client.setQueryData(UPDATES_ATTENTION, { attention });
+    if (attention === undefined) return;
+    client.setQueryData(UPDATES_ATTENTION, { attention });
+    void client.invalidateQueries({ queryKey: cornerCard });
   }, [client, attention]);
   const page = {
     group: 'server' as const,

@@ -204,6 +204,12 @@ export default interface Resources {
       "wrongEmailOrPassword": "The email address or password is not right.",
       "wrongPassword": "That password is not right."
     },
+    "cards": {
+      "seeUpdate": "See the update",
+      "support": "Help more people find Yana",
+      "supportText": "Yana is open source. A star on GitHub or a post about it helps the project grow and keep improving.",
+      "updateText": "This server has Yana {{version}}. See what is new, then install it from Settings."
+    },
     "chat": {
       "aboutYou": {
         "add": "Add",
@@ -3213,6 +3219,15 @@ export default interface Resources {
         "test": "Test search",
         "useModelSearch": "Use the AI’s own web search when the model offers it"
       }
+    },
+    "share": {
+      "copied": "Link copied.",
+      "copy": "Copy link",
+      "copyFailed": "The link could not be copied: {{url}}",
+      "on": "Share on {{site}}",
+      "star": "Star on GitHub",
+      "title": "Share",
+      "words": "I use Yana, an open source AI assistant that runs on my own server."
     },
     "shell": {
       "checkAccess": "Check remote access again",

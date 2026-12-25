@@ -31,7 +31,7 @@ const { version: INSTALLED } = JSON.parse(readFileSync(join(import.meta.dirname,
 @Injectable()
 export class UpdatesService implements OnApplicationShutdown {
   private readonly logger = new Logger('Updates');
-  private readonly installed: string = INSTALLED;
+  readonly installed: string = INSTALLED;
   private triedAt = 0;
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<void> | null = null;
@@ -83,8 +83,15 @@ export class UpdatesService implements OnApplicationShutdown {
   }
 
   async attention(): Promise<boolean> {
+    return (await this.ready()) !== null;
+  }
+
+  // The new version that admins are told about: none while they asked to be reminded later.
+  async ready(): Promise<{ version: string; installed: string } | null> {
     const { remindAt, ...stored } = await this.stored();
-    return this.newer(stored) !== null && !(remindAt && Date.parse(remindAt) > Date.now());
+    const newer = this.newer(stored);
+    if (!newer || (remindAt && Date.parse(remindAt) > Date.now())) return null;
+    return { version: newer.version, installed: this.installed };
   }
 
   // Installs the new version that the page showed. The computer service starts its updater, which stops this server.
