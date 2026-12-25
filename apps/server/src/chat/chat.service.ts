@@ -4227,8 +4227,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       practice: !group && this.config.APPROVAL_PRACTICE === 'on',
       // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
       aboutYou: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
-      vault: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
-      vaultAllows: group ? undefined : await this.vault.allows(assistant.id),
+      vault: run.model.window >= OPEN_WORK_MIN_WINDOW,
+      vaultAllows: await this.vault.allows(assistant.id),
       computer,
       ...(noComputer && { noComputer }),
       places: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
@@ -4510,7 +4510,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
           },
           hide,
-          // Where the vault's tools are offered (not in a group chat), commands get its variables.
+          // Where the vault's tools are offered, commands get its variables.
           ...(run.choices.vault && {
             env: async () => {
               const env = await this.vault.commandEnv(person.id, space.id, assistant.id);
