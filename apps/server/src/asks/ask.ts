@@ -8,7 +8,7 @@ import { ChatEvents } from '../chat/events';
 import { ASK_MAX, answerToModel, dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import { messageView } from '../chat/message-view';
 import { GO_ON, outputShare, pagesOf, rawMessage, rawTokens, roomOf, startOf, TOO_LONG, taskFit } from '../chat/size';
-import { modelTools, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
+import { modelTools, type RunTool, type ToolOutcome, toolFailed, toolLine, toolsTextOf } from '../chat/tools';
 import { AllowedAddresses } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
 import type { Config } from '../config';
@@ -304,10 +304,10 @@ export class AskWork {
   ): Promise<ToolOutcome> {
     const { name } = member;
     const { signal, askId, direct } = options;
-    const failed = (error: string, summary: string): ToolOutcome => ({
+    const failed = (error: string, line: string | Pick<ToolOutcome, 'summary'>): ToolOutcome => ({
       output: { error, note: MISSING },
       status: 'failed',
-      summary,
+      ...(typeof line === 'string' ? { summary: line } : line),
     });
     const done = (answer: string): ToolOutcome => ({
       output: {
@@ -316,7 +316,7 @@ export class AskWork {
         ...(direct && { note: DIRECT_NOTE }),
       },
       status: 'done',
-      summary: `${direct ? 'You asked' : 'Asked'} ${name}: ${short(task)}`,
+      ...toolLine(direct ? 'toolLines.youAsked' : 'toolLines.asked', { name, task: short(task) }),
       ask: { assistantId: member.id, name, answer: answer.slice(0, ANSWER_ON_LINE), ...(direct && { direct: true }) },
     });
     // Still working, in the background: its answer comes in a notice of its own. The line's words hold in every state.
@@ -392,7 +392,13 @@ export class AskWork {
       work.abort();
       if (signal.aborted) return failed('The reply was stopped, so the ask ended.', `Stopped asking ${name}`);
       if (error instanceof AskFailure || error instanceof AiError)
-        return failed(`${name} could not answer: ${error.message}`, `${name} couldn’t answer: ${error.message}`);
+        return failed(
+          `${name} could not answer: ${error.message}`,
+          toolLine('toolLines.askFailed', {
+            name,
+            reason: error instanceof AiError ? error.said : { message: error.message },
+          }),
+        );
       this.logger.error(`An ask failed: ${kindOf(error)}`);
       return failed(`${name} could not answer.`, `${name} couldn’t answer`);
     } finally {

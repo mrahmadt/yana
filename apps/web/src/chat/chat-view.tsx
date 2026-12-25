@@ -22,6 +22,7 @@ import {
   speakable,
   type ToolCall,
   teamLabels,
+  type VoiceChoice,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -119,6 +120,7 @@ import {
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { formatDate, isolate } from '../i18n/format';
+import { lineText, saidText } from '../i18n/said';
 import { PutInBox } from '../plugins/put-in-box';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
@@ -170,7 +172,7 @@ const NEAR_END = 80;
 
 // A group's chat on this screen. Its members, in the group's order, answer under their own names; one that was
 // deleted is not among them. Its files are its own. What belongs to one assistant's chat is left out until a group
-// has it: commands, saved replies and reading aloud. `read`: the newest reply that the person has seen in it; `former`: the space's
+// has it: commands. `read`: the newest reply that the person has seen in it; `former`: the space's
 // other assistants, which may have been its members and keep their names on what they wrote.
 export type GroupChat = {
   id: string;
@@ -272,6 +274,9 @@ export function ChatView({
     );
   const writerName = (id: string | null | undefined) =>
     labelOf(id) ?? group?.former?.find((assistant) => assistant.id === id)?.name ?? t('groups.formerMember');
+  // The assistant that wrote a reply. In a group, none once it was deleted.
+  const writerOf = (reply: ChatMessage) =>
+    assistant ?? [...(group?.members ?? []), ...(group?.former ?? [])].find((each) => each.id === reply.assistantId);
   // A sentence about a reply's writer, or the one for a writer that is no longer in the group.
   const replyToLabel = (id: string | null | undefined) => {
     const name = labelOf(id);
@@ -319,7 +324,7 @@ export function ChatView({
   // Where the chat was scrolled to last, to tell the person moving up from the chat growing.
   const lastTop = useRef(0);
   const { me } = useOutletContext<ShellContext>();
-  const readAloud = useReadAloud(chat.chatId, me.readAloud, assistant?.voice ?? null);
+  const readAloud = useReadAloud(chat.chatId, me.readAloud);
   useEffect(() => {
     if (readAloud.reading && !chat.messages.some((message) => message.id === readAloud.reading?.id)) readAloud.stop();
   }, [chat.messages, readAloud.reading, readAloud.stop]);
@@ -914,10 +919,11 @@ export function ChatView({
                                         !(message.routine?.kind === 'video' && message.routine.failed) && (
                                           <ReplyActions
                                             message={message}
-                                            scope={group ? null : { userId: me.user.id, spaceId }}
+                                            scope={writerOf(message) ? { userId: me.user.id, spaceId } : null}
                                             savedId={saved ? (saved.get(message.id) ?? null) : undefined}
                                             timeZone={me.user.timeZone ?? undefined}
-                                            readAloud={!group && me.readAloud.mode !== 'off' ? readAloud : null}
+                                            readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                                            voice={writerOf(message)?.voice ?? null}
                                             announce={setAnnounce}
                                             reply={
                                               group && {
@@ -1443,6 +1449,9 @@ export function Reply({
     message.status === 'streaming' &&
     pieces.at(-1)?.kind !== 'text' &&
     !message.tools.some((call) => call.status === 'running' || call.status === 'waiting');
+  const why = message.error
+    ? saidText({ message: message.error, textKey: message.errorKey, textValues: message.errorValues })
+    : t('chat.failed');
   return (
     <>
       {message.routine?.kind === 'ask' && (
@@ -1564,6 +1573,7 @@ export function Reply({
                   key={call.id}
                   call={call}
                   shot={shots.get(call.id)}
+                  writer={name}
                   pictures={shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none'}
                 />
               ),
@@ -1625,7 +1635,7 @@ export function Reply({
       )}
       {message.status === 'failed' && (
         <Notice tone="error">
-          <p dir={dirOf(message.error ?? '')}>{message.error ?? t('chat.failed')}</p>
+          <p dir={dirOf(why)}>{why}</p>
           {onRetry && (
             <div className="row">
               <Button onClick={onRetry}>
@@ -1818,17 +1828,20 @@ function ReplyActions({
   savedId,
   timeZone,
   readAloud,
+  voice,
   announce,
   reply,
 }: {
   message: ChatMessage;
-  // null: replies cannot be saved here.
+  // null: the reply cannot be saved, as its assistant was deleted.
   scope: SavedScope | null;
   // undefined until the space's bookmarks are known; null for an unsaved reply.
   savedId: string | null | undefined;
   timeZone?: string;
   // null: replies cannot be read aloud here.
   readAloud: ReadAloud | null;
+  // Its writer's voice; null for the default voice.
+  voice: VoiceChoice | null;
   announce: (text: string) => void;
   // In a group's chat: the next message answers this reply. `label`: the button's name, with the reply's writer.
   reply?: { label: string; start: () => void } | false;
@@ -1940,7 +1953,7 @@ function ReplyActions({
             className="icon-button"
             aria-label={t('chat.readAloud')}
             title={t('chat.readAloud')}
-            onClick={() => readAloud.start(message)}
+            onClick={() => readAloud.start(message, voice)}
           >
             <Volume2 size={18} aria-hidden="true" />
           </button>
@@ -1983,10 +1996,11 @@ export const madeIn = (message: ChatMessage) =>
 // name does not turn the line around.
 function FileSummary({ call }: { call: ToolCall }) {
   const name = call.file?.name ?? '';
-  if (!name || !call.summary.endsWith(name)) return <>{call.summary}</>;
+  const line = lineText(call);
+  if (!name || !line.endsWith(name)) return <>{line}</>;
   return (
     <>
-      {call.summary.slice(0, -name.length)}
+      {line.slice(0, -name.length)}
       <bdi>{name}</bdi>
     </>
   );
@@ -2175,8 +2189,10 @@ function WithCode({ text }: { text: string }) {
 // what it found.
 const PAGE_TOOLS = new Set(['web_fetch', 'browser_open', 'browser_read', 'browser_act', 'browser_pay', 'browser_tabs']);
 
-export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string }) {
-  const approvals = useContext(Approvals);
+export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string; writer?: string }) {
+  const chat = useContext(Approvals);
+  // A card names the reply's writer: in a group, the member that asks.
+  const approvals = chat && { ...chat, name: props.writer ?? chat.name };
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
@@ -2440,7 +2456,7 @@ function CallLine({
         />
         <span>
           {page ? (
-            <WebLink title={call.summary} url={page.url} />
+            <WebLink title={lineText(call)} url={page.url} />
           ) : readFile && openFile ? (
             <button
               type="button"
@@ -2461,7 +2477,7 @@ function CallLine({
             // A tool's line starts with the app's words and may end with the person's (a title, a query, a reminder):
             // the first letter sets the direction, so Arabic words follow the app's instead of turning the line around.
             <span dir="auto">
-              {call.name.startsWith('computer_') ? <WithCode text={call.summary} /> : call.summary}
+              {call.name.startsWith('computer_') ? <WithCode text={lineText(call)} /> : lineText(call)}
             </span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}

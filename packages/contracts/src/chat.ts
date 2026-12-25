@@ -1,4 +1,4 @@
-import { problem } from '@app/text';
+import { problem, type TextValues } from '@app/text';
 import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
@@ -100,6 +100,9 @@ export type ToolCall = {
   // `waiting`: the call waits for the person's approval, on the card that `approval` describes.
   status: 'running' | 'waiting' | 'done' | 'failed';
   summary: string;
+  // The key of `summary` in packages/text and its values, for a common line.
+  summaryKey?: string;
+  summaryValues?: TextValues;
   // A call that asks for approval: the request (`POST /api/approvals/:id`) and what the card says, written by Yana's
   // code: "{{name}} wants to {{action}}", with `detail` under it. It stays once answered, for the card's history, with
   // how it was decided: the person allowed or denied it, the reply was stopped (Stop, or the assistant's deletion), the
@@ -340,6 +343,9 @@ export type ChatMessage = {
   attempt: number;
   // Why a reply failed, as a sentence for the person.
   error: string | null;
+  // The key of `error` in packages/text and its values, for a common reason.
+  errorKey?: string;
+  errorValues?: TextValues;
   // The reply's tool calls, in the order they were made.
   tools: ToolCall[];
   // The pages the AI's own search cited, for the page to list under the answer.
@@ -443,6 +449,8 @@ export function askedIn(text: string, labels: string[]): number[] {
 export type SavedReplyMark = { id: string; messageId: string | null; assistantId: string };
 export type SavedReply = SavedReplyMark & {
   assistantName: string;
+  // The group whose chat it was written in, by its name then; null for a reply of a private chat.
+  groupName: string | null;
   kite: string;
   title: string;
   text: string;

@@ -19,11 +19,12 @@ type English<K extends string> = K extends `${infer S extends Section}.${infer N
       : never
   : never;
 type Names<T> = T extends `${string}{{${infer Name}}}${infer Rest}` ? Name | Names<Rest> : never;
-export type TextValues = Record<string, string | number>;
+// A value can be a sentence itself, such as the reason why something failed.
+export type TextValues = Record<string, string | number | Said>;
 // The values a text needs, as the arguments after its key: none for a text without any.
 export type ValuesOf<K extends TextKey> = [Names<English<K>>] extends [never]
   ? []
-  : [values: { [N in Names<English<K>>]: N extends 'count' ? number : string | number }];
+  : [values: { [N in Names<English<K>>]: N extends 'count' ? number : string | number | Said }];
 
 // A sentence for people, with its key and values. Without a key it is shown in English in every language.
 export type Said = { message: string; textKey?: string; textValues?: TextValues };
@@ -35,7 +36,10 @@ export function say<K extends TextKey>(key: K, ...[given]: ValuesOf<K>): Said {
   const values = given as TextValues | undefined;
   const [section = '', name = ''] = key.split('.');
   const english = texts[section]?.[name] ?? texts[section]?.[`${name}_${plural.select(Number(values?.count))}`] ?? key;
-  const message = english.replace(/\{\{(\w+)\}\}/g, (_, value: string) => String(values?.[value]));
+  const message = english.replace(/\{\{(\w+)\}\}/g, (_, name: string) => {
+    const value = values?.[name];
+    return typeof value === 'object' ? value.message : String(value);
+  });
   return { message, textKey: key, ...(values && { textValues: values }) };
 }
 

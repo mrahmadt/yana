@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { RunTool } from '../chat/tools';
+import { type RunTool, type ToolOutcome, toolLine } from '../chat/tools';
 import { FACT_MAX_CHARS, type FactsService, factLine, shownFact } from './facts';
 import { looksLikeSecret, SECRET_REFUSED } from './secret-like';
 
@@ -24,17 +24,17 @@ const SearchInput = z.object({
   query: z.string().trim().min(1).max(500).describe('What to look for, in a few words.'),
 });
 
-const PAGE: Record<'secret' | 'no_match' | 'full' | 'empty', { model: string; page: string }> = {
-  secret: { model: SECRET_REFUSED, page: 'Not saved: it looked like a password or a code.' },
+const PAGE: Record<'secret' | 'no_match' | 'full' | 'empty', { model: string; page: Pick<ToolOutcome, 'summary'> }> = {
+  secret: { model: SECRET_REFUSED, page: { summary: 'Not saved: it looked like a password or a code.' } },
   no_match: {
     model: 'No saved fact has that id, or it changed meanwhile, so nothing changed. Search memory for it again.',
-    page: 'Couldn’t find that fact in memory.',
+    page: { summary: 'Couldn’t find that fact in memory.' },
   },
   full: {
     model: 'Memory is full, so nothing was saved. Forget facts that matter less, then save again.',
-    page: 'Memory is full, so nothing was saved.',
+    page: toolLine('toolLines.memoryFull'),
   },
-  empty: { model: 'There was nothing to save.', page: 'Nothing to save.' },
+  empty: { model: 'There was nothing to save.', page: { summary: 'Nothing to save.' } },
 };
 
 export function advancedTools(facts: FactsService, assistantId: string, userId: string): Record<string, RunTool> {
@@ -54,24 +54,24 @@ export function advancedTools(facts: FactsService, assistantId: string, userId: 
         });
         if ('error' in result) {
           const refused = PAGE[result.error];
-          return { output: { error: refused.model }, status: 'failed', summary: refused.page };
+          return { output: { error: refused.model }, status: 'failed', ...refused.page };
         }
         if (result.change === 'removed')
           return {
             output: { change: 'removed' },
             status: 'done',
-            summary: looksLikeSecret(result.before)
-              ? 'Removed a fact from memory.'
-              : `Removed from memory: ${shownFact(result.before)}`,
+            ...(looksLikeSecret(result.before)
+              ? { summary: 'Removed a fact from memory.' }
+              : toolLine('toolLines.removedFromMemory', { note: shownFact(result.before) })),
           };
-        const line = shownFact(result.fact.content);
-        const summary =
+        const note = shownFact(result.fact.content);
+        const line =
           result.change === 'added'
-            ? `Saved to memory: ${line}`
+            ? toolLine('toolLines.savedToMemory', { note })
             : result.change === 'changed'
-              ? `Changed in memory: ${line}`
-              : `Already in memory: ${line}`;
-        return { output: { change: result.change, id: result.fact.id }, status: 'done', summary };
+              ? toolLine('toolLines.changedInMemory', { note })
+              : { summary: `Already in memory: ${note}` };
+        return { output: { change: result.change, id: result.fact.id }, status: 'done', ...line };
       },
     },
     memory_search: memorySearch(facts, assistantId),
