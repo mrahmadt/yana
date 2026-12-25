@@ -7,13 +7,24 @@ import {
   type FileView,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, Folder, FolderMinus, FolderOpen, Loader2, Upload } from 'lucide-react';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Folder,
+  FolderMinus,
+  FolderOpen,
+  Loader2,
+  Monitor,
+  Upload,
+} from 'lucide-react';
+import { type FormEvent, useContext, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { runLimited } from '../chat/drafts';
 import { listenToChats } from '../chat/events';
+import { OpenScreen } from '../chat/needs-you-card';
 import { fileRemoved } from '../chat/removed-files';
 import { FilterChips } from '../components/filter-chips';
 import { Loading } from '../components/loading';
@@ -89,6 +100,8 @@ export function FilesPage() {
       }),
     [assistantId],
   );
+  // An assistant with a computer that is on; a group has none.
+  const openComputer = useContext(OpenScreen);
   const picker = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -213,6 +226,15 @@ export function FilesPage() {
             </>
           }
         />
+        {openComputer && !groupId && (
+          <div className="card row-card">
+            <button type="button" className="row-card-row" onClick={() => openComputer(undefined, 'files')}>
+              <Monitor size={18} aria-hidden="true" />
+              <span className="grow">{t('files.onComputer', { name })}</span>
+              <ChevronRight size={18} className="flip-rtl" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {error && <Notice tone="error">{error}</Notice>}
         {refused.length > 0 && (
           <Notice tone="error">

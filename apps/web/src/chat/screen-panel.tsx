@@ -6,9 +6,11 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { api, errorText } from '../api';
 import { Dialog } from '../components/overlay';
+import { Tabs } from '../components/tabs';
 import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
-import type { ScreenFor } from './needs-you-card';
+import { ComputerFilesView } from './computer-files';
+import type { ComputerTab, ScreenFor } from './needs-you-card';
 
 type Mode = 'watch' | 'control';
 type Status = 'connecting' | 'connected' | 'lost' | 'failed';
@@ -20,12 +22,15 @@ export function ScreenPanel({
   assistant,
   open,
   needsYou,
+  view: firstView = 'screen',
   onClose,
 }: {
   assistant: { id: string; name: string };
   open: boolean;
   // Opened from a Needs you card: in control, with I'm done (hand back and answer) as the main button.
   needsYou?: ScreenFor;
+  // The view it opens with. The screen is opened once it is looked at, and then stays, with the person's control.
+  view?: ComputerTab;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -35,6 +40,8 @@ export function ScreenPanel({
   const attempt = useRef(0);
   const clipboardBox = useRef<HTMLDivElement>(null);
   const copiedBox = useRef<HTMLTextAreaElement>(null);
+  const [view, setView] = useState<ComputerTab>(firstView);
+  const [looked, setLooked] = useState(firstView === 'screen');
   const [mode, setMode] = useState<Mode>('watch');
   const [status, setStatus] = useState<Status>('connecting');
   const [problem, setProblem] = useState<string | null>(null);
@@ -97,13 +104,13 @@ export function ScreenPanel({
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !looked) return;
     void connect(needsYou ? 'control' : 'watch');
     return () => {
       disconnect();
       setClipboard(false);
     };
-  }, [open, connect, disconnect, needsYou]);
+  }, [open, looked, connect, disconnect, needsYou]);
 
   // Opened below the screen, it may be out of view.
   useEffect(() => {
@@ -125,20 +132,8 @@ export function ScreenPanel({
   };
 
   const control = mode === 'control' && status !== 'lost' && status !== 'failed';
-  return (
-    <Dialog
-      open={open}
-      className="screen-dialog"
-      title={
-        <span className="screen-title">
-          <span>{t('screen.title', { name: assistant.name })}</span>
-          <span className={`status ${control ? 'passed' : 'muted'}`}>
-            {t(control ? 'screen.controlling' : 'screen.watching')}
-          </span>
-        </span>
-      }
-      onClose={onClose}
-    >
+  const stage = (
+    <>
       <div className="screen-stage">
         <div ref={screen} className="screen-view" data-mode={mode} />
         {status !== 'connected' && (
@@ -235,6 +230,41 @@ export function ScreenPanel({
           </div>
         </div>
       )}
+    </>
+  );
+  return (
+    <Dialog
+      open={open}
+      className="screen-dialog"
+      title={
+        <span className="screen-title">
+          <span>{t('screen.title', { name: assistant.name })}</span>
+          {looked && (
+            <span className={`status ${control ? 'passed' : 'muted'}`}>
+              {t(control ? 'screen.controlling' : 'screen.watching')}
+            </span>
+          )}
+        </span>
+      }
+      onClose={onClose}
+    >
+      <Tabs
+        label={t('screen.views')}
+        tabs={[
+          { id: 'screen', label: t('screen.screen') },
+          { id: 'files', label: t('screen.files') },
+        ]}
+        selected={view}
+        onSelect={(next) => {
+          setView(next);
+          if (next === 'screen') setLooked(true);
+        }}
+        keep={{ screen: <div className="stack screen-panel">{stage}</div> }}
+      >
+        <div className="computer-files">
+          <ComputerFilesView assistant={assistant} />
+        </div>
+      </Tabs>
     </Dialog>
   );
 }

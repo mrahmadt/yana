@@ -2562,7 +2562,8 @@
     "loadFailed": "Couldn’t load the files",
     "emptyText": "Upload one here, or attach one in the chat. Files that {{name}} makes for you come here too.",
     "groupEmptyText": "Upload one here, or attach one in the chat. Files that the assistants make for you come here too.",
-    "uploadOne": "Upload a file"
+    "uploadOne": "Upload a file",
+    "onComputer": "Files on {{name}}’s computer"
   },
   "usage": {
     "period": "Usage period",
@@ -3748,7 +3749,26 @@
     "copiedLabel": "Copied in the computer",
     "copy": "Copy",
     "starting": "Starting the computer…",
-    "needsYouText": "{{name}} needs you: {{reason}} Press I’m done when you finish; {{name}} waits until then."
+    "needsYouText": "{{name}} needs you: {{reason}} Press I’m done when you finish; {{name}} waits until then.",
+    "views": "Views of the computer",
+    "screen": "Screen",
+    "files": "Files"
+  },
+  "computerFiles": {
+    "loading": "Looking for files…",
+    "failed": "The files could not be read",
+    "refresh": "Refresh",
+    "empty": "No files yet",
+    "emptyText": "What {{name}} makes or downloads shows here.",
+    "intro": "The newest files on the computer. Download one, or keep a copy in Files.",
+    "partial": "The newest files found. There are too many folders on the computer to look in all of them.",
+    "metaHome": "<folder>Home{{folder}}</folder> · {{size}} · {{date}}",
+    "metaShared": "<folder>Shared folder{{folder}}</folder> · {{size}} · {{date}}",
+    "save": "Save to Files",
+    "saving": "Saving…",
+    "saved": "Saved to Files as <name>{{name}}</name>",
+    "same": "Already in Files as <name>{{name}}</name>",
+    "tooLarge": "Files takes up to 100 MB. Download it instead."
   },
   "desktop": {
     "connect": {
