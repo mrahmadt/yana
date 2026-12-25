@@ -1,6 +1,7 @@
-import { type ReadAloudView, speechPieces, type Voice, type VoiceChoice } from '@app/contracts';
+import { type Language, type ReadAloudView, speechPieces, type Voice, type VoiceChoice } from '@app/contracts';
 import { useEffect, useState } from 'react';
 import { i18n } from '../i18n';
+import { textDirection } from './direction';
 
 // How much the device reads at once: some browsers stop a long text early, so a reply is read sentence by sentence.
 const PIECE = 250;
@@ -45,9 +46,45 @@ export function findDeviceVoice(
   return undefined;
 }
 
+// Words that are common in one of the two languages and not used in the other.
+const COMMON = {
+  en: new Set('the and is are was to of you your it that this for with have be on not will can'.split(' ')),
+  es: new Set('el los las y es son una por para con del que tu su está más pero como lo se'.split(' ')),
+};
+
+// Which of Yana's languages a reply is written in; undefined when its words do not tell.
+export function languageOf(text: string): Language | undefined {
+  if (textDirection(text) === 'rtl') return /\p{Script=Arabic}/u.test(text) ? 'ar' : undefined;
+  const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const count = (language: 'en' | 'es') => words.filter((word) => COMMON[language].has(word)).length;
+  const [en, es] = [count('en'), count('es')];
+  return en === es ? undefined : en > es ? 'en' : 'es';
+}
+
+const isIn = (voice: SpeechSynthesisVoice, language: string) => voice.lang.split(/[-_]/)[0] === language;
+
+// How the device reads a reply: in the chosen voice when it speaks the reply's language, else in the device's usual
+// voice for that language, which `lang` asks for. Neither: the usual voice for `own`, the language of the page.
+export function voiceFor(
+  text: string,
+  voices: SpeechSynthesisVoice[],
+  chosen: SpeechSynthesisVoice | undefined,
+  own: string,
+): { voice?: SpeechSynthesisVoice; lang?: string } {
+  const language = languageOf(text);
+  if (chosen && (!language || isIn(chosen, language))) return { voice: chosen, lang: chosen.lang };
+  if (!language || language === own) return {};
+  const able = voices.filter((voice) => isIn(voice, language));
+  return { lang: (able.find((voice) => voice.default) ?? able[0])?.lang ?? language };
+}
+
 // Reads `text` on the device, piece after piece. Called from a tap: the iPhone speaks only when a tap starts it.
 // `onDone(true)` when it has read to the end, `onDone(false)` when the device could not read it. Stop with stopDevice.
-export function speakOnDevice(text: string, voice: SpeechSynthesisVoice | undefined, onDone: (ok: boolean) => void) {
+export function speakOnDevice(
+  text: string,
+  { voice, lang }: { voice?: SpeechSynthesisVoice; lang?: string },
+  onDone: (ok: boolean) => void,
+) {
   const speech = synth();
   if (!speech) {
     onDone(false);
@@ -61,10 +98,8 @@ export function speakOnDevice(text: string, voice: SpeechSynthesisVoice | undefi
   }
   pieces.forEach((piece, index) => {
     const utterance = new SpeechSynthesisUtterance(piece);
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-    }
+    if (voice) utterance.voice = voice;
+    if (lang) utterance.lang = lang;
     if (index === pieces.length - 1) utterance.onend = () => onDone(true);
     // A stop or a new reading cancels it: that is not a failure.
     utterance.onerror = (event) => {
@@ -81,7 +116,9 @@ export function speakSample(text: string, voice: SpeechSynthesisVoice | undefine
       stopDevice();
       resolve();
     });
-    speakOnDevice(text, voice, (ok) => (ok ? resolve() : reject(new Error(i18n.t('chat.deviceSampleFailed')))));
+    speakOnDevice(text, { voice, lang: voice?.lang }, (ok) =>
+      ok ? resolve() : reject(new Error(i18n.t('chat.deviceSampleFailed'))),
+    );
   });
 }
 
