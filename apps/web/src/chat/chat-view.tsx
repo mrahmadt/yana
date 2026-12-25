@@ -148,7 +148,7 @@ import { LoginAskCard } from './login-ask-card';
 import { Markdown, PictureAddresses } from './markdown';
 import { WithMentions } from './mention-chip';
 import { useMentionMenu } from './mention-menu';
-import { type Mentionable, Mentionables, mentionable } from './mentions';
+import { type Mentionable, Mentionables, mentionable, useSameTeam } from './mentions';
 import { MessageBox, type MessageBoxHandle } from './message-box';
 import { NeedsYouCard } from './needs-you-card';
 import { readPaste } from './paste';
@@ -249,7 +249,7 @@ export function ChatView({
     [members, t],
   );
   // Whom "@" names in this chat: shown as chips in its messages and in the box.
-  const named = askable ?? team ?? NO_ONE;
+  const named = useSameTeam(askable ?? team ?? NO_ONE);
   const labelOf = (id: string | null | undefined) => members?.find((member) => member.id === id)?.label;
   // Under a message that named no one: the members that Yana chose to answer it, those still in the group.
   const chosenNote = (chosen: string[]) => {

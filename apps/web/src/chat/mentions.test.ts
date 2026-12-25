@@ -30,6 +30,7 @@ describe('mentionPieces', () => {
       { text: '@Nora', member: nora },
       { text: ' ask @Wren Bell' },
     ]);
+    expect(mentionPieces('@Nora’s flight is late', team, true)).toEqual([{ text: '@Nora’s flight is late' }]);
     expect(mentionPieces('Ask @Nora', team, true)).toEqual([{ text: 'Ask @Nora' }]);
   });
 });

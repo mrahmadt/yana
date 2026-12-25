@@ -4,15 +4,16 @@ import { firstWord, type Mentionable, mentionPieces } from './mentions';
 export function MentionPictures({ member }: { member: Mentionable }) {
   return (
     <span className="mention-pictures">
-      {member.pictures.map((src) => (
-        <img key={src} src={src} alt="" />
+      {member.pictures.map((src, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: two assistants of a group can have the same kite.
+        <img key={index} src={src} alt="" />
       ))}
     </span>
   );
 }
 
 // A name in a message: the assistant's picture and its name, which open its page. The "@" is
-// copied and read aloud but not seen. The message box draws the same in message-box.tsx.
+// copied and read aloud but not seen. The message box draws it in message-box.tsx, with the name as it was written.
 export function MentionChip({ member }: { member: Mentionable }) {
   const [first, rest] = firstWord(member.label);
   const inside = (
