@@ -157,6 +157,8 @@ export class RoutineWork {
     dueAt: Date | undefined,
     asks: boolean,
     manual: boolean,
+    // Whether a search engine is set up: without one the run has no web_search.
+    search: boolean,
   ) {
     if (looksLikeSecret(`${task.name ?? ''} ${task.message}`)) throw new WorkFailure('sensitive');
     const [owner] = await this.db
@@ -225,6 +227,7 @@ export class RoutineWork {
         now,
         zone,
         web,
+        search,
         work: true,
         asks,
         vault: web && vault,
@@ -364,7 +367,7 @@ export class RoutineWork {
     let own: Record<string, unknown> | null = null;
     const input = await savedOnce('task', async () => {
       try {
-        const prepared = await this.input(task, runId, now, zone, signal, dueAt, asks, manual);
+        const prepared = await this.input(task, runId, now, zone, signal, dueAt, asks, manual, !!settings);
         if (settings?.useModelSearch)
           own = await this.ai.ownSearchFor(prepared.ref, prepared.effort.callsPerTurn).catch(() => null);
         return { ...prepared, engine: !!settings, nativeSearch: own !== null };
