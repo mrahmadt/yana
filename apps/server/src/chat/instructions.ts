@@ -443,7 +443,7 @@ export function instructionsFor(input: {
       ? ''
       : input.work
         ? computerRunGuide(Boolean(input.computerRestricted), input.computer === 'screen')
-        : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted),
+        : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted, !input.group),
     input.routines ? ROUTINE_GUIDE : '',
     input.routines && input.places ? PLACE_ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
