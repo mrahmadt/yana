@@ -28,7 +28,7 @@ import { webTools } from '../chat/web-tools';
 import { ComputersService } from '../computers/computers.service';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, chats, messages, places, routineEvents, type routines, spaces, user } from '../db/schema';
+import { assistants, chats, groups, messages, places, routineEvents, type routines, spaces, user } from '../db/schema';
 import { FilesService } from '../files/files.service';
 import { memorySearch } from '../memory/advanced-tools';
 import { FactsService, factLine } from '../memory/facts';
@@ -222,6 +222,8 @@ export class RoutineWork {
       (!(task.webhook || task.nextCheckAt) || task.computer);
     // Whether the model sees the pictures of the screen that its tools give.
     const screen = computer && (await this.ai.seesImages(ref)) && (await this.ai.toolImages(ref));
+    const group = await groupToTell(this.db, task);
+    const [chat] = group ? await this.db.select({ name: groups.name }).from(groups).where(eq(groups.id, group)) : [];
     const system = (web: boolean) =>
       instructionsFor({
         assistant: {
@@ -238,6 +240,7 @@ export class RoutineWork {
         web,
         search,
         work: true,
+        workGroup: chat?.name,
         asks,
         vault: web && vault,
         pictures: web && pictures,

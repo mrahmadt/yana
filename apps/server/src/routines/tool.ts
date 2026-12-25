@@ -79,6 +79,9 @@ export const ROUTINE_GUIDE = [
   '- To be told when an app has something new (an email, an issue, an event) and a plugin has a tool for it, propose with tool, its input and no schedule. Do not call the tool first: propose tries it once. The tool must only read and give a list; if it is refused for that, offer a schedule. Ask it for the narrowest list, newest first, with at least 25 items and no dates that go stale. Yana then calls it without AI, remembers what it has seen and runs the task on each new item only. Set onlyWhenNeeded when not every new item matters.',
   '- A task has the web, the vault and, when you have a computer, its commands, files and browser with the saved logins; it cannot pay, and what needs the person is left for its report. One with webhook, page or tool uses the computer only when the person turns on “Can use the computer” on the Routines page, which you cannot do.',
 ].join('\n');
+// With it, in a group's chat.
+export const GROUP_ROUTINE_GUIDE =
+  '- A new reminder or routine made in this group chat writes here by itself: leave where it goes out of its words. One made elsewhere keeps its own chat (writesIn in the lists; your own chat without it), also when you change it here: to move one, delete it and make it again.';
 // With it, where the place tools are there too.
 export const PLACE_ROUTINE_GUIDE =
   '- “When I get to or leave a place”: give place (the name of a saved place), event, and once if it is for one time. Save a new place with place_save first. It works only with the Yana app on the person’s phone, with location allowed always on its Places page: say so when you set the first one.';

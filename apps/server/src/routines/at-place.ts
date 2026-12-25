@@ -2,10 +2,11 @@ import type { PlaceRoutine, PlaceRoutineInputSchema } from '@app/contracts';
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from '../db';
-import { groups, places, routineRuns, routines } from '../db/schema';
+import { groupMembers, groups, places, routineRuns, routines } from '../db/schema';
 import { BadRequestException, NotFoundException } from '../errors';
 import { looksLikeSecret } from '../memory/secret-like';
 import { askingRuns } from './asks';
+import { writesThere } from './delivery';
 
 type Owner = { userId: string; assistantId: string };
 type Tx = Pick<Db, 'select'>;
@@ -22,7 +23,8 @@ export async function atPlaces(db: Tx, owner: Owner, id?: string): Promise<Place
       group: { id: groups.id, name: groups.name },
     })
     .from(routines)
-    .leftJoin(groups, eq(groups.id, routines.groupId))
+    .leftJoin(groupMembers, writesThere)
+    .leftJoin(groups, eq(groups.id, groupMembers.groupId))
     .leftJoin(places, eq(places.id, routines.placeId))
     .leftJoin(routineRuns, and(eq(routineRuns.routineId, routines.id), eq(routineRuns.status, 'running')))
     .where(

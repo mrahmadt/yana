@@ -442,7 +442,7 @@ describe('a turn in a group’s chat', () => {
   });
 
   it('has the assistant’s own instructions, memory and open work, and the web; not its files or its team', async () => {
-    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work and vault only.
+    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work, vault and routines only.
     expect((await owner.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
     expect((await owner.upload(`/api/assistants/${nora}/files`, 'plan.txt', Buffer.from('The plan.'))).status).toBe(
       201,
@@ -463,7 +463,10 @@ describe('a turn in a group’s chat', () => {
     await answered('@Nora Anything to add?');
     const inGroup = toolNames(requestsOf(NORA).at(-1));
     expect([...inGroup].sort()).toEqual(
-      ['ask_member', ...alone.filter((name) => /^(web_|open_work_|vault_|remember$|file_write$)/.test(name))].sort(),
+      [
+        'ask_member',
+        ...alone.filter((name) => /^(web_|open_work_|vault_|remember$|routine$|file_write$)/.test(name)),
+      ].sort(),
     );
     expect(requestsOf(NORA).at(-1)?.messages[0]?.content).not.toContain('The other assistants of this space');
   });
@@ -2416,6 +2419,8 @@ describe('the reminders and routines of a group’s members', () => {
     expect((await owner.post(`/api/assistants/${travel}/routines/${task.id}/runs`)).status).toBeLessThan(300);
     expect(await came('work')).toMatchObject({ assistantId: travel, text: 'Fares went up.' });
     expect(requestsOf(MONEY)).toHaveLength(asked);
+    // It knows that the app posts its report there.
+    expect(requestsOf(TRAVEL).at(-1)?.messages[0]?.content).toContain('The app posts it in the group chat "Weekend"');
     // The next run is given the last report.
     script(TRAVEL, { text: 'Fares went down.' });
     await owner.post(`/api/assistants/${travel}/routines/${task.id}/runs`);
@@ -2464,6 +2469,7 @@ describe('the reminders and routines of a group’s members', () => {
     const second = await save('After deletion');
     expect((await owner.patch(`/api/groups/${trio.id}`, { assistantIds: [money, nora] })).status).toBe(200);
     await due(first);
+    expect((await listOf(travel)).find((each: { id: string }) => each.id === first).group).toBeUndefined();
     expect((await own(travel)).at(-1)).toMatchObject({ text: 'After leaving', routine: { kind: 'reminder' } });
     expect((await all(trio.id)).some((message) => message.routine)).toBe(false);
     expect((await owner.request('DELETE', `/api/groups/${trio.id}`)).status).toBe(204);
