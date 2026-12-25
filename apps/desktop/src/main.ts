@@ -25,6 +25,8 @@ import { allowPermission, linkTarget, noteOf, pageFile, serverOrigin } from './r
 import { readSettings, writeSettings } from './settings';
 import { setLanguage, shownLanguage, text } from './text';
 import { createTray } from './tray';
+import { checkForUpdate, downloadUpdate, onRestart, restartToUpdate } from './updater';
+import { createUpdates } from './updates';
 
 // Yana Desktop: the web screens of the person's own Yana server in a window of their own. The app's own pages (which
 // server to open, and what to do when it does not load) are served from yana-app://connect.
@@ -154,6 +156,38 @@ function showServer(): void {
   load(server);
 }
 
+// Only the packaged app can replace itself, and Electron does it on macOS and Windows.
+const updates =
+  app.isPackaged && process.platform !== 'linux'
+    ? createUpdates({
+        version: app.getVersion(),
+        check: checkForUpdate,
+        download: downloadUpdate,
+        restart: restartToUpdate,
+        ask: async ({ message, detail, buttons }) => {
+          const last = buttons.length - 1;
+          if (!mainWindow) return last;
+          const options = { message, detail, buttons, defaultId: 0, cancelId: last, noLink: true };
+          return (await dialog.showMessageBox(mainWindow, options)).response;
+        },
+        visible: () => mainWindow?.isVisible() === true && !mainWindow.isMinimized(),
+        showWindow: () => showWindow(),
+        openNotes: (version) => {
+          shell.openExternal(`https://github.com/mrahmadt/yana/releases/tag/v${version}`).catch(() => {});
+        },
+        remindAt: () => settings.remindAt,
+        setRemindAt: (time) => {
+          settings.remindAt = time;
+          remember();
+        },
+        changed: showMenus,
+      })
+    : null;
+// Quitting for an update closes the windows first; they must not hide instead.
+onRestart(() => {
+  quitting = true;
+});
+
 function remember(): void {
   settings.server = server;
   try {
@@ -236,6 +270,8 @@ function openWindow(first?: ConnectStart, hidden = false): void {
   });
   // The person is looking at Yana: its notifications leave the system's list.
   mainWindow.on('focus', closeNotes);
+  mainWindow.on('show', () => updates?.seen());
+  mainWindow.on('restore', () => updates?.seen());
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -267,7 +303,11 @@ ipcMain.handle('shell:notify', (event, value: unknown) => {
 // the device's.
 function showLanguage(): void {
   setLanguage(pickLanguage(LANGUAGES, [settings.language ?? '', ...app.getPreferredSystemLanguages()]));
-  setMenu(changeServer);
+  showMenus();
+}
+
+function showMenus(): void {
+  setMenu(changeServer, updates?.item());
   tray?.renew();
 }
 
@@ -313,11 +353,12 @@ app.whenReady().then(() => {
   );
   showLanguage();
   // Kept, or the icon would go when the tray is garbage-collected.
-  tray = createTray({ open: () => showWindow(), changeServer });
+  tray = createTray({ open: () => showWindow(), changeServer, update: () => updates?.item() });
   // For checks by hand through the inspector of a development copy.
   if (!app.isPackaged) Object.assign(globalThis, { yanaDesktop: { tray: tray.tray } });
   // Hidden at login only when there is a server to open; else the person is asked for one.
   openWindow(undefined, startedAtLogin() && server !== null);
+  updates?.start();
   app.on('second-instance', () => showWindow());
   // The Dock icon, or opening Yana again from Finder, shows the window.
   // A PDF window open beside a hidden main window still counts as visible, so the main window is asked.
