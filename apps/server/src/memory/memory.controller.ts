@@ -1,13 +1,12 @@
 import type { MemoryView } from '@app/contracts';
+import { problem } from '@app/text';
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
   HttpCode,
   Inject,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -19,6 +18,7 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db';
 import { assistants } from '../db/schema';
+import { BadRequestException, NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { DB } from '../tokens';
@@ -26,17 +26,26 @@ import { FACT_MAX_CHARS, FactsService } from './facts';
 import { charsOf, type MemoryMode, MemoryService, NOTES_MAX_CHARS } from './memory.service';
 
 const SaveNotesSchema = z.object({
-  notes: z.string().refine((notes) => charsOf(notes) <= NOTES_MAX_CHARS, `Use at most ${NOTES_MAX_CHARS} characters`),
+  notes: z
+    .string()
+    .refine(
+      (notes) => charsOf(notes) <= NOTES_MAX_CHARS,
+      problem('validation.useAtMostCharacters', { count: NOTES_MAX_CHARS }),
+    ),
   // The notes as the page read them.
   before: z.string(),
 });
 
 const AddFactSchema = z.object({
-  content: z.string().trim().min(1, 'Write a fact').max(FACT_MAX_CHARS, `Use at most ${FACT_MAX_CHARS} characters`),
+  content: z
+    .string()
+    .trim()
+    .min(1, problem('validation.writeFact'))
+    .max(FACT_MAX_CHARS, problem('validation.useAtMostCharacters', { count: FACT_MAX_CHARS })),
   kind: z.enum(['fact', 'preference']),
 });
 
-const NOT_HERE = 'This memory is not used on this server now.';
+const NOT_HERE = 'memory.notUsed';
 
 // The memory of the signed-in person's own assistants: Basic's notes or Advanced's facts, as the server uses. Nobody
 // else reaches it, the admin neither. With memory Off it is hidden.
@@ -61,7 +70,7 @@ export class MemoryController {
       const facts = await this.facts.list(id);
       return { mode, facts: facts.map((fact) => ({ ...fact, updatedAt: fact.updatedAt.toISOString() })) };
     }
-    throw new NotFoundException('Memory is Off on this server');
+    throw new NotFoundException('memory.off');
   }
 
   @Put()
@@ -82,11 +91,7 @@ export class MemoryController {
     const result = await this.facts.save(id, userId, { ...input, source: 'person' });
     if ('error' in result)
       throw new BadRequestException(
-        result.error === 'secret'
-          ? 'This looks like a password or a code. Keep those out of memory.'
-          : result.error === 'full'
-            ? 'Memory is full. Delete facts that matter less first.'
-            : 'Write a fact',
+        result.error === 'secret' ? 'memory.secret' : result.error === 'full' ? 'memory.full' : 'validation.writeFact',
       );
   }
 
@@ -99,19 +104,19 @@ export class MemoryController {
   ) {
     const { mode } = await this.own(request, id);
     if (mode !== 'advanced') throw new BadRequestException(NOT_HERE);
-    if (!(await this.facts.forget(id, factId))) throw new NotFoundException('This fact no longer exists');
+    if (!(await this.facts.forget(id, factId))) throw new NotFoundException('memory.factGone');
   }
 
   // The assistant is the person's own, and memory is not Off: with Off, the memory is kept but not shown.
   private async own(request: AuthedRequest, id: string): Promise<{ userId: string; mode: MemoryMode }> {
     const mode = await this.memory.mode();
-    if (mode === 'off') throw new NotFoundException('Memory is Off on this server');
+    if (mode === 'off') throw new NotFoundException('memory.off');
     const userId = request.user?.id ?? '';
     const [row] = await this.db
       .select({ id: assistants.id })
       .from(assistants)
       .where(and(eq(assistants.id, id), eq(assistants.userId, userId)));
-    if (!row) throw new NotFoundException('This assistant no longer exists');
+    if (!row) throw new NotFoundException('assistants.gone');
     return { userId, mode };
   }
 }

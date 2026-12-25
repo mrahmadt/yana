@@ -22,8 +22,10 @@ Every screen on web, desktop, mobile and Yana Cloud follows Clarity, the Yana de
 - Yana's languages are English, Arabic and Spanish. Every change that adds, changes or removes an interface text
   updates `en.json` and the file of every other language (`ar.json`, `es.json`) in the same change, with the words of
   [docs/translation-words.md](docs/translation-words.md).
+- An error or a validation message of the server has a key in `packages/text/src/locales` in the same three languages
+  ("Texts that the server writes" in [docs/translating.md](docs/translating.md)). Never throw a sentence.
 - When the meaning of an English text changes, change its translations too. `pnpm lint` finds a missing key, value or
   plural form, but it cannot see a changed meaning.
 - Check every new or changed screen in Arabic (right to left) as well.
-- These rules hold for the web, desktop and mobile. They hold for the text that the server writes as soon as that text
-  can be translated ("What is still in English" in [docs/translating.md](docs/translating.md)).
+- These rules hold for the web, desktop and mobile. They hold for the rest of what the server writes as soon as that
+  text can be translated ("What is still in English" in [docs/translating.md](docs/translating.md)).

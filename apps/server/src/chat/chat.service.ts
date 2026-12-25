@@ -40,16 +40,13 @@ import {
   type ServerQuestion,
   withBackgroundState,
 } from '@app/contracts';
+import { text, untranslated } from '@app/text';
 import {
-  BadRequestException,
   type BeforeApplicationShutdown,
-  ConflictException,
   HttpException,
   Inject,
   Injectable,
-  InternalServerErrorException,
   Logger,
-  NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import {
@@ -108,6 +105,7 @@ import {
   vaultPayLimits,
   videoJobs,
 } from '../db/schema';
+import { BadRequestException, ConflictException, InternalServerErrorException, NotFoundException } from '../errors';
 import { DescribeService } from '../files/describe';
 import { type FileOwner, FilesService, type Reader, shownName } from '../files/files.service';
 import { heavy } from '../files/images';
@@ -270,7 +268,7 @@ const turnOf = (chat: SavedChat, member?: string | null): ChatRow | null => {
 // Whose files a chat's replies read: the assistant's own, or in a group's chat the group's (never a member's own).
 const filesOf = (chat: { assistantId: string; groupId: string | null }): FileOwner =>
   chat.groupId ? { groupId: chat.groupId } : { assistantId: chat.assistantId };
-const NO_MEMBERS = 'This group has no assistants any more. Add assistants to it with Edit group, or delete it.';
+const NO_MEMBERS = 'chat.noMembers';
 // How a reply began, for the message that answers it: one line.
 const excerpt = (text: string) => {
   const line = text.replace(/\s+/g, ' ').trim();
@@ -280,7 +278,7 @@ type MessageRow = typeof messages.$inferSelect;
 type FileRow = typeof files.$inferSelect;
 type Model = { ref: ModelRef; window: number; maxOutput: number | null };
 
-const MEMORY_CHANGED = 'Memory was changed while this reply was being written. Try again.';
+const MEMORY_CHANGED = 'chat.memoryChanged';
 
 // A reply that is being written. It is in `runs` before its row says `streaming`, with `attempt` 0 until the row is
 // written. `ended` is set once, by whatever ends it first.
@@ -523,12 +521,11 @@ const TOOL_ROOM = 1000;
 // The text of a reply in progress is written to its row when a piece arrives this long after the last write.
 const CHECKPOINT_MS = 1000;
 
-const NO_MODEL = 'No AI model is set up yet. An admin can connect one in Settings, under AI and voice.';
-const STILL_REPLYING = 'The assistant is still replying. Stop it, or wait until it has finished.';
-const NOT_RETRYABLE = 'This reply can no longer be tried again.';
-const NOT_CONTINUABLE = 'This reply can no longer go on.';
-const MODEL_GONE =
-  'The model this reply was written with is no longer available, so it cannot go on. Send a new message instead.';
+const NO_MODEL = 'chat.noModel';
+const STILL_REPLYING = 'chat.stillReplying';
+const NOT_RETRYABLE = 'chat.cannotRetry';
+const NOT_CONTINUABLE = 'chat.cannotGoOn';
+const MODEL_GONE = 'chat.modelGone';
 const INTERRUPTED = 'Yana restarted while this reply was being written.';
 const UPDATED = 'Yana was updated while this reply was being written.';
 const EMPTY_REPLY = 'The AI returned an empty reply.';
@@ -539,8 +536,6 @@ const tooLong = (model: string) =>
 // The same once the reply has worked: what it did is there, and trying it again would end the same way.
 const taskTooLong = (model: string) =>
   `This task got too long for ${model}. What it did so far is kept. Ask for a smaller part of it, or choose a model with a larger context window.`;
-const fileTooLong = (name: string, model: string) =>
-  `${name} is too long for ${model} to read at once. Attach a shorter part of it, or choose a model with a larger context window.`;
 // What the instructions, the tools and the reply's first steps take, at most, before a file is counted.
 const FIXED_ALLOWANCE = 8000;
 // A long file goes in part, and the model's server refuses the tools that read the rest.
@@ -548,8 +543,7 @@ const TOOLS_NEEDED =
   'This file is longer than the model can read at once, and this model cannot read the rest with tools. Attach a shorter part, or choose another model.';
 // The least of a long file that goes with a message; a model that cannot hold this much refuses the file.
 const LONG_START = 2000;
-const TOO_MANY_IMAGES = `At most ${MESSAGE_IMAGES_MAX} pictures on one message.`;
-const BUSY_DRAWING = 'Yana is busy with other files.';
+const BUSY_DRAWING = untranslated('Yana is busy with other files.');
 const cannotReadPdfs = (name: string, inReply: boolean) =>
   inReply
     ? `${name}'s current model can't open PDFs from Files inside a reply. Try again: it will read them by pages.`
@@ -658,8 +652,8 @@ const decisionOf = (row: { state: string; how: string | null; always?: boolean }
         : row?.how === 'stop' || row?.how === 'deleted'
           ? 'stopped'
           : 'expired';
-const ALREADY_ANSWERED = 'This request was already answered.';
-const NO_LONGER_WAITING = 'This reply is no longer waiting.';
+const ALREADY_ANSWERED = 'chat.requestAnswered';
+const NO_LONGER_WAITING = 'chat.noLongerWaiting';
 
 // The addresses that a call of a reply lets a page read open: what a search on the engines returned, and the page
 // that a read ended at. Only from a call that ended as done: a refused or failed one has none to give.
@@ -795,13 +789,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           spaceId === undefined ? undefined : eq(assistants.spaceId, spaceId),
         ),
       );
-    if (!assistant) throw new NotFoundException('This assistant no longer exists');
+    if (!assistant) throw new NotFoundException('assistants.gone');
     await this.db.insert(chats).values({ userId, assistantId }).onConflictDoNothing();
     const [found] = await this.db
       .select()
       .from(chats)
       .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)));
-    if (!found) throw new NotFoundException('This chat no longer exists');
+    if (!found) throw new NotFoundException('chat.gone');
     return this.page(found, before);
   }
 
@@ -811,7 +805,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .select()
       .from(chats)
       .where(and(eq(chats.groupId, groupId), eq(chats.userId, userId)));
-    if (!found) throw new NotFoundException('This group no longer exists');
+    if (!found) throw new NotFoundException('groups.gone');
     return this.page(found, before);
   }
 
@@ -895,7 +889,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     replyTo?: string,
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
     const saved = await this.saved(userId, chatId);
-    if (replyTo && !saved.groupId) throw new BadRequestException('Only a message to a group answers a reply.');
+    if (replyTo && !saved.groupId)
+      throw new BadRequestException(untranslated('Only a message to a group answers a reply.'));
     // In a group: who answers, the first of them now and each of the others when the one before it ends.
     const turns = saved.groupId ? await this.turns(saved, saved.groupId, text, replyTo) : null;
     const chat = turnOf(saved, turns?.speakers[0]);
@@ -903,7 +898,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const model = await this.model(chat);
     const attached = await Promise.all(fileIds.map((id) => this.files.row(userId, id, filesOf(chat))));
     if (attached.filter((row) => row.kind === 'image').length > MESSAGE_IMAGES_MAX)
-      throw new BadRequestException(TOO_MANY_IMAGES);
+      throw new BadRequestException('chat.tooManyPictures', { count: MESSAGE_IMAGES_MAX });
     // Decided again under the chat's lock below, so two sends at once cannot together exceed the model's room.
     const fit = attached.length > 0 ? await this.fitter(saved, chat, model, attached, text) : null;
     let plan = fit ? await fit() : [];
@@ -1028,7 +1023,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       if (error instanceof HttpException) throw error;
       // The database's error holds the message's text, so it is not passed on to be logged.
       this.logger.error(`A message could not be saved: ${kindOf(error)}`);
-      throw new InternalServerErrorException('The message could not be saved. Try again.');
+      throw new InternalServerErrorException('chat.notSaved');
     }
     // Files used now drop off an open card of unused files.
     if (attached.length > 0) await this.files.refreshUnused(userId, filesOf(chat));
@@ -1041,7 +1036,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     if (!message || !reply) {
       this.forget(run);
-      throw new InternalServerErrorException('The message could not be saved. Try again.');
+      throw new InternalServerErrorException('chat.notSaved');
     }
     for (const each of released) this.publish(chat, each);
     this.publish(chat, message, card);
@@ -1253,7 +1248,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         continue;
       }
       if (end >= LONG_START) plan.push({ end, included: true });
-      else if (index === 0) throw new BadRequestException(fileTooLong(name, model.ref.model));
+      else if (index === 0) throw new BadRequestException('chat.fileTooLong', { name, model: model.ref.model });
       else plan.push({ end: null, included: false });
     }
     return plan;
@@ -1608,8 +1603,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .select()
       .from(computerJobs)
       .where(and(eq(computerJobs.id, jobId), eq(computerJobs.userId, userId)));
-    if (!row) throw new NotFoundException('This job has already ended.');
-    if (!(await this.endJob(row))) throw new ConflictException('This job has already ended.');
+    if (!row) throw new NotFoundException('chat.jobEnded');
+    if (!(await this.endJob(row))) throw new ConflictException('chat.jobEnded');
   }
 
   // Ends a job on its computer, then its row and its line. False when it had ended already.
@@ -1708,7 +1703,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(videoJobs)
       .where(and(eq(videoJobs.id, videoId), eq(videoJobs.userId, userId)));
     const chat = row && (await this.db.transaction((tx) => this.endVideo(tx, row, 'stopped')));
-    if (!chat) throw new ConflictException('This video has already ended.');
+    if (!chat) throw new ConflictException('chat.videoEnded');
     for (const each of chat.line) this.publish(chat, each);
     await this.videos.leave(row, true);
   }
@@ -1720,7 +1715,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .select()
         .from(backgroundAsks)
         .where(and(eq(backgroundAsks.id, askId), eq(backgroundAsks.userId, userId)));
-      if (!row) throw new NotFoundException('No such ask');
+      if (!row) throw new NotFoundException(untranslated('No such ask'));
       await tx
         .select({ id: chats.id })
         .from(chats)
@@ -1731,7 +1726,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .set({ status: 'stopped', endedAt: new Date() })
         .where(and(eq(backgroundAsks.id, askId), eq(backgroundAsks.status, 'running')))
         .returning();
-      if (!ended) throw new ConflictException('This ask has already ended.');
+      if (!ended) throw new ConflictException('chat.askEnded');
       return { row: ended, line: await this.markBackground(tx, ended, 'stopped') };
     });
     await this.background.stopped(stopped.row);
@@ -1780,7 +1775,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       line?.name !== 'ask_assistant' ||
       line.status !== 'running'
     )
-      throw new ConflictException('This reply is no longer waiting for that assistant.');
+      throw new ConflictException('chat.notWaitingForAssistant');
     run.leaving.add(callId);
     run.asking.get(callId)?.();
   }
@@ -1985,7 +1980,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           inArray(messages.status, ['complete', 'failed', 'stopped']),
         ),
       );
-    if (!reply) throw new NotFoundException('This reply is not there any more');
+    if (!reply) throw new NotFoundException('chat.replyNotThere');
     const marks = { seq: chats.readSeq, attempt: chats.readAttempt, routineSeq: chats.readRoutineSeq };
     const [updated] = await this.db
       .update(chats)
@@ -2393,7 +2388,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     } catch (error) {
       if (isDurableError(error)) throw error;
       // A reply that waited its turn and never began was not interrupted: its assistant has no model.
-      const reason = first && error instanceof BadRequestException ? NO_MODEL : INTERRUPTED;
+      const reason = first && error instanceof BadRequestException ? text(NO_MODEL) : INTERRUPTED;
       if (await fail(reason)) await this.release(chat);
       return;
     }
@@ -2468,8 +2463,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .select({ text: messages.text, role: messages.role, status: messages.status })
       .from(messages)
       .where(and(eq(messages.id, messageId), eq(messages.chatId, chat.id)));
-    if (row?.role !== 'assistant') throw new NotFoundException('This reply no longer exists');
-    if (row.status === 'streaming') throw new BadRequestException('This reply is still being written');
+    if (row?.role !== 'assistant') throw new NotFoundException('chat.replyGone');
+    if (row.status === 'streaming') throw new BadRequestException('chat.stillWritten');
     return { text: row.text, assistantId: chat.assistantId };
   }
 
@@ -2481,19 +2476,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(messages, eq(messages.id, screenPictures.messageId))
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(screenPictures.id, pictureId), eq(chats.userId, userId)));
-    if (!row) throw new NotFoundException('This picture is no longer kept');
+    if (!row) throw new NotFoundException('chat.pictureGone');
     return row.data;
   }
 
   // The person's chat with an assistant. A group's chat is not found: what asks for it is not in a group yet.
   async own(userId: string, chatId: string): Promise<ChatRow> {
     const chat = turnOf(await this.saved(userId, chatId));
-    if (!chat) throw new NotFoundException('This chat no longer exists');
+    if (!chat) throw new NotFoundException('chat.gone');
     return chat;
   }
 
   // One of the person's chats as a reply of it is written: a group's chat as the member whose reply it is.
-  private async ownOf(userId: string, chatId: string, messageId: string, gone: string): Promise<ChatRow> {
+  private async ownOf(
+    userId: string,
+    chatId: string,
+    messageId: string,
+    gone: typeof NOT_CONTINUABLE | typeof NOT_RETRYABLE,
+  ): Promise<ChatRow> {
     const saved = await this.saved(userId, chatId);
     if (!saved.groupId) return this.own(userId, chatId);
     const [row] = await this.db
@@ -2512,7 +2512,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .select()
       .from(chats)
       .where(and(eq(chats.id, chatId), eq(chats.userId, userId)));
-    if (!found) throw new NotFoundException('This chat no longer exists');
+    if (!found) throw new NotFoundException('chat.gone');
     return found;
   }
 
@@ -2549,7 +2549,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .from(messages)
         .where(and(eq(messages.id, replyTo), eq(messages.chatId, chat.id), isNull(messages.routine)));
       if (row?.role !== 'assistant' || row.status === 'streaming' || !row.text.trim())
-        throw new BadRequestException('The reply that this message answers is no longer in the chat.');
+        throw new BadRequestException('chat.answeredReplyGone');
       quote = { messageId: replyTo, assistantId: row.assistantId, text: excerpt(row.text) };
     }
     const named = askedIn(text, labels).flatMap((at) => members[at]?.id ?? []);
@@ -2809,7 +2809,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, replyId), eq(messages.chatId, chatId), eq(chats.userId, userId)));
     const { assistantId } = found ?? {};
-    if (!found || !assistantId) throw new NotFoundException('This message is no longer in the chat.');
+    if (!found || !assistantId) throw new NotFoundException('chat.messageGone');
     const run = this.runs.get(replyId);
     const live = run && found.message.status === 'streaming' && run.attempt === found.message.attempt;
     const shown = view(found.message);
@@ -3793,30 +3793,27 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(messages, eq(messages.id, approvals.messageId))
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(approvals.id, approvalId), eq(chats.userId, userId)));
-    if (!found) throw new NotFoundException('This request no longer exists');
-    if (decision === 'computer' && !asksCode(found)) throw new BadRequestException('This card asks for no code.');
+    if (!found) throw new NotFoundException('chat.requestGone');
+    if (decision === 'computer' && !asksCode(found))
+      throw new BadRequestException(untranslated('This card asks for no code.'));
     const answer = decision === 'computer' ? CODE_ON_COMPUTER : given;
-    if (asksCode(found) && decision !== 'deny' && !answer) throw new BadRequestException('Type the code on its card.');
+    if (asksCode(found) && decision !== 'deny' && !answer) throw new BadRequestException('chat.typeCode');
     if (!takesCode(found) && Boolean(found.question) !== Boolean(answer))
-      throw new BadRequestException('Answer the question on its card.');
+      throw new BadRequestException('chat.answerOnCard');
     if (found.question && answer?.action === 'accept') {
       const [wrong] = Object.keys(questionProblems(found.question.fields ?? [], answer.content ?? {}));
       if (wrong)
-        throw new BadRequestException(
-          `Check the answer to “${found.question.fields?.find((each) => each.name === wrong)?.label}”.`,
-        );
+        throw new BadRequestException('chat.checkAnswer', {
+          question: found.question.fields?.find((each) => each.name === wrong)?.label ?? wrong,
+        });
     }
     if (decision === 'allow' && (found.tool === 'vault_ask_key' || found.tool === 'vault_ask_login') && !withKey)
-      throw new BadRequestException(
-        found.tool === 'vault_ask_key'
-          ? 'Give the key on the card, or choose a saved one.'
-          : 'Give the login on the card.',
-      );
+      throw new BadRequestException(found.tool === 'vault_ask_key' ? 'chat.giveKey' : 'chat.giveLogin');
     const always = decision === 'always';
     const toolId = found.pluginToolId;
     const { vaultItemId, vaultUse, assistantId } = found;
     if (always && !toolId && !(vaultItemId && vaultUse && assistantId))
-      throw new BadRequestException('This request can only be allowed once.');
+      throw new BadRequestException(untranslated('This request can only be allowed once.'));
     const answered = await this.transact(async (tx, client) => {
       const closed = await this.closeIn(
         client,
@@ -3978,7 +3975,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .innerJoin(user, eq(user.id, chats.userId))
       .where(eq(chats.id, chatId));
-    if (!found) throw new NotFoundException('This chat no longer exists');
+    if (!found) throw new NotFoundException('chat.gone');
     const { space, person } = found;
     const zone = space.timeZone ?? person.timeZone ?? (await this.settings.get()).timeZone;
     const firstName = person.name.trim().split(/\s+/)[0] || 'the person';

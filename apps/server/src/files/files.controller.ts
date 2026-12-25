@@ -11,8 +11,8 @@ import {
   type FileView,
   type SpaceFileView,
 } from '@app/contracts';
+import { untranslated } from '@app/text';
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -29,6 +29,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { ComputersService } from '../computers/computers.service';
+import { BadRequestException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { ComputerUseService } from './computer-use';
@@ -59,14 +60,15 @@ export function partOf(range: string | undefined, size: number): { start: number
 // Files page, described at once. Else (the message box, or a page of before that does not say) a draft, described only
 // once a message carries it.
 function sent(request: AuthedRequest): { name: string; content: Readable; from: 'files' | 'chat' } {
-  if (!(request.body instanceof Readable)) throw new BadRequestException('Send the file as application/octet-stream');
+  if (!(request.body instanceof Readable))
+    throw new BadRequestException(untranslated('Send the file as application/octet-stream'));
   const header = request.headers['x-file-name'];
   try {
     const name = decodeURIComponent(typeof header === 'string' ? header : '');
     const from = (request.query as Record<string, unknown> | undefined)?.from === 'files' ? 'files' : 'chat';
     return { name, content: request.body, from };
   } catch {
-    throw new BadRequestException('X-File-Name is not percent-encoded');
+    throw new BadRequestException(untranslated('X-File-Name is not percent-encoded'));
   }
 }
 

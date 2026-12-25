@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { BadRequestException, Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import { untranslated } from '@app/text';
+import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 
 // The phone app downloads to the phone's disk with its own request, which has no sign-in: only the page in it has one,
@@ -18,7 +20,7 @@ export class DownloadLinksController {
   link(@Req() request: AuthedRequest, @Body() body: unknown): { link: string } {
     const address = (body as { address?: unknown } | null)?.address;
     if (typeof address !== 'string' || address.length > 8000 || !DOWNLOAD.test(address))
-      throw new BadRequestException('Send the address of a download');
+      throw new BadRequestException(untranslated('Send the address of a download'));
     const now = Date.now();
     for (const [key, value] of links) if (value.expires < now) links.delete(key);
     const link = randomBytes(24).toString('base64url');

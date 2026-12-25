@@ -7,10 +7,11 @@ import {
   type PlacesSettingsView,
   type PlaceUpdate,
 } from '@app/contracts';
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { places, routines } from '../db/schema';
+import { BadRequestException, ConflictException, NotFoundException } from '../errors';
 import { kindOf } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
@@ -29,7 +30,7 @@ export const placeView = (row: Row): Place => ({
   mapsUrl: mapsUrlOf(row.lat, row.lng),
 });
 
-const taken = (name: string) => new ConflictException(`You already have a place named “${name}”. Choose another name.`);
+const taken = (name: string) => new ConflictException('places.nameTaken', { name });
 const isTaken = (error: unknown) => kindOf(error) === '23505';
 
 // A person's saved places, and the server's address lookup.
@@ -60,8 +61,7 @@ export class PlacesService {
 
   async create(userId: string, input: PlaceInput): Promise<Place> {
     const [row] = await this.db.select({ n: count() }).from(places).where(eq(places.userId, userId));
-    if ((row?.n ?? 0) >= PLACES_MAX)
-      throw new BadRequestException(`You can save up to ${PLACES_MAX} places. Delete one first.`);
+    if ((row?.n ?? 0) >= PLACES_MAX) throw new BadRequestException('places.full', { count: PLACES_MAX });
     try {
       const [saved] = await this.db
         .insert(places)
@@ -82,7 +82,7 @@ export class PlacesService {
         .set({ ...change, updatedAt: new Date() })
         .where(and(eq(places.id, id), eq(places.userId, userId)))
         .returning();
-      if (!saved) throw new NotFoundException('This place no longer exists');
+      if (!saved) throw new NotFoundException('places.gone');
       return placeView(saved);
     } catch (error) {
       if (isTaken(error)) throw taken(change.name ?? '');
@@ -101,7 +101,7 @@ export class PlacesService {
         .delete(places)
         .where(and(eq(places.id, id), eq(places.userId, userId)))
         .returning();
-      if (!removed) throw new NotFoundException('This place no longer exists');
+      if (!removed) throw new NotFoundException('places.gone');
       return placeView(removed);
     });
   }
@@ -114,7 +114,7 @@ export class PlacesService {
         ...(this.osmGapMs !== undefined && { osmGapMs: this.osmGapMs }),
       });
     } catch (error) {
-      if (error instanceof LookupError) throw new BadRequestException(error.message);
+      if (error instanceof LookupError) throw new BadRequestException(error.said);
       throw error;
     }
   }

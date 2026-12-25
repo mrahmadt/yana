@@ -6,15 +6,14 @@ import {
   type ServerDetails,
   ServerDetailsSchema,
 } from '@app/contracts';
+import { say } from '@app/text';
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
   HttpCode,
   Inject,
-  NotFoundException,
   Param,
   Patch,
   Post,
@@ -30,6 +29,7 @@ import { ChatService } from '../chat/chat.service';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
 import { user } from '../db/schema';
+import { BadRequestException, NotFoundException } from '../errors';
 import { AdminGuard, type AuthedRequest } from '../guards';
 import { parseBody } from '../http';
 import { ManualRuns } from '../routines/run';
@@ -41,8 +41,13 @@ function authProblem(error: unknown): never {
   if (error instanceof APIError) {
     const code = (error.body as { code?: string } | undefined)?.code;
     if (code === 'USER_ALREADY_EXISTS' || code === 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL')
-      throw new BadRequestException('Someone already uses this email address');
-    throw new BadRequestException(error.body?.message ?? 'That did not work. Try again.');
+      throw new BadRequestException('people.emailTaken');
+    // The page shows the code's text when it knows one (`auth` in packages/text).
+    throw new BadRequestException(
+      error.body?.message
+        ? { message: error.body.message, ...(code && { textKey: `auth.${code}` }) }
+        : say('people.failed'),
+    );
   }
   throw error;
 }
@@ -96,13 +101,13 @@ export class PeopleController {
       .select({ id: user.id })
       .from(user)
       .where(and(eq(user.email, email), ne(user.id, id)));
-    if (taken) throw new BadRequestException('Someone already uses this email address');
+    if (taken) throw new BadRequestException('people.emailTaken');
     const updated = await this.db
       .update(user)
       .set({ name: input.name, email })
       .where(eq(user.id, id))
       .returning({ id: user.id });
-    if (updated.length === 0) throw new NotFoundException('This person no longer exists');
+    if (updated.length === 0) throw new NotFoundException('people.gone');
   }
 
   // A new password signs the person out everywhere.
@@ -120,7 +125,7 @@ export class PeopleController {
   @Delete('people/:id')
   @HttpCode(204)
   async remove(@Req() request: AuthedRequest, @Param('id') id: string) {
-    if (id === request.user?.id) throw new BadRequestException('You cannot delete your own account');
+    if (id === request.user?.id) throw new BadRequestException('people.ownAccount');
     // Their replies that wait for an approval are woken and end first.
     await this.chat.closeApprovalsOf({ userId: id });
     // Their computers, homes and shared folders go after them.
@@ -143,8 +148,7 @@ export class PeopleController {
   @HttpCode(204)
   async saveDetails(@Req() request: AuthedRequest, @Body() body: unknown) {
     const input = parseBody(ServerDetailsSchema, body);
-    if (input.mfaRequired && !request.user?.twoFactorEnabled)
-      throw new BadRequestException('Turn on two-step sign-in for your own account first');
+    if (input.mfaRequired && !request.user?.twoFactorEnabled) throw new BadRequestException('people.twoStepFirst');
     await this.settings.update(input);
   }
 }

@@ -1,5 +1,5 @@
 import { ApprovalModeSchema, type ApprovalsView } from '@app/contracts';
-import { Body, ConflictException, Controller, Get, HttpCode, Inject, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Put, Req, UseGuards } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
@@ -14,6 +14,7 @@ import {
   vaultItemAllows,
   vaultItems,
 } from '../db/schema';
+import { ConflictException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { DB } from '../tokens';
@@ -87,8 +88,7 @@ export class ApprovalsController {
   @HttpCode(204)
   async mode(@Req() request: AuthedRequest, @Body() body: unknown): Promise<void> {
     const { mode } = parseBody(ApprovalModeSchema, body);
-    if (mode === 'auto' && !(await this.ai.judge()))
-      throw new ConflictException('This server has no model for the safety check, so Auto cannot be turned on.');
+    if (mode === 'auto' && !(await this.ai.judge())) throw new ConflictException('settings.noSafetyModel');
     await this.db
       .update(user)
       .set({ approvalMode: mode })

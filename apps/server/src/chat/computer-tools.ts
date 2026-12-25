@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { ImageRef } from '@app/ai';
-import { NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import {
   type BrowserAnswer,
@@ -14,6 +13,7 @@ import {
 } from '../computers/client';
 import type { ComputersService, WorkState } from '../computers/computers.service';
 import type { JobRow } from '../computers/jobs';
+import { NotFoundException } from '../errors';
 import { type FilesService, NameTaken, type Received } from '../files/files.service';
 import { describeSecret } from '../files/secrets';
 import { DOCUMENT_PARTS, isDate, PART_WORDS } from '../vault/documents';

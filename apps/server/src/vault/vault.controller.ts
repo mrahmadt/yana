@@ -18,18 +18,15 @@ import {
   type VaultValue,
   VaultValueSchema,
 } from '@app/contracts';
+import { untranslated } from '@app/text';
 import {
-  BadRequestException,
   Body,
-  ConflictException,
   Controller,
   Delete,
-  ForbiddenException,
   Get,
   Header,
   HttpCode,
   Inject,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -54,8 +51,9 @@ import {
   vaultItemExclusions,
   vaultItems,
 } from '../db/schema';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
-import { parseBody } from '../http';
+import { parseBody, sayOf } from '../http';
 import type { SecretBox } from '../secret-box';
 import { CONFIG, DB, SECRET_BOX } from '../tokens';
 import { addItem, columns, contactOf, sameLogin, usableBy, variableFree, variableTaken } from './add';
@@ -85,7 +83,7 @@ export class VaultController {
       .select({ id: spaces.id })
       .from(spaces)
       .where(and(eq(spaces.id, spaceId), eq(spaces.userId, userId)));
-    if (!space) throw new NotFoundException('This space no longer exists');
+    if (!space) throw new NotFoundException('spaces.gone');
     return userId;
   }
 
@@ -153,7 +151,7 @@ export class VaultController {
       .select(columns)
       .from(vaultItems)
       .where(this.mine(userId, spaceId, id));
-    if (!row) throw new NotFoundException('This item is no longer in the vault');
+    if (!row) throw new NotFoundException('vault.itemGone');
     return this.viewed(row);
   }
 
@@ -166,7 +164,7 @@ export class VaultController {
     const userId = await this.owner(request, spaceId);
     const asked = (body as { kind?: unknown } | null)?.kind ?? 'apiKey';
     const kind = KINDS.find((one) => one === asked);
-    if (!kind) throw new BadRequestException('kind: This kind of item cannot be added yet.');
+    if (!kind) throw new BadRequestException(untranslated('kind: This kind of item cannot be added yet.'));
     const prepared = prepare(kind, body, null);
     const row = await addItem(this.db, this.box, {
       userId,
@@ -217,9 +215,10 @@ export class VaultController {
       });
       const duplicates = prepared.length - fresh.length;
       if (saved.length + fresh.length > VAULT_LIMIT)
-        throw new ConflictException(
-          `This vault has room for ${Math.max(0, VAULT_LIMIT - saved.length)} more items, not ${fresh.length}. Remove items first, or import fewer.`,
-        );
+        throw new ConflictException('vault.importTooMany', {
+          count: Math.max(0, VAULT_LIMIT - saved.length),
+          wanted: fresh.length,
+        });
       if (fresh.length) {
         const rows = fresh.map((one) => {
           const id = randomUUID();
@@ -263,7 +262,7 @@ export class VaultController {
         .where(this.mine(userId, spaceId, id))
         .for('update');
       const kind = KINDS.find((one) => one === old?.kind);
-      if (!old || !kind) throw new NotFoundException('This item is no longer in the vault');
+      if (!old || !kind) throw new NotFoundException('vault.itemGone');
       const prepared = prepare(kind, body, old);
       const expires = this.expiry(prepared, body);
       await contactOf(tx, spaceId, prepared);
@@ -285,7 +284,7 @@ export class VaultController {
         })
         .where(this.mine(userId, spaceId, id))
         .returning(columns);
-      if (!changed) throw new NotFoundException('This item is no longer in the vault');
+      if (!changed) throw new NotFoundException('vault.itemGone');
       await recordEvent(tx, id, prepared.replaced ? 'keyReplaced' : 'changed');
       return changed;
     });
@@ -319,18 +318,15 @@ export class VaultController {
           eq(assistants.spaceId, spaceId),
         ),
       );
-    if (!ask) throw new ConflictException('This request no longer waits for an answer.');
+    if (!ask) throw new ConflictException('vault.noLongerWaits');
     const forLogin = ask.tool === 'vault_ask_login';
     if ('key' in answer ? forLogin : 'login' in answer && !forLogin)
-      throw new BadRequestException('This is not what the card asks for.');
+      throw new BadRequestException(untranslated('This is not what the card asks for.'));
     let itemId: string;
     if ('login' in answer) {
       const address = siteAddress(answer.login.address) ?? answer.login.address;
       const saved = await sameLogin(this.db, spaceId, address, answer.login.username);
-      if (saved)
-        throw new ConflictException(
-          `Your vault already has this user name for this site: ${saved.title}. Change it there, or use another user name.`,
-        );
+      if (saved) throw new ConflictException('vault.sameLogin', { title: saved.title });
       itemId = (await this.add(request, spaceId, { ...answer.login, kind: 'login' })).id;
     } else if ('use' in answer) {
       const [found] = await this.db
@@ -343,11 +339,8 @@ export class VaultController {
             forLogin ? usableBy(this.db, ask.assistantId) : undefined,
           ),
         );
-      if (!found && forLogin)
-        throw new ConflictException(
-          'This login is still kept from the assistant or expired. Change that in the vault first.',
-        );
-      if (!found) throw new NotFoundException('This item is no longer in the vault');
+      if (!found && forLogin) throw new ConflictException('vault.loginKept');
+      if (!found) throw new NotFoundException('vault.itemGone');
       itemId = found.id;
     } else itemId = (await this.add(request, spaceId, { ...answer.key, kind: 'apiKey' })).id;
     await this.db
@@ -369,7 +362,7 @@ export class VaultController {
   ): Promise<VaultItem> {
     const userId = await this.owner(request, spaceId);
     const { spaceId: toId } = parseBody(VaultCopySchema, body);
-    if (toId === spaceId) throw new BadRequestException('spaceId: Choose another space.');
+    if (toId === spaceId) throw new BadRequestException(sayOf('spaceId', 'vault.anotherSpace'));
     const row = await this.db.transaction(async (tx) => {
       const [from] = await tx.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, spaceId));
       // The other space's lock also keeps two copies at once from passing its limit or sharing a variable name.
@@ -378,22 +371,20 @@ export class VaultController {
         .from(spaces)
         .where(and(eq(spaces.id, toId), eq(spaces.userId, userId)))
         .for('update');
-      if (!to) throw new BadRequestException('spaceId: Choose one of your spaces.');
+      if (!to) throw new BadRequestException(sayOf('spaceId', 'vault.ownSpace'));
       const [old] = await tx
         .select({ ...columns, sealed: vaultItems.sealed })
         .from(vaultItems)
         .where(this.mine(userId, spaceId, id));
-      if (!old) throw new NotFoundException('This item is no longer in the vault');
+      if (!old) throw new NotFoundException('vault.itemGone');
       const [counted] = await tx.select({ n: count() }).from(vaultItems).where(eq(vaultItems.spaceId, toId));
       if ((counted?.n ?? 0) >= VAULT_LIMIT)
-        throw new ConflictException(
-          `The vault of ${to.name} is full: ${VAULT_LIMIT} items. Remove an item there first.`,
-        );
+        throw new ConflictException('vault.otherFull', { name: to.name, count: VAULT_LIMIT });
       const details = old.details as { name?: string; commandVar?: string | null; contactId?: string | null };
       const variable = old.kind === 'variable' ? details.name : old.kind === 'apiKey' ? details.commandVar : null;
       const copyId = randomUUID();
       if (variable && (await variableTaken(tx, toId, variable, copyId)))
-        throw new ConflictException(`The vault of ${to.name} already gives commands a variable named ${variable}.`);
+        throw new ConflictException('vault.otherHasVariable', { name: to.name, variable });
       const [added] = await tx
         .insert(vaultItems)
         .values({
@@ -440,8 +431,8 @@ export class VaultController {
           .select({ id: vaultItems.id })
           .from(vaultItems)
           .where(this.mine(userId, spaceId, id));
-        if (note) throw new BadRequestException('except: No assistant sees or uses a secure note.');
-        throw new NotFoundException('This item is no longer in the vault');
+        if (note) throw new BadRequestException(untranslated('except: No assistant sees or uses a secure note.'));
+        throw new NotFoundException('vault.itemGone');
       }
       const found = except.length
         ? await tx
@@ -449,7 +440,7 @@ export class VaultController {
             .from(assistants)
             .where(and(inArray(assistants.id, except), eq(assistants.spaceId, spaceId)))
         : [];
-      if (found.length !== except.length) throw new BadRequestException('except: Choose assistants of this space.');
+      if (found.length !== except.length) throw new BadRequestException(sayOf('except', 'vault.assistantsOfSpace'));
       await tx.delete(vaultItemExclusions).where(eq(vaultItemExclusions.itemId, id));
       if (except.length)
         await tx.insert(vaultItemExclusions).values(except.map((assistantId) => ({ itemId: id, assistantId })));
@@ -483,7 +474,7 @@ export class VaultController {
       .select(columns)
       .from(vaultItems)
       .where(this.mine(userId, spaceId, id));
-    if (!row || !use) throw new NotFoundException('This item is no longer in the vault');
+    if (!row || !use) throw new NotFoundException('vault.itemGone');
     const gone = await this.db
       .delete(vaultItemAllows)
       .where(
@@ -507,7 +498,7 @@ export class VaultController {
       .select({ address: vaultItems.address, details: vaultItems.details, sealed: vaultItems.sealed })
       .from(vaultItems)
       .where(and(this.mine(userId, spaceId, id), eq(vaultItems.kind, 'ssh')));
-    if (!row) throw new NotFoundException('This item is no longer in the vault');
+    if (!row) throw new NotFoundException('vault.itemGone');
     const opened = await openSsh(
       { ...(row.details as SshDetails), host: row.address ?? '' },
       JSON.parse(openValue(this.box, id, row.sealed)),
@@ -532,7 +523,7 @@ export class VaultController {
       .set({ details: sql`${vaultItems.details} || ${JSON.stringify(trusted)}::jsonb`, updatedAt: new Date() })
       .where(and(this.mine(userId, spaceId, id), eq(vaultItems.kind, 'ssh')))
       .returning(columns);
-    if (!row) throw new NotFoundException('This item is no longer in the vault');
+    if (!row) throw new NotFoundException('vault.itemGone');
     await recordEvent(this.db, id, 'trusted');
     return this.viewed(row);
   }
@@ -550,7 +541,7 @@ export class VaultController {
       .delete(vaultItems)
       .where(this.mine(userId, spaceId, id))
       .returning({ id: vaultItems.id });
-    if (!gone.length) throw new NotFoundException('This item is no longer in the vault');
+    if (!gone.length) throw new NotFoundException('vault.itemGone');
   }
 
   // The saved value, to show or copy, after Confirm it's you. A POST, so that no cache or address log keeps it.
@@ -569,8 +560,8 @@ export class VaultController {
       .select({ ...columns, sealed: vaultItems.sealed })
       .from(vaultItems)
       .where(this.mine(userId, spaceId, id));
-    if (!row) throw new NotFoundException('This item is no longer in the vault');
-    if (!(await this.unlocks.until(request))) throw new ForbiddenException('locked: Confirm it’s you first.');
+    if (!row) throw new NotFoundException('vault.itemGone');
+    if (!(await this.unlocks.until(request))) throw new ForbiddenException(sayOf('locked', 'vault.confirmFirst'));
     const { value, label, left } = pick(row, openValue(this.box, id, row.sealed), field);
     if (!again) await recordEvent(this.db, id, purpose === 'show' ? 'shown' : 'copied', label);
     return { value, ...(left !== undefined && { left }) };
@@ -588,7 +579,7 @@ export class VaultController {
       .select({ id: vaultItems.id })
       .from(vaultItems)
       .where(this.mine(userId, spaceId, id));
-    if (!item) throw new NotFoundException('This item is no longer in the vault');
+    if (!item) throw new NotFoundException('vault.itemGone');
     const rows = await this.db
       .select({ id: vaultEvents.id, what: vaultEvents.what, field: vaultEvents.field, at: vaultEvents.at })
       .from(vaultEvents)

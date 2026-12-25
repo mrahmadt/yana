@@ -327,7 +327,7 @@
       "failureName": "Couldn’t check the page: {{name}}",
       "goesOn": "Yana keeps checking it.",
       "paused": "Paused: the page can’t be checked",
-      "pausedHint": "The routine is paused. Resume it when the page works again.",
+      "pausedHint": "The routine is paused. Resume it when the page works again, or choose another page in Edit routine.",
       "addressWrong": "Enter the full address of a public web page, such as example.com/news.",
       "computerHint": "Turn this on only if you trust everyone who can write on this page, also in comments or reviews. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when the page changes. Its Computer must be on too."
     },
@@ -343,8 +343,8 @@
       "provider": "The AI service couldn’t finish the task. Check the reply model and try again.",
       "place_deleted": "Its place was deleted. Choose another place to turn it back on.",
       "page_down": "The page didn’t answer or couldn’t be reached.",
-      "page_gone": "The page no longer exists. Choose another page in Edit routine.",
-      "page_unreadable": "The site refused to show the page, or Yana can’t read it. Choose another page in Edit routine."
+      "page_gone": "The page no longer exists.",
+      "page_unreadable": "The site refused to show the page, or Yana can’t read it."
     },
     "run": "Run now",
     "onDemand": "Assistant task",

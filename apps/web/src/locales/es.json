@@ -331,7 +331,7 @@
       "failureName": "No se pudo revisar la página: {{name}}",
       "goesOn": "Yana sigue revisándola.",
       "paused": "En pausa: no se puede revisar la página",
-      "pausedHint": "La rutina está en pausa. Reanúdala cuando la página vuelva a funcionar.",
+      "pausedHint": "La rutina está en pausa. Reanúdala cuando la página vuelva a funcionar o elige otra en «Editar rutina».",
       "addressWrong": "Escribe la dirección completa de una página web pública, como example.com/news.",
       "computerHint": "Activa esto solo si confías en todas las personas que pueden escribir en esta página, también en comentarios o reseñas. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión cuando la página cambie. Su computadora también debe estar activada."
     },
@@ -347,8 +347,8 @@
       "provider": "El servicio de IA no pudo terminar la tarea. Revisa el modelo de respuestas e inténtalo de nuevo.",
       "place_deleted": "Su lugar se eliminó. Elige otro lugar para volver a activarla.",
       "page_down": "La página no respondió o no se pudo abrir.",
-      "page_gone": "La página ya no existe. Elige otra en «Editar rutina».",
-      "page_unreadable": "El sitio no permitió ver la página o Yana no puede leerla. Elige otra en «Editar rutina»."
+      "page_gone": "La página ya no existe.",
+      "page_unreadable": "El sitio no permitió ver la página o Yana no puede leerla."
     },
     "run": "Ejecutar ahora",
     "onDemand": "Tarea del asistente",

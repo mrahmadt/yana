@@ -1,3 +1,4 @@
+import { problem } from '@app/text';
 import { z } from 'zod';
 import { MESSAGE_MAX } from './chat';
 import { type ModelRef, ModelRefSchema } from './models';
@@ -8,9 +9,9 @@ export const ROUTINE_LIMIT = 50;
 
 const days = z
   .array(z.number().int().min(0).max(6))
-  .min(1, 'Choose at least one day.')
+  .min(1, problem('validation.chooseDay'))
   .max(7)
-  .refine((values) => new Set(values).size === values.length, 'Choose each day only once.');
+  .refine((values) => new Set(values).size === values.length, problem('validation.dayTwice'));
 const minute = z.iso.time({ precision: -1 });
 export const RepeatSchema = z
   .discriminatedUnion('kind', [
@@ -26,13 +27,10 @@ export const RepeatSchema = z
       until: minute.optional(),
     }),
   ])
-  .refine(
-    (r) => r.kind !== 'interval' || r.unit !== 'minutes' || r.every >= 5,
-    'Runs must be at least 5 minutes apart.',
-  )
+  .refine((r) => r.kind !== 'interval' || r.unit !== 'minutes' || r.every >= 5, problem('validation.runsApart'))
   .refine(
     (r) => r.kind !== 'interval' || (!r.until && !r.days) || (r.until && r.days && r.unit !== 'days'),
-    'Choose the days and an end time for a window in minutes or hours.',
+    problem('validation.windowIncomplete'),
   );
 export type Repeat = z.output<typeof RepeatSchema>;
 export type LocalMinute = { date: string; time: string };
@@ -41,7 +39,7 @@ export type LocalMinute = { date: string; time: string };
 const schedule = { date: z.iso.date(), time: minute, repeat: RepeatSchema.nullish(), version: z.uuid().optional() };
 const validWindow = ({ time, repeat }: { time: string; repeat?: Repeat | null }) =>
   repeat?.kind !== 'interval' || !repeat.until || repeat.until > time;
-const windowError = 'Choose an end time after the start time.';
+const windowError = problem('validation.laterEnd');
 export const RoutinePreviewSchema = z.object(schedule).refine(validWindow, windowError);
 // A task that starts when a web page changes, instead of on a schedule: the page, the words it must start to say (null
 // for any change) and the minutes between two checks.
@@ -56,7 +54,7 @@ export const PageWatchSchema = z.strictObject({
     .trim()
     .max(2000)
     .transform((value) => (/^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`))
-    .refine(pageAddress, 'Enter the address of a public web page.')
+    .refine(pageAddress, problem('validation.publicPage'))
     // As a browser writes it, so that one page has one spelling. What follows # stays in the browser.
     .transform((value) => {
       const url = new URL(value);
@@ -86,7 +84,7 @@ export const ReminderInputSchema = z
     message: z
       .string()
       .max(MESSAGE_MAX)
-      .refine((value) => value.trim().length > 0, 'Write a reminder'),
+      .refine((value) => value.trim().length > 0, problem('validation.writeReminder')),
     ...schedule,
     // A preview is advisory until the write compares the first occurrence under lock.
     expectedNext: z.iso.datetime().optional(),
@@ -96,7 +94,7 @@ export const WorkInputSchema = z
   .strictObject({
     kind: z.literal('work'),
     name,
-    message: z.string().trim().min(1, 'Write instructions for the assistant.').max(MESSAGE_MAX),
+    message: z.string().trim().min(1, problem('validation.writeInstructions')).max(MESSAGE_MAX),
     // A missing schedule preserves the current one on edit. Explicit null switches to manual only.
     schedule: z
       .strictObject({ ...schedule, expectedNext: z.iso.datetime().optional() })
@@ -116,8 +114,8 @@ export const WorkInputSchema = z
     computer: z.boolean().optional(),
     version: z.uuid().optional(),
   })
-  .refine((work) => !work.webhook || !work.schedule, 'Choose a schedule or an address, not both.')
-  .refine((work) => !work.watch || (!work.webhook && !work.schedule), 'Choose a page or another start, not both.');
+  .refine((work) => !work.webhook || !work.schedule, problem('validation.scheduleOrAddress'))
+  .refine((work) => !work.watch || (!work.webhook && !work.schedule), problem('validation.pageOrOther'));
 export const RoutineInputSchema = z.discriminatedUnion('kind', [ReminderInputSchema, WorkInputSchema]);
 export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });
 export const RoutineDecisionSchema = z.strictObject({ decision: z.enum(['save', 'dismiss']) });
@@ -239,7 +237,7 @@ export const HookFilterSchema = z.strictObject({
   fields: z
     .array(
       z.strictObject({
-        path: z.string().trim().max(200).regex(HOOK_FIELD_PATH, 'Write a field as a path, such as data.status.'),
+        path: z.string().trim().max(200).regex(HOOK_FIELD_PATH, problem('validation.fieldPath')),
         values: z.array(filterText).min(1).max(20),
       }),
     )
@@ -276,7 +274,7 @@ export type ActivityPage = { runs: ActivityRun[]; more: boolean };
 export const HOOK_MAX_BYTES = 64 * 1024;
 // Requests signed by GitHub may be larger; the run sees a shorter copy.
 export const HOOK_GITHUB_MAX_BYTES = 1024 * 1024;
-const PASTE_WHSEC = 'Paste the signing secret that starts with whsec_.';
+const PASTE_WHSEC = problem('validation.signingSecret');
 // A Standard Webhooks secret as senders give it: `whsec_` and base64 of 24 to 64 bytes.
 export const HookStandardSchema = z.strictObject({
   secret: z

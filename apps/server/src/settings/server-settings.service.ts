@@ -23,9 +23,12 @@ import {
   YANA_EFFORT,
 } from '@app/contracts';
 import { SEARCH_ENGINES, type SearchSettings, SearchSettingsSchema, testSearch } from '@app/search';
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { say } from '@app/text';
+import { Inject, Injectable } from '@nestjs/common';
 import { AiService } from '../ai/ai.service';
 import type { Config } from '../config';
+import { BadRequestException } from '../errors';
+import { problemOf } from '../http';
 import { PluginCatalogService } from '../plugins/catalog';
 import { checkGitHubKey } from '../plugins/github';
 import { SetupService } from '../setup/setup.service';
@@ -56,7 +59,7 @@ export class ServerSettingsService {
       await this.ai.requireModel(input.memoryModel, 'models');
       await this.ai.requireModel(input.embeddingModel, 'embeddingModels');
       const test = await this.ai.testEmbedding(input.embeddingModel);
-      if (!test.ok) throw new BadRequestException(`The embedding model did not work: ${test.message}`);
+      if (!test.ok) throw new BadRequestException('settings.embeddingFailed', { reason: test.message });
       await this.settings.update({ memory: input });
     } else {
       await this.settings.update({ memory: { mode: input.mode } });
@@ -110,13 +113,11 @@ export class ServerSettingsService {
   }
 
   async saveComputers(input: ComputerSettings): Promise<void> {
-    if (input.size === 'custom' && !input.custom) throw new BadRequestException('Choose the CPUs and memory');
+    if (input.size === 'custom' && !input.custom) throw new BadRequestException('settings.chooseCpus');
     const machine = machineLimits();
     const size = sizeOf(input);
     if (size.cpus > machine.cpus || size.memoryGb > machine.memoryGb)
-      throw new BadRequestException(
-        `This server has ${machine.cpus} CPUs and ${machine.memoryGb} GB of memory for computers. Choose a smaller size.`,
-      );
+      throw new BadRequestException('settings.sizeTooBig', { count: machine.cpus, memory: machine.memoryGb });
     await this.settings.update({ computers: { ...input, custom: input.size === 'custom' ? input.custom : null } });
   }
 
@@ -155,12 +156,9 @@ export class ServerSettingsService {
   async savePlugins(input: PluginSettingsInput): Promise<void> {
     if (input.gitHubKey) {
       const said = await checkGitHubKey(input.gitHubKey);
-      if (said === 'refused') throw new BadRequestException('GitHub does not accept this key.');
-      if (said === 'private')
-        throw new BadRequestException(
-          'This key can also read private repositories. Make one for public repositories only.',
-        );
-      if (said === 'unknown') throw new BadRequestException('GitHub could not check this key. Try again later.');
+      if (said === 'refused') throw new BadRequestException('settings.gitHubRefuses');
+      if (said === 'private') throw new BadRequestException('settings.gitHubPrivate');
+      if (said === 'unknown') throw new BadRequestException('settings.gitHubUnknown');
     }
     if (input.gitHubKey !== undefined) await this.settings.setSecret(GITHUB_KEY, input.gitHubKey);
     if (input.catalog !== undefined) await this.catalog.turn(!input.catalog);
@@ -196,7 +194,10 @@ export class ServerSettingsService {
       if (key) keys[engine.id] = key;
     }
     const parsed = SearchSettingsSchema.safeParse({ ...input, keys });
-    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Check the search settings');
+    if (!parsed.success) {
+      const [issue] = parsed.error.issues;
+      throw new BadRequestException(issue ? problemOf(issue) : say('settings.checkSearch'));
+    }
     return parsed.data;
   }
 

@@ -24,15 +24,12 @@ import {
   SAVED_MAX_BYTES,
   type SpaceFileView,
 } from '@app/contracts';
+import { type Said, say, text, untranslated } from '@app/text';
 import {
-  BadRequestException,
   type BeforeApplicationShutdown,
-  ConflictException,
-  GoneException,
   Inject,
   Injectable,
   Logger,
-  NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
@@ -52,6 +49,7 @@ import {
   messageFiles,
   spaces,
 } from '../db/schema';
+import { BadRequestException, ConflictException, GoneException, NotFoundException } from '../errors';
 import { CONFIG, DB } from '../tokens';
 import {
   asJpeg,
@@ -113,38 +111,41 @@ const lockOf = (row: { assistantId: string | null; groupId: string | null }) => 
 // What reads a file (and keeps its text the first time): the service's own connection, or a caller's transaction.
 export type Reader = Pick<Db, 'select' | 'insert'>;
 
-export const NOT_TEXT =
-  'Only text files, pictures (JPEG, PNG, WebP and GIF), PDFs and Word, Excel and PowerPoint files (.docx, .xlsx and .pptx) can be attached for now.';
+export const NOT_TEXT = 'files.notText';
 // An MP4 begins with the size of its first box, then the box's name.
 const isMp4 = (bytes: Buffer) => bytes.toString('latin1', 4, 8) === 'ftyp';
-const BUSY_FILES = 'Yana is busy with other files. Try again in a moment.';
-const NOT_PDF = 'This file is not a PDF.';
-const NOT_VIDEO = 'This file is not a video.';
-const NO_TEXT = 'This file is a picture: it has no text.';
-export const NO_OTHER_TEXT =
-  'Yana cannot read this file from Files. The person can download it, and an assistant can open it only on its computer.';
-const NO_VIDEO_TEXT = 'This file is a video: it cannot be read or attached to a message.';
-export const NOT_UTF8 =
-  'This file is not in a text encoding Yana reads. Save it as UTF-8 text (in most editors: Save as, Encoding, UTF-8) and attach it again.';
-export const TOO_LARGE = 'This file is larger than 10 MB.';
-const TOO_LARGE_TO_SAVE = 'This file is larger than 100 MB.';
+const BUSY_FILES = 'files.busy';
+const NOT_PDF = 'files.notPdf';
+const NOT_VIDEO = 'files.notVideo';
+const NO_TEXT = 'files.pictureNoText';
+export const NO_OTHER_TEXT = 'files.notReadable';
+const NO_VIDEO_TEXT = 'files.videoNotReadable';
+export const NOT_UTF8 = 'files.notUtf8';
+export const TOO_LARGE = 'files.tooLarge';
+const TOO_LARGE_TO_SAVE = 'files.tooLargeToSave';
 // Why a whole and unlocked file cannot be read here: an assistant can open it on its computer.
-const WHOLE_BUT_UNREAD = new Set([NOT_TEXT, NOT_UTF8, HEIC, TOO_MANY_PIXELS, PDF_TOO_LONG]);
-const isTooLarge = (error: unknown) => error instanceof BadRequestException && error.message === TOO_LARGE;
+const WHOLE_BUT_UNREAD = new Set([
+  text(NOT_TEXT),
+  text(NOT_UTF8),
+  text(HEIC),
+  text(TOO_MANY_PIXELS),
+  text(PDF_TOO_LONG),
+]);
+const isTooLarge = (error: unknown) => error instanceof BadRequestException && error.message === text(TOO_LARGE);
 // The same refusal, for the page to offer to turn the assistant's computer on.
-const computerOff = (message: string) => new BadRequestException({ statusCode: 400, message, error: COMPUTER_OFF });
-const BROKE_OFF = 'The file did not all arrive. Try again.';
-const NO_ROOM = 'There is no room left on the disk of this server, so the file was not saved.';
-const GONE = 'This file no longer exists';
+const computerOff = (said: Said) => new BadRequestException({ ...said, error: COMPUTER_OFF });
+const BROKE_OFF = 'files.brokeOff';
+const NO_ROOM = 'files.noRoom';
+const GONE = 'files.gone';
 export const NOT_REWRITTEN = 'Only a text file can be changed: not a picture, a PDF or an Office file.';
 // Whether a file is a text that an assistant can write again.
 export const isWritten = (kind: string) => !['image', 'pdf', 'video', 'other'].includes(kind) && !isOffice(kind);
-const VERSION_GONE = 'This version of the file is no longer kept. Open the file in Files to see it as it is now.';
-const NOT_AS_SHOWN = 'This file changed meanwhile. Look at it again.';
-const RESTORE_SAME = 'Another file here has the same name and content as the version to restore. Nothing was changed.';
+const VERSION_GONE = 'files.versionGone';
+const NOT_AS_SHOWN = 'files.notAsShown';
+const RESTORE_SAME = 'files.restoreSame';
 export const RESTORED =
   'The person restored another version of this file since it was last changed, so your copy may hold what they undid. Work from the file as it is in Files now: read it with file_read if you have not since, then save again.';
-const NO_LONGER_UNUSED = 'This file is no longer on the list: it was used or kept since.';
+const NO_LONGER_UNUSED = 'files.noLongerUnused';
 // Folders without a row are deleted when they are older than this: an upload in progress has no row yet.
 const SWEEP_AFTER_MS = 60 * 60_000;
 const SWEEP_EVERY_MS = 60 * 60_000;
@@ -267,7 +268,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       .select({ describeFiles: assistants.describeFiles })
       .from(assistants)
       .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
-    if (!found) throw new NotFoundException('This assistant no longer exists');
+    if (!found) throw new NotFoundException('assistants.gone');
     return found;
   }
 
@@ -277,7 +278,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       .select({ id: groups.id })
       .from(groups)
       .where(and(eq(groups.id, groupId), eq(groups.userId, userId)));
-    if (!found) throw new NotFoundException('This group no longer exists');
+    if (!found) throw new NotFoundException('groups.gone');
     const [describes] = await this.db
       .select({ id: assistants.id })
       .from(groupMembers)
@@ -325,7 +326,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       .select({ id: spaces.id })
       .from(spaces)
       .where(and(eq(spaces.id, spaceId), eq(spaces.userId, userId)));
-    if (!space) throw new NotFoundException('This space no longer exists');
+    if (!space) throw new NotFoundException('spaces.gone');
     const rows = await this.db
       .select()
       .from(files)
@@ -368,13 +369,13 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       if (content.errored) throw new BadRequestException(BROKE_OFF);
       // The rest is read and dropped, so that the browser gets the answer.
       content.resume();
-      throw computer === 'off' && isTooLarge(error) ? computerOff(TOO_LARGE) : error;
+      throw computer === 'off' && isTooLarge(error) ? computerOff(say(TOO_LARGE)) : error;
     }
     try {
       const read = () => this.readUploaded(name, received, computer);
       const kept = await this.keep(userId, owner, name, received.sha256, read, { origin });
       // Kept before, when the computer was on.
-      if (computer === 'off' && isUnreadable(kept.kind)) throw computerOff(NOT_TEXT);
+      if (computer === 'off' && isUnreadable(kept.kind)) throw computerOff(say(NOT_TEXT));
       return kept;
     } finally {
       await rm(received.folder, { recursive: true, force: true }).catch(() => undefined);
@@ -478,9 +479,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       throw new BadRequestException(isHeic(bytes) ? HEIC : looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
     const made = imageType ? await makeCopies(bytes) : null;
     // A PDF: its text by page and its thumbnail, read from a copy of the bytes (the original stays as it came).
-    const read = pdf ? await heavy((hold) => readPdf(bytes, {}, hold), BUSY_FILES) : null;
+    const read = pdf ? await heavy((hold) => readPdf(bytes, {}, hold), say(BUSY_FILES)) : null;
     const kept = read && keptText(read.pages);
-    const office = hint ? await heavy(() => readOffice(this.computers, name, bytes, NOT_TEXT), BUSY_FILES) : null;
+    const office = hint ? await heavy(() => readOffice(this.computers, name, bytes, NOT_TEXT), say(BUSY_FILES)) : null;
     // What the model reads of it, as it is kept (a PDF's text is kept by its pages).
     const text = kept?.text ?? office?.text ?? decoded?.text ?? null;
     const textKind = kindOf(name);
@@ -557,7 +558,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         };
       } catch (error) {
         if (!(error instanceof BadRequestException) || !WHOLE_BUT_UNREAD.has(error.message)) throw error;
-        if (computer === 'off') throw computerOff(error.message);
+        if (computer === 'off') throw computerOff(error.getResponse() as Said);
         if (computer === 'no') throw error;
       }
     return this.unread(name, received);
@@ -680,7 +681,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     }
     if ('restored' in done) {
       await rm(place, { recursive: true, force: true });
-      throw new ConflictException(RESTORED);
+      throw new ConflictException(untranslated(RESTORED));
     }
     // What is no longer kept goes last: a failure here leaves only a folder, which goes with the file.
     if (done.dropped) await this.drop(fileId, done.dropped.storedIn).catch(() => undefined);
@@ -825,7 +826,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     description: string,
     writer?: Writer,
   ): Promise<FileView> {
-    const bytes = made.length > FILE_MAX_BYTES ? await heavy(() => asJpeg(made), BUSY) : made;
+    const bytes = made.length > FILE_MAX_BYTES ? await heavy(() => asJpeg(made), say(BUSY)) : made;
     const type = imageTypeOf(bytes);
     if (!type) throw new BadRequestException(UNREADABLE);
     const stem = rawName.replace(/\.(png|jpe?g|webp|gif|svg)$/i, '');
@@ -966,7 +967,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     fromNow = false,
   ): Promise<FileView> {
     const current = await this.row(userId, fileId, owner);
-    if (!isWritten(current.kind)) throw new BadRequestException(NOT_REWRITTEN);
+    if (!isWritten(current.kind)) throw new BadRequestException(untranslated(NOT_REWRITTEN));
     if (text.includes('\0')) throw new BadRequestException(NOT_TEXT);
     const bytes = writtenBytes(current.name, text);
     if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);

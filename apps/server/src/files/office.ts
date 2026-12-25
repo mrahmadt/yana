@@ -1,27 +1,29 @@
 import { isOffice, type OfficeKind } from '@app/contracts';
-import { BadRequestException, Logger, ServiceUnavailableException } from '@nestjs/common';
+import type { TextKey } from '@app/text';
+import { Logger } from '@nestjs/common';
 import { type ComputerClient, ComputerServiceError } from '../computers/client';
+import { BadRequestException, ServiceUnavailableException } from '../errors';
 
 // Word, Excel and PowerPoint files among the assistants' files: known by their bytes, and read by the computer service
 // in a container (nothing here opens them).
 
-export const OFFICE_PASSWORD = 'This file has a password. Save a copy without the password and add that.';
-export const OFFICE_BROKEN =
-  'This file could not be read. It may be damaged, or have too much in it. Open it in its program, save a copy and add that.';
-export const OFFICE_OFF =
-  'This server can’t read Word, Excel and PowerPoint files, because computers are not set up on it.';
-export const OFFICE_AWAY = 'Yana can’t read Word, Excel and PowerPoint files right now. Try again in a moment.';
+export const OFFICE_PASSWORD = 'files.officePassword';
+export const OFFICE_BROKEN = 'files.officeBroken';
+export const OFFICE_OFF = 'files.officeOff';
+export const OFFICE_AWAY = 'files.officeAway';
 
 export const OFFICE_MEDIA: Record<OfficeKind, string> = {
   word: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   excel: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   powerpoint: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
-const PROGRAMS: Record<OfficeKind, { extension: string; a: string }> = {
-  word: { extension: '.docx', a: 'a Word file' },
-  excel: { extension: '.xlsx', a: 'an Excel file' },
-  powerpoint: { extension: '.pptx', a: 'a PowerPoint file' },
+const PROGRAMS: Record<OfficeKind, { extension: string; key: string }> = {
+  word: { extension: '.docx', key: 'Word' },
+  excel: { extension: '.xlsx', key: 'Excel' },
+  powerpoint: { extension: '.pptx', key: 'Powerpoint' },
 };
+// A file of one kind with the name of another: files.wordNamedExcel.
+type Misnamed = Extract<TextKey, `files.${OfficeKind}Named${string}`>;
 const kindByName = (name: string) =>
   (Object.keys(PROGRAMS) as OfficeKind[]).find((kind) => name.toLowerCase().endsWith(PROGRAMS[kind].extension));
 
@@ -38,7 +40,7 @@ export function officeHint(name: string, bytes: Buffer): 'office' | 'locked' | '
 }
 
 // An Office file with the ending of another kind of Office file.
-export class WrongEnding extends BadRequestException {}
+export class WrongEnding extends BadRequestException<Misnamed> {}
 
 const logger = new Logger('Office');
 
@@ -47,7 +49,7 @@ export async function readOffice(
   client: ComputerClient | null,
   name: string,
   bytes: Buffer,
-  notOffice: string,
+  notOffice: 'files.notText',
 ): Promise<{ kind: OfficeKind; text: string }> {
   if (!client) throw new BadRequestException(OFFICE_OFF);
   const read = await client.readOffice(bytes).catch((error) => {
@@ -60,10 +62,7 @@ export async function readOffice(
   if (!isOffice(read.kind)) throw new BadRequestException(notOffice);
   const named = kindByName(name);
   if (named && named !== read.kind) {
-    const { a, extension } = PROGRAMS[read.kind];
-    throw new WrongEnding(
-      `This is ${a} with the name of ${PROGRAMS[named].a}. Rename it to end in ${extension} and add it again.`,
-    );
+    throw new WrongEnding(`files.${read.kind}Named${PROGRAMS[named].key}` as Misnamed);
   }
   // PostgreSQL refuses NUL characters.
   return { kind: read.kind, text: read.text.replaceAll('\u0000', '') };

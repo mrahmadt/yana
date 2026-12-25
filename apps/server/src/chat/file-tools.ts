@@ -1,4 +1,5 @@
 import { FileUpdateSchema, type FileView, type MessageFile } from '@app/contracts';
+import { text as english, untranslated } from '@app/text';
 import { z } from 'zod';
 import type { files } from '../db/schema';
 import {
@@ -101,7 +102,7 @@ const OrganizeInput = z
   })
   .refine(
     (input) => input.folder !== undefined || input.name !== undefined || input.description !== undefined,
-    'Give a folder, a name or a description',
+    untranslated('Give a folder, a name or a description').message,
   );
 // The most text one written file holds.
 const WRITE_MAX_CHARS = 400_000;
@@ -428,7 +429,8 @@ export function fileTools(options: {
         if (row.kind === 'video' || row.kind === 'other')
           return {
             output: {
-              error: row.kind === 'video' ? 'This file is a video: you cannot watch it from Files.' : NO_OTHER_TEXT,
+              error:
+                row.kind === 'video' ? 'This file is a video: you cannot watch it from Files.' : english(NO_OTHER_TEXT),
             },
             status: 'failed',
             summary: `Couldn’t open ${shownName(row)}`,

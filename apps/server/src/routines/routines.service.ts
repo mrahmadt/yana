@@ -26,7 +26,8 @@ import {
   type WorkPlan,
 } from '@app/contracts';
 import { PageError } from '@app/search';
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { untranslated } from '@app/text';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import { messageView } from '../chat/message-view';
@@ -47,6 +48,7 @@ import {
   spaces,
   user,
 } from '../db/schema';
+import { BadRequestException, ConflictException, NotFoundException } from '../errors';
 import { parseBody } from '../http';
 import { looksLikeSecret } from '../memory/secret-like';
 import { itemIdOf, shortId } from '../open-work/open-work.service';
@@ -55,7 +57,7 @@ import { askingRuns } from './asks';
 import { atPlaces, type PlaceDraft, placeValues, placeWords } from './at-place';
 import { dueInstant, localMinute } from './clock';
 import { dropWaiting } from './delivery';
-import { type Look, lookAt } from './page-watch';
+import { type Look, lookAt, pageProblem } from './page-watch';
 import { intervalStart, pattern, schedule } from './schedule';
 import type { RoutineCommand } from './tool';
 
@@ -97,8 +99,8 @@ export const mine = ({ userId, assistantId }: RoutineOwner) =>
 // Those with a schedule, an address or neither; the routines that start at a saved place are in at-place.ts.
 const timed = isNull(routines.placeEvent);
 const remindersOf = (owner: RoutineOwner) => and(mine(owner), eq(routines.kind, 'reminder'), timed);
-export const missing = () => new NotFoundException('This routine no longer exists.');
-const stale = () => new ConflictException('This routine has already run or changed. Check Routines.');
+export const missing = () => new NotFoundException('routines.gone');
+const stale = () => new ConflictException('routines.stale');
 const match = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 const sensitive = (row: Pick<Reminder, 'name' | 'message'>) => looksLikeSecret(`${row.name ?? ''} ${row.message}`);
 
@@ -127,12 +129,11 @@ function view<T extends RoutineSchedule>(row: T, clock: Clock): T & { next?: str
 
 function nextTime(start: LocalMinute, repeat: Repeat | null | undefined, { timeZone, now }: Clock) {
   if (!repeat) {
-    if (dueInstant(start.date, start.time, timeZone) <= now)
-      throw new BadRequestException('Choose a date and time in the future.');
+    if (dueInstant(start.date, start.time, timeZone) <= now) throw new BadRequestException('routines.chooseFuture');
     return { date: start.date, time: start.time };
   }
   const [next] = schedule(start, repeat, timeZone, now).next;
-  if (!next) throw new BadRequestException('Choose another start time.');
+  if (!next) throw new BadRequestException('routines.anotherStart');
   return { date: next.date, time: next.time };
 }
 
@@ -157,7 +158,7 @@ function definition(row: RoutineSchedule | null, draft: ReminderDraft, clock: Cl
     draft.expectedNext &&
     Date.parse(draft.expectedNext) !== dueInstant(when.date, when.time, clock.timeZone).getTime()
   )
-    throw new ConflictException('The next time changed. Check the new dates and save again.');
+    throw new ConflictException('routines.nextChanged');
   return {
     ...when,
     repeat,
@@ -173,10 +174,17 @@ function timing(row: Listed): RoutineSchedule | null {
   return date && time ? { date, time, start, repeat, enabled, done, occurrenceId } : null;
 }
 
+// Why a page cannot be watched, when it is saved or proposed.
+const pageError = (error: PageError) => {
+  const { reason } = pageProblem(error, false);
+  if (reason === 'page_down') return 'routines.pageDown' as const;
+  return reason === 'page_gone' ? ('routines.pageGone' as const) : ('routines.pageUnreadable' as const);
+};
+
 // The chat card and the actual write use the same local schedule and reporting rules.
 function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, clock: Clock) {
   if (draft.version && draft.version !== row?.occurrenceId) throw stale();
-  if (sensitive(draft)) throw new BadRequestException('Keep passwords and codes out of routine instructions.');
+  if (sensitive(draft)) throw new BadRequestException('routines.secretInInstructions');
   const prior = row && timing(row);
   const { message, name } = draft;
   // One trigger: a schedule, the address, a page, or none (by hand only). A new one replaces the old one.
@@ -193,7 +201,7 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
   const onlyWhenNeeded = draft.onlyWhenNeeded ?? row?.onlyWhenNeeded ?? false;
   const endAfterReport = draft.endAfterReport ?? row?.endAfterReport ?? false;
   if (endAfterReport && (!(when?.repeat || watch) || !onlyWhenNeeded))
-    throw new BadRequestException('Choose a repeating task that only reports a match.');
+    throw new BadRequestException('routines.onlyMatching');
   return {
     message,
     name,
@@ -226,7 +234,10 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
     // Left out keeps the setting: the chat never sets it.
     openWork: draft.openWork ?? row?.openWork ?? false,
     // Leaving the address or the page forgets it, as the key.
-    computer: (webhook || !!watch) && (draft.computer ?? row?.computer ?? false),
+    // Allowed for those who can start it: another kind of start, or another page, asks again.
+    computer:
+      (webhook || !!watch) &&
+      (draft.computer ?? ((webhook ? row?.webhook : row?.watch?.url === watch?.url) && row?.computer) ?? false),
   };
 }
 
@@ -263,9 +274,9 @@ function chatTime(input: RoutineCommand, before: RoutineSchedule | null, sentAt:
     input.repeat === undefined ? (before?.repeat ?? null) : parseBody(RepeatSchema.nullable(), input.repeat);
   const previous = repeat ? (before?.start ?? before) : before;
   if (repeat?.kind === 'interval' && repeat.until && !input.time && !previous)
-    throw new BadRequestException('Ask what time the repeating window starts.');
+    throw new BadRequestException(untranslated('Ask what time the repeating window starts.'));
   if (input.minutes && (input.date || input.time || repeat))
-    throw new BadRequestException('Choose either a date and time, a repeat or a one-time delay.');
+    throw new BadRequestException(untranslated('Choose either a date and time, a repeat or a one-time delay.'));
   const initial =
     repeat?.kind === 'interval' && !repeat.until && !previous && !input.time
       ? intervalStart(sentAt, repeat, timeZone)
@@ -281,7 +292,7 @@ function chatTime(input: RoutineCommand, before: RoutineSchedule | null, sentAt:
 }
 
 function switched(row: RoutineSchedule, enabled: boolean, clock: Clock) {
-  if (row.done && enabled) throw new BadRequestException('Edit the date or time to set this routine again.');
+  if (row.done && enabled) throw new BadRequestException('routines.editToSetAgain');
   return {
     enabled,
     ...(enabled && nextTime(row.start ?? row, row.repeat, row.repeat ? fromPending(row, clock) : clock)),
@@ -331,7 +342,7 @@ export class RoutinesService {
       .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
     // Keep all three sources of the reviewed time zone stable until the decision commits.
     const [row] = await (lock ? query.for('share') : query);
-    if (!row) throw new NotFoundException('This assistant no longer exists.');
+    if (!row) throw new NotFoundException('routines.assistantGone');
     return { timeZone: row.timeZone, now: new Date() };
   }
 
@@ -391,7 +402,7 @@ export class RoutinesService {
         .from(assistants)
         .where(and(eq(assistants.id, owner.assistantId), eq(assistants.userId, owner.userId)))
         .for('update');
-      if (!assistant) throw new NotFoundException('This assistant no longer exists.');
+      if (!assistant) throw new NotFoundException('routines.assistantGone');
       if (assistant.paused === paused) return;
       await tx.update(assistants).set({ routinesPaused: paused }).where(eq(assistants.id, owner.assistantId));
       const rows = await tx
@@ -529,7 +540,7 @@ export class RoutinesService {
       .from(assistants)
       .where(and(eq(assistants.userId, owner.userId), eq(assistants.id, owner.assistantId)))
       .for('update');
-    if (!assistant) throw new NotFoundException('This assistant no longer exists.');
+    if (!assistant) throw new NotFoundException('routines.assistantGone');
   }
 
   private async find(tx: Tx, owner: RoutineOwner, id: string) {
@@ -553,15 +564,17 @@ export class RoutinesService {
     const found = prefix ? open.filter((row) => row.id.startsWith(prefix)) : [];
     if (found.length === 1 && found[0]) return found[0];
     throw new BadRequestException(
-      open.length
-        ? `No open item has that id. Use one of: ${open.map((row) => `[${shortId(row.id)}] ${row.title}`).join('; ')}.`
-        : 'No open item has that id: open work is empty.',
+      untranslated(
+        open.length
+          ? `No open item has that id. Use one of: ${open.map((row) => `[${shortId(row.id)}] ${row.title}`).join('; ')}.`
+          : 'No open item has that id: open work is empty.',
+      ),
     );
   }
 
   private async room(tx: Tx, owner: RoutineOwner) {
     const [total] = await tx.select({ n: count() }).from(routines).where(mine(owner));
-    if (total && total.n >= ROUTINE_LIMIT) throw new BadRequestException('Delete a routine to make room for another.');
+    if (total && total.n >= ROUTINE_LIMIT) throw new BadRequestException('routines.full');
   }
 
   // Run now takes the same row lock before creating a running row. A saved instruction cannot change
@@ -577,13 +590,13 @@ export class RoutinesService {
       .select({ id: routineRuns.id })
       .from(routineRuns)
       .where(and(eq(routineRuns.routineId, id), eq(routineRuns.status, 'running')));
-    if (active) throw new ConflictException('Stop this run before changing the routine.');
+    if (active) throw new ConflictException('routines.stopFirst');
     const [waiting] = await tx
       .select({ id: routineEvents.id })
       .from(routineEvents)
       .where(and(eq(routineEvents.routineId, id), eq(routineEvents.claimed, false)))
       .limit(1);
-    if (waiting) throw new ConflictException('Requests are waiting for this routine. Try again in a moment.');
+    if (waiting) throw new ConflictException('routines.requestsWaiting');
     return item;
   }
 
@@ -639,12 +652,11 @@ export class RoutinesService {
 
   // Reads a page before a task that watches it is saved: one that cannot be read is refused, with the reason.
   private async look(watch: PageWatch): Promise<Look> {
-    if (looksLikeSecret(watch.url))
-      throw new BadRequestException('Keep passwords and codes out of the page’s address.');
+    if (looksLikeSecret(watch.url)) throw new BadRequestException('routines.secretInAddress');
     try {
       return await lookAt(watch, this.config.WEB_ALLOW_LOOPBACK === true);
     } catch (error) {
-      if (error instanceof PageError) throw new BadRequestException(`Yana can’t watch this page. ${error.message}`);
+      if (error instanceof PageError) throw new BadRequestException(pageError(error));
       throw error;
     }
   }
@@ -837,14 +849,16 @@ export class RoutinesService {
   // The saved place that a command names, with when to start.
   private async startOf(db: Pick<Db, 'select'>, { userId }: RoutineOwner, input: RoutineCommand) {
     if (input.date || input.time || input.minutes || input.repeat || input.webhook || input.page)
-      throw new BadRequestException('Choose a place or a time, not both.');
-    if (!input.event) throw new BadRequestException('Give event: arrive or leave.');
+      throw new BadRequestException(untranslated('Choose a place or a time, not both.'));
+    if (!input.event) throw new BadRequestException(untranslated('Give event: arrive or leave.'));
     const [place] = await db
       .select({ id: places.id, name: places.name })
       .from(places)
       .where(and(eq(places.userId, userId), sql`lower(${places.name}) = lower(${input.place?.trim() ?? ''})`));
     if (!place)
-      throw new BadRequestException('No saved place has that name. Use places_list, or place_save to save it first.');
+      throw new BadRequestException(
+        untranslated('No saved place has that name. Use places_list, or place_save to save it first.'),
+      );
     return { ...place, event: input.event, once: input.once ?? false };
   }
 
@@ -852,8 +866,9 @@ export class RoutinesService {
   private async pageOf(call: ChatWrite, before: PageWatch | null, input: RoutineCommand) {
     if (!input.page && input.says === undefined && !input.checkEvery) return;
     if (input.date || input.time || input.minutes || input.repeat || input.webhook)
-      throw new BadRequestException('Choose a page or a time, not both.');
-    if (!input.page && !before) throw new BadRequestException('Give page: the address of the page to watch.');
+      throw new BadRequestException(untranslated('Choose a page or a time, not both.'));
+    if (!input.page && !before)
+      throw new BadRequestException(untranslated('Give page: the address of the page to watch.'));
     const watch = parseBody(PageWatchSchema, {
       url: input.page ?? before?.url,
       phrase: input.says ?? before?.phrase,
@@ -863,7 +878,9 @@ export class RoutinesService {
     const url = call.allowedPage ? await call.allowedPage(watch.url) : watch.url;
     if (!url)
       throw new BadRequestException(
-        'Only a page whose address the person wrote in this chat or a search returned can be watched. Ask the person for the full address.',
+        untranslated(
+          'Only a page whose address the person wrote in this chat or a search returned can be watched. Ask the person for the full address.',
+        ),
       );
     return { ...watch, url };
   }
@@ -871,7 +888,9 @@ export class RoutinesService {
   private async propose(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
     const clock = await this.clock(this.db, call);
     if (input.id && (input.place || (await atPlaces(this.db, call, input.id)).length))
-      throw new BadRequestException('The person edits a task that starts at a place on the Routines page.');
+      throw new BadRequestException(
+        untranslated('The person edits a task that starts at a place on the Routines page.'),
+      );
     const start = input.place ? await this.startOf(this.db, call, input) : null;
     const [row] = input.id
       ? await this.db
@@ -900,13 +919,13 @@ export class RoutinesService {
       schedule: manual ? null : chatTime(input, previous, call.sentAt, clock.timeZone),
     });
     if (start && draft.endAfterReport)
-      throw new BadRequestException('Use once instead of endAfterReport with a place.');
+      throw new BadRequestException(untranslated('Use once instead of endAfterReport with a place.'));
     const after = {
       ...planOf(workValues(row ?? null, draft, clock), clock),
       ...(start && { place: start }),
       ...(watch && look && { watch: { ...watch, title: look.title, ...(watch.phrase && { says: look.says }) } }),
     };
-    if (after.done) throw new BadRequestException('This task has ended. Choose a new date or schedule.');
+    if (after.done) throw new BadRequestException(untranslated('This task has ended. Choose a new date or schedule.'));
     const proposal: RoutineProposal = {
       id: randomUUID(),
       assistantId: call.assistantId,
@@ -938,7 +957,7 @@ export class RoutinesService {
         );
       const card = (reply?.tools as ToolCall[] | undefined)?.find((t) => t.proposal?.id === proposalId)?.proposal;
       if (!reply || !card || card.assistantId !== owner.assistantId) throw missing();
-      if (card.decision) throw new ConflictException('This proposal has already been answered.');
+      if (card.decision) throw new ConflictException('routines.proposalAnswered');
       const { before, after } = card;
       // Lock work before chat, in the same order as delivery. New messages supersede older cards.
       const row = before && decision === 'save' ? await this.idle(tx, owner, before.id) : null;
@@ -963,7 +982,7 @@ export class RoutinesService {
           (row?.enabled && row.date && row.time && dueInstant(row.date, row.time, clock.timeZone) <= clock.now) ||
           (first && Date.parse(first) <= clock.now.getTime())
         )
-          throw new ConflictException('This task or its next time has changed. Ask for a new proposal.');
+          throw new ConflictException('routines.taskChanged');
         const { schedule, name, message, onlyWhenNeeded, endAfterReport, webhook, watch, place } = after;
         const saved = place
           ? await this.atPlace(
@@ -1024,7 +1043,7 @@ export class RoutinesService {
     if (input.action === 'list_work') return this.listWork(call, input.offset ?? 0);
     if (input.action === 'propose') return this.propose(call, input);
     if (input.onlyWhenNeeded || input.endAfterReport || input.webhook || input.page)
-      throw new BadRequestException('Use propose for assistant work.');
+      throw new BadRequestException(untranslated('Use propose for assistant work.'));
     if (input.action === 'list') {
       const { timeZone, routines: rows } = await this.reminders(call, await this.clock(this.db, call));
       const offset = input.offset ?? 0;
@@ -1121,7 +1140,7 @@ export class RoutinesService {
                 : input.message && match(row.message) === match(input.message)),
           );
           if (matches.length > 1)
-            throw new BadRequestException('Several reminders match. Ask which one and use its ID.');
+            throw new BadRequestException(untranslated('Several reminders match. Ask which one and use its ID.'));
           before = matches[0] ?? null;
         }
         const draft = parseBody(ReminderInputSchema, {
@@ -1129,7 +1148,7 @@ export class RoutinesService {
           message: input.message ?? before?.message ?? item?.title,
           ...chatTime(input, before, call.sentAt, timeZone),
         });
-        if (sensitive(draft)) throw new BadRequestException('Keep passwords and codes out of reminders.');
+        if (sensitive(draft)) throw new BadRequestException(untranslated('Keep passwords and codes out of reminders.'));
         saved = await this.apply(tx, call, before, draft, clock, occurrenceId, item?.id);
         const same = saved.occurrenceId !== occurrenceId;
         // The item's own reminder, changed: say so, so that the model does not report a second one.
@@ -1144,7 +1163,7 @@ export class RoutinesService {
       } else {
         if (!before)
           throw new BadRequestException(
-            item ? 'This item has no reminder.' : 'List reminders first and provide the reminder ID.',
+            untranslated(item ? 'This item has no reminder.' : 'List reminders first and provide the reminder ID.'),
           );
         if (input.action === 'delete') {
           await this.erase(tx, call, before.id);
@@ -1186,10 +1205,13 @@ export class RoutinesService {
     input: RoutineCommand,
   ): Promise<ToolOutcome> {
     if (before?.kind === 'work') throw missing();
-    if (input.item) throw new BadRequestException('A reminder for an open item needs a time, not a place.');
+    if (input.item)
+      throw new BadRequestException(untranslated('A reminder for an open item needs a time, not a place.'));
     if (input.id && !before)
       throw new BadRequestException(
-        'A reminder with a time cannot move to a place. Save a new one without an ID, then delete the old one.',
+        untranslated(
+          'A reminder with a time cannot move to a place. Save a new one without an ID, then delete the old one.',
+        ),
       );
     call.signal.throwIfAborted();
     let saved = before;
@@ -1208,7 +1230,9 @@ export class RoutinesService {
           })
         : before?.place && { ...before.place, event: input.event ?? before.event, once: input.once ?? before.once };
       if (!start || input.date || input.time || input.minutes || input.repeat)
-        throw new BadRequestException('Give a place for this reminder, or delete it and save one with a time.');
+        throw new BadRequestException(
+          untranslated('Give a place for this reminder, or delete it and save one with a time.'),
+        );
       saved = await this.atPlace(
         tx,
         call,

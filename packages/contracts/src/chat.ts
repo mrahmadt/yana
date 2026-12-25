@@ -1,3 +1,4 @@
+import { problem } from '@app/text';
 import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
@@ -16,18 +17,21 @@ export const SendMessageSchema = z
     text: z
       .string()
       .trim()
-      .max(MESSAGE_MAX, 'This message is too long')
-      .refine((text) => !isCommandDraft(text), 'Use chat commands in the message box.'),
+      .max(MESSAGE_MAX, problem('validation.messageTooLong'))
+      .refine((text) => !isCommandDraft(text), problem('validation.commandInBox')),
     // A file of the assistant's Files that goes with the message: one at most, for now.
     files: z
       .array(z.uuid())
-      .max(10, 'Attach at most 10 files to one message')
-      .refine((ids) => new Set(ids).size === ids.length, 'Each file once')
+      .max(10, problem('validation.tooManyFiles'))
+      .refine((ids) => new Set(ids).size === ids.length, problem('validation.fileTwice'))
       .optional(),
     // In a group's chat, a message sent with Reply: the reply of an assistant that it answers.
     replyTo: z.uuid().optional(),
   })
-  .refine((body) => body.text !== '' || (body.files?.length ?? 0) > 0, { message: 'Write a message', path: ['text'] });
+  .refine((body) => body.text !== '' || (body.files?.length ?? 0) > 0, {
+    message: problem('validation.writeMessage'),
+    path: ['text'],
+  });
 
 export type ChatAbout = {
   replyModel: string | null;
@@ -377,13 +381,13 @@ export const GROUP_MEMBERS_MIN = 2;
 export const GROUP_MEMBERS_MAX = 5;
 // What a group is for, in the person's words: a few lines that every member reads.
 export const GROUP_PURPOSE_MAX = 500;
-const groupName = z.string().trim().min(1, 'Enter a name').max(80);
+const groupName = z.string().trim().min(1, problem('validation.enterName')).max(80);
 const groupPurpose = z.string().trim().max(GROUP_PURPOSE_MAX);
 const groupAssistants = z
   .array(z.uuid())
-  .min(GROUP_MEMBERS_MIN, `Choose at least ${GROUP_MEMBERS_MIN} assistants`)
-  .max(GROUP_MEMBERS_MAX, `Choose at most ${GROUP_MEMBERS_MAX} assistants`)
-  .refine((ids) => new Set(ids).size === ids.length, 'Each assistant once');
+  .min(GROUP_MEMBERS_MIN, problem('validation.fewAssistants', { count: GROUP_MEMBERS_MIN }))
+  .max(GROUP_MEMBERS_MAX, problem('validation.manyAssistants', { count: GROUP_MEMBERS_MAX }))
+  .refine((ids) => new Set(ids).size === ids.length, problem('validation.assistantTwice'));
 export const GroupCreateSchema = z.strictObject({
   name: groupName,
   purpose: groupPurpose.optional(),
@@ -396,7 +400,7 @@ export const GroupEditSchema = z
     purpose: groupPurpose.optional(),
     assistantIds: groupAssistants.optional(),
   })
-  .refine((edit) => Object.values(edit).some((value) => value !== undefined), 'Nothing to change');
+  .refine((edit) => Object.values(edit).some((value) => value !== undefined), problem('validation.nothingToChange'));
 
 // The members that a message to a group names with "@", by their labels (`teamLabels`): their places in `labels`, in
 // the order named, each once. A name counts in any case, the longest that fits, when "@" does not follow a word (as in
