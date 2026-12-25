@@ -176,6 +176,8 @@ export const serverSettings = pgTable('server_settings', {
   plugins: jsonb('plugins'),
   // Backups: whether they are on, how many to keep, and why the last one failed.
   backups: jsonb('backups'),
+  // Updates of Yana: the last check, the newest release, and until when the mark in the menus is hidden.
+  updates: jsonb('updates'),
   updatedAt: timestamp('updated_at')
     .defaultNow()
     .$onUpdate(() => new Date())
@@ -742,6 +744,8 @@ export const savedReplies = pgTable(
       .references(() => messages.id, { onDelete: 'set null' }),
     assistantId: uuid('assistant_id').notNull(),
     assistantName: text('assistant_name').notNull(),
+    // The group's name when the reply was saved. Null for a reply of a private chat.
+    groupName: text('group_name'),
     kite: text('kite').notNull(),
     title: text('title').notNull(),
     text: text('text').notNull(),

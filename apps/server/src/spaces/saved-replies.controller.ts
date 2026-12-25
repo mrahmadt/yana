@@ -1,4 +1,4 @@
-import { defaultKite, ReplyReferenceSchema, type SavedReply, type SavedReplyMark } from '@app/contracts';
+import { defaultKite, ReplyReferenceSchema, type SavedReply, type SavedReplyMark, teamLabels } from '@app/contracts';
 import {
   Body,
   Controller,
@@ -14,15 +14,15 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { and, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { ChatSnapshot } from '../chat/events';
 import type { Db } from '../db';
-import { assistants, chats, messages, savedReplies, spaces } from '../db/schema';
+import { assistants, chats, groupMembers, groups, messages, savedReplies, spaces } from '../db/schema';
 import { BadRequestException, ConflictException, NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { DB } from '../tokens';
-import { replyTitle } from './reply-title';
+import { replyTitle, withoutNames } from './reply-title';
 
 const mark = { id: savedReplies.id, messageId: savedReplies.messageId, assistantId: savedReplies.assistantId };
 const mine = (userId: string, spaceId: string) =>
@@ -60,6 +60,7 @@ export class SavedRepliesController {
       .select({
         ...mark,
         assistantName: savedReplies.assistantName,
+        groupName: savedReplies.groupName,
         kite: savedReplies.kite,
         title: savedReplies.title,
         text: savedReplies.text,
@@ -97,11 +98,15 @@ export class SavedRepliesController {
           seq: messages.seq,
           assistantId: assistants.id,
           name: assistants.name,
+          groupId: groups.id,
+          groupName: groups.name,
           kite: assistants.kite,
         })
         .from(messages)
         .innerJoin(chats, eq(chats.id, messages.chatId))
-        .innerJoin(assistants, eq(assistants.id, chats.assistantId))
+        // A private chat's assistant; in a group, the one that wrote the reply.
+        .innerJoin(assistants, eq(assistants.id, sql`coalesce(${chats.assistantId}, ${messages.assistantId})`))
+        .leftJoin(groups, eq(groups.id, chats.groupId))
         .where(
           and(
             eq(messages.id, messageId),
@@ -111,7 +116,7 @@ export class SavedRepliesController {
             eq(assistants.spaceId, spaceId),
           ),
         )
-        .for('share');
+        .for('share', { of: [messages, chats, assistants] });
       if (!reply) throw new NotFoundException('chat.replyGone');
       if (reply.attempt !== attempt) throw new ConflictException('savedReplies.changed');
       if (reply.status === 'streaming' || reply.status === 'failed' || !reply.text.trim())
@@ -124,6 +129,16 @@ export class SavedRepliesController {
             .where(and(eq(messages.chatId, reply.chatId), lt(messages.seq, reply.seq), isNull(messages.routine)))
             .orderBy(desc(messages.seq))
             .limit(1);
+      const question = before?.role === 'user' ? before.text : '';
+      const members =
+        reply.groupId && question
+          ? await tx
+              .select({ name: assistants.name })
+              .from(groupMembers)
+              .innerJoin(assistants, eq(assistants.id, groupMembers.assistantId))
+              .where(eq(groupMembers.groupId, reply.groupId))
+              .orderBy(asc(groupMembers.position))
+          : [];
       const [saved] = await tx
         .insert(savedReplies)
         .values({
@@ -132,8 +147,12 @@ export class SavedRepliesController {
           messageId,
           assistantId: reply.assistantId,
           assistantName: reply.name,
+          groupName: reply.groupName,
           kite: reply.kite ?? defaultKite(reply.assistantId),
-          title: replyTitle(reply.text, before?.role === 'user' ? before.text : undefined),
+          title: replyTitle(
+            reply.text,
+            reply.groupId ? withoutNames(question, teamLabels(members.map((member) => member.name))) : question,
+          ),
           text: reply.text,
           sources: reply.sources,
         })

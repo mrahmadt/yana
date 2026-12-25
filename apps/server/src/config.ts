@@ -36,6 +36,15 @@ const ConfigSchema = z.object({
     .toLowerCase()
     .pipe(z.enum(['on', 'off']))
     .catch('on'),
+  // 'off' stops the daily check for a new version of Yana. Any other value means 'on'.
+  UPDATE_CHECK: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.enum(['on', 'off']))
+    .catch('on'),
+  // 'release': installed from a release's files, so that ./install.sh update can replace them.
+  YANA_INSTALL: z.enum(['release', 'source']).catch('source'),
   // Where the model information comes from: 'models.dev', or 'litellm'. A missing or unknown value means models.dev.
   MODEL_CATALOG_SOURCE: z
     .string()

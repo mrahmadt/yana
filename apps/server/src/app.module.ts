@@ -72,6 +72,8 @@ import { ApprovalsController } from './spaces/approvals.controller';
 import { PeopleController } from './spaces/people.controller';
 import { SavedRepliesController } from './spaces/saved-replies.controller';
 import { AUTH, CONFIG, DB, SECRET_BOX } from './tokens';
+import { UpdatesController } from './updates/updates.controller';
+import { UpdatesService } from './updates/updates.service';
 import { VaultPaymentsController, VaultPaymentsService } from './vault/payments';
 import { VaultReminders } from './vault/reminders';
 import { VaultTools } from './vault/tools';
@@ -90,6 +92,7 @@ export class AppModule {
         AiController,
         ServerSettingsController,
         BackupsController,
+        UpdatesController,
         RemoteAccessController,
         AssistantsController,
         AppController,
@@ -145,6 +148,7 @@ export class AppModule {
         ModelCatalogService,
         ServerSettingsService,
         BackupsService,
+        UpdatesService,
         UsageService,
         RemoteAccessService,
         ChatEvents,
