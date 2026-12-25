@@ -932,6 +932,7 @@ export default interface Resources {
         "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this phone can reach it."
       },
       "downloadFailed": "The file could not be downloaded. Try again.",
+      "downloading": "Downloading…",
       "here": {
         "denied": "This phone does not allow Yana to use your location. Allow it in the phone’s settings.",
         "failed": "Your location could not be found. Try again.",

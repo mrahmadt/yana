@@ -3827,6 +3827,7 @@
       "allow": "Allow the camera",
       "notAddress": "This QR code is not the address of a Yana server."
     },
+    "downloading": "Downloading…",
     "unreachableText": "Check that the server is on and that this phone can reach it, then try again.",
     "localNetwork": "Also check Settings › Apps › Yana › Local Network on this iPhone, and turn it on.",
     "openSettings": "Open Settings",
