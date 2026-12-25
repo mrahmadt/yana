@@ -1,17 +1,11 @@
 import { AiError, type VideoRequest } from '@app/ai';
 import type { ModelRef } from '@app/contracts';
-import {
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-  type OnApplicationBootstrap,
-  type OnModuleDestroy,
-} from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { and, eq, lt, ne } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { videoJobs } from '../db/schema';
+import { NotFoundException } from '../errors';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 

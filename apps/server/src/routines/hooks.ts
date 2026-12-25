@@ -6,12 +6,13 @@ import {
   type HookFilter,
   type RoutineHook,
 } from '@app/contracts';
-import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, asc, count, eq, gt, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { enqueueWork } from '../chat/durable';
 import type { Db } from '../db';
 import { assistants, routineEvents, routineRuns, routines } from '../db/schema';
+import { ConflictException } from '../errors';
 import { kindOf } from '../quiet-errors';
 import { RemoteAccessService } from '../remote/remote.service';
 import type { SecretBox } from '../secret-box';
@@ -98,8 +99,7 @@ export class RoutineHooks {
     const secret = `ygh_${randomBytes(32).toString('base64url')}`;
     await this.db.transaction(async (tx) => {
       const { hasGithub } = await this.owned(tx, owner, routineId, true);
-      if (hasGithub && !replace)
-        throw new ConflictException('This task already has a GitHub secret. Replace it to get a new one.');
+      if (hasGithub && !replace) throw new ConflictException('routines.hasGitHubSecret');
       await tx
         .update(routines)
         .set({ hookGithub: this.box.seal(secret) })
@@ -130,7 +130,7 @@ export class RoutineHooks {
     const key = `yrk_${randomBytes(32).toString('base64url')}`;
     await this.db.transaction(async (tx) => {
       const { hasKey } = await this.owned(tx, owner, routineId, true);
-      if (hasKey && !replace) throw new ConflictException('This task already has a key. Replace it to get a new one.');
+      if (hasKey && !replace) throw new ConflictException('routines.hasKey');
       await tx
         .update(routines)
         .set({ hookKey: digest(key).toString('hex') })
@@ -351,8 +351,7 @@ export class RoutineHooks {
     if (!row.webhook) return;
     // The runs already promised to waiting requests come first. The caller holds the routine's lock.
     const promised = (await this.startsThisHour(tx, row.id)).count + (await this.waitingBatches(tx, row.id));
-    if (promised >= HOOK_RUNS_PER_HOUR)
-      throw new ConflictException('This routine reached its limit of 12 runs an hour. Try again later.');
+    if (promised >= HOOK_RUNS_PER_HOUR) throw new ConflictException('routines.hourlyLimit');
   }
 }
 

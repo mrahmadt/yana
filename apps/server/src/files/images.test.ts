@@ -1,3 +1,4 @@
+import { say, text } from '@app/text';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { BUSY, heavy, imageTypeOf, isHeic, makeCopies, queueEnd, WAITING } from './images';
@@ -38,7 +39,7 @@ describe('pictures', () => {
     const results = await Promise.allSettled(Array.from({ length: WAITING + 2 }, () => makeCopies(large)));
     const refused = results.filter((result) => result.status === 'rejected');
     expect(refused).toHaveLength(1);
-    expect((refused[0] as PromiseRejectedResult).reason).toMatchObject({ status: 503, message: BUSY });
+    expect((refused[0] as PromiseRejectedResult).reason).toMatchObject({ status: 503, message: text(BUSY) });
     // Once they are made, the next is taken again.
     expect((await makeCopies(large)).width).toBe(1568);
     // The end of the queue holds nothing of what was made.
@@ -67,14 +68,14 @@ describe('pictures', () => {
         readPdf(readFileSync(new URL('../../test/fixtures/long.pdf', import.meta.url)), { ms: 1 }, (work) =>
           hold(work.finally(() => (closed = performance.now())).catch(() => undefined)),
         ),
-      BUSY,
+      say(BUSY),
     ).catch(() => {
       refused = performance.now();
     });
     let started = 0;
     const second = heavy(async () => {
       started = performance.now();
-    }, BUSY);
+    }, say(BUSY));
     await Promise.all([first, second]);
     // The upload is answered at its time; the next job starts only once the document is closed.
     expect(refused).toBeGreaterThan(0);

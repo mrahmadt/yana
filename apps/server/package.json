@@ -18,6 +18,7 @@
     "@app/cloud-protocol": "workspace:*",
     "@app/contracts": "workspace:*",
     "@app/search": "workspace:*",
+    "@app/text": "workspace:*",
     "@dbos-inc/dbos-sdk": "5.8.0",
     "@dbos-inc/vercel-ai": "0.5.4",
     "@fastify/static": "10.1.10",

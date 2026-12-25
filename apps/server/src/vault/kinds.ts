@@ -38,60 +38,14 @@ import {
   variableProblems,
 } from '@app/contracts';
 import { isPublicAddress } from '@app/search';
-import { BadRequestException } from '@nestjs/common';
+import { untranslated } from '@app/text';
 import type { vaultItems } from '../db/schema';
-import { parseBody } from '../http';
+import { BadRequestException } from '../errors';
+import { parseBody, sayOf } from '../http';
 import { makeKey, readKey, type SshSecrets } from './ssh';
 import { totpCode } from './totp';
 
 // What each kind of item keeps in the open (`details`) and sealed, and how it is checked, saved and shown.
-
-// The server's words for a problem; the web shows its own.
-const SAID: Record<VaultProblem, string> = {
-  titleMissing: 'Give it a title.',
-  addressMissing: 'Enter the address of the service.',
-  addressNotUrl: 'This is not a web address.',
-  addressNotHttps: 'Use an address that starts with https://.',
-  addressHasExtras: 'Use the address without a user name, a password, ? or #.',
-  addressPrivate: 'This address is inside a network. Use the address of a service on the internet.',
-  keyMissing: 'Paste the key.',
-  keyLines: 'A key has no line breaks.',
-  headerNameMissing: 'Enter the name of the header.',
-  headerNameNotValid: 'This is not a header name.',
-  headerNameNotAllowed: 'This header cannot carry a key.',
-  basicUserMissing: 'Enter the user name.',
-  headersNotValid: 'Check the fixed headers: each needs a name and a value, once.',
-  moreNotValid: 'Check the other addresses: each must be an https address on the internet.',
-  passwordMissing: 'Enter the password.',
-  totpNotValid: 'This is not an authenticator key.',
-  backupNotValid: 'Use at most 50 backup codes, one per line.',
-  numberMissing: 'Enter the card number.',
-  numberNotValid: 'This card number is not valid.',
-  documentNumberMissing: 'Enter the number of the document.',
-  dateNotPast: 'Enter a day in the past.',
-  expiryNotValid: 'Enter the expiry as MM/YY.',
-  cvcNotValid: 'The security code has 3 or 4 digits.',
-  contactNotFound: 'Choose a contact of this vault.',
-  nameMissing: 'Enter the name.',
-  emailNotValid: 'This is not an email address.',
-  phoneNotValid: 'This is not a phone number.',
-  variableMissing: 'Enter the variable name.',
-  variableNotValid: 'Use capital letters, digits and _, starting with a letter.',
-  variableReserved: 'The computer needs this name for itself. Choose another.',
-  variableTaken: 'This vault already gives commands a variable with this name.',
-  valueMissing: 'Enter the value.',
-  textMissing: 'Write the text.',
-  serverMissing: 'Enter the name or IP address of the server.',
-  serverNotValid: 'Enter only the name or IP address of the server.',
-  portNotValid: 'A port is a number from 1 to 65535.',
-  usernameNotValid: 'A user name has no spaces.',
-  sshKeyMissing: 'Paste the private key.',
-  keyNotSsh: 'This is not a private SSH key.',
-  keyPublic: 'This is a public key. Paste the private one.',
-  passphraseMissing: 'This key has a passphrase. Enter it.',
-  passphraseWrong: 'This is not the passphrase of the key.',
-  fieldsNotValid: 'Check the more fields: each needs a label, once, and a value.',
-};
 
 export type Row = Omit<typeof vaultItems.$inferSelect, 'userId' | 'spaceId' | 'sealed' | 'remindedFor'>;
 type KeyDetails = Pick<ApiKeyItem, 'sentAs' | 'headerName' | 'basicUser' | 'headers'> & { commandVar?: string | null };
@@ -169,7 +123,7 @@ export function view(row: Row, except: string[] = [], always: VaultItem['always'
 
 function refuse(problems: VaultProblems) {
   const first = Object.entries(problems)[0];
-  if (first) throw new BadRequestException(`${first[0]}: ${SAID[first[1]]}`);
+  if (first) throw new BadRequestException(sayOf(first[0], `vaultProblems.${first[1]}`));
 }
 
 // The web tools' own test of an IP address, on top of the shared one.
@@ -441,42 +395,43 @@ export function pick(
   opened: string,
   field: string | undefined,
 ): { value: string; label: string | null; left?: number } {
-  if (row.kind === 'contact') throw new BadRequestException('field: A contact has nothing hidden.');
+  if (row.kind === 'contact') throw new BadRequestException(untranslated('field: A contact has nothing hidden.'));
   if (row.kind === 'card') {
     const card = JSON.parse(opened) as CardSecrets;
     if (!field) return { value: card.number, label: null };
     if (field === 'cvc' && card.cvc) return { value: card.cvc, label: '@cvc' };
-    throw new BadRequestException('field: This card has no such field.');
+    throw new BadRequestException(untranslated('field: This card has no such field.'));
   }
   if (row.kind === 'document') {
     const name = DOCUMENT_SEALED.find((one) => one === (field ?? 'number'));
     const value = name && (JSON.parse(opened) as DocumentSecrets)[name];
-    if (!value) throw new BadRequestException('field: This document has no such field.');
+    if (!value) throw new BadRequestException(untranslated('field: This document has no such field.'));
     return { value, label: name === 'number' ? null : `@${name}` };
   }
   if (row.kind === 'ssh') {
     const secrets = JSON.parse(opened) as SshSecrets;
     if (!field) return { value: secrets.key, label: null };
     if (field === 'passphrase' && secrets.passphrase) return { value: secrets.passphrase, label: '@passphrase' };
-    throw new BadRequestException('field: This key has no such field.');
+    throw new BadRequestException(untranslated('field: This key has no such field.'));
   }
   if (row.kind !== 'login') {
-    if (field) throw new BadRequestException('field: This item has no such field.');
+    if (field) throw new BadRequestException(untranslated('field: This item has no such field.'));
     return { value: opened, label: null };
   }
   const secrets = JSON.parse(opened) as LoginSecrets;
   if (!field) return { value: secrets.password, label: null };
   if (field === 'totp') {
-    if (!secrets.totp) throw new BadRequestException('field: This login has no authenticator key.');
+    if (!secrets.totp) throw new BadRequestException(sayOf('field', 'vault.noAuthenticator'));
     const { code, left } = totpCode(secrets.totp);
     return { value: code, label: '@totp', left };
   }
   if (field === 'backup') {
-    if (!secrets.backup?.length) throw new BadRequestException('field: This login has no backup codes.');
+    if (!secrets.backup?.length) throw new BadRequestException(sayOf('field', 'vault.noBackupCodes'));
     return { value: secrets.backup.join('\n'), label: '@backup' };
   }
   const label = (row.details as LoginDetails).fields.find((one) => one.id === field && one.secret)?.label;
   const value = secrets.fields[field];
-  if (label === undefined || value === undefined) throw new BadRequestException('field: This item has no such field.');
+  if (label === undefined || value === undefined)
+    throw new BadRequestException(untranslated('field: This item has no such field.'));
   return { value, label };
 }

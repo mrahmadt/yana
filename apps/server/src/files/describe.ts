@@ -1,12 +1,12 @@
 import type { ImageRef, PdfRef } from '@app/ai';
 import { AiError } from '@app/ai';
 import { type DescribingView, isOffice, type ModelRef } from '@app/contracts';
+import { untranslated } from '@app/text';
 import {
   type BeforeApplicationShutdown,
   Inject,
   Injectable,
   Logger,
-  NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { and, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
@@ -14,6 +14,7 @@ import { AiService } from '../ai/ai.service';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, files, groupMembers, groups, messages } from '../db/schema';
+import { NotFoundException } from '../errors';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { type FileOwner, FilesService, shownName } from './files.service';
@@ -54,7 +55,7 @@ const SETTLED = sql`interval '10 minutes'`;
 const HOURLY = 20;
 const HOUR_MS = 60 * 60_000;
 const CALL_MS = 60_000;
-const BUSY = 'Yana is busy with other files.';
+const BUSY = untranslated('Yana is busy with other files.');
 
 // A line as it is kept: one line, at most LINE characters, cut at a word.
 export function lineOf(text: string): string {
@@ -422,7 +423,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
       .select({ on: assistants.describeFiles })
       .from(assistants)
       .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
-    if (!assistant) throw new NotFoundException('This assistant no longer exists');
+    if (!assistant) throw new NotFoundException('assistants.gone');
     const [text, pictures] = await Promise.all([this.modelFor(assistantId, false), this.modelFor(assistantId, true)]);
     const name = async (ref: ModelRef | null) => (ref ? this.ai.modelName(ref) : null);
     return { on: assistant.on, text: await name(text), pictures: await name(pictures) };
@@ -434,7 +435,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
       .select({ id: groups.id })
       .from(groups)
       .where(and(eq(groups.id, groupId), eq(groups.userId, userId)));
-    if (!group) throw new NotFoundException('This group no longer exists');
+    if (!group) throw new NotFoundException('groups.gone');
     const [first] = await this.describers(groupId);
     if (!first) return { on: false, text: null, pictures: null };
     const view = await this.describing(userId, first.id);
