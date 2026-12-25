@@ -1088,6 +1088,49 @@ describe('a routine with the computer', () => {
   });
 });
 
+describe('uploading a file to a website', () => {
+  it('asks on a card with the file and the site: Deny sends nothing, Allow does, and Never ask runs', async () => {
+    const upload = { name: 'browser_act', args: { steps: [{ kind: 'upload', paths: ['~/Files/cv.pdf'] }] } };
+    const open = { calls: [{ name: 'browser_open', args: { url: 'https://jobs.example/apply' } }] };
+    const chat = await newChat('Huda');
+    const uploads = () =>
+      fake.browsers.filter((one) => (one.steps as { kind: string }[] | undefined)?.[0]?.kind === 'upload').length;
+    const answered = async (decision: string) => {
+      fake.nextFill = undefined;
+      ai.script.push(open, { calls: [upload] });
+      const sent = await chat.send('Send my CV to the jobs site.');
+      const card = await vi.waitFor(
+        async () => {
+          const call = (await chat.replyOf(sent))?.tools.find((one) => one.status === 'waiting');
+          if (!call?.approval) throw new Error('No card yet');
+          return call.approval;
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+      expect(card.action).toMatch(/^upload cv\.pdf to /);
+      expect(card.always).toBeUndefined();
+      expect((await owner.post(`/api/approvals/${card.id}`, { decision })).status).toBeLessThan(300);
+      return chat.ended(sent);
+    };
+    const before = uploads();
+    expect((await answered('deny')).tools[1]).toMatchObject({
+      status: 'failed',
+      summary: expect.stringContaining('Not allowed: upload cv.pdf'),
+    });
+    expect(uploads()).toBe(before);
+    await answered('allow');
+    expect(uploads()).toBe(before + 1);
+    expect((await owner.put('/api/me/approvals', { mode: 'never' })).status).toBe(204);
+    try {
+      ai.script.push(open, { calls: [upload] });
+      await chat.ended(await chat.send('Send it again.'));
+      expect(uploads()).toBe(before + 2);
+    } finally {
+      await owner.put('/api/me/approvals', { mode: 'ask' });
+    }
+  });
+});
+
 describe('typing a one-time code', () => {
   const vaultOf = () => `/api/spaces/${spaceId}/vault`;
   const SECRET_KEY = 'JBSWY3DPEHPK3PXP';
