@@ -4412,6 +4412,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           },
           changeRestriction,
           Boolean(run.choices.places),
+          (name, input, call) => {
+            const own = servers && run.choices?.servers?.find((each) => each.name === name)?.readOnly;
+            const ask = (own && servers.own[name]?.approval?.(input, call)) || null;
+            return ask && { ...ask, as: name };
+          },
         ),
       }),
       ...webTools({

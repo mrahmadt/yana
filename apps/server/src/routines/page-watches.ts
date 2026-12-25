@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { RoutineFailure } from '@app/contracts';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { and, asc, eq, isNotNull, lte, notExists, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte, not, notExists, notInArray, type SQL, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
@@ -10,21 +10,29 @@ import { looksLikeSecret } from '../memory/secret-like';
 import { kindOf } from '../quiet-errors';
 import { CONFIG, DB } from '../tokens';
 import { deliver } from './delivery';
+import { matchesFilter } from './filter';
 import { RoutineHooks } from './hooks';
 import { changeOf, type Look, lookAt, pageProblem } from './page-watch';
+import { checkProblem, newItems } from './plugin-check';
+import { PluginChecks } from './plugin-checks';
 import { RoutinesService } from './routines.service';
 import { runTransaction } from './run-transaction';
 
 type Tx = Pick<Db, 'insert' | 'select' | 'update' | 'delete'>;
 type Row = typeof routines.$inferSelect;
 type Problem = ReturnType<typeof pageProblem>;
+type Due = Pick<Row, 'id' | 'watch' | 'userId' | 'assistantId'> & {
+  version: string;
+  plugin: Row['pluginCheck'];
+  known: boolean;
+};
 const AT_ONCE = 10;
 // Checks in a row that fail before the person is told, and how long they go on.
 const TELL_AFTER = 3;
 const GIVE_UP_MS = 24 * 3600_000;
 
-// Checks the pages that routines watch, on their own beside the timer. A check is ordinary code: the AI runs only when
-// a page changed.
+// Checks the pages and plugins that routines watch, on their own beside the timer. A check is ordinary code: the AI runs
+// only when a page changed or a plugin has something new.
 @Injectable()
 export class PageWatches implements OnModuleDestroy {
   private readonly logger = new Logger('Page watches');
@@ -37,6 +45,7 @@ export class PageWatches implements OnModuleDestroy {
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
     @Inject(RoutinesService) private readonly definitions: RoutinesService,
+    @Inject(PluginChecks) private readonly plugins: PluginChecks,
   ) {}
 
   async onModuleDestroy() {
@@ -52,12 +61,21 @@ export class PageWatches implements OnModuleDestroy {
     try {
       const busy = [...this.checking.keys()];
       const due = await this.db
-        .select({ id: routines.id, version: routines.occurrenceId, watch: routines.watch })
+        .select({
+          id: routines.id,
+          version: routines.occurrenceId,
+          watch: routines.watch,
+          plugin: routines.pluginCheck,
+          userId: routines.userId,
+          assistantId: routines.assistantId,
+          // A first look has nothing to compare with.
+          known: sql<boolean>`${routines.watchText} is not null`,
+        })
         .from(routines)
         .innerJoin(assistants, eq(assistants.id, routines.assistantId))
         .where(
           and(
-            isNotNull(routines.watch),
+            not(and(isNull(routines.watch), isNull(routines.pluginCheck)) as SQL),
             eq(routines.enabled, true),
             eq(assistants.routinesPaused, false),
             lte(routines.nextCheckAt, sql`clock_timestamp()`),
@@ -67,16 +85,18 @@ export class PageWatches implements OnModuleDestroy {
         )
         .orderBy(asc(routines.nextCheckAt))
         .limit(room);
-      for (const { id, version, watch } of due) {
-        if (!watch || this.checking.has(id) || this.closing.signal.aborted) continue;
-        const check = this.check(id, version, watch)
+      for (const task of due) {
+        const { id, version } = task;
+        const every = (task.watch ?? task.plugin)?.every;
+        if (!every || this.checking.has(id) || this.closing.signal.aborted) continue;
+        const check = this.check(task)
           // Never the error's text: it can hold the page's address.
           .catch(async (error) => {
-            this.logger.warn(`Could not check a page: ${kindOf(error)}`);
+            this.logger.warn(`Could not check a page or plugin: ${kindOf(error)}`);
             // Not again at the next scan: a fault here must not read the site every few seconds.
             await this.db
               .update(routines)
-              .set({ nextCheckAt: new Date(Date.now() + watch.every * 60_000) })
+              .set({ nextCheckAt: new Date(Date.now() + every * 60_000) })
               .where(and(eq(routines.id, id), eq(routines.occurrenceId, version)));
           })
           .catch((error) => this.logger.warn(`Could not put off a check: ${kindOf(error)}`))
@@ -95,11 +115,14 @@ export class PageWatches implements OnModuleDestroy {
       .where(and(eq(routineRuns.routineId, id), eq(routineRuns.status, 'running')));
   }
 
-  private async check(id: string, version: string, watch: NonNullable<Row['watch']>) {
+  private async check({ id, version, watch, plugin, userId, assistantId, known }: Due) {
     let look: Look | null = null;
+    let items: unknown[] | null = null;
     let problem: unknown;
     try {
-      look = await lookAt(watch, this.config.WEB_ALLOW_LOOPBACK === true, this.closing.signal);
+      const { signal } = this.closing;
+      if (watch) look = await lookAt(watch, this.config.WEB_ALLOW_LOOPBACK === true, signal);
+      else if (plugin) items = await this.plugins.items({ userId, assistantId }, plugin, known, signal);
     } catch (error) {
       if (this.closing.signal.aborted) return;
       problem = error;
@@ -111,35 +134,54 @@ export class PageWatches implements OnModuleDestroy {
         .from(routines)
         .where(and(eq(routines.id, id), eq(routines.occurrenceId, version)))
         .for('update');
-      if (!row?.watch || !row.enabled || (await this.running(tx, id)).length) return;
+      const every = (row?.watch ?? row?.pluginCheck)?.every;
+      if (!row || !every || !row.enabled || (await this.running(tx, id)).length) return;
       const [assistant] = await tx
         .select({ paused: assistants.routinesPaused })
         .from(assistants)
         .where(eq(assistants.id, row.assistantId));
       if (!assistant || assistant.paused) return;
       const at = new Date();
-      const nextCheckAt = new Date(at.getTime() + row.watch.every * 60_000);
-      if (!look) return this.failed(tx, row, pageProblem(problem, row.watchText !== null), at, nextCheckAt);
+      const nextCheckAt = new Date(at.getTime() + every * 60_000);
+      if (!look && !items) {
+        const failure = (row.watch ? pageProblem : checkProblem)(problem, row.watchText !== null);
+        return this.failed(tx, row, failure, at, nextCheckAt);
+      }
       const first = row.watchText === null;
-      const change = first
-        ? null
-        : changeOf(row.watch, { text: row.watchText ?? '', says: !!row.watchState?.says }, look);
+      let events: string[] = [];
+      let watchText = look?.text ?? null;
+      if (look && row.watch && !first) {
+        const change = changeOf(row.watch, { text: row.watchText ?? '', says: !!row.watchState?.says }, look);
+        if (change) events = [change];
+      }
+      let ignored = 0;
+      if (items) {
+        const now = newItems(items, row.watchText, (item) => matchesFilter(row.hookFilter, item, false, null));
+        events = now.found;
+        watchText = now.seen;
+        ignored = now.ignored;
+      }
       await tx
         .update(routines)
         .set({
           nextCheckAt,
-          watchText: look.text,
+          watchText,
+          ...(ignored && { hookIgnored: sql`${routines.hookIgnored} + ${ignored}`, hookIgnoredAt: at }),
           watchState: {
             at: at.toISOString(),
-            found: first ? 'first' : change ? 'changed' : 'same',
-            says: look.says,
+            found: first ? 'first' : events.length ? 'changed' : 'same',
+            says: !!look?.says,
             failures: 0,
             failingSince: null,
           },
         })
         .where(eq(routines.id, id));
-      if (!change) return;
-      await tx.insert(routineEvents).values({ routineId: id, source: 'page', body: change });
+      if (!events.length) return;
+      // Their order is the list's: rows of one insert have the same time.
+      const source = look ? 'page' : 'plugin';
+      await tx
+        .insert(routineEvents)
+        .values(events.map((body, n) => ({ routineId: id, source, body, receivedAt: new Date(at.getTime() + n) })));
       await this.hooks.startNext(tx, client, row);
     });
     if (event) this.events.publish(event.userId, event.message);

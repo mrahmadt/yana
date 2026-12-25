@@ -331,6 +331,31 @@
       "addressWrong": "Enter the full address of a public web page, such as example.com/news.",
       "computerHint": "Turn this on only if you trust everyone who can write on this page, also in comments or reviews. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when the page changes. Its Computer must be on too."
     },
+    "plugin": {
+      "starts": "When {{plugin}} has something new",
+      "every": "{{every}}, Yana checks the plugin",
+      "asks": "What Yana checks",
+      "asksHint": "To check something else, ask {{name}} in chat.",
+      "found_one": "{{count}} item there now. Only later ones start the task.",
+      "found_other": "{{count}} items there now. Only later ones start the task.",
+      "check": {
+        "same": "Last check: {{at}} · nothing new",
+        "changed": "Last check: {{at}} · something new",
+        "failed": "Couldn’t check the plugin: {{at}}. Yana keeps checking."
+      },
+      "ignored_one": "{{count}} new item didn’t match the filter and was ignored. Last {{at}}.",
+      "ignored_other": "{{count}} new items didn’t match the filter and were ignored. Last {{at}}.",
+      "filter": {
+        "hint": "A new item that doesn’t match starts nothing and uses no AI. Every part you fill in must match.",
+        "fieldsHint": "Each field must have one of its values, as a whole value. Write a field as the plugin names it, or as a path, such as author.name.",
+        "removed": "Filter removed. Every new item starts this task."
+      },
+      "failureTitle": "Couldn’t check a plugin",
+      "failureName": "Couldn’t check the plugin: {{name}}",
+      "paused": "Paused: the plugin can’t be checked",
+      "pausedHint": "The routine is paused. Resume it when the plugin works again.",
+      "computerHint": "Turn this on only if you trust everyone whose words can reach this plugin, such as anyone who can email you. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when something new comes. Its Computer must be on too."
+    },
     "failure": {
       "auth": "The AI service rejected the sign-in. Ask the admin to check the AI connection.",
       "model": "The AI model is unavailable. Check the assistant’s reply model, or the model chosen for this task in Edit routine.",
@@ -344,7 +369,11 @@
       "place_deleted": "Its place was deleted. Choose another place to turn it back on.",
       "page_down": "The page didn’t answer or couldn’t be reached.",
       "page_gone": "The page no longer exists.",
-      "page_unreadable": "The site refused to show the page, or Yana can’t read it."
+      "page_unreadable": "The site refused to show the page, or Yana can’t read it.",
+      "tool_down": "The plugin didn’t answer or couldn’t be reached.",
+      "tool_sign_in": "The plugin needs you to sign in again or enter a new key in Plugins.",
+      "tool_gone": "The plugin’s tool changed, was blocked or is no longer available. Ask your assistant in chat to set this up again.",
+      "tool_unreadable": "The plugin’s answer had no list that Yana can check."
     },
     "run": "Run now",
     "onDemand": "Assistant task",
@@ -543,6 +572,8 @@
       "placeHint": "When you arrive at or leave one of your saved places.",
       "page": "When a web page changes",
       "pageHint": "Yana checks the page and runs the task only when something on it changed. Checking uses no AI.",
+      "plugin": "When a plugin has something new",
+      "pluginHint": "Yana checks the plugin and runs the task only for new items. Checking uses no AI.",
       "manual": "Only when I start it",
       "manualHint": "Use Run now in your list of routines.",
       "webhook": "When a service calls it",
@@ -595,7 +626,7 @@
     },
     "pauseAll": {
       "label": "Pause all",
-      "on": "Nothing starts on its schedule or from a service or a web page. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
+      "on": "Nothing starts on its schedule or from a service, a web page or a plugin. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
     },
     "row": {
       "manualOnly": "Only when you start it",

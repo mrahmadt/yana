@@ -1625,7 +1625,11 @@ export default interface Resources {
         "place_deleted": "Its place was deleted. Choose another place to turn it back on.",
         "provider": "The AI service couldn’t finish the task. Check the reply model and try again.",
         "sensitive": "Remove passwords and codes from the task before running it again.",
-        "size": "The task exceeded the model’s limits. Shorten the instructions or choose a larger model."
+        "size": "The task exceeded the model’s limits. Shorten the instructions or choose a larger model.",
+        "tool_down": "The plugin didn’t answer or couldn’t be reached.",
+        "tool_gone": "The plugin’s tool changed, was blocked or is no longer available. Ask your assistant in chat to set this up again.",
+        "tool_sign_in": "The plugin needs you to sign in again or enter a new key in Plugins.",
+        "tool_unreadable": "The plugin’s answer had no list that Yana can check."
       },
       "failureName": "Routine failed: {{name}}",
       "failureTitle": "An assistant task failed",
@@ -1796,10 +1800,35 @@ export default interface Resources {
       },
       "pauseAll": {
         "label": "Pause all",
-        "on": "Nothing starts on its schedule or from a service or a web page. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
+        "on": "Nothing starts on its schedule or from a service, a web page or a plugin. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
       },
       "paused": "{{date}} · {{time}} · Paused",
       "pickDays": "Choose at least one day.",
+      "plugin": {
+        "asks": "What Yana checks",
+        "asksHint": "To check something else, ask {{name}} in chat.",
+        "check": {
+          "changed": "Last check: {{at}} · something new",
+          "failed": "Couldn’t check the plugin: {{at}}. Yana keeps checking.",
+          "same": "Last check: {{at}} · nothing new"
+        },
+        "computerHint": "Turn this on only if you trust everyone whose words can reach this plugin, such as anyone who can email you. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when something new comes. Its Computer must be on too.",
+        "every": "{{every}}, Yana checks the plugin",
+        "failureName": "Couldn’t check the plugin: {{name}}",
+        "failureTitle": "Couldn’t check a plugin",
+        "filter": {
+          "fieldsHint": "Each field must have one of its values, as a whole value. Write a field as the plugin names it, or as a path, such as author.name.",
+          "hint": "A new item that doesn’t match starts nothing and uses no AI. Every part you fill in must match.",
+          "removed": "Filter removed. Every new item starts this task."
+        },
+        "found_one": "{{count}} item there now. Only later ones start the task.",
+        "found_other": "{{count}} items there now. Only later ones start the task.",
+        "ignored_one": "{{count}} new item didn’t match the filter and was ignored. Last {{at}}.",
+        "ignored_other": "{{count}} new items didn’t match the filter and were ignored. Last {{at}}.",
+        "paused": "Paused: the plugin can’t be checked",
+        "pausedHint": "The routine is paused. Resume it when the plugin works again.",
+        "starts": "When {{plugin}} has something new"
+      },
       "proposal": {
         "after": "After",
         "before": "Before",
@@ -1933,6 +1962,8 @@ export default interface Resources {
         "pageHint": "Yana checks the page and runs the task only when something on it changed. Checking uses no AI.",
         "place": "At a place",
         "placeHint": "When you arrive at or leave one of your saved places.",
+        "plugin": "When a plugin has something new",
+        "pluginHint": "Yana checks the plugin and runs the task only for new items. Checking uses no AI.",
         "reminder": "Reminder",
         "reminderChoice": "Remind me",
         "reminderChoiceHint": "Post your exact words in the chat at a time you choose. No AI is used.",
