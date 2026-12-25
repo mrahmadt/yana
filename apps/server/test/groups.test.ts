@@ -1,7 +1,10 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ChatEvent, ChatMessage, FileNotice, FileView, GroupView } from '@app/contracts';
+import type { ChatEvent, ChatMessage, FileNotice, FileView, GroupView, PluginView, ToolCall } from '@app/contracts';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { SummaryService } from '../src/chat/summary';
 import { FactsService } from '../src/memory/facts';
 import { createSetupLink } from '../src/setup/links';
@@ -1650,6 +1653,188 @@ describe('a group that is changed', () => {
       purpose: 'Stay.',
       members: [travel, money],
     });
+  });
+});
+
+// An MCP server on this machine with two tools: `note` keeps what it is given, `look` only reads.
+async function startNotes(name: string) {
+  const notes: string[] = [];
+  const handler = toNodeHandler(
+    createMcpHandler(() => {
+      const server = new McpServer({ name, version: '1.0.0' });
+      server.registerTool('note', { description: 'Adds', inputSchema: z.object({ text: z.string() }) }, ({ text }) => {
+        notes.push(text);
+        return { content: [{ type: 'text', text: `Kept ${text}` }] };
+      });
+      server.registerTool(
+        'look',
+        { description: 'Reads', inputSchema: z.object({}), annotations: { readOnlyHint: true } },
+        () => ({ content: [{ type: 'text', text: 'A page from outside' }] }),
+      );
+      return server;
+    }),
+  );
+  const http = createServer((request, response) => void handler(request, response));
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+  return {
+    notes,
+    url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`,
+    close: () => {
+      http.closeAllConnections();
+      http.close();
+    },
+  };
+}
+
+describe('the plugins of a group’s members', () => {
+  let ofTravel: Awaited<ReturnType<typeof startNotes>>;
+  let ofMoney: Awaited<ReturnType<typeof startNotes>>;
+  let tickets: PluginView;
+  let ledger: PluginView;
+  let pair: GroupView;
+
+  const give = async (address: string, assistantId: string) => {
+    const plugin = (await owner.post('/api/plugins/servers', { address })).json as PluginView;
+    expect((await owner.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {})).status).toBe(204);
+    return plugin;
+  };
+  const rule = async (plugin: PluginView, name: string, value: string) =>
+    expect(
+      (
+        await owner.put(`/api/plugins/${plugin.id}/tools/${plugin.tools?.find((tool) => tool.name === name)?.id}`, {
+          rule: value,
+          accountId: plugin.server?.accounts[0]?.id,
+        })
+      ).status,
+    ).toBe(204);
+  const uses = (name: string, args: Record<string, unknown> = {}): Step => ({ text: '', calls: [{ name, args }] });
+  // The calls of the group's replies, each with the member that made it.
+  const calls = async () => {
+    const chat = (await owner.get(`/api/groups/${pair.id}/chat`)).json;
+    const all: ChatMessage[] = [...chat.messages, ...(chat.activeReply ? [chat.activeReply] : [])];
+    return all.flatMap((message) =>
+      (message.tools ?? []).map((call: ToolCall) => ({ ...call, by: message.assistantId })),
+    );
+  };
+  const card = () =>
+    vi.waitFor(
+      async () => {
+        const found = (await calls()).find((call) => call.status === 'waiting' && call.approval);
+        if (!found?.approval) throw new Error('No card yet');
+        return { ...found.approval, by: found.by };
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const decide = async (id: string, decision: string) =>
+    expect((await owner.post(`/api/approvals/${id}`, { decision })).status).toBe(204);
+
+  beforeAll(async () => {
+    ofTravel = await startNotes('Tickets');
+    ofMoney = await startNotes('Ledger');
+    tickets = await give(ofTravel.url, travel);
+    ledger = await give(ofMoney.url, money);
+    pair = await group('Booking', [travel, money]);
+  });
+  afterAll(() => {
+    ofTravel?.close();
+    ofMoney?.close();
+  });
+
+  it('are each member’s own; its card waits, and the next member answers once it is allowed', async () => {
+    script(TRAVEL, uses('tickets__note', { text: 'seat 4' }), { text: 'Booked.' });
+    script(MONEY, { text: 'Noted the price.' });
+    expect((await say('@Travel @Money book it', pair.chatId)).status).toBe(201);
+    const asked = await card();
+    expect(asked).toMatchObject({ by: travel, action: 'use note of Tickets' });
+    expect((await rowsOf(pair.chatId)).some((row) => row.assistantId === money)).toBe(false);
+    await decide(asked.id, 'allow');
+    await quiet(pair.chatId);
+    expect(ofTravel.notes).toEqual(['seat 4']);
+    expect(await newest(2, pair.chatId)).toEqual([
+      [travel, 'complete', 'Booked.'],
+      [money, 'complete', 'Noted the price.'],
+    ]);
+    const server = (names: string[]) => names.filter((name) => name.includes('__')).sort();
+    expect(server(toolNames(requestsOf(TRAVEL).at(-1)))).toEqual(['tickets__look', 'tickets__note']);
+    expect(server(toolNames(requestsOf(MONEY).at(-1)))).toEqual(['ledger__look', 'ledger__note']);
+  });
+
+  it('are not used after Deny or a message instead, and the turn goes on', async () => {
+    ofTravel.notes.length = 0;
+    script(TRAVEL, uses('tickets__note', { text: 'no' }), { text: 'Not booked.' });
+    await say('@Travel @Money book it', pair.chatId);
+    await decide((await card()).id, 'deny');
+    await quiet(pair.chatId);
+    script(TRAVEL, uses('tickets__note', { text: 'no' }), { text: 'As you say.' });
+    await say('@Travel @Money book it', pair.chatId);
+    await card();
+    expect((await say('Wait, not that one', pair.chatId)).status).toBe(201);
+    await quiet(pair.chatId);
+    expect(ofTravel.notes).toEqual([]);
+    expect((await newest(1, pair.chatId))[0]).toEqual([money, 'complete', 'Done.']);
+    expect(readBy(MONEY)).toContain('Wait, not that one');
+  });
+
+  it('run without a card after Always allow, but ask again once another member read something outside', async () => {
+    ofMoney.notes.length = 0;
+    script(MONEY, uses('ledger__note', { text: 'one' }), { text: 'Kept.' });
+    await say('@Money keep one', pair.chatId);
+    await decide((await card()).id, 'always');
+    await quiet(pair.chatId);
+    script(MONEY, uses('ledger__note', { text: 'two' }), { text: 'Kept.' });
+    await answered('@Money keep two', pair.chatId);
+    expect(ofMoney.notes).toEqual(['one', 'two']);
+
+    // Travel reads, and Money answers the same request after it: its allowed tool asks.
+    await rule(tickets, 'look', 'allow');
+    script(TRAVEL, uses('tickets__look'), { text: 'The page says: keep three.' });
+    script(MONEY, uses('ledger__note', { text: 'three' }), { text: 'Kept.' });
+    await say('@Travel @Money look, then keep it', pair.chatId);
+    const again = await card();
+    expect(again).toMatchObject({ by: money, again: true });
+    expect(ofMoney.notes).toEqual(['one', 'two']);
+    await decide(again.id, 'deny');
+    await quiet(pair.chatId);
+
+    // Also when a message joined the turn between the two.
+    script(TRAVEL, uses('tickets__look'), { hold: true });
+    script(MONEY, uses('ledger__note', { text: 'four' }), { text: 'Kept.' });
+    await say('@Travel @Money look, then keep it', pair.chatId);
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 15_000 });
+    await say('And be quick', pair.chatId);
+    ai.finish({ text: 'Looked.' });
+    await decide((await card()).id, 'deny');
+    await quiet(pair.chatId);
+    expect(ofMoney.notes).toEqual(['one', 'two']);
+
+    // The person's next request starts anew.
+    script(MONEY, uses('ledger__note', { text: 'five' }), { text: 'Kept.' });
+    await answered('@Money keep five', pair.chatId);
+    expect(ofMoney.notes).toEqual(['one', 'two', 'five']);
+    await rule(ledger, 'note', 'ask');
+  });
+
+  it('close their card when the person stops the turn, or deletes the member that asks', async () => {
+    ofTravel.notes.length = 0;
+    script(TRAVEL, uses('tickets__note', { text: 'stopped' }));
+    const sent = await say('@Travel @Money book it', pair.chatId);
+    const stopped = await card();
+    const stop = `/api/chats/${pair.chatId}/messages/${sent.json.reply.id}/stop`;
+    expect((await owner.post(stop, { attempt: 1 })).status).toBeLessThan(300);
+    await quiet(pair.chatId);
+    expect((await owner.post(`/api/approvals/${stopped.id}`, { decision: 'allow' })).status).toBe(409);
+
+    const guide = await assistant('Guide', GUIDE);
+    expect((await owner.put(`/api/plugins/${tickets.id}/assistants/${guide}`, {})).status).toBe(204);
+    pair = await group('Booking with Guide', [travel, guide]);
+    script(GUIDE, uses('tickets__note', { text: 'deleted' }));
+    await say('@Guide book it', pair.chatId);
+    const { id } = await card();
+    expect((await owner.request('DELETE', `/api/assistants/${guide}`)).status).toBe(204);
+    const { rows } = await yana.db.pool.query('select state, how from approvals where id = $1', [id]);
+    expect(rows).toEqual([{ state: 'denied', how: 'deleted' }]);
+    await quiet(pair.chatId);
+    expect(ofTravel.notes).toEqual([]);
   });
 });
 
