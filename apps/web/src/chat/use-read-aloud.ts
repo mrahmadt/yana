@@ -13,13 +13,14 @@ export type ReadAloud = {
   reading: { id: string; phase: 'loading' | 'reading' } | null;
   // The reply that could not be read.
   failed: string | null;
-  start: (message: { id: string; text: string }) => void;
+  // `voice`: the voice of the assistant that wrote it.
+  start: (message: { id: string; text: string }, voice: VoiceChoice | null) => void;
   stop: () => void;
 };
 
 // Reads one reply of a chat aloud at a time, piece after piece. With the server's voice, the next piece is asked for
 // while one plays; with the device's, the browser reads it, in the assistant's voice when this device has it.
-export function useReadAloud(chatId: string | null, mode: ReadAloudView, voice: VoiceChoice | null): ReadAloud {
+export function useReadAloud(chatId: string | null, mode: ReadAloudView): ReadAloud {
   const [reading, setReading] = useState<ReadAloud['reading']>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const run = useRef(0);
@@ -35,7 +36,7 @@ export function useReadAloud(chatId: string | null, mode: ReadAloudView, voice: 
   }, [device]);
 
   const start = useCallback(
-    ({ id: messageId, text }: { id: string; text: string }) => {
+    ({ id: messageId, text }: { id: string; text: string }, voice: VoiceChoice | null) => {
       if (!chatId) return;
       stop();
       const mine = run.current;
@@ -87,7 +88,7 @@ export function useReadAloud(chatId: string | null, mode: ReadAloudView, voice: 
         }
       })();
     },
-    [chatId, stop, device, deviceVoices, voice, mode.voice],
+    [chatId, stop, device, deviceVoices, mode.voice],
   );
 
   // Leaving the chat stops the reading.

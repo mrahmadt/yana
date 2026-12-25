@@ -280,7 +280,7 @@ export class RoutineHooks {
   // With the routine's row locked: when nothing runs, start a run with the oldest waiting deliveries. The batch is
   // the run's from here on, so Stop before it starts, a retry and a restart all see the same deliveries.
   async startNext(tx: Tx, client: Parameters<typeof enqueueWork>[0], row: Row) {
-    if (!row.webhook || !row.enabled || row.done || (await this.pausedAll(tx, row))) return;
+    if (!(row.webhook || row.watch) || !row.enabled || row.done || (await this.pausedAll(tx, row))) return;
     const waiting = await tx
       .select({ id: routineEvents.id, size: sql<number>`coalesce(octet_length(${routineEvents.body}), 0)` })
       .from(routineEvents)
@@ -305,7 +305,7 @@ export class RoutineHooks {
         firedAt: sql`clock_timestamp()`,
         timeZone,
         status: 'running',
-        events: batch.length,
+        events: row.webhook ? batch.length : 0,
       })
       .onConflictDoNothing()
       .returning({ id: routineRuns.id });

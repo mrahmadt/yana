@@ -42,6 +42,8 @@ export async function startYana(options: Partial<Config> = {}) {
     MOBILE_DOWNLOAD_URL: 'https://yana-assistants.com/download',
     WEB_DIR: '/nonexistent',
     MODEL_CATALOG: 'off',
+    UPDATE_CHECK: 'off',
+    YANA_INSTALL: 'release',
     MODEL_CATALOG_SOURCE: 'models.dev',
     WEB_ADDRESS_RULE: 'on',
     // A folder of its own for each server's files.

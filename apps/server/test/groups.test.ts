@@ -488,7 +488,6 @@ describe('a turn in a group’s chat', () => {
     expect((await owner.get(`/api/chats/${chatId}/about`)).status).toBe(404);
     expect((await owner.get(`/api/chats/${chatId}/reset-messages`)).status).toBe(404);
     const reply = (await rowsOf()).findLast((row) => row.role === 'assistant')?.id;
-    expect((await owner.post(`/api/chats/${chatId}/messages/${reply}/speech`, { piece: 0 })).status).toBe(404);
     // A reply that neither failed nor stopped at its limit is not tried again and does not go on.
     for (const action of ['retry', 'continue'])
       expect((await owner.post(`/api/chats/${chatId}/messages/${reply}/${action}`, { attempt: 1 })).status).toBe(409);
@@ -2101,6 +2100,97 @@ describe('a group’s files', () => {
     } finally {
       await yana.db.pool.query(`update assistants set model = null where id = $1`, [money]);
       await windows(null, null);
+    }
+  });
+});
+
+describe('a group’s replies', () => {
+  it('are saved under their writer and the group, and the copies stay when both are deleted', async () => {
+    const guide = await assistant('Guide', GUIDE);
+    const walk = await group('City walk', [travel, guide]);
+    script(TRAVEL, { text: 'Take the ferry.' });
+    script(GUIDE, { text: 'Start at the tower.' }, { text: 'End at the market.' });
+    const byTravel = await answered('@Travel how do I get there?', walk.chatId);
+    const byGuide = await answered('@Guide where do I start?', walk.chatId);
+    const unsaved = await answered('@Guide where do I end?', walk.chatId);
+    const path = `/api/spaces/${spaceId}/saved-replies`;
+    const save = (id: string | undefined) => owner.post(path, { messageId: id, attempt: 1 });
+    expect((await save(byTravel?.id)).json).toMatchObject({ assistantId: travel, messageId: byTravel?.id });
+    expect((await save(byGuide?.id)).json).toMatchObject({ assistantId: guide, messageId: byGuide?.id });
+    const copies = [
+      {
+        title: 'where do I start?',
+        text: 'Start at the tower.',
+        assistantId: guide,
+        assistantName: 'Guide',
+        groupName: 'City walk',
+      },
+      {
+        title: 'how do I get there?',
+        text: 'Take the ferry.',
+        assistantId: travel,
+        assistantName: 'Travel',
+        groupName: 'City walk',
+      },
+    ];
+    expect((await owner.get(path)).json).toMatchObject(copies);
+
+    // A deleted assistant's reply has no writer left to save it under; what was saved stays.
+    expect((await owner.request('DELETE', `/api/assistants/${guide}`)).status).toBe(204);
+    expect((await save(unsaved?.id)).status).toBe(404);
+    expect((await owner.request('DELETE', `/api/groups/${walk.id}`)).status).toBeLessThan(300);
+    expect((await owner.get(path)).json).toMatchObject(copies.map((copy) => ({ ...copy, messageId: null })));
+  });
+
+  it('are read aloud in the voice of the assistant that wrote them, or the default voice', async () => {
+    const guide = await assistant('Guide', GUIDE);
+    const choir = await group('Choir', [travel, money, guide]);
+    script(TRAVEL, { text: 'Travel speaks.' });
+    script(MONEY, { text: 'Money speaks.' });
+    script(GUIDE, { text: 'Guide speaks.' });
+    const replies = [
+      await answered('@Travel speak', choir.chatId),
+      await answered('@Money speak', choir.chatId),
+      await answered('@Guide speak', choir.chatId),
+    ];
+    const setVoice = (id: string, voice: string) =>
+      yana.db.pool.query('update assistants set voice = $2::jsonb where id = $1', [
+        id,
+        JSON.stringify({ provider: 'groq', id: voice, name: voice }),
+      ]);
+    await setVoice(travel, 'noura');
+    await setVoice(money, 'hannah');
+    await setVoice(guide, 'noura');
+    expect((await owner.request('DELETE', `/api/assistants/${guide}`)).status).toBe(204);
+
+    // Groq's voice, answered here: each call records the words and the voice.
+    const wav = Buffer.from('UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==', 'base64');
+    const said: [string, string][] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith('https://api.groq.com/')) return real(input, init);
+      if (url.includes('/models')) return Response.json({ data: [{ id: 'llama-test' }] });
+      const body = JSON.parse(String(init?.body));
+      said.push([body.input, body.voice]);
+      return new Response(wav, { headers: { 'content-type': 'audio/wav' } });
+    }) as typeof fetch;
+    const groq = await owner.post('/api/ai/connections', { provider: 'groq', apiKey: 'test-key' });
+    try {
+      for (const reply of replies) {
+        const spoken = await owner.post(`/api/chats/${choir.chatId}/messages/${reply?.id}/speech`, { piece: 0 });
+        expect(spoken).toMatchObject({ status: 200, json: { pieces: 1 } });
+      }
+      expect(said.slice(0, 2)).toEqual([
+        ['Travel speaks.', 'noura'],
+        ['Money speaks.', 'hannah'],
+      ]);
+      expect(said[2]?.[0]).toBe('Guide speaks.');
+      expect(said[2]?.[1]).not.toBe('noura');
+    } finally {
+      await owner.request('DELETE', `/api/ai/connections/${groq.json.id}`);
+      await yana.db.pool.query('update assistants set voice = null where id = any($1)', [[travel, money]]);
+      globalThis.fetch = real;
     }
   });
 });

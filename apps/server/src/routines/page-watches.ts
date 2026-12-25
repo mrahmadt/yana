@@ -1,0 +1,184 @@
+import { randomUUID } from 'node:crypto';
+import type { RoutineFailure } from '@app/contracts';
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { and, asc, eq, isNotNull, lte, notExists, notInArray, sql } from 'drizzle-orm';
+import { ChatEvents } from '../chat/events';
+import type { Config } from '../config';
+import type { Db } from '../db';
+import { assistants, routineEvents, routineRuns, routines } from '../db/schema';
+import { looksLikeSecret } from '../memory/secret-like';
+import { kindOf } from '../quiet-errors';
+import { CONFIG, DB } from '../tokens';
+import { deliver } from './delivery';
+import { RoutineHooks } from './hooks';
+import { changeOf, type Look, lookAt, pageProblem } from './page-watch';
+import { RoutinesService } from './routines.service';
+import { runTransaction } from './run-transaction';
+
+type Tx = Pick<Db, 'insert' | 'select' | 'update' | 'delete'>;
+type Row = typeof routines.$inferSelect;
+type Problem = ReturnType<typeof pageProblem>;
+const AT_ONCE = 10;
+// Checks in a row that fail before the person is told, and how long they go on.
+const TELL_AFTER = 3;
+const GIVE_UP_MS = 24 * 3600_000;
+
+// Checks the pages that routines watch, on their own beside the timer. A check is ordinary code: the AI runs only when
+// a page changed.
+@Injectable()
+export class PageWatches implements OnModuleDestroy {
+  private readonly logger = new Logger('Page watches');
+  private readonly checking = new Map<string, Promise<void>>();
+  private readonly closing = new AbortController();
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
+    @Inject(ChatEvents) private readonly events: ChatEvents,
+    @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
+    @Inject(RoutinesService) private readonly definitions: RoutinesService,
+  ) {}
+
+  async onModuleDestroy() {
+    this.closing.abort();
+    await Promise.all(this.checking.values());
+  }
+
+  // Starts the checks that are due, a few at once. None while a run of the routine works: the next check after it
+  // compares with what that run was told, so nothing is lost.
+  async sweep() {
+    const room = AT_ONCE - this.checking.size;
+    if (room <= 0 || this.closing.signal.aborted) return;
+    try {
+      const busy = [...this.checking.keys()];
+      const due = await this.db
+        .select({ id: routines.id, version: routines.occurrenceId, watch: routines.watch })
+        .from(routines)
+        .innerJoin(assistants, eq(assistants.id, routines.assistantId))
+        .where(
+          and(
+            isNotNull(routines.watch),
+            eq(routines.enabled, true),
+            eq(assistants.routinesPaused, false),
+            lte(routines.nextCheckAt, sql`clock_timestamp()`),
+            notExists(this.running(this.db, routines.id)),
+            busy.length ? notInArray(routines.id, busy) : undefined,
+          ),
+        )
+        .orderBy(asc(routines.nextCheckAt))
+        .limit(room);
+      for (const { id, version, watch } of due) {
+        if (!watch || this.checking.has(id) || this.closing.signal.aborted) continue;
+        const check = this.check(id, version, watch)
+          // Never the error's text: it can hold the page's address.
+          .catch(async (error) => {
+            this.logger.warn(`Could not check a page: ${kindOf(error)}`);
+            // Not again at the next scan: a fault here must not read the site every few seconds.
+            await this.db
+              .update(routines)
+              .set({ nextCheckAt: new Date(Date.now() + watch.every * 60_000) })
+              .where(and(eq(routines.id, id), eq(routines.occurrenceId, version)));
+          })
+          .catch((error) => this.logger.warn(`Could not put off a check: ${kindOf(error)}`))
+          .finally(() => this.checking.delete(id));
+        this.checking.set(id, check);
+      }
+    } catch (error) {
+      this.logger.warn(`Could not look for pages to check: ${kindOf(error)}`);
+    }
+  }
+
+  private running(db: Pick<Db, 'select'>, id: string | typeof routines.id) {
+    return db
+      .select({ id: routineRuns.id })
+      .from(routineRuns)
+      .where(and(eq(routineRuns.routineId, id), eq(routineRuns.status, 'running')));
+  }
+
+  private async check(id: string, version: string, watch: NonNullable<Row['watch']>) {
+    let look: Look | null = null;
+    let problem: unknown;
+    try {
+      look = await lookAt(watch, this.config.WEB_ALLOW_LOOPBACK === true, this.closing.signal);
+    } catch (error) {
+      if (this.closing.signal.aborted) return;
+      problem = error;
+    }
+    const event = await runTransaction(this.db, async (tx, client) => {
+      // Any edit or switch meanwhile gives it another version: this look is not for it.
+      const [row] = await tx
+        .select()
+        .from(routines)
+        .where(and(eq(routines.id, id), eq(routines.occurrenceId, version)))
+        .for('update');
+      if (!row?.watch || !row.enabled || (await this.running(tx, id)).length) return;
+      const [assistant] = await tx
+        .select({ paused: assistants.routinesPaused })
+        .from(assistants)
+        .where(eq(assistants.id, row.assistantId));
+      if (!assistant || assistant.paused) return;
+      const at = new Date();
+      const nextCheckAt = new Date(at.getTime() + row.watch.every * 60_000);
+      if (!look) return this.failed(tx, row, pageProblem(problem, row.watchText !== null), at, nextCheckAt);
+      const first = row.watchText === null;
+      const change = first
+        ? null
+        : changeOf(row.watch, { text: row.watchText ?? '', says: !!row.watchState?.says }, look);
+      await tx
+        .update(routines)
+        .set({
+          nextCheckAt,
+          watchText: look.text,
+          watchState: {
+            at: at.toISOString(),
+            found: first ? 'first' : change ? 'changed' : 'same',
+            says: look.says,
+            failures: 0,
+            failingSince: null,
+          },
+        })
+        .where(eq(routines.id, id));
+      if (!change) return;
+      await tx.insert(routineEvents).values({ routineId: id, source: 'page', body: change });
+      await this.hooks.startNext(tx, client, row);
+    });
+    if (event) this.events.publish(event.userId, event.message);
+  }
+
+  // A failed check is never "no change". What passes by itself is told once, after a few in a row, and pauses the
+  // routine after a day; anything else pauses it at once.
+  private async failed(tx: Tx, row: Row, { reason, passing }: Problem, at: Date, nextCheckAt: Date) {
+    const failures = (row.watchState?.failures ?? 0) + 1;
+    const failingSince = row.watchState?.failingSince ?? at.toISOString();
+    const paused = !passing || (failures >= TELL_AFTER && at.getTime() - Date.parse(failingSince) >= GIVE_UP_MS);
+    await tx
+      .update(routines)
+      .set({
+        nextCheckAt,
+        watchState: {
+          at: at.toISOString(),
+          found: 'failed',
+          says: !!row.watchState?.says,
+          failures,
+          failingSince,
+        },
+        ...(paused && { enabled: false, autoPaused: true, causes: [reason], occurrenceId: randomUUID() }),
+      })
+      .where(eq(routines.id, row.id));
+    if (!paused && failures !== TELL_AFTER) return;
+    return { userId: row.userId, message: await this.tell(tx, row, reason, paused) };
+  }
+
+  private async tell(tx: Tx, row: Row, reason: RoutineFailure, paused: boolean) {
+    const { timeZone } = await this.definitions.clock(tx, row);
+    return deliver(tx, row, '', {
+      kind: 'failure',
+      assistantId: row.assistantId,
+      routineId: row.id,
+      name: row.name && !looksLikeSecret(row.name) ? row.name : null,
+      timeZone,
+      reason,
+      paused,
+    });
+  }
+}

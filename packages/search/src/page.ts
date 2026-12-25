@@ -19,6 +19,8 @@ export class PageError extends Error {
   constructor(
     readonly kind: 'address' | 'blocked' | 'timeout' | 'too-large' | 'status' | 'type' | 'network',
     message: string,
+    // The site's answer, for the kind `status`.
+    readonly status?: number,
   ) {
     super(message);
     this.name = 'PageError';
@@ -420,6 +422,7 @@ export async function readPage(raw: string, options: ReadOptions = {}): Promise<
         answer.status === 404
           ? 'The page was not found (404).'
           : `The site answered with an error (HTTP ${answer.status}).`,
+        answer.status,
       );
     }
     const contentType = String(answer.headers['content-type'] ?? '');

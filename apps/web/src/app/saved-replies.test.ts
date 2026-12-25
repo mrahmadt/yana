@@ -7,6 +7,7 @@ const first: SavedReply = {
   id: 'one',
   assistantId: 'nora',
   assistantName: 'Nora',
+  groupName: null,
   messageId: 'one-source',
   kite: 'delta-sky',
   title: 'Friday’s launch',
