@@ -171,7 +171,7 @@ import {
   withFile,
 } from './attachments';
 import { ChatSearch, type SearchScope } from './chat-search';
-import { computerTools, REPEATS_BY_RESULT } from './computer-tools';
+import { computerTools, REPEATS_BY_RESULT, tookLine } from './computer-tools';
 import {
   cancelReply,
   durableReply,
@@ -4618,6 +4618,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         recalled,
         stamp: (at) => stampOf(at, zone),
       };
+    const usedComputer = before.some((row) =>
+      (row.tools as ToolCall[]).some(
+        (call) => call.status === 'done' && /^(browser_|computer_(?!offer))/.test(call.name),
+      ),
+    );
     const instructions = (withTools: boolean, summaryText: string) =>
       instructionsFor({
         assistant: {
@@ -4641,7 +4646,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         videos: withTools && Boolean(run.choices?.videos),
         computer:
           withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
-        computerOffer: withTools && run.choices?.noComputer === 'off',
+        computerOffer: withTools && run.choices?.noComputer === 'off' && (usedComputer ? 'used' : true),
         computerRestricted: this.computers.restricted,
         routines: withTools && Boolean(run.choices?.reminderAt),
         places: withTools && Boolean(run.choices?.places),
@@ -5127,6 +5132,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       people.length === 0
         ? []
         : await this.db.select().from(messageFiles).where(inArray(messageFiles.messageId, people));
+    const taken = new Set(
+      replies.flatMap((row) =>
+        (row.tools as ToolCall[]).flatMap((call) =>
+          call.name === 'file_to_computer' && call.status === 'done' ? [call.summary] : [],
+        ),
+      ),
+    );
     // Reads of the calls that each reply shows now: Keep going keeps its calls (in a new workflow), Try again clears
     // them. When one call id was read by several workflows, the newest counts.
     const shown = new Map(
@@ -5413,7 +5425,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           text:
             block ??
             (each.fileId && size !== undefined
-              ? unreadReference(each.name, each.fileId, size, Boolean(run.choices?.computer))
+              ? unreadReference(
+                  each.name,
+                  each.fileId,
+                  size,
+                  Boolean(run.choices?.computer),
+                  taken.has(tookLine(each.name)),
+                )
               : null) ??
             fileReference(
               each.name,

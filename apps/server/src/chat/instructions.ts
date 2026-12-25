@@ -331,7 +331,8 @@ export function instructionsFor(input: {
   // 'screen': with the screen tools.
   computer?: boolean | 'screen';
   // The person turned the assistant's computer off, and the reply can offer to turn it on (computer_offer).
-  computerOffer?: boolean;
+  // `used`: it worked on its computer earlier in this chat, before it was turned off.
+  computerOffer?: boolean | 'used';
   // Its computer is kept off the server's private network.
   computerRestricted?: boolean;
   routines?: boolean;
@@ -417,7 +418,10 @@ export function instructionsFor(input: {
               input.search !== false,
             ) +
             (input.computerOffer
-              ? ' Your computer is turned off: when the work needs it, call computer_offer, and the person can turn it on. If you worked on it earlier in this chat, when it was on, that work really happened: only its steps are not shown to you now. So your earlier answers from it still stand: never say that you made them up or did not open a file, and do not take them back.'
+              ? ' Your computer is turned off: when the work needs it, call computer_offer, and the person can turn it on.' +
+                (input.computerOffer === 'used'
+                  ? ' You used it earlier in this chat, when it was on: that work really happened, only its steps are not shown to you now. So your answers from it still stand: do not say that you made them up, and do not take them back.'
+                  : '')
               : '')),
     guide,
     input.openWork
