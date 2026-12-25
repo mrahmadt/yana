@@ -22,6 +22,10 @@ const Input = z.object({
   name: z.string().trim().min(1).max(100).describe('A short name for its file, without an ending, as "red-kite".'),
   description: z.string().trim().min(1).max(300).describe('One line that says what the picture shows.'),
   shape: z.enum(PICTURE_SHAPES).optional().describe('Its shape. Default square.'),
+  transparent: z
+    .boolean()
+    .optional()
+    .describe('True only when the picture itself needs a see-through background, as a sticker or an icon.'),
 });
 const ChangeInput = Input.extend({
   prompt: Input.shape.prompt.describe(
@@ -64,7 +68,12 @@ export function imageTool(options: {
   // Whether it can start from pictures in Files: not where the assistant has no way to know their ids.
   change?: boolean;
   make: (
-    request: { prompt: string; shape?: PictureShape; images?: { bytes: Uint8Array; type: string }[] },
+    request: {
+      prompt: string;
+      shape?: PictureShape;
+      transparent?: boolean;
+      images?: { bytes: Uint8Array; type: string }[];
+    },
     signal: AbortSignal,
   ) => Promise<MadePicture>;
 }): Record<string, RunTool> {
@@ -105,7 +114,10 @@ export function imageTool(options: {
         made += 1;
         let picture: MadePicture;
         try {
-          picture = await options.make({ prompt: input.prompt, shape: input.shape, images }, signal);
+          picture = await options.make(
+            { prompt: input.prompt, shape: input.shape, transparent: input.transparent, images },
+            signal,
+          );
         } catch (error) {
           made -= 1;
           if (signal.aborted) throw error;

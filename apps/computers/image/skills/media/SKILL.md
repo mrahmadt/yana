@@ -14,6 +14,9 @@ To make a new picture from words use `generate_image`, and `generate_video` for 
 | Read a video | `computer_look` with the file shows pictures from its whole length, with their times |
 | Text in a picture | `computer_look`; for much text also `tesseract in.png - -l eng+ara` |
 
+- **Another shape** (a wide video or photo for a Story, a square post): crop to the subject when nothing that matters is lost. Otherwise put the whole picture over an enlarged, blurred copy of itself: `-filter_complex "[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=40[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2"`. Never stretch the picture or smear its edges to fill the space. Tell the person what was cut off or added.
+- **Words on a video:** draw them once as a PNG with a see-through background (`yana-page-picture words.html words.png 1920 1080 clear`, right for Arabic too) and lay it over with `overlay=…:enable='between(t,0,4)'`, large enough to read on a phone (about a twentieth of the height), and at least a tenth of the height away from the edges.
+- **Speed and size:** add `-preset veryfast` for full HD and larger, and keep the file near the size of the original: `-crf 21 -maxrate` at the bitrate of the original (`ffprobe`) and `-bufsize` twice that.
 - Work on a copy, keep the original's quality settings where you can, and never make a picture larger than it was without saying so.
 - Cutting with `-c copy` starts at the nearest key frame: encode again when the cut must be exact.
 - Matplotlib and Arabic: pass the text through `arabic_reshaper` and `bidi.algorithm.get_display`, with `plt.rcParams["font.family"] = ["Noto Sans Arabic", "Noto Sans"]` (the first has no Latin letters); or draw the chart as SVG in HTML, which needs neither.

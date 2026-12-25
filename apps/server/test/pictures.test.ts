@@ -384,7 +384,7 @@ it('shows one that a routine made with its report', async () => {
     Object.keys(
       request?.tools?.find((tool) => tool.function.name === 'generate_image')?.function.parameters?.properties ?? {},
     );
-  expect(fields(ai.requests.at(-1))).toEqual(['prompt', 'name', 'description', 'shape']);
+  expect(fields(ai.requests.at(-1))).toEqual(['prompt', 'name', 'description', 'shape', 'transparent']);
 });
 
 it('follows the admin’s choice, and goes back to Automatic when its connection is gone', async () => {
