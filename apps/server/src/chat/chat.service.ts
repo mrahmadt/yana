@@ -220,6 +220,7 @@ import {
   recallThatFits,
   saidInGroup,
   stampOf,
+  videoInGroup,
   webReferences,
 } from './instructions';
 import { messageView } from './message-view';
@@ -269,6 +270,8 @@ const turnOf = (chat: SavedChat, member?: string | null): ChatRow | null => {
   const assistantId = chat.assistantId ?? member;
   return assistantId ? { ...chat, assistantId } : null;
 };
+// A job or a video, by the reply that started it.
+type Started = { userId: string; assistantId: string; replyId: string };
 // Whose files a chat's replies read: the assistant's own, or in a group's chat the group's (never a member's own).
 const filesOf = (chat: { assistantId: string; groupId: string | null }): FileOwner =>
   chat.groupId ? { groupId: chat.groupId } : { assistantId: chat.assistantId };
@@ -344,7 +347,7 @@ type Run = {
     writeFiles?: boolean;
     // Whether it can make pictures (generate_image): the same, while a connection has a model for it.
     pictures?: boolean;
-    // Whether it can make videos (generate_video): the same, but not in a group.
+    // Whether it can make videos (generate_video): the same, while a connection has a model for it.
     videos?: boolean;
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
@@ -1580,26 +1583,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       await client.query('begin');
       const tx = drizzle(client, { schema });
-      const [inGroup] = await tx
-        .select({ chatId: chats.id })
-        .from(messages)
-        .innerJoin(chats, eq(chats.id, messages.chatId))
-        .innerJoin(
-          groupMembers,
-          and(eq(groupMembers.groupId, chats.groupId), eq(groupMembers.assistantId, row.assistantId)),
-        )
-        .where(eq(messages.id, row.replyId));
-      const [found] = await tx
-        .select()
-        .from(chats)
-        .where(
-          and(
-            inGroup ? eq(chats.id, inGroup.chatId) : eq(chats.assistantId, row.assistantId),
-            eq(chats.userId, row.userId),
-          ),
-        )
-        .for('update');
-      chat = (found && turnOf(found, row.assistantId)) ?? undefined;
+      chat = await this.startedIn(tx, row);
       const [ended] = chat
         ? await tx
             .update(computerJobs)
@@ -1631,11 +1615,50 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     } finally {
       client.release();
     }
-    // The line's reply is in another chat when the assistant left the group where it started the job.
-    for (const each of rows)
-      if (chat?.id === each.chatId) this.publish(chat, each);
-      else await this.tell({ chatId: each.chatId, messageId: each.id }).catch(() => {});
+    if (chat) await this.publishEnded(chat, rows);
     return true;
+  }
+
+  // The chat that a job or a video of a reply belongs to, locked: a group's while the assistant is in it, else the
+  // assistant's own.
+  private async startedIn(tx: Pick<Db, 'select' | 'insert'>, row: Started): Promise<ChatRow | undefined> {
+    const inGroup = await this.startedInGroup(tx, row);
+    // Its own chat is made when it is first opened, which may not have been yet.
+    if (!inGroup)
+      await tx.insert(chats).values({ userId: row.userId, assistantId: row.assistantId }).onConflictDoNothing();
+    const [found] = await tx
+      .select()
+      .from(chats)
+      .where(
+        and(
+          inGroup ? eq(chats.groupId, inGroup) : eq(chats.assistantId, row.assistantId),
+          eq(chats.userId, row.userId),
+        ),
+      )
+      .for('update');
+    return (found && turnOf(found, row.assistantId)) ?? undefined;
+  }
+
+  // The group where a reply was written, while its writer is still a member.
+  private async startedInGroup(tx: Pick<Db, 'select'>, row: Started): Promise<string | null> {
+    const [found] = await tx
+      .select({ groupId: groupMembers.groupId })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .innerJoin(
+        groupMembers,
+        and(eq(groupMembers.groupId, chats.groupId), eq(groupMembers.assistantId, row.assistantId)),
+      )
+      .where(eq(messages.id, row.replyId));
+    return found?.groupId ?? null;
+  }
+
+  // The changed line of a job or a video, and its notice. The line's reply is in another chat than the notice when the
+  // assistant left the group where it started it.
+  private async publishEnded(chat: ChatRow, rows: MessageRow[]): Promise<void> {
+    for (const each of rows)
+      if (each.chatId === chat.id) this.publish(chat, each);
+      else await this.tell({ chatId: each.chatId, messageId: each.id }).catch(() => {});
   }
 
   // Stop on a background job's line.
@@ -1664,7 +1687,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // A video has ended: its file is kept, then its row, its line and its message, in one transaction. False when it had
   // stopped already.
   async videoEnded(row: VideoRow, result: VideoEnd): Promise<boolean> {
-    const owner = { assistantId: row.assistantId };
+    const owner = filesOf({ assistantId: row.assistantId, groupId: await this.startedInGroup(this.db, row) });
     let failed = 'failed' in result ? result.failed : undefined;
     let file: FileView | undefined;
     if ('bytes' in result) {
@@ -1686,6 +1709,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .values({
           chatId: chat.id,
           role: 'assistant',
+          ...(chat.groupId && { assistantId: chat.assistantId }),
           text: file ? row.description : '',
           routine: { kind: 'video', videoId: row.id, name: row.name, ...(failed !== undefined && { failed }) },
           tools: file
@@ -1712,22 +1736,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       if (file) await this.files.remove(row.userId, file.id);
       return false;
     }
-    for (const each of ended.rows) this.publish(ended.chat, each);
+    await this.publishEnded(ended.chat, ended.rows);
     return true;
   }
 
   // The end of a video's row and of its line, under its chat's lock. Null when it had ended already.
   private async endVideo(
-    tx: Pick<Db, 'execute' | 'select' | 'update'>,
+    tx: Pick<Db, 'execute' | 'select' | 'insert' | 'update'>,
     row: VideoRow,
     state: Exclude<BackgroundState, 'running'>,
   ) {
-    const [found] = await tx
-      .select()
-      .from(chats)
-      .where(and(eq(chats.assistantId, row.assistantId), eq(chats.userId, row.userId)))
-      .for('update');
-    const chat = found && turnOf(found);
+    const chat = await this.startedIn(tx, row);
     if (!chat) return null;
     const [ended] = await tx
       .update(videoJobs)
@@ -1745,7 +1764,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(and(eq(videoJobs.id, videoId), eq(videoJobs.userId, userId)));
     const chat = row && (await this.db.transaction((tx) => this.endVideo(tx, row, 'stopped')));
     if (!chat) throw new ConflictException('chat.videoEnded');
-    for (const each of chat.line) this.publish(chat, each);
+    await this.publishEnded(chat, chat.line);
     await this.videos.leave(row, true);
   }
 
@@ -4160,8 +4179,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             if (given.length > 1) lines.push(givenInGroup(given));
             return [{ ...row, text: [...lines, row.text].join('\n') }];
           }
-          // The end of another member's job is that member's to tell.
-          if (row.routine && row.assistantId !== run.assistantId) return [];
+          // The end of another member's job is that member's to tell; its video is there for all.
+          if (row.routine && row.assistantId !== run.assistantId) {
+            if (row.routine.kind !== 'video' || row.routine.failed) return [];
+            const made = videoInGroup(firstName, row.routine.name, row.text);
+            const text = saidInGroup(memberName(row.assistantId), made);
+            return [{ ...row, role: 'user' as const, said: true as const, routine: null, text, tools: [] }];
+          }
           if (row.role !== 'assistant' || row.assistantId === run.assistantId) return [row];
           // The members it asked, each in a line after it; stopped, it asked no one.
           const asks = row.tools.flatMap((call) =>
@@ -4296,7 +4320,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       fileTools: hasFiles,
       writeFiles: run.model.window >= OPEN_WORK_MIN_WINDOW,
       pictures: run.model.window >= OPEN_WORK_MIN_WINDOW && (await this.ai.pictureModel()) !== null,
-      videos: !group && run.model.window >= OPEN_WORK_MIN_WINDOW && (await this.ai.videoModel()) !== null,
+      videos: run.model.window >= OPEN_WORK_MIN_WINDOW && (await this.ai.videoModel()) !== null,
       reminderAt: group ? undefined : startedBy?.createdAt.toISOString(),
       initialCallIds: run.tools.map((call) => call.id),
       images: sight,
