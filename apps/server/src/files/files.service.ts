@@ -15,6 +15,7 @@ import {
   isOffice,
   type MessageFile,
   OFFICE_KINDS,
+  PAGE_MAX_CHARS,
   PREVIEW_MAX_CHARS,
   SAVED_MAX_BYTES,
 } from '@app/contracts';
@@ -1131,12 +1132,13 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   async preview(userId: string, fileId: string, version?: number): Promise<FileText> {
     const row = await this.at(userId, fileId, version);
     const text = await this.textOf(row);
+    const most = row.kind === 'code' && /\.html?$/i.test(shownName(row)) ? PAGE_MAX_CHARS : PREVIEW_MAX_CHARS;
     return {
       id: row.id,
       name: shownName(row),
       kind: row.kind as FileKind,
-      text: text.slice(0, PREVIEW_MAX_CHARS),
-      truncated: text.length > PREVIEW_MAX_CHARS,
+      text: text.slice(0, most),
+      truncated: text.length > most,
     };
   }
 

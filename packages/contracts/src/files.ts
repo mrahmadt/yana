@@ -8,6 +8,8 @@ export const FILE_MAX_BYTES = 10 * 1024 * 1024;
 export const SAVED_MAX_BYTES = 100 * 1024 * 1024;
 // The most of a file's text that a preview shows.
 export const PREVIEW_MAX_CHARS = 200_000;
+// Of an HTML file, which is shown as its page and holds its pictures.
+export const PAGE_MAX_CHARS = 2_000_000;
 
 // Word, Excel and PowerPoint files (.docx, .xlsx, .pptx): kept as they came, with their text beside them.
 export const OFFICE_KINDS = ['word', 'excel', 'powerpoint'] as const;
