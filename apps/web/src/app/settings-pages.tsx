@@ -267,10 +267,12 @@ export function ProfilePage() {
         name: name.trim(),
         timeZone,
         photo,
-        ...(LANGUAGES.length > 1 && { language }),
+        // Only a new choice: another device may have changed it since this page opened.
+        ...(language !== i18n.language && { language }),
       });
       setName(name.trim());
       await queryClient.invalidateQueries({ queryKey: ['me'] });
+      setLanguage(i18n.language as Language);
       saved.show();
     } catch (cause) {
       setError(errorText(cause));
