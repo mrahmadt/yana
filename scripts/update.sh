@@ -16,25 +16,27 @@ grep -q '^x-yana-version:' compose.yaml || fail "This Yana is built from its sou
 [ -n "${SOCKET:-}" ] || fail "Docker's socket was not found on this machine."
 setting() { sed -n "s/^$1=//p" .env | tail -1 | sed 's/^"\(.*\)"$/\1/'; }
 
-installed="$(sed -n 's/^x-yana-version: *"\(.*\)"$/\1/p' compose.yaml)"
-version="${1:-}"
-if [ -z "$version" ]; then
-  version="$(docker compose exec -T server yana latest-version)" ||
-    fail "The newest version could not be found (see above). To install one by its number:  ./install.sh update 1.2.0"
-fi
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "A version looks like 1.2.0."
-if [ "$version" = "$installed" ]; then
-  say "Yana $installed is installed already."
-  exit 0
-fi
-
-# From where the installed images came.
-image="$(sed -n 's/^ *image: *\(.*\)\/yana-server@.*$/\1/p' compose.yaml)/yana-updater:$version"
 project="$(setting COMPOSE_PROJECT_NAME)"
 updater="${project:-yana}-updater"
+# First, since an update that is under way has replaced compose.yaml already.
 if [ -n "$(docker ps -q --filter "name=^$updater\$")" ]; then
-  say "An update runs already. Following it…"
+  image="$(docker inspect -f '{{.Config.Image}}' "$updater")"
+  version="${image##*:}"
+  say "The update to $version runs already. Following it…"
 else
+  installed="$(sed -n 's/^x-yana-version: *"\(.*\)"$/\1/p' compose.yaml)"
+  version="${1:-}"
+  if [ -z "$version" ]; then
+    version="$(docker compose exec -T server yana latest-version)" ||
+      fail "The newest version could not be found (see above). To install one by its number:  ./install.sh update 1.2.0"
+  fi
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "A version looks like 1.2.0."
+  if [ "$version" = "$installed" ]; then
+    say "Yana $installed is installed already."
+    exit 0
+  fi
+  # From where the installed images came.
+  image="$(sed -n 's/^ *image: *\(.*\)\/yana-server@.*$/\1/p' compose.yaml)/yana-updater:$version"
   docker pull --quiet "$image" >/dev/null || fail "Version $version could not be downloaded."
   # The one of the update before, and its image.
   old="$(docker inspect -f '{{.Config.Image}}' "$updater" 2>/dev/null || true)"
@@ -54,7 +56,7 @@ result="$(docker logs "$updater" 2>&1 | sed -n 's/^RESULT //p' | tail -1)"
 say ""
 case "$result" in
 updated) say "Yana is updated to $version." ;;
-back) fail "The update did not work. Yana $installed runs again, with its data. See why:  docker logs $updater" ;;
+back) fail "The update did not work. The earlier version runs again, with its data. See why:  docker logs $updater" ;;
 failed) fail "The update did not work, and Yana did not start again. See why:  docker logs $updater" ;;
 busy) fail "Nothing was changed. Wait until the backup has finished, then try again." ;;
 restore) fail "Nothing was changed. A restore did not finish. Run it again:  ./install.sh restore <backup folder>" ;;
