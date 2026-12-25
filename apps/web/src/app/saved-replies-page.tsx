@@ -216,7 +216,7 @@ function SavedMeta({ reply, full = false }: { reply: SavedReply; full?: boolean 
         ? t('savedReplies.yesterday')
         : formatDate(reply.savedAt, { timeZone, month: 'short', day: 'numeric', year: 'numeric' });
   return (
-    <span className="supporting">
+    <span className={full ? 'supporting grow' : 'supporting'}>
       <Trans
         i18nKey={
           reply.groupName
