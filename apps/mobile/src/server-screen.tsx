@@ -207,6 +207,7 @@ export function ServerScreen({
 }
 
 let downloads = 0;
+let sharing: Promise<void> = Promise.resolve();
 
 // A file of any size: from the server to the phone's disk, then to the share sheet. Those before it are no longer
 // needed, and go, but not while another one still arrives or is being shared.
@@ -225,7 +226,9 @@ async function download(
     const file = await File.downloadFileAsync(`${server}/api/downloads/${link}`, new File(folder, name)).finally(() =>
       arriving(-1),
     );
-    await shareAsync(file.uri, { dialogTitle: name });
+    // One share sheet after the other: Android refuses a second one.
+    sharing = sharing.catch(() => {}).then(() => shareAsync(file.uri, { dialogTitle: name }));
+    await sharing;
   } catch {
     Alert.alert(en.mobile.downloadFailed);
   } finally {
