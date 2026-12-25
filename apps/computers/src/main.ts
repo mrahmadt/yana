@@ -153,6 +153,7 @@ export function handler(service: Computers, secret: string, folders?: Volumes, r
         };
       }
       if (method === 'POST' && action === 'browser-close') return { status: 200, body: await service.closeBrowser(id) };
+      if (method === 'GET' && action === 'recent') return { status: 200, body: await service.recent(id) };
       if (method === 'GET' && action === 'screen-passwords')
         return { status: 200, body: await service.screenPasswords(id) };
       if (method === 'POST' && action === 'stop') {
@@ -201,9 +202,10 @@ export function handler(service: Computers, secret: string, folders?: Volumes, r
         return send({ status: 200, body: await reader.read(request, dropped.signal) });
       }
       if (root === 'computers' && isId(kind) && id?.startsWith('content?') && !action && request.method === 'GET') {
-        const path = new URL(request.url ?? '/', 'http://x').searchParams.get('path') ?? '';
+        const asked = new URL(request.url ?? '/', 'http://x').searchParams;
+        const path = asked.get('path') ?? '';
         if (!path.startsWith('/') || path.length > 4096 || path.includes('\0')) return send({ status: 400 });
-        const { size, content } = await service.take(kind, path);
+        const { size, content } = await service.take(kind, path, asked.has('whole'));
         // With its length, and an end of the connection for another one, so that a file that breaks off, or changes
         // meanwhile, never looks whole.
         response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size });

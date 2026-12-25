@@ -3,6 +3,7 @@ import type { Socket } from 'node:net';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
+import type { ComputerFiles } from '@app/contracts';
 
 // Calls the computer service (apps/computers) on Yana's internal network.
 
@@ -292,25 +293,28 @@ export function computerClient(url: string, secret: string) {
     file: (assistantId: string, request: { op: string; cwd: string; timeZone: string } & Record<string, unknown>) =>
       call<Record<string, unknown>>('POST', `/computers/${assistantId}/file`, request, 70_000),
     // One file of the computer's home or the shared folder, by its whole path, given to `keep` as it comes. `file`: the
-    // service says why not.
+    // service says why not. `whole`: of any size and as long as it takes, for the person's download.
     take: async <T>(
       assistantId: string,
       path: string,
-      keep: (content: AsyncIterable<Uint8Array>) => Promise<T>,
+      keep: (content: AsyncIterable<Uint8Array>, size: number) => Promise<T>,
       signal?: AbortSignal,
+      whole = false,
     ): Promise<T> => {
-      const limit = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(310_000)]);
+      const limit = AbortSignal.any([...(signal ? [signal] : []), ...(whole ? [] : [AbortSignal.timeout(310_000)])]);
       const broken = () =>
         signal?.aborted
           ? new ComputerServiceError('stopped', 'Stopped')
           : new ComputerServiceError('unreachable', 'The file did not come from the computer. Try once more.');
       let content: AsyncIterable<Uint8Array>;
+      let size = 0;
       try {
-        const response = await fetch(`${url}/computers/${assistantId}/content?path=${encodeURIComponent(path)}`, {
-          headers: { authorization: `Bearer ${secret}` },
-          signal: limit,
-        });
+        const response = await fetch(
+          `${url}/computers/${assistantId}/content?path=${encodeURIComponent(path)}${whole ? '&whole=1' : ''}`,
+          { headers: { authorization: `Bearer ${secret}` }, signal: limit },
+        );
         const { body } = response;
+        size = Number(response.headers.get('content-length'));
         if (response.ok)
           content = (async function* () {
             try {
@@ -329,8 +333,10 @@ export function computerClient(url: string, secret: string) {
       } catch (error) {
         throw error instanceof ComputerServiceError ? error : broken();
       }
-      return keep(content);
+      return keep(content, size);
     },
+    // The newest files of the computer's home and the shared folder; at most 10 seconds in the computer.
+    recent: (assistantId: string) => call<ComputerFiles>('GET', `/computers/${assistantId}/recent`, undefined, 40_000),
     // The assistant's mouse and keyboard: its actions, then a picture of the screen (PNG, base64).
     screenAct: (assistantId: string, request: { actions: ScreenAction[]; settleMs?: number }) =>
       call<ScreenAnswer>('POST', `/computers/${assistantId}/screen-act`, request, 120_000),

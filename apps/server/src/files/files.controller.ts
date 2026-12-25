@@ -36,7 +36,7 @@ const userId = (request: AuthedRequest) => request.user?.id ?? '';
 export const UPLOAD_PATH = /^\/api\/(?:(?:assistants|groups)\/[0-9a-f-]{36}\/files|dictation)$/;
 
 // A name for Content-Disposition: plain ASCII for old clients, and the whole name in UTF-8 (RFC 5987).
-const disposition = (name: string) =>
+export const disposition = (name: string) =>
   `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 
 // The one part of a file that a Range header asks for. Null: all of it, as for a header that names several parts or
