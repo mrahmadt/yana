@@ -2,6 +2,7 @@ import { type AssistantWork, PAGE_CHECK, type PageWatch, PageWatchSchema } from 
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Field } from '../components/ui';
+import { isolate } from '../i18n/format';
 import { dayTime } from './routine-runs';
 
 // The routines that start when a web page changes.
@@ -26,11 +27,13 @@ const everyText = (t: TFunction, minutes: number) =>
 // "When example.com changes", then how often Yana looks.
 export function PageStartText({ watch }: { watch: PageWatch }) {
   const { t } = useTranslation();
-  const site = siteOf(watch.url);
+  const site = isolate(siteOf(watch.url));
   return (
     <span className="tight">
       <span>
-        {watch.phrase ? t('routines.page.says', { site, words: watch.phrase }) : t('routines.page.changes', { site })}
+        {watch.phrase
+          ? t('routines.page.says', { site, words: isolate(watch.phrase) })
+          : t('routines.page.changes', { site })}
       </span>
       <span>{t('routines.page.every', { every: everyText(t, watch.every) })}</span>
     </span>
