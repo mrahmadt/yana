@@ -6766,6 +6766,16 @@ a.file-card:hover {
   overflow-wrap: anywhere;
 }
 
+.sent-list {
+  margin: 0;
+  padding-inline-start: var(--space-24);
+}
+
+.report-box {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
 /* The key breaks between its groups. */
 .recovery-key {
   overflow-wrap: normal;

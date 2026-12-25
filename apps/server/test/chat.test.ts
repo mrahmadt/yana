@@ -7425,6 +7425,7 @@ describe('images', () => {
     const catalog = vi.spyOn(yana.app.get(ModelCatalogService), 'current').mockReturnValue({
       lookup: () => ({ supported: [], unsupported: [], supportsVision: false }),
       priceOf: () => undefined,
+      lists: () => false,
     });
     try {
       await route('openai', null);

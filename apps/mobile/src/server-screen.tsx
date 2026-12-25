@@ -43,6 +43,7 @@ export function ServerScreen({
   const web = useRef<WebView<object>>(null);
   const canGoBack = useRef(false);
   const [arriving, setArriving] = useState(0);
+  const [backSwipe, setBackSwipe] = useState(true);
   const { key, script } = useMemo(() => {
     const key = randomUUID();
     const version = Constants.expoConfig?.version ?? '';
@@ -148,6 +149,8 @@ export function ServerScreen({
         return dictation.cancel();
       case 'voice-languages':
         return speechLanguages();
+      case 'back-swipe':
+        return setBackSwipe(args !== false);
       case 'settings':
         return Linking.openSettings();
       case 'change-server':
@@ -176,8 +179,11 @@ export function ServerScreen({
             (error: unknown) => answer(message.id, false, error instanceof Error ? error.message : String(error)),
           );
         }}
-        // The page starts again: what it was listening to is over.
-        onLoadStart={() => void dictation.cancel().catch(() => {})}
+        // The page starts again: what it was listening to is over, and it asks for the edge again.
+        onLoadStart={() => {
+          setBackSwipe(true);
+          void dictation.cancel().catch(() => {});
+        }}
         onLoadEnd={onLoaded}
         onNavigationStateChange={(state) => {
           canGoBack.current = state.canGoBack;
@@ -204,7 +210,7 @@ export function ServerScreen({
         allowsFullscreenVideo
         mediaPlaybackRequiresUserAction={false}
         setSupportMultipleWindows={false}
-        allowsBackForwardNavigationGestures
+        allowsBackForwardNavigationGestures={backSwipe}
         hideKeyboardAccessoryView
         overScrollMode="never"
         bounces={false}

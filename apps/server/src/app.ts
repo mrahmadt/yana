@@ -7,6 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { FastifyInstance } from 'fastify';
 import { ModelCatalogService } from './ai/model-catalog';
+import { AnalyticsService } from './analytics/analytics.service';
 import { AppModule } from './app.module';
 import { type Auth, authHeaders } from './auth';
 import { compressJson } from './compress';
@@ -106,6 +107,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   if (config.MODEL_CATALOG !== 'off') await app.get(ModelCatalogService).start(config.MODEL_CATALOG_SOURCE);
   await app.get(PluginCatalogService).start();
   await app.get(UpdatesService).start();
+  app.get(AnalyticsService).start();
   app.enableShutdownHooks();
   await app.init();
   // The reply service has launched the shared durable runtime.
