@@ -1733,7 +1733,7 @@
     "delete": {
       "action": "Eliminar grupo",
       "title": "¿Eliminar {{name}}?",
-      "body": "Se eliminan los mensajes y archivos del grupo. Sus asistentes se quedan, con su memoria y sus propios chats."
+      "body": "Se eliminan los mensajes y archivos del grupo. Sus asistentes se quedan, con su memoria y sus propios chats. Las respuestas guardadas se quedan en el espacio."
     }
   },
   "savedReplies": {

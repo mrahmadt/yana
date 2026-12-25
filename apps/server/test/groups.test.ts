@@ -1917,8 +1917,20 @@ describe('a group’s replies', () => {
     expect((await save(byTravel?.id)).json).toMatchObject({ assistantId: travel, messageId: byTravel?.id });
     expect((await save(byGuide?.id)).json).toMatchObject({ assistantId: guide, messageId: byGuide?.id });
     const copies = [
-      { text: 'Start at the tower.', assistantId: guide, assistantName: 'Guide', groupName: 'City walk' },
-      { text: 'Take the ferry.', assistantId: travel, assistantName: 'Travel', groupName: 'City walk' },
+      {
+        title: 'where do I start?',
+        text: 'Start at the tower.',
+        assistantId: guide,
+        assistantName: 'Guide',
+        groupName: 'City walk',
+      },
+      {
+        title: 'how do I get there?',
+        text: 'Take the ferry.',
+        assistantId: travel,
+        assistantName: 'Travel',
+        groupName: 'City walk',
+      },
     ];
     expect((await owner.get(path)).json).toMatchObject(copies);
 
