@@ -6,7 +6,9 @@ import { text } from './text';
 // The tray icon, from the brand kit (brand/app-icons/desktop): in the macOS menu bar a one-colour template that macOS
 // colours itself; in the Windows and Linux tray the colour kite.
 function trayIcon(): Electron.NativeImage {
-  const folder = join(app.getAppPath(), '..', '..', 'brand', 'app-icons', 'desktop');
+  const folder = app.isPackaged
+    ? join(process.resourcesPath, 'tray')
+    : join(app.getAppPath(), '..', '..', 'brand', 'app-icons', 'desktop');
   if (process.platform !== 'darwin') return nativeImage.createFromPath(join(folder, 'tray.png'));
   // trayTemplate@2x.png next to it is taken for sharp screens.
   const image = nativeImage.createFromPath(join(folder, 'trayTemplate.png'));
