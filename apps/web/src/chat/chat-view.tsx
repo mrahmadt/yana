@@ -1533,6 +1533,11 @@ export function Reply({
       )}
       {current && offersComputer(message) && chatAssistant && <ComputerOffer assistantId={chatAssistant} name={name} />}
       {message.status !== 'streaming' && message.sources.length > 0 && <Sources sources={message.sources} />}
+      {message.status === 'complete' && message.error && (
+        <Notice tone="warning">
+          <p>{message.error}</p>
+        </Notice>
+      )}
       {message.status === 'complete' && onKeepGoing && (
         <div className="row">
           <Button onClick={onKeepGoing} busy={busy}>

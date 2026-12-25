@@ -983,14 +983,15 @@ export class AiService implements OnApplicationBootstrap {
     meta: UsageMeta & { estimate?: number },
   ): AsyncGenerator<ReplyPart> {
     const { row, credential, save } = await this.credential(ref.connectionId);
-    const record = (step: number, usage: Usage) =>
+    // The provider's count of several calls together is not compared with Yana's estimate of the first.
+    const record = (step: number, usage: Usage, wentOn?: true) =>
       this.record(
         ref,
         row.provider,
         step === 0 ? meta : { ...meta, images: undefined },
         step,
         usage,
-        step === 0 ? meta.estimate : undefined,
+        step === 0 && !wentOn ? meta.estimate : undefined,
       );
     // Routine usage must survive Stop during a subsequent tool. A recovered provider call has the
     // same workflow and step, so its usage row is counted once.
@@ -1000,7 +1001,7 @@ export class AiService implements OnApplicationBootstrap {
       reasoningEffort: ref.effort ?? undefined,
       signal,
     })) {
-      if (part.type === 'usage' && !meta.routineRunId) void record(part.step, part.usage);
+      if (part.type === 'usage' && !meta.routineRunId) void record(part.step, part.usage, part.wentOn);
       yield part;
     }
   }
