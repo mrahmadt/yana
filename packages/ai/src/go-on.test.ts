@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { type ReplyPart, streamReply } from './ai';
+import { withGoingOn } from './go-on';
 import { type Call, chunk, json, sse, stubFetch } from './test-helpers';
 
 const call = (id: string, args: string) => ({
@@ -68,6 +69,14 @@ describe('an answer that is cut at its length limit', () => {
     expect(sent[1].at(-1).content).toContain('in smaller parts');
   });
 
+  it('leaves an answer that is not cut as it came, with text before a tool call', async () => {
+    const { text, saved } = await reply([
+      () => sse([chunk({ content: 'Saving. ' }), chunk(call('a', '{"text":"a"}')), chunk({}, 'tool_calls')]),
+      () => sse([chunk({ content: 'Done.' }), chunk({}, 'stop')]),
+    ]);
+    expect([text, saved]).toEqual(['Saving. Done.', [{ text: 'a' }]]);
+  });
+
   it('stops after two more askings, and says that it is cut', async () => {
     const cut = () => sse([chunk({ content: 'x' }), chunk({}, 'length')]);
     const { text, usages, sent } = await reply([cut, cut, cut, cut]);
@@ -85,5 +94,41 @@ describe('an answer that is cut at its length limit', () => {
     const { text, usages, sent } = await reply([() => sse([chunk({ content: 'Half' }), chunk({}, 'length')])], 0);
     expect([text, sent.length]).toEqual(['Half', 1]);
     expect(usages[0]).toMatchObject({ cut: true });
+  });
+
+  it('gives the model’s own search and the text after it as they come', async () => {
+    let end = () => {};
+    const parts = [
+      { type: 'tool-input-start', id: 's', toolName: 'web_search', providerExecuted: true },
+      { type: 'tool-input-delta', id: 's', delta: '{}' },
+      { type: 'tool-input-end', id: 's' },
+      { type: 'tool-call', toolCallId: 's', toolName: 'web_search', input: '{}', providerExecuted: true },
+      { type: 'text-start', id: 't' },
+      { type: 'text-delta', id: 't', delta: 'Found it.' },
+    ];
+    const model = withGoingOn(
+      {
+        specificationVersion: 'v4',
+        provider: 'test',
+        modelId: 'test',
+        supportedUrls: {},
+        doStream: async () => ({
+          stream: new ReadableStream({
+            start(controller) {
+              for (const part of parts) controller.enqueue(part);
+              end = () => controller.close();
+            },
+          }),
+        }),
+      } as never,
+      2,
+      () => {},
+      () => false,
+    ) as unknown as { doStream(params: unknown): Promise<{ stream: ReadableStream }> };
+    const reader = (await model.doStream({ prompt: [] })).stream.getReader();
+    // The model's call has not ended yet.
+    for (const part of parts) expect((await reader.read()).value).toEqual(part);
+    end();
+    expect((await reader.read()).done).toBe(true);
   });
 });

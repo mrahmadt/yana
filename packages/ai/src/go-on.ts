@@ -7,13 +7,13 @@ type Finish = Extract<Part, { type: 'finish' }>;
 type Usage = Finish['usage'];
 
 // What the model reads after its cut answer, before it goes on.
-const goOnLine = (wrote: boolean, called: boolean) =>
+const goOnLine = (wrote: string, called: boolean) =>
   [
     'Your last message reached its length limit and was cut off.',
     called &&
       'The tool call in it was not done. Do it again in smaller parts: write a long file in several calls, each adding to it.',
     wrote
-      ? 'The person sees its text so far. Go on from exactly where it stopped, with the next character: do not repeat anything, and do not mention the cut.'
+      ? `The person sees its text so far, which ends with ${JSON.stringify(wrote.slice(-60))}. Go on from exactly where it stopped, with the very next character, which is a space or a line break when a word or a line had just ended: do not repeat anything, and do not mention the cut.`
       : !called && 'Nothing of it reached the person. Answer now, with less thinking first.',
   ]
     .filter(Boolean)
@@ -64,8 +64,15 @@ export function withGoingOn(
             let gave = false;
             let finish: Finish | undefined;
             const open = new Set<string>();
+            // The model's own tools (its web search), which are part of its answer: never held.
+            const own = new Set<string>();
+            const give = (part: Part) => {
+              if (part.type === 'text-start') open.add(part.id);
+              if (part.type === 'text-end') open.delete(part.id);
+              send(part);
+            };
             const release = () => {
-              for (const each of held) send(each);
+              for (const each of held) give(each);
               held = [];
             };
             const read = async () => {
@@ -73,12 +80,14 @@ export function withGoingOn(
                 const { done, value: part } = await reader.read();
                 if (done) return;
                 if (part.type === 'error' && asked > 0 && !gave) throw part.error;
+                if (part.type === 'tool-input-start' && part.providerExecuted) own.add(part.id);
                 if (part.type === 'finish') finish = part;
                 else if (part.type === 'stream-start' || part.type === 'response-metadata') {
                   if (asked === 0) send(part);
                 } else if (
-                  part.type.startsWith('tool-input-') ||
-                  (part.type === 'tool-call' && !part.providerExecuted)
+                  part.type === 'tool-input-start' || part.type === 'tool-input-delta' || part.type === 'tool-input-end'
+                    ? !own.has(part.id)
+                    : part.type === 'tool-call' && !part.providerExecuted
                 ) {
                   called = true;
                   held.push(part);
@@ -86,10 +95,8 @@ export function withGoingOn(
                 else {
                   release();
                   gave = true;
-                  if (part.type === 'text-start') open.add(part.id);
-                  if (part.type === 'text-end') open.delete(part.id);
                   if (part.type === 'text-delta') wrote += part.delta;
-                  send(part);
+                  give(part);
                 }
               }
             };
@@ -124,7 +131,7 @@ export function withGoingOn(
               : []),
             {
               role: 'user' as const,
-              content: [{ type: 'text' as const, text: goOnLine(Boolean(wrote.trim()), called) }],
+              content: [{ type: 'text' as const, text: goOnLine(wrote.trim() && wrote, called) }],
             },
           ],
         });
