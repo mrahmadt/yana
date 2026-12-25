@@ -3139,6 +3139,10 @@ p.vault-mono[dir],
   line-height: var(--text-body-line-height);
 }
 
+.command-row.mention-row {
+  grid-template-columns: auto minmax(calc(var(--space-48) * 2), auto) minmax(0, 1fr);
+}
+
 /* An assistant's About beside its name in the "@" list: its first line, on one line. */
 .mention-about {
   overflow: hidden;
@@ -3837,14 +3841,17 @@ p.vault-mono[dir],
 }
 
 /* The ring of the box is drawn around the whole composer. */
-.composer:has(textarea:focus-visible) {
+.composer:has(.message-box:focus-visible) {
   outline: var(--focus-ring-width) solid var(--color-focus);
   outline-offset: var(--focus-ring-gap);
 }
 
-.composer textarea {
+.message-box {
   flex: 1;
   min-inline-size: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   max-block-size: calc(var(--space-48) * 4);
   padding-block: var(--space-8);
   border: 0;
@@ -3895,16 +3902,108 @@ p.vault-mono[dir],
   font-variant-numeric: tabular-nums;
 }
 
-/* A group's longer hint in the empty box keeps to one line, and ends in three dots where the box is narrow. Chromium
-   draws the dots only when the box asks for them too; what is written in the box wraps as before. */
-.hint-one-line {
-  text-overflow: ellipsis;
+/* The hint of the empty box. It takes no room, so that a hint of two lines grows the box and the caret stays at its
+   start. */
+.message-box[data-placeholder]::before {
+  content: attr(data-placeholder);
+  float: inline-start;
+  inline-size: 100%;
+  margin-inline-end: -100%;
+  color: var(--color-ink-muted);
+  pointer-events: none;
 }
 
-.hint-one-line::placeholder {
+/* A group's longer hint keeps to one line, and ends in three dots where the box is narrow. */
+.message-box.hint-one-line[data-placeholder]::before {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A name after "@", in a message and in the box: the assistant's picture and its name. A piece of the line, not a
+   block in it: Safari has no caret before a block that starts the box. */
+.mention-chip {
+  padding-block: calc(var(--space-4) / 2);
+  padding-inline: var(--space-4) var(--space-8);
+  border-radius: var(--radius-control);
+  background: var(--color-tonal);
+  color: var(--color-ink);
+  font-weight: 700;
+  text-decoration: none;
+  unicode-bidi: isolate;
+}
+
+/* The picture stays with the first word of the name. */
+.mention-start {
+  white-space: nowrap;
+}
+
+.mention-name {
+  font-weight: 700;
+}
+
+/* The bubble has nearly the chip's gray. */
+.bubble .mention-chip {
+  background: var(--color-panel);
+}
+
+a.mention-chip:hover {
+  background: var(--color-tonal-pressed);
+}
+
+/* Copied and read aloud, not seen. */
+.mention-at {
+  font-size: 0;
+}
+
+.mention-pictures {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  inline-size: var(--mention-picture);
+  block-size: var(--mention-picture);
+}
+
+.mention-start > .mention-pictures {
+  --mention-picture: calc(var(--space-16) + var(--space-4));
+  margin-inline-end: var(--space-4);
+  margin-block: calc(-1 * var(--space-4));
+  vertical-align: middle;
+}
+
+.mention-row > .mention-pictures {
+  --mention-picture: var(--space-32);
+}
+
+.mention-pictures > img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  /* A photo's corners in proportion, as the kites' tiles have them. */
+  border-radius: 22%;
+  object-fit: cover;
+}
+
+/* Everyone: some of the group, one above two. */
+.mention-pictures > img:not(:only-child) {
+  position: absolute;
+  inline-size: 56%;
+  block-size: 56%;
+}
+
+.mention-pictures > img:nth-child(1):not(:only-child) {
+  inset-block-start: 0;
+  inset-inline-start: 22%;
+}
+
+.mention-pictures > img:nth-child(2) {
+  inset-block-end: 0;
+  inset-inline-start: 0;
+}
+
+.mention-pictures > img:nth-child(3) {
+  inset-block-end: 0;
+  inset-inline-end: 0;
 }
 
 /* What an assistant writes: Markdown, whose blocks get their spacing and shapes here. */
@@ -6331,6 +6430,11 @@ a.file-card:hover {
   color: var(--color-ink);
   font-size: var(--text-body-size);
   line-height: var(--text-body-line-height);
+}
+
+/* Under the name of the group's member that asks. */
+.reply-writer + .tool-lines > .approval:first-child {
+  margin-block-start: var(--space-8);
 }
 
 .approval-card {

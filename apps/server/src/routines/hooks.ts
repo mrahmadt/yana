@@ -7,7 +7,7 @@ import {
   type RoutineHook,
 } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, asc, count, eq, gt, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { enqueueWork } from '../chat/durable';
 import type { Db } from '../db';
@@ -85,7 +85,7 @@ export class RoutineHooks {
   async setFilter(owner: RoutineOwner, routineId: string, filter: HookFilter | null) {
     const saved = filterOrNull(filter);
     await this.db.transaction(async (tx) => {
-      await this.owned(tx, owner, routineId, true);
+      await this.owned(tx, owner, routineId, true, true);
       await tx
         .update(routines)
         .set({ hookFilter: saved, hookIgnored: 0, hookIgnoredAt: null })
@@ -139,7 +139,14 @@ export class RoutineHooks {
     return { key };
   }
 
-  private async owned(db: Pick<Db, 'select'>, owner: RoutineOwner, routineId: string, lock = false) {
+  // The filter alone, for a task with a plugin's check too.
+  async filter(owner: RoutineOwner, routineId: string) {
+    return { filter: (await this.owned(this.db, owner, routineId, false, true)).filter };
+  }
+
+  // `checked`: also a task with a plugin's check, which has a filter but no address.
+  private async owned(db: Pick<Db, 'select'>, owner: RoutineOwner, routineId: string, lock = false, checked = false) {
+    const started = eq(routines.webhook, true);
     const query = db
       .select({
         hasKey: sql<boolean>`${routines.hookKey} is not null`,
@@ -148,7 +155,14 @@ export class RoutineHooks {
         filter: routines.hookFilter,
       })
       .from(routines)
-      .where(and(mine(owner), eq(routines.id, routineId), eq(routines.kind, 'work'), eq(routines.webhook, true)));
+      .where(
+        and(
+          mine(owner),
+          eq(routines.id, routineId),
+          eq(routines.kind, 'work'),
+          checked ? or(started, isNotNull(routines.pluginCheck)) : started,
+        ),
+      );
     const [row] = await (lock ? query.for('update') : query);
     if (!row) throw missing();
     return row;
@@ -280,7 +294,7 @@ export class RoutineHooks {
   // With the routine's row locked: when nothing runs, start a run with the oldest waiting deliveries. The batch is
   // the run's from here on, so Stop before it starts, a retry and a restart all see the same deliveries.
   async startNext(tx: Tx, client: Parameters<typeof enqueueWork>[0], row: Row) {
-    if (!(row.webhook || row.watch) || !row.enabled || row.done || (await this.pausedAll(tx, row))) return;
+    if (!(row.webhook || row.nextCheckAt) || !row.enabled || row.done || (await this.pausedAll(tx, row))) return;
     const waiting = await tx
       .select({ id: routineEvents.id, size: sql<number>`coalesce(octet_length(${routineEvents.body}), 0)` })
       .from(routineEvents)

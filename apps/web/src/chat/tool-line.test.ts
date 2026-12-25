@@ -232,9 +232,9 @@ describe('asking another assistant', () => {
 
   it('offers the assistants whose name fits what follows @, until the message goes on', () => {
     const team = [
-      { id: '1', label: 'Travel', about: 'Trips' },
-      { id: '2', label: 'Travel Plus', about: '' },
-      { id: '3', label: 'Money', about: 'Budget' },
+      { id: '1', label: 'Travel', about: 'Trips', pictures: [] },
+      { id: '2', label: 'Travel Plus', about: '', pictures: [] },
+      { id: '3', label: 'Money', about: 'Budget', pictures: [] },
     ];
     const labels = (draft: string) => mentionOptions(draft, team).map((member) => member.label);
     expect(labels('@')).toEqual(['Travel', 'Travel Plus', 'Money']);
@@ -246,9 +246,9 @@ describe('asking another assistant', () => {
 
   it('offers a group’s members for the name that ends at the caret, anywhere in the message', () => {
     const team = [
-      { id: '1', label: 'Travel', about: 'Trips' },
-      { id: '2', label: 'Travel Plus', about: '' },
-      { id: '3', label: 'Money', about: 'Budget' },
+      { id: '1', label: 'Travel', about: 'Trips', pictures: [] },
+      { id: '2', label: 'Travel Plus', about: '', pictures: [] },
+      { id: '3', label: 'Money', about: 'Budget', pictures: [] },
     ];
     const near = (draft: string, caret = draft.length) => {
       const found = mentionAt(draft, caret, team);

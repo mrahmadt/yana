@@ -36,7 +36,7 @@ export async function recordFailure(tx: Tx, current: SQL | undefined, reason: Ro
     failures >= 3 &&
     task.enabled &&
     !task.done &&
-    (!!task.date || task.webhook || !!task.watch || !!task.placeEvent);
+    (!!task.date || task.webhook || !!task.nextCheckAt || !!task.placeEvent);
   if (paused) await dropWaiting(tx, task.id);
   await tx
     .update(routines)

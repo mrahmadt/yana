@@ -10,9 +10,16 @@ import type {
   VaultLoginAsk,
   VaultUse,
 } from '@app/contracts';
+import { say, type TextKey, type TextValues, type ValuesOf } from '@app/text';
 import { z } from 'zod';
 import type { BrowserStep, Payment } from '../computers/client';
 import type { ServerAsks } from '../plugins/questions';
+
+// The line of a call that people see often, in English with its key and values. A rare line is a plain `summary`.
+export function toolLine<K extends TextKey>(key: K, ...values: ValuesOf<K>) {
+  const { message, textKey, textValues } = say(key, ...values);
+  return { summary: message, summaryKey: textKey, ...(textValues && { summaryValues: textValues }) };
+}
 
 // What a tool did, for the model and for the page. `output` goes to the model only; `summary` is the line the page
 // shows, written so that it never holds what was refused, such as a password.
@@ -20,6 +27,9 @@ export type ToolOutcome = {
   output: unknown;
   status: 'done' | 'failed';
   summary: string;
+  // The key of `summary` and its values, for a common line (`toolLine`).
+  summaryKey?: string;
+  summaryValues?: TextValues;
   // Pages the call found or read, which the page links; a page read's link holds the page's first pictures.
   links?: { title: string; url: string; pictures?: { url: string; alt: string }[] }[];
   // A search's whole query, when `summary` holds only its start.

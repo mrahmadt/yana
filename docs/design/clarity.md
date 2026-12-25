@@ -202,6 +202,7 @@ Icons come from one family, Lucide, on every platform.
 | One row for each fact | Basic memory in `apps/web/src/app/memory-page.tsx`. A box at the top adds one; each row is changed or deleted by itself and saved at once. |
 | Agenda | Routines in `apps/web/src/app/routines-page.tsx`, in the order of `routine-agenda.ts`: what needs the person, what runs now, then day by day, and last what has no day. The time starts the row; the icon's color tells a task (`information`) from a reminder (`warning`). A row says how the last run went only when it failed. |
 | Filter chips | `FilterChips` in `apps/web/src/components/filter-chips.tsx`. Choices over a list, one chosen and filled with `ink`, with counts where they are known. They wrap; on a phone they are one line that scrolls sideways. For Files, Vault and Activity. |
+| Mention chip | `MentionChip` in `apps/web/src/chat/mention-chip.tsx`, and the same in the chat's message box (`message-box.tsx`). An assistant named with "@": its picture and its name in bold, in a `tonal` chip inside the line (`panel` in the user's bubble). In a message it is a link to the assistant's page, which its shape says without an underline; in the box it is one piece that Backspace takes whole. The "@" is not seen, but is copied and read aloud. Everyone has some of the group's pictures and no page. |
 | Card that asks | `AskShell`, `AskFacts` and `AskEnd` in `apps/web/src/chat/ask-shell.tsx`. Every card in the chat that waits for an answer: an icon, a question as its title and who asks, the facts as names and values, then the buttons, and the notes in one quiet place under them. A card about money has the `warning` icon. What the person must know before they answer (no total could be read) stays above the buttons. |
 | Days | A list by day (Routines, Activity): a small heading for each day, "Today" and "Yesterday" in words, and one card of rows under it with the time in each row. |
 | Assistant stack | `AssistantStack` in `apps/web/src/components/kite.tsx`. Who uses a thing, at the end of its row: up to three marks over one another. |
@@ -264,10 +265,11 @@ translation in `ar.json` and `es.json` beside it (details in [docs/translating.m
    change, with the words of [docs/translation-words.md](../translation-words.md). When the English meaning changes,
    change the translations too: the check cannot see that.
 10. These rules hold for the web, desktop and mobile, and for the server's errors and validation messages, whose texts
-    are in `packages/text` ("Texts that the server writes" in [docs/translating.md](../translating.md)). The rest of
-    what the server writes follows as soon as it can be translated ("What is still in English" in
-    [docs/translating.md](../translating.md)). The desktop and phone apps' own texts are in the same files, under
-    `desktop` and `mobile` ("The desktop and phone apps" there).
+    are in `packages/text` ("Texts that the server writes" in [docs/translating.md](../translating.md)). The few
+    common lines of providers, computers, plugins, search, tools and failed replies have a key there too; rare
+    technical ones stay English on purpose ("What stays in English" in [docs/translating.md](../translating.md)). The
+    desktop and phone apps' own texts are in the same files, under `desktop` and `mobile` ("The desktop and phone
+    apps" there).
 
 `pnpm lint` fails on new text written in a screen and on a translation that lacks a key, a value or a plural form;
 `pnpm check` fails on a wrong key or a missing value.

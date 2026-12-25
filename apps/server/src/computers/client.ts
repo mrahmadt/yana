@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
 import type { ComputerFiles } from '@app/contracts';
+import { type Said, say } from '@app/text';
 
 // Calls the computer service (apps/computers) on Yana's internal network.
 
@@ -15,7 +16,20 @@ export class ComputerServiceError extends Error {
   ) {
     super(message);
   }
+  get said(): Said {
+    return computerSaid(this.message);
+  }
 }
+
+// The common failures of a computer, by their words: the service writes English only.
+export const COMPUTER_FAILURES = [
+  say('computers.notRunning'),
+  say('computers.slowStart'),
+  say('computers.unreachable'),
+  say('computers.noRoom'),
+];
+export const computerSaid = (message: string): Said =>
+  COMPUTER_FAILURES.find((said) => said.message === message) ?? { message };
 
 export type ComputerStatus = { docker: boolean; image: boolean; machine: { cpus: number; memoryGb: number } | null };
 export type ComputerListed = { assistantId: string; spaceId: string; running: boolean; memoryGb: number };

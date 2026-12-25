@@ -1,4 +1,4 @@
-import { problem } from '@app/text';
+import { problem, type TextValues } from '@app/text';
 import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
@@ -100,6 +100,9 @@ export type ToolCall = {
   // `waiting`: the call waits for the person's approval, on the card that `approval` describes.
   status: 'running' | 'waiting' | 'done' | 'failed';
   summary: string;
+  // The key of `summary` in packages/text and its values, for a common line.
+  summaryKey?: string;
+  summaryValues?: TextValues;
   // A call that asks for approval: the request (`POST /api/approvals/:id`) and what the card says, written by Yana's
   // code: "{{name}} wants to {{action}}", with `detail` under it. It stays once answered, for the card's history, with
   // how it was decided: the person allowed or denied it, the reply was stopped (Stop, or the assistant's deletion), the
@@ -340,6 +343,9 @@ export type ChatMessage = {
   attempt: number;
   // Why a reply failed, as a sentence for the person.
   error: string | null;
+  // The key of `error` in packages/text and its values, for a common reason.
+  errorKey?: string;
+  errorValues?: TextValues;
   // The reply's tool calls, in the order they were made.
   tools: ToolCall[];
   // The pages the AI's own search cited, for the page to list under the answer.
@@ -402,12 +408,12 @@ export const GroupEditSchema = z
   })
   .refine((edit) => Object.values(edit).some((value) => value !== undefined), problem('validation.nothingToChange'));
 
-// The members that a message to a group names with "@", by their labels (`teamLabels`): their places in `labels`, in
-// the order named, each once. A name counts in any case, the longest that fits, when "@" does not follow a word (as in
-// an address) and no letter or digit follows the name.
-export function mentionsIn(text: string, labels: string[]): number[] {
+// Where a text names members with "@", by their labels (`teamLabels`): the name's place in `labels`, and where it starts
+// (at its "@") and ends in the text. A name counts in any case, the longest that fits, when "@" does not follow a word
+// (as in an address) and no letter or digit follows the name.
+export function mentionSpans(text: string, labels: string[]): { index: number; from: number; to: number }[] {
   const longestFirst = labels.map((label, index) => ({ label, index })).sort((a, b) => b.label.length - a.label.length);
-  const named: number[] = [];
+  const spans: { index: number; from: number; to: number }[] = [];
   for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
     if (/[\p{L}\p{N}_.+-]/u.test(text.charAt(at - 1))) continue;
     const hit = longestFirst.find(
@@ -416,9 +422,14 @@ export function mentionsIn(text: string, labels: string[]): number[] {
         text.slice(at + 1, at + 1 + label.length).toLowerCase() === label.toLowerCase() &&
         !/[\p{L}\p{N}]/u.test(text.charAt(at + 1 + label.length)),
     );
-    if (hit && !named.includes(hit.index)) named.push(hit.index);
+    if (hit) spans.push({ index: hit.index, from: at, to: at + 1 + hit.label.length });
   }
-  return named;
+  return spans;
+}
+
+// The members that a message to a group names with "@": their places in `labels`, in the order named, each once.
+export function mentionsIn(text: string, labels: string[]): number[] {
+  return [...new Set(mentionSpans(text, labels).map((span) => span.index))];
 }
 
 // In a message to a group, "@everyone" asks every member: each answers once.

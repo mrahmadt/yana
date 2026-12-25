@@ -10,34 +10,19 @@ import ts from 'typescript';
 const ROOT = join(import.meta.dirname, '../../..');
 const SOURCES = ['apps/server/src', 'packages/ai/src', 'packages/contracts/src', 'packages/search/src'];
 
-// Files whose texts are still English everywhere. A new file does not belong here, and a file leaves the list when its
-// texts have keys.
-export const STILL_ENGLISH = [
-  // The errors of AI providers, searches, plugins and computers, and the checks of the system.
+// What providers, search engines, plugins, computers and videos say stays English unless many people meet it, on purpose:
+// these files may hold a sentence without a key ("What stays in English" in docs/translating.md).
+const ENGLISH_ALLOWED = [
+  'packages/ai/src/',
+  'packages/search/src/',
   'apps/server/src/ai/ai.service.ts',
+  'apps/server/src/ai/errors.ts',
   'apps/server/src/computers/client.ts',
   'apps/server/src/computers/computers.service.ts',
   'apps/server/src/plugins/github.ts',
   'apps/server/src/plugins/mcp.ts',
   'apps/server/src/plugins/program.ts',
   'apps/server/src/plugins/sign-in.ts',
-  'packages/ai/src/ai.ts',
-  'packages/ai/src/chatgpt.ts',
-  'packages/ai/src/copilot.ts',
-  'packages/ai/src/effort.ts',
-  'packages/ai/src/errors.ts',
-  'packages/ai/src/http.ts',
-  'packages/ai/src/list-models.ts',
-  'packages/ai/src/pictures.ts',
-  'packages/ai/src/speech.ts',
-  'packages/ai/src/transcribe.ts',
-  'packages/ai/src/videos.ts',
-  'packages/search/src/engines.ts',
-  'packages/search/src/http.ts',
-  'packages/search/src/page.ts',
-  'packages/search/src/search.ts',
-  'packages/search/src/settings.ts',
-  // Why a reply or a job failed, and the lines of the tools.
   'apps/server/src/videos/jobs.ts',
 ];
 // What the person who runs the server reads in a terminal, always in English: the settings of the environment, and
@@ -125,15 +110,15 @@ function main(): void {
   const found = SOURCES.flatMap((dir) => sourceFiles(join(ROOT, dir))).flatMap((path) =>
     findServerText(relative(ROOT, path).split('\\').join('/'), readFileSync(path, 'utf8')),
   );
-  const problems = found.filter(({ file }) => !STILL_ENGLISH.includes(file) && !TERMINAL.has(file));
+  const problems = found.filter(
+    ({ file }) => !ENGLISH_ALLOWED.some((path) => file.startsWith(path)) && !TERMINAL.has(file),
+  );
   for (const { file, line, text } of problems) console.error(`${file}:${line}  no key in packages/text: "${text}"`);
-  const done = STILL_ENGLISH.filter((file) => !found.some((each) => each.file === file));
-  for (const file of done) console.error(`${file}  has no English-only text any more: take it off STILL_ENGLISH`);
-  if (problems.length + done.length > 0) {
+  if (problems.length > 0) {
     console.error(`\nPut these texts in packages/text/src/locales and use their keys. See docs/translating.md.`);
     process.exit(1);
   }
-  console.log(`The server's texts have keys, except in ${STILL_ENGLISH.length} file(s) still to come.`);
+  console.log('The errors of the API have keys.');
 }
 
 if (import.meta.main) main();

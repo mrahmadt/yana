@@ -18,6 +18,16 @@ describe('httpError', () => {
     expect(httpError(status, text, 'OpenAI').code).toBe(code);
   });
 
+  it('has the key of a common failure, also of "The server" in the place of a name', () => {
+    const error = httpError(500, '', 'The server');
+    expect(error.message).toBe('The server returned an error (HTTP 500).');
+    expect(error.said).toEqual({
+      message: error.message,
+      textKey: 'providers.httpError',
+      textValues: { provider: { message: 'The server', textKey: 'providers.theServer' }, status: 500 },
+    });
+  });
+
   it('tells a model that takes no pictures, and not a picture that is too large or damaged', () => {
     for (const text of [
       'No endpoints found that support image input',

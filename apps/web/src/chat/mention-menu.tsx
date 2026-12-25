@@ -1,12 +1,13 @@
 import { type KeyboardEvent, type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMenuInView } from './command-menu';
+import { MentionPictures } from './mention-chip';
+import type { Mentionable } from './mentions';
+import type { MessageBoxHandle } from './message-box';
 
 // In the main assistant's chat, "@" at the start of a message names one of the space's other assistants: the server
 // asks it with the rest of the message. In a group's chat, "@" anywhere in the message names a member, which answers.
 // While the name is being written, a list offers the names that fit.
-
-export type Mentionable = { id: string; label: string; about: string };
 
 // The assistants that a draft starting with "@" may go on to name; none once the message goes on after a name.
 export function mentionOptions(draft: string, team: Mentionable[]): Mentionable[] {
@@ -35,7 +36,7 @@ export function mentionAt(
 
 // `anywhere`: a group's chat, where a name may stand anywhere in the message.
 export function useMentionMenu(
-  box: RefObject<HTMLTextAreaElement | null>,
+  box: RefObject<MessageBoxHandle | null>,
   draft: string,
   setDraft: (text: string) => void,
   team: Mentionable[],
@@ -83,7 +84,7 @@ export function useMentionMenu(
     box.current?.setSelectionRange(text.length, text.length);
   }
 
-  function keyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+  function keyDown(event: KeyboardEvent<HTMLElement>): boolean {
     if (!visible || event.nativeEvent.isComposing) return false;
     if (event.key === 'Escape') {
       setOpen(false);
@@ -131,13 +132,14 @@ export function useMentionMenu(
               key={member.label}
               id={`${id}-${at}`}
               role="option"
-              className="menu-item command-row"
+              className="menu-item command-row mention-row"
               aria-selected={selected === member}
               tabIndex={-1}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => insert(member)}
             >
-              <bdi className="label">{`@${member.label}`}</bdi>
+              <MentionPictures member={member} />
+              <bdi className="mention-name">{member.label}</bdi>
               <span className="supporting mention-about" dir="auto">
                 {member.about}
               </span>
