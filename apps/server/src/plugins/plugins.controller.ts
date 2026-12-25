@@ -69,6 +69,7 @@ import {
   readServer,
   ServerProblem,
   type ServerTool,
+  saidOfPlugin,
   serverAddress,
   signInOf,
   toolChanges,
@@ -88,7 +89,7 @@ const SIGN_IN_ENDED = 'plugins.signInEnded';
 
 // A server's problem as the answer to a request: 400 with its words.
 function asRequestError(error: unknown): unknown {
-  return error instanceof ServerProblem ? new BadRequestException({ message: error.message }) : error;
+  return error instanceof ServerProblem ? new BadRequestException(error.said) : error;
 }
 
 // What an account change gives: the plugin, or why it was refused.
@@ -338,7 +339,7 @@ export class PluginsController {
     const back = URL.parse(parseBody(SignInPasteSchema, body).address);
     if (!back || back.searchParams.get('state') !== signInId) throw new BadRequestException('plugins.pasteWhole');
     const { error } = await this.signIns.finish(back, userOf(request));
-    if (error) throw new BadRequestException({ message: error });
+    if (error) throw new BadRequestException(error);
   }
 
   // A saved server read again, with what changed against its saved tools.
@@ -590,12 +591,12 @@ export class PluginsController {
       }
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
-      const message = server.program
-        ? programProblem(error, who, endedOf(client), secretsIn(server.access.headers, server.program.args)).message
-        : problemOf(error, server.address, Boolean(server.access.auth)).message.replace(/^\S+/, who);
+      const said = server.program
+        ? programProblem(error, who, endedOf(client), secretsIn(server.access.headers, server.program.args)).said
+        : saidOfPlugin(problemOf(error, server.address, Boolean(server.access.auth)), who);
       // Shown on the plugin, as after an assistant's call; not when the server only refused this call.
-      if (!(error instanceof ProtocolError)) await this.plugins.noteServer(tool.pluginId, message);
-      throw new BadRequestException({ message });
+      if (!(error instanceof ProtocolError)) await this.plugins.noteServer(tool.pluginId, said);
+      throw new BadRequestException(said);
     }
   }
 
@@ -677,6 +678,7 @@ export class PluginsController {
       listed: at !== undefined,
       ...packageChanges(own, read),
       problems: read.problems,
+      problemTexts: read.problemTexts,
     };
   }
 
@@ -753,7 +755,7 @@ async function fromGitHub<T>(text: string, read: (address: GitHubAddress) => Pro
   try {
     return await read(address);
   } catch (error) {
-    if (error instanceof GitHubProblem) throw new BadRequestException({ message: error.message });
+    if (error instanceof GitHubProblem) throw new BadRequestException(error.said);
     throw error;
   }
 }

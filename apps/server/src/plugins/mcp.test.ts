@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { say } from '@app/text';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
@@ -10,6 +11,8 @@ import {
   offeredName,
   problemOf,
   resultOf,
+  ServerProblem,
+  saidOfPlugin,
   serverAddress,
   slugFor,
   toolChanges,
@@ -17,6 +20,16 @@ import {
   toolInput,
 } from './mcp';
 import { type ChoiceAccount, chooseServerTools, FIND_TOOL, serverRunTools, USE_TOOL } from './server-tools';
+
+it('puts the plugin’s name in the place of the address, in the sentence and in its values', () => {
+  const problem = new ServerProblem(
+    'server',
+    say('plugins.answeredError', { server: 'mcp.example', detail: 'no key-1' }),
+  );
+  expect(saidOfPlugin(problem, 'Files (Work)', (words) => words.replace('key-1', '…'))).toEqual(
+    say('plugins.answeredError', { server: 'Files (Work)', detail: 'no …' }),
+  );
+});
 
 describe('server tools', () => {
   it('offers every input: written out, or open with the server’s description of it', () => {

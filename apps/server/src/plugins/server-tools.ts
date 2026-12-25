@@ -6,6 +6,7 @@ import {
   type ServerQuestion,
   type ToolRule,
 } from '@app/contracts';
+import type { Said } from '@app/text';
 import {
   type Client,
   type ElicitResult,
@@ -26,6 +27,7 @@ import {
   offeredName,
   problemOf,
   resultOf,
+  saidOfPlugin,
   toolInput,
 } from './mcp';
 import { endedOf, programProblem } from './program';
@@ -159,7 +161,7 @@ export function serverRunTools(options: {
   account: (pluginId: string, accountId: string | null) => Promise<Reached | null>;
   // Starts a program and connects to it. Its account's headers are its variables.
   program?: (server: Reached, name: string, options: { signal: AbortSignal; held?: Held }) => Promise<Client>;
-  noted: (pluginId: string, error: string | null, of?: string) => Promise<void>;
+  noted: (pluginId: string, error: Said | null, of?: string) => Promise<void>;
   allowLoopback: boolean;
   maxChars: () => number;
   used: (text: string) => void;
@@ -387,8 +389,9 @@ export function serverRunTools(options: {
         const problem = server.program
           ? programProblem(error, who, endedOf(client), secrets)
           : problemOf(error, server.address, Boolean(server.access.auth));
-        const message = server.program ? problem.message : hidden(problem.message, secrets).replace(/^\S+/, who);
-        await options.noted(choice.pluginId, message).catch(() => {});
+        const said = server.program ? problem.said : saidOfPlugin(problem, who, (words) => hidden(words, secrets));
+        const { message } = said;
+        await options.noted(choice.pluginId, said).catch(() => {});
         return failed(
           problem.kind === 'signIn' ? `${message} Tell the person.` : `${message} Tell the person; it may work later.`,
           `Couldn’t use ${shown}`,

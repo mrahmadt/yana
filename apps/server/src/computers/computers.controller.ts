@@ -32,7 +32,7 @@ import { disposition } from '../files/files.controller';
 import { FilesService } from '../files/files.service';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { DB } from '../tokens';
-import { ComputerServiceError } from './client';
+import { ComputerServiceError, serviceSaid } from './client';
 import { ComputersService } from './computers.service';
 import { ScreenService } from './screen.service';
 
@@ -92,7 +92,7 @@ export class ComputersController {
     if (!row.computer) throw new BadRequestException('computers.turnOnFirst');
     const view = await this.computers.view(row.id, true);
     if (view.state === 'problem')
-      throw new ConflictException(view.problem ? { message: view.problem } : say('computers.problem'));
+      throw new ConflictException(view.problem ? serviceSaid(view.problem) : say('computers.problem'));
     if (view.state !== 'ready') await this.computers.start(row.id).catch(problem);
     return this.screens
       .link(request.headers, request.user?.id ?? '', row.id, mode)
@@ -187,11 +187,11 @@ function pathOf(path: unknown): string {
 // The service's failure as the answer people see.
 function problem(error: unknown): never {
   if (!(error instanceof ComputerServiceError)) throw error;
-  if (error.code === 'disabled') throw new BadRequestException({ message: error.message });
+  if (error.code === 'disabled') throw new BadRequestException(error.said);
   // Why a file did not come is in words for the assistant.
   if (error.code === 'file') throw new NotFoundException('computers.fileGone');
-  if (error.code === 'gone') throw new NotFoundException({ message: error.message });
-  if (error.code === 'no-room' || error.code === 'busy') throw new ConflictException({ message: error.message });
-  if (error.code === 'not-ready') throw new GatewayTimeoutException({ message: error.message });
-  throw new ServiceUnavailableException({ message: error.message });
+  if (error.code === 'gone') throw new NotFoundException(error.said);
+  if (error.code === 'no-room' || error.code === 'busy') throw new ConflictException(error.said);
+  if (error.code === 'not-ready') throw new GatewayTimeoutException(error.said);
+  throw new ServiceUnavailableException(error.said);
 }
