@@ -1826,7 +1826,8 @@
         "backups": "Backups",
         "updates": "Updates",
         "usage": "Usage",
-        "places": "Places"
+        "places": "Places",
+        "about": "About"
       }
     },
     "effort": {
@@ -3923,6 +3924,27 @@
     "copied": "Link copied.",
     "copyFailed": "The link could not be copied: {{url}}",
     "words": "I use Yana, an open source AI assistant that runs on my own server."
+  },
+  "about": {
+    "loading": "Loading About…",
+    "yana": "Yana {{version}}",
+    "line": "Your own AI assistants, on your own server.",
+    "name": "Name",
+    "address": "Address",
+    "version": "Version",
+    "versionPublished": "{{version}}, published on {{date}}",
+    "installed": "Installed on",
+    "system": "System",
+    "database": "Database",
+    "links": "Links",
+    "news": "What is new",
+    "newsText": "The changes in each version",
+    "source": "Source code",
+    "website": "Website",
+    "legal": "Legal",
+    "terms": "Terms of Use",
+    "privacy": "Privacy Policy",
+    "forCloud": "For Yana Cloud"
   },
   "desktop": {
     "connect": {

@@ -645,6 +645,7 @@ export const AboutYouHelpSchema = z.object({
 export type AboutYouHelpInput = z.output<typeof AboutYouHelpSchema>;
 export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 'draft'; content: string };
 
+export * from './about';
 export * from './approvals';
 export * from './backups';
 export * from './chat';

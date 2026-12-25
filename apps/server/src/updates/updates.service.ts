@@ -94,6 +94,18 @@ export class UpdatesService implements OnApplicationShutdown {
     return { version: newer.version, installed: this.installed };
   }
 
+  // For the About page. The published date is known only while the installed version is the newest release.
+  async about(): Promise<{ version: string; publishedAt: string | null; newer: string | null; upToDate: boolean }> {
+    const { checkedAt, failed, ...stored } = await this.stored();
+    const newer = this.newer(stored)?.version ?? null;
+    return {
+      version: this.installed,
+      publishedAt: stored.release?.version === this.installed ? stored.release.publishedAt : null,
+      newer,
+      upToDate: this.config.UPDATE_CHECK !== 'off' && !newer && !failed && checkedAt !== null,
+    };
+  }
+
   // Installs the new version that the page showed. The computer service starts its updater, which stops this server.
   async install(version: string): Promise<void> {
     const { newer, install, run } = await this.view();

@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { useTranslation } from 'react-i18next';
 import { createBrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
+import { AboutPage } from './app/about-page';
 import { ActivityPage } from './app/activity-page';
 import { ApprovalsPage } from './app/approvals-page';
 import { AssistantChatPage, AssistantPage, MovedTab } from './app/assistant-page';
@@ -132,6 +133,7 @@ function App() {
             <Route path="backups" element={<BackupsPage />} />
             <Route path="updates" element={<UpdatesPage />} />
             <Route path="usage" element={<ServerUsagePage />} />
+            <Route path="about" element={<AboutPage />} />
           </Route>
         </Route>
         <Route path="*" element={<NotFoundPage />} />

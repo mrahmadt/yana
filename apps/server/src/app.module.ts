@@ -1,4 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AboutController } from './about/about.controller';
 import { AboutYouSuggestions } from './about-you/suggestions';
 import { AboutYouSuggestionsController } from './about-you/suggestions.controller';
 import { AiController } from './ai/ai.controller';
@@ -96,6 +97,7 @@ export class AppModule {
         BackupsController,
         UpdatesController,
         CornerCardsController,
+        AboutController,
         RemoteAccessController,
         AssistantsController,
         AppController,
