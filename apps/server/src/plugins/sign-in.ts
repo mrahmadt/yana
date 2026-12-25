@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { SavedApp, SignInStatus } from '@app/contracts';
-import { type Said, say } from '@app/text';
+import type { SavedApp } from '@app/contracts';
 import {
   auth,
   discoverOAuthServerInfo,
@@ -109,9 +108,6 @@ const sameService = (saved: string | URL | undefined, now: string | URL | null) 
   Boolean(saved && now && URL.parse(String(saved))?.href === URL.parse(String(now))?.href);
 
 const hostOf = (address: string) => URL.parse(address)?.host ?? address;
-// What a service or the network said of a failure, in its own words.
-const wordsOf = (error: unknown) => String((error as Error)?.message ?? error).slice(0, 300);
-const failed = ({ message, textKey }: Said): SignInStatus => ({ state: 'failed', error: message, errorKey: textKey });
 
 // Sign-ins to remote servers (OAuth with PKCE): started by the person, finished when the service sends them back (or
 // they paste the address it ended on), then taken by a new server or account. Tokens are sealed, and refreshed under
@@ -209,7 +205,7 @@ export class SignInService {
     const saved = appOf
       ? (await this.ownApps(userId, address)).find((account) => account.id === appOf)?.signedIn
       : undefined;
-    if (appOf && !saved) throw new ServerProblem('signIn', say('plugins.appGone'));
+    if (appOf && !saved) throw new ServerProblem('signIn', 'This app is no longer saved. Give its client ID.');
     const own = saved
       ? { id: saved.client.client_id, ...(saved.client.client_secret && { secret: saved.client.client_secret }) }
       : client;
@@ -234,14 +230,17 @@ export class SignInService {
         saved &&
         !sameService(saved.discovery?.authorizationServerUrl, begun.flow.discovery?.authorizationServerUrl ?? null)
       )
-        throw new ServerProblem('signIn', say('plugins.appOfOther', { server: hostOf(address) }));
+        throw new ServerProblem('signIn', `This app was not made for the sign-in of ${hostOf(address)}.`);
     } catch (error) {
       if (error instanceof ServerProblem) throw error;
       if (error instanceof RegistrationRejectedError || /regist/i.test(String((error as Error)?.message)))
-        throw new ServerProblem('signIn', say('plugins.needsOwnApp', { server: hostOf(address) }));
+        throw new ServerProblem(
+          'signIn',
+          `${hostOf(address)} does not let Yana register itself. Use your own app's client ID.`,
+        );
       throw new ServerProblem(
         'signIn',
-        say('plugins.signInNotStarted', { server: hostOf(address), detail: wordsOf(error) }),
+        `${hostOf(address)} could not start the sign-in: ${String((error as Error)?.message ?? error).slice(0, 300)}`,
       );
     }
     await this.db.delete(pluginSignIns).where(lt(pluginSignIns.expiresAt, new Date()));
@@ -277,7 +276,7 @@ export class SignInService {
       for (const [name, value] of Object.entries(known.link ?? {}))
         if (!page.searchParams.has(name)) page.searchParams.set(name, value);
     if (!page || !(page.protocol === 'https:' || (this.loopback && page.protocol === 'http:')))
-      throw new ServerProblem('signIn', say('plugins.noSignInPage', { server: hostOf(address) }));
+      throw new ServerProblem('signIn', `${hostOf(address)} did not give a sign-in page.`);
     return { flow, page };
   }
 
@@ -299,15 +298,15 @@ export class SignInService {
   // The service sent the person back to `back` (or they pasted it): exchanges the code once. `userId`: only that
   // person's sign-in (a paste, or a return in a browser signed in to Yana). Returns why it failed, or null, and the
   // service's host.
-  async finish(back: URL, userId: string | null): Promise<{ error: Said | null; host: string | null }> {
+  async finish(back: URL, userId: string | null): Promise<{ error: string | null; host: string | null }> {
     const row = await this.pending(back, userId);
-    if ('message' in row) return { error: row, host: null };
+    if (typeof row === 'string') return { error: row, host: null };
     return { error: await this.exchange(back, row), host: hostOf(row.address) };
   }
 
   private async pending(back: URL, userId: string | null) {
     const id = back.searchParams.get('state') ?? '';
-    if (!/^[0-9a-f-]{36}$/.test(id)) return say('plugins.notSignInAddress');
+    if (!/^[0-9a-f-]{36}$/.test(id)) return 'This is not the address of a sign-in.';
     const [row] = await this.db
       .select()
       .from(pluginSignIns)
@@ -320,28 +319,25 @@ export class SignInService {
           userId ? eq(pluginSignIns.userId, userId) : undefined,
         ),
       );
-    return row ?? say('plugins.signInOver');
+    return row ?? 'This sign-in has ended. Start it again.';
   }
 
-  private async exchange(back: URL, row: typeof pluginSignIns.$inferSelect): Promise<Said | null> {
+  private async exchange(back: URL, row: typeof pluginSignIns.$inferSelect): Promise<string | null> {
     const id = row.id;
-    const fail = async (error: Said) => {
+    const fail = async (error: string) => {
       await this.db
         .update(pluginSignIns)
-        .set({ error: error.message })
+        .set({ error })
         .where(and(eq(pluginSignIns.id, id), isNull(pluginSignIns.tokens)));
       return error;
     };
     const refused = back.searchParams.get('error');
     if (refused)
       return fail(
-        say('plugins.signInRefused', {
-          server: hostOf(row.address),
-          detail: (back.searchParams.get('error_description') ?? refused).slice(0, 300),
-        }),
+        `${hostOf(row.address)} did not sign you in: ${(back.searchParams.get('error_description') ?? refused).slice(0, 300)}`,
       );
     const code = back.searchParams.get('code');
-    if (!code) return fail(say('plugins.noSignInCode'));
+    if (!code) return fail('The address has no sign-in code.');
     const flow = this.box.openJson<Flow>(row.flow);
     const kept: { tokens?: StoredOAuthTokens } = {};
     const iss = back.searchParams.get('iss');
@@ -353,9 +349,11 @@ export class SignInService {
         fetchFn: guardedFetch(this.loopback, TOKEN_MS),
       });
     } catch (error) {
-      return fail(say('plugins.signInNotFinished', { server: hostOf(row.address), detail: wordsOf(error) }));
+      return fail(
+        `${hostOf(row.address)} did not finish the sign-in: ${String((error as Error)?.message ?? error).slice(0, 300)}`,
+      );
     }
-    if (!kept.tokens || !flow.client) return fail(say('plugins.noToken', { server: hostOf(row.address) }));
+    if (!kept.tokens || !flow.client) return fail(`${hostOf(row.address)} gave no token.`);
     const signedIn: SignedIn = {
       client: flow.client,
       ...(flow.own && { own: true }),
@@ -369,19 +367,20 @@ export class SignInService {
       .set({ tokens: this.box.sealJson(signedIn) })
       .where(and(eq(pluginSignIns.id, id), isNull(pluginSignIns.tokens)))
       .returning({ id: pluginSignIns.id });
-    return saved ? null : say('plugins.signInOver');
+    return saved ? null : 'This sign-in has ended. Start it again.';
   }
 
   // How a person's sign-in stands, for the page that waits for it.
-  async status(userId: string, id: string): Promise<SignInStatus> {
+  async status(userId: string, id: string): Promise<{ state: 'waiting' | 'done' | 'failed'; error: string | null }> {
     const [row] = await this.db
       .select({ tokens: pluginSignIns.tokens, error: pluginSignIns.error, expiresAt: pluginSignIns.expiresAt })
       .from(pluginSignIns)
       .where(and(eq(pluginSignIns.id, id), eq(pluginSignIns.userId, userId)));
-    if (!row) return failed(say('plugins.signInOver'));
+    if (!row) return { state: 'failed', error: 'This sign-in has ended. Start it again.' };
     if (row.tokens) return { state: 'done', error: null };
     if (row.error) return { state: 'failed', error: row.error };
-    if (row.expiresAt.getTime() < Date.now()) return failed(say('plugins.signInSlow'));
+    if (row.expiresAt.getTime() < Date.now())
+      return { state: 'failed', error: 'The sign-in took too long. Start it again.' };
     return { state: 'waiting', error: null };
   }
 

@@ -57,7 +57,6 @@ import {
   type Voice,
   type VoiceChoice,
 } from '@app/contracts';
-import { type Said, say } from '@app/text';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { multiplierOf, UNCALIBRATED } from '../chat/size';
@@ -177,12 +176,10 @@ export class AiService implements OnApplicationBootstrap {
   // A connection as the apps see it: its chat models with the effort levels that each accepts.
   private view(row: Row): Connection {
     const catalog = this.catalog.current();
-    const provider = PROVIDERS.find((item) => item.id === row.provider);
     return {
       id: row.id,
       provider: row.provider,
-      providerLabel: provider?.label ?? row.provider,
-      ...(provider?.labelKey && { providerLabelKey: provider.labelKey }),
+      providerLabel: PROVIDERS.find((item) => item.id === row.provider)?.label ?? row.provider,
       label: row.label,
       baseUrl: row.baseUrl,
       models: (row.models as ListedModel[]).map((model) => ({
@@ -450,7 +447,7 @@ export class AiService implements OnApplicationBootstrap {
     meta: UsageMeta,
   ): Promise<MadePicture> {
     const ref = await this.pictureModel();
-    if (!ref) throw new AiError('unsupported', say('ai.picturesOff'));
+    if (!ref) throw new AiError('unsupported', 'Making pictures is off, or no connection can make them now.');
     const { row, credential, save } = await this.credential(ref.connectionId);
     const made = await makePicture(credential(), ref.model, request, { onCredentialChange: save, signal });
     await this.record(ref, row.provider, meta, 0, made.usage, undefined, made.usd, made.sourceTokens);
@@ -734,7 +731,7 @@ export class AiService implements OnApplicationBootstrap {
 
   async pollCopilot(attemptId: string): Promise<CopilotPoll> {
     const pending = this.copilot.get(attemptId);
-    if (!pending) return { status: 'failed', ...say('ai.signInExpired') };
+    if (!pending) return { status: 'failed', message: 'This sign-in has expired. Start again.' };
     const result = await pollCopilotSignIn(pending.attempt).catch((error: unknown) => ({
       status: 'failed' as const,
       ...aiErrorSaid(error),
@@ -748,11 +745,7 @@ export class AiService implements OnApplicationBootstrap {
     try {
       return { status: 'approved', connection: await this.save(result.credential, 'GitHub Copilot', null) };
     } catch (error) {
-      // The answer of `save` holds its text's key.
-      const said =
-        error instanceof BadRequestException ? (error.getResponse() as Said) : { message: (error as Error).message };
-      const { message, textKey, textValues } = said;
-      return { status: 'failed', message, ...(textKey && { textKey }), ...(textValues && { textValues }) };
+      return { status: 'failed', message: error instanceof Error ? error.message : 'The connection was not saved.' };
     }
   }
 

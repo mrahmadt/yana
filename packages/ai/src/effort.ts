@@ -1,4 +1,3 @@
-import { say } from '@app/text';
 import { AiError, isRecord } from './errors';
 import { type CallParams, withProviderOptions } from './middleware';
 import { modelKey } from './model-key';
@@ -55,7 +54,7 @@ export function anthropicEfforts(item: Record<string, unknown>): ReasoningEffort
   return enabled.length > 0 ? enabled : undefined;
 }
 
-const UNSUPPORTED = say('providers.effortNotTaken');
+const UNSUPPORTED = 'This model does not support the selected reasoning effort.';
 
 // Claude models with adaptive thinking, which takes an effort (platform.claude.com/docs/en/build-with-claude/effort).
 const ADAPTIVE_CLAUDE = /^claude-(?:opus|sonnet|haiku|fable)-(?:4\.[6-9]|[5-9])/;

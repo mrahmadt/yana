@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { Disclosure } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
-import { saidText } from '../i18n/said';
 import { isOf, updateReady, useCatalog } from './catalog';
 import { usePluginActions } from './data';
 import { lineDiff } from './line-diff';
@@ -165,9 +164,9 @@ function Changes({ update }: { update: PluginUpdate }) {
       {update.problems.length > 0 && (
         <Notice tone="warning">
           <ul className="stack-4">
-            {update.problemTexts.map((problem) => (
-              <li key={problem.message} dir="auto">
-                {saidText(problem)}
+            {update.problems.map((problem) => (
+              <li key={problem} dir="auto">
+                {problem}
               </li>
             ))}
           </ul>

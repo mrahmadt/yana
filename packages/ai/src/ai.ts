@@ -2,7 +2,7 @@ import { anthropic, createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogle, google } from '@ai-sdk/google';
 import { createOpenAI, openai } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { type Said, say } from '@app/text';
+import type { Said } from '@app/text';
 import {
   type EmbeddingModel,
   embed,
@@ -28,7 +28,7 @@ import {
   withGoogleEffort,
   withOpenAiEffort,
 } from './effort';
-import { AiError, isRecord, type Label, toAiError } from './errors';
+import { AiError, failure, isRecord, PROVIDER, SERVER, toAiError } from './errors';
 import { withGoingOn } from './go-on';
 import {
   hasTranscription,
@@ -68,21 +68,21 @@ type Resolved = { provider: KeyProvider; baseUrl: string; apiKey: string | undef
 // catalog, so that a key is never sent anywhere else; only the person's own server takes the connection's address.
 function resolve(credential: KeyCredential): Resolved {
   const provider = KEY_PROVIDERS.find(({ id }) => id === credential.provider);
-  if (provider === undefined) throw new AiError('unsupported', say('providers.notSupported'));
+  if (provider === undefined) throw new AiError('unsupported', 'Yana does not support this provider.');
   const baseUrl = provider.baseUrl ?? credential.baseUrl?.trim();
-  if (!baseUrl) throw new AiError('provider', say('providers.noAddress'));
+  if (!baseUrl) throw new AiError('provider', 'The connection has no server address.');
   const apiKey = credential.apiKey?.trim() || undefined;
   if (apiKey === undefined && provider.kind === 'api_key') {
-    throw new AiError('auth', say('providers.noKey', { provider: provider.label }));
+    throw new AiError('auth', `The ${provider.label} connection has no API key.`);
   }
   return { provider, baseUrl: baseUrl.replace(/\/+$/, ''), apiKey };
 }
 
-function labelOf(credential: Credential): Label {
-  if (credential.provider === 'openai-compatible') return say('providers.theServer');
+function labelOf(credential: Credential): string {
+  if (credential.provider === 'openai-compatible') return SERVER;
   if (credential.provider === 'chatgpt') return 'ChatGPT';
   if (credential.provider === 'github-copilot') return 'GitHub Copilot';
-  return KEY_PROVIDERS.find(({ id }) => id === credential.provider)?.label ?? say('providers.theProvider');
+  return KEY_PROVIDERS.find(({ id }) => id === credential.provider)?.label ?? PROVIDER;
 }
 
 export async function listModels(
@@ -157,7 +157,7 @@ export async function embeddingModel(
   modelId: string,
   options: AiOptions = {},
 ): Promise<EmbeddingModel> {
-  const unsupported = new AiError('unsupported', say('providers.noEmbeddings', { provider: labelOf(credential) }));
+  const unsupported = new AiError('unsupported', `${labelOf(credential)} has no embedding models that Yana can use.`);
   if (subscriptionOf(credential) !== undefined) throw unsupported;
   const { provider, baseUrl, apiKey } = resolve(credential);
   if (!provider.embeddings) throw unsupported;
@@ -299,7 +299,7 @@ export async function testModel(
     return { ok: true, ...outcome, ms: Date.now() - started };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (timeout.aborted) return { ok: false, ...say('providers.slowTest', { provider: label }) };
+    if (timeout.aborted) return { ok: false, message: `${label} did not answer within 60 seconds.` };
     return { ok: false, ...toAiError(error, label).said };
   }
 }
@@ -315,11 +315,11 @@ export async function testEmbedding(
   try {
     const model = await embeddingModel(credential, modelId, options);
     const { embedding } = await embed({ model, value: 'Yana connection test', abortSignal: signal, maxRetries: 0 });
-    if (embedding.length === 0) return { ok: false, ...say('providers.emptyEmbedding', { provider: label }) };
+    if (embedding.length === 0) return { ok: false, message: `${label} returned an empty embedding.` };
     return { ok: true, dimensions: embedding.length };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (timeout.aborted) return { ok: false, ...say('providers.slowTest', { provider: label }) };
+    if (timeout.aborted) return { ok: false, message: `${label} did not answer within 60 seconds.` };
     return { ok: false, ...toAiError(error, label).said };
   }
 }
@@ -366,7 +366,7 @@ export async function embedTexts(
     return { embeddings, tokens: counted(usage?.tokens) };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (timeout.aborted) throw new AiError('network', say('providers.slow', { provider: label }));
+    if (timeout.aborted) throw new AiError('network', failure('slow', label));
     throw toAiError(error, label);
   }
 }
@@ -408,7 +408,7 @@ export async function generateReply(
     return { text, finishReason, usage };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (timeout.aborted) throw new AiError('network', say('providers.slow', { provider: label }));
+    if (timeout.aborted) throw new AiError('network', failure('slow', label));
     throw toAiError(error, label);
   }
 }
@@ -1149,7 +1149,7 @@ export async function* streamReply(
               if (fits.reduce((sum, message) => sum + messageSize(message, fit.size), 0) <= room)
                 return { ...last, instructions, messages: [...fits, ...ending] };
             }
-            throw new AiError('context', say('providers.chatTooLong', { provider: label }));
+            throw new AiError('context', failure('chatTooLong', label));
           },
         }),
         ...(offered && {
@@ -1241,7 +1241,7 @@ export async function* streamReply(
           yield { type: 'source', url: part.url, title: part.title ?? '' };
         // The provider's answer broke off: what came is not the whole reply.
         if (part.type === 'finish' && (part.finishReason === 'interrupted' || part.finishReason === 'error'))
-          throw new AiError('provider', say('providers.brokeOff', { provider: label }));
+          throw new AiError('provider', failure('brokeOff', label));
       }
       if (lastTurn || handoff) {
         const steps = (await result.steps).map(

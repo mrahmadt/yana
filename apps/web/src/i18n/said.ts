@@ -1,3 +1,4 @@
+import type { ToolCall } from '@app/contracts';
 import type { Said } from '@app/text';
 import { i18n } from '.';
 import { formatNumber, isolate } from './format';
@@ -13,8 +14,7 @@ export function saidText({ message, textKey, textValues = {} }: Said): string {
       typeof value === 'string'
         ? isolate(value)
         : typeof value === 'object'
-          ? // A sentence inside another one: the outer text has the full stop.
-            saidText(value).replace(/\.$/, '')
+          ? inner(value)
           : // `count` stays a number: it picks the plural form.
             name === 'count'
             ? value
@@ -24,3 +24,13 @@ export function saidText({ message, textKey, textValues = {} }: Said): string {
   // The types know the web's own texts only.
   return i18n.exists(key, values) ? String(i18n.t(key as never, values)) : message;
 }
+
+// A sentence inside another one: the outer text writes the full stop, and English words keep their direction.
+function inner(said: Said): string {
+  const words = saidText(said).replace(/\.$/, '');
+  return said.textKey ? words : isolate(words);
+}
+
+// The line of a tool call.
+export const lineText = (call: ToolCall): string =>
+  saidText({ message: call.summary, textKey: call.summaryKey, textValues: call.summaryValues });

@@ -1,4 +1,3 @@
-import { problem } from '@app/text';
 import { z } from 'zod';
 
 export const SEARCH_ENGINE_IDS = [
@@ -90,7 +89,7 @@ export const SearchSettingsSchema: z.ZodType<SearchSettings> = z
         .string()
         .trim()
         .max(500)
-        .regex(/^[\x21-\x7E]*$/, problem('search.keyCharacters')),
+        .regex(/^[\x21-\x7E]*$/, 'An API key must not contain spaces or special characters.'),
     ),
     useModelSearch: z.boolean(),
   })
@@ -99,22 +98,18 @@ export const SearchSettingsSchema: z.ZodType<SearchSettings> = z
       ctx.addIssue({
         code: 'custom',
         path: ['backupEngine'],
-        message: problem('search.sameBackup'),
+        message: 'The backup engine must be different from the main engine.',
       });
     }
     const used = settings.backupEngine === null ? [settings.engine] : [settings.engine, settings.backupEngine];
     for (const id of used) {
       const info = engineInfo(id);
       if (info.needsKey && !settings.keys[id]) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['keys', id],
-          message: problem('search.needsKey', { engine: info.label }),
-        });
+        ctx.addIssue({ code: 'custom', path: ['keys', id], message: `${info.label} needs an API key.` });
       }
     }
     const url = settings.searxngUrl;
     if (used.includes('searxng') ? url === null || !isHttpUrl(url) : url !== null && url !== '' && !isHttpUrl(url)) {
-      ctx.addIssue({ code: 'custom', path: ['searxngUrl'], message: problem('search.needsAddress') });
+      ctx.addIssue({ code: 'custom', path: ['searxngUrl'], message: 'SearXNG needs an http or https URL.' });
     }
   });

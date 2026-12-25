@@ -1,6 +1,5 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createOpenAI } from '@ai-sdk/openai';
-import { say } from '@app/text';
 import type { LanguageModel } from 'ai';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import { REASONING_EFFORT_LEVELS, withOpenAiEffort } from './effort';
@@ -40,9 +39,9 @@ const REFUSALS = new Set([
   'invalid_client',
 ]);
 
-const SIGN_IN_ENDED = say('aiSignIn.ended');
-const UNREADABLE = say('aiSignIn.openAiUnread');
-const NOT_VERIFIED = say('aiSignIn.notVerified');
+const SIGN_IN_ENDED = 'The ChatGPT sign-in has ended. Sign in to ChatGPT again.';
+const UNREADABLE = 'OpenAI sent an answer that could not be read. Start the sign-in again.';
+const NOT_VERIFIED = "OpenAI's proof of the account did not check out. Start the sign-in again.";
 
 // What a sign-in keeps between its start and its finish. None of it may be shown or logged.
 export type ChatGptAttempt = {
@@ -97,7 +96,10 @@ export function startChatGptSignIn(opts: ChatGptSignInOptions = {}): { attempt: 
 }
 
 function notTheCallback(attempt: ChatGptAttempt): AiError {
-  return new AiError('auth', say('aiSignIn.wrongAddress', { url: attempt.redirectUri }));
+  return new AiError(
+    'auth',
+    `This is not the address that the sign-in ended on. Copy the whole address of the page that did not load, which starts with ${attempt.redirectUri}, and paste it again.`,
+  );
 }
 
 // The code of the pasted address and the client id that it is for, once the address is this sign-in's callback.
@@ -110,11 +112,19 @@ function callbackOf(attempt: ChatGptAttempt, pastedUrl: string): { code: string;
     throw notTheCallback(attempt);
   }
   if (state !== attempt.state || `${url.origin}${url.pathname}` !== attempt.redirectUri) {
-    throw new AiError('auth', say('aiSignIn.otherSignIn'));
+    throw new AiError(
+      'auth',
+      'This address belongs to another sign-in to ChatGPT. Paste the address that this sign-in ended on, or start again.',
+    );
   }
   const error = url.searchParams.get('error');
   if (error !== null) {
-    throw new AiError('auth', error === 'access_denied' ? say('aiSignIn.declinedOpenAi') : say('aiSignIn.notFinished'));
+    throw new AiError(
+      'auth',
+      error === 'access_denied'
+        ? "The sign-in was declined on OpenAI's page, so nothing was added."
+        : 'The sign-in could not be finished. Start it again.',
+    );
   }
   const code = url.searchParams.get('code');
   if (!code) throw notTheCallback(attempt);
@@ -122,12 +132,12 @@ function callbackOf(attempt: ChatGptAttempt, pastedUrl: string): { code: string;
   const named = url.searchParams.get('client_id') || null;
   if (attempt.clientId === null) {
     if (named === null || named === DYNAMIC_CLIENT_ID) {
-      throw new AiError('auth', say('aiSignIn.appUnnamed'));
+      throw new AiError('auth', 'OpenAI did not name the app that the sign-in registered. Start the sign-in again.');
     }
     return { code, clientId: named };
   }
   if (named !== null && named !== attempt.clientId) {
-    throw new AiError('auth', say('aiSignIn.otherApp'));
+    throw new AiError('auth', 'The address is for another app than this sign-in. Start the sign-in again.');
   }
   return { code, clientId: attempt.clientId };
 }
@@ -170,7 +180,7 @@ export async function finishChatGptSignIn(
   options: AiOptions = {},
 ): Promise<ChatGptCredential> {
   if (Date.now() - Date.parse(attempt.createdAt) > ATTEMPT_TTL_MS) {
-    throw new AiError('auth', say('aiSignIn.expired'));
+    throw new AiError('auth', 'This sign-in has expired. Start it again.');
   }
   const { code, clientId } = callbackOf(attempt, pastedUrl);
   const answer = await send(
@@ -188,12 +198,15 @@ export async function finishChatGptSignIn(
   );
   const receivedAt = Date.now();
   if (answer.status === 429 || answer.status >= 500) throw httpError(answer.status, answer.text, 'OpenAI');
-  if (!answer.ok) throw new AiError('auth', say('aiSignIn.codeRefused'));
+  if (!answer.ok) throw new AiError('auth', 'OpenAI refused the code of the sign-in. Start the sign-in again.');
   const body = isRecord(answer.json) ? answer.json : {};
   if (typeof body.id_token !== 'string' || typeof body.scope !== 'string') throw new AiError('provider', UNREADABLE);
   const identity = await identityOf(body.id_token, attempt.nonce, clientId, options);
   if (!body.scope.split(' ').includes(PLAN_SCOPE)) {
-    throw new AiError('auth', say('aiSignIn.planNotAllowed'));
+    throw new AiError(
+      'auth',
+      'The sign-in did not allow the use of the ChatGPT plan. Start again and allow it, or use an OpenAI API key.',
+    );
   }
   return { provider: 'chatgpt', tokens: { clientId, ...identity, ...tokensOf(body, receivedAt) } };
 }
@@ -309,7 +322,7 @@ export async function listChatGptModels(tokens: ChatGptTokens, options: AiOption
   const fresh = await freshChatGptTokens(tokens, options);
   const body = await getModelList(`${API_URL}/models`, {}, LABEL, { ...options, fetch: tokenFetch(fresh, options) });
   const models = isRecord(body) ? body.models : undefined;
-  if (!Array.isArray(models)) throw new AiError('provider', say('providers.modelListUnread', { provider: 'OpenAI' }));
+  if (!Array.isArray(models)) throw new AiError('provider', 'OpenAI sent a model list that could not be read.');
   return models.flatMap((entry) => {
     if (!isRecord(entry) || entry.visibility !== 'list' || typeof entry.slug !== 'string' || entry.slug === '') {
       return [];

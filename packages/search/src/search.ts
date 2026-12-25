@@ -1,4 +1,4 @@
-import { type Said, saidOf, say } from '@app/text';
+import { type Said, say } from '@app/text';
 import { searchEngine } from './engines';
 import { label, SEARCH_TIMEOUT_MS, SearchError, type SearchResult } from './http';
 import { type SearchEngineId, type SearchSettings, SearchSettingsSchema } from './settings';
@@ -30,7 +30,7 @@ async function tryEngine(
       throw error;
     }
     if (timeout.signal.aborted) {
-      throw new SearchError(engine, say('search.slow', { engine: label(engine) }));
+      throw new SearchError(engine, `${label(engine)} did not answer in time.`);
     }
     // fetch rejects with a TypeError when the name does not resolve or the connection fails.
     throw new SearchError(engine, say('search.unreachable', { engine: label(engine) }));
@@ -63,10 +63,7 @@ export async function search(
       if (!(backupError instanceof SearchError)) {
         throw backupError;
       }
-      throw new SearchError(
-        settings.engine,
-        say('search.bothFailed', { main: mainError.said, backup: backupError.said }),
-      );
+      throw new SearchError(settings.engine, `${mainError.message} Backup: ${backupError.message}`);
     }
   }
 }
@@ -80,7 +77,7 @@ export async function testSearch(
 > {
   const parsed = SearchSettingsSchema.safeParse(settings);
   if (!parsed.success) {
-    return { ok: false, ...saidOf(parsed.error.issues.map((issue) => issue.message).join(' ')) };
+    return { ok: false, message: parsed.error.issues.map((issue) => issue.message).join(' ') };
   }
   try {
     const found = await search(parsed.data, TEST_QUERY, { fetch: options.fetch, limit: 5 });

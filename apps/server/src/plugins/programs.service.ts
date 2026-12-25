@@ -31,7 +31,7 @@ export class ProgramsService {
   // The program that a pasted text names, at an exact version that exists. Runs nothing.
   async read(text: string): Promise<ProgramRead> {
     const found = programOf(text);
-    if ('error' in found) throw new BadRequestException(found.error);
+    if ('error' in found) throw new BadRequestException({ message: found.error });
     const { env, version, ...rest } = found;
     const program = { ...rest, version: await this.version(rest, version) };
     return {

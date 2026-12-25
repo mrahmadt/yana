@@ -1,4 +1,3 @@
-import { say } from '@app/text';
 import {
   API_STATUSES,
   type Call,
@@ -169,7 +168,7 @@ async function searchJson(call: Call, spec: JsonEngine, query: string, limit: nu
 async function searchSearxng(call: Call, baseUrl: string | null, query: string): Promise<Found> {
   const url = URL.parse(baseUrl ?? '');
   if (url === null) {
-    throw new SearchError(call.engine, say('search.noAddress'));
+    throw new SearchError(call.engine, 'SearXNG has no valid URL.');
   }
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/search`;
   url.search = new URLSearchParams({ q: query, format: 'json' }).toString();

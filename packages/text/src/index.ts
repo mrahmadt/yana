@@ -19,7 +19,7 @@ type English<K extends string> = K extends `${infer S extends Section}.${infer N
       : never
   : never;
 type Names<T> = T extends `${string}{{${infer Name}}}${infer Rest}` ? Name | Names<Rest> : never;
-// A value can be a text itself, such as "The server" in the place of a provider's name.
+// A value can be a sentence itself, such as the reason why something failed.
 export type TextValues = Record<string, string | number | Said>;
 // The values a text needs, as the arguments after its key: none for a text without any.
 export type ValuesOf<K extends TextKey> = [Names<English<K>>] extends [never]
@@ -42,20 +42,6 @@ export function say<K extends TextKey>(key: K, ...[given]: ValuesOf<K>): Said {
   });
   return { message, textKey: key, ...(values && { textValues: values }) };
 }
-
-// The same sentence with `change` done to its words, as to take a secret out of them.
-export const changed = (said: Said, change: (words: string) => string): Said => ({
-  ...said,
-  message: change(said.message),
-  ...(said.textValues && {
-    textValues: Object.fromEntries(
-      Object.entries(said.textValues).map(([name, value]) => [
-        name,
-        typeof value === 'string' ? change(value) : typeof value === 'object' ? changed(value, change) : value,
-      ]),
-    ),
-  }),
-});
 
 // The English of a text.
 export const text = <K extends TextKey>(key: K, ...values: ValuesOf<K>): string => say(key, ...values).message;

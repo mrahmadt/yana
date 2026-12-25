@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AiError } from '@app/ai';
 import type { ChatMessage, ModelRef, Personality, PlaceEvent, RoutineFailure, ToolCall } from '@app/contracts';
-import { changed } from '@app/text';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
@@ -134,7 +133,7 @@ export class RoutineWork {
         if (!program) throw new Error('Not a program');
         return this.programs.connect(assistantId, program, access.headers, name, options);
       },
-      noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && changed(error, hide), of),
+      noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
       allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
       secrets,
       ...room,

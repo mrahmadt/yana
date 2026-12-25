@@ -1,4 +1,3 @@
-import { say } from '@app/text';
 import { AiError, httpError, isRecord, toAiError } from './errors';
 import { readBytes, send } from './http';
 import { KEY_PROVIDERS } from './providers';
@@ -76,7 +75,7 @@ function speechBody(provider: string, text: string, voice: string | undefined) {
 }
 
 function notPlayable(label: string): AiError {
-  return new AiError('provider', say('providers.notPlayable', { provider: label }));
+  return new AiError('provider', `${label} did not return playable audio.`);
 }
 
 // The bytes, once they are a WAV file with a format and a non-empty data chunk.
@@ -137,9 +136,9 @@ function speaker(credential: Credential) {
   const provider = KEY_PROVIDERS.find(({ id }) => id === credential.provider);
   const apiKey = 'apiKey' in credential ? credential.apiKey?.trim() : undefined;
   if (provider?.baseUrl == null || !SPEECH_PROVIDERS.includes(provider.id)) {
-    throw new AiError('unsupported', say('providers.silent'));
+    throw new AiError('unsupported', 'This connection cannot read text aloud.');
   }
-  if (!apiKey) throw new AiError('auth', say('providers.noKey', { provider: provider.label }));
+  if (!apiKey) throw new AiError('auth', `The ${provider.label} connection has no API key.`);
   return { id: provider.id, label: provider.label, baseUrl: provider.baseUrl, apiKey };
 }
 
@@ -160,7 +159,7 @@ async function voicePage(
     options,
   );
   if (!answer.ok) throw httpError(answer.status, answer.text, label);
-  if (!isRecord(answer.json)) throw new AiError('provider', say('providers.voiceListUnread', { provider: label }));
+  if (!isRecord(answer.json)) throw new AiError('provider', `${label} sent a voice list that could not be read.`);
   return answer.json;
 }
 
@@ -227,7 +226,7 @@ export async function listVoices(credential: Credential, options: AiOptions = {}
       for (const { voices: set } of GROQ_MODELS)
         for (const [voice, description] of set) voices.push({ id: voice, name: capital(voice), description });
   }
-  if (voices.length === 0) throw new AiError('provider', say('providers.noVoices', { provider: label }));
+  if (voices.length === 0) throw new AiError('provider', `${label} sent no voices.`);
   return voices.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
@@ -241,11 +240,11 @@ export async function speak(
   const groq = id === 'groq';
   const mistral = id === 'mistral';
   if (!text.trim() || text.length > (groq ? 200 : 4000)) {
-    throw new AiError('unsupported', say('providers.notReadable'));
+    throw new AiError('unsupported', 'The text is empty or too long to read aloud.');
   }
   // Groq's and Mistral's voices read bracketed words as directions.
   if ((groq || mistral) && /[[\]]/.test(text)) {
-    throw new AiError('unsupported', say('providers.hasBrackets'));
+    throw new AiError('unsupported', 'The text has brackets, which this voice reads as directions.');
   }
   const google = id === 'google';
   const path = google ? 'interactions' : id === 'xai' ? 'tts' : 'audio/speech';

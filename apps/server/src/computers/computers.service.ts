@@ -1,6 +1,5 @@
 import type { Readable } from 'node:stream';
 import type { ComputerFiles, ComputerView } from '@app/contracts';
-import { say, untranslated } from '@app/text';
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -37,6 +36,7 @@ import {
   type ComputerClient,
   ComputerServiceError,
   computerClient,
+  computerSaid,
   type JobAnswer,
   type JobOp,
   type ProgramSpec,
@@ -44,7 +44,6 @@ import {
   type RunSpec,
   type ScreenAction,
   type ScreenAnswer,
-  serviceSaid,
 } from './client';
 
 const MINUTE_MS = 60_000;
@@ -156,7 +155,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     const [row] = await this.db.select().from(computers).where(eq(computers.assistantId, assistantId));
     if (row?.state === 'starting') return { ...base, state: 'starting' };
     if (row?.state === 'problem')
-      return { ...base, state: 'problem', problem: row.problem, problemKey: serviceSaid(row.problem ?? '').textKey };
+      return { ...base, state: 'problem', problem: row.problem, problemKey: computerSaid(row.problem ?? '').textKey };
     const live = await this.client.one(assistantId).catch(() => null);
     if (!live) return { ...base, state: 'off', off: 'unreachable' };
     const [running] = await this.db
@@ -190,10 +189,13 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       })
       .from(assistants)
       .where(eq(assistants.id, assistantId));
-    if (!assistant) throw new ComputerServiceError('gone', say('assistants.gone'));
-    if (!assistant.enabled) throw new ComputerServiceError('disabled', say('computers.turnOnFirst'));
+    if (!assistant) throw new ComputerServiceError('gone', 'This assistant no longer exists');
+    if (!assistant.enabled) throw new ComputerServiceError('disabled', 'Turn on the computer first');
     if (this.restoring.has(assistantId) || this.restoring.has(assistant.spaceId))
-      throw new ComputerServiceError('restoring', say('computers.restoring'));
+      throw new ComputerServiceError(
+        'restoring',
+        'Files on this computer are being restored from a backup. Try again when that is done.',
+      );
     const timeZone = await this.timeZoneOf(assistant);
     const size = await this.serverSettings.computerSize(assistant.size);
     const [was] = await this.db
@@ -367,7 +369,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
           .run(assistantId, { ...input, timeZone }, signal)
           .catch((error) => {
             if (error instanceof ComputerServiceError && error.code === 'lost' && this.ending.has(assistantId))
-              throw new ComputerServiceError('ended', untranslated('The computer was stopped from its settings'));
+              throw new ComputerServiceError('ended', 'The computer was stopped from its settings');
             throw error;
           }),
       signal,
@@ -613,10 +615,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       }
       if (signal.aborted) throw new ComputerServiceError('stopped', 'Stopped');
       if (Date.now() >= until)
-        throw new ComputerServiceError(
-          'busy',
-          untranslated(`The browser and the screen are still used by ${now.name}`),
-        );
+        throw new ComputerServiceError('busy', `The browser and the screen are still used by ${now.name}`);
       state({ usedBy: now.name });
       if (signal.aborted) continue;
       await new Promise<void>((resolve) => {
@@ -711,7 +710,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         ]);
         clearTimeout(timer);
         if (turn === 'stopped') throw new ComputerServiceError('stopped', 'Stopped');
-        if (turn === 'late') throw new ComputerServiceError('busy', untranslated('The screen is busy with other work'));
+        if (turn === 'late') throw new ComputerServiceError('busy', 'The screen is busy with other work');
       }
       let started = false;
       return await this.use(
@@ -800,13 +799,10 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       .select({ spaceId: assistants.spaceId, userId: assistants.userId })
       .from(assistants)
       .where(eq(assistants.id, assistantId));
-    if (!assistant) throw new ComputerServiceError('gone', say('assistants.gone'));
+    if (!assistant) throw new ComputerServiceError('gone', 'This assistant no longer exists');
     const [row] = await this.db.select().from(computers).where(eq(computers.assistantId, assistantId));
     if (row?.state === 'problem')
-      throw new ComputerServiceError(
-        row.problemCode ?? 'docker',
-        row.problem ? serviceSaid(row.problem) : say('computers.problem'),
-      );
+      throw new ComputerServiceError(row.problemCode ?? 'docker', row.problem ?? 'The computer has a problem');
     this.busy.set(assistantId, (this.busy.get(assistantId) ?? 0) + 1);
     try {
       const timeZone = await this.timeZoneOf(assistant);
@@ -1087,7 +1083,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   }
 
   private need(): ComputerClient {
-    if (!this.client) throw new ComputerServiceError('not-set-up', say('computers.off'));
+    if (!this.client) throw new ComputerServiceError('not-set-up', 'Computers are off on this server');
     return this.client;
   }
 }

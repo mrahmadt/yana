@@ -51,8 +51,6 @@ function findModel(connections: ModelSource[], ref: ModelRef | null, list: List 
   return connections.find((item) => item.id === ref?.connectionId)?.[list]?.find((model) => model.id === ref?.model);
 }
 
-const providerName = (provider: Provider) => saidText({ message: provider.label, textKey: provider.labelKey });
-
 export function useConnections() {
   return useQuery({ queryKey: ['ai', 'connections'], queryFn: () => api<Connection[]>('GET', '/api/ai/connections') });
 }
@@ -467,9 +465,7 @@ function ConnectionRow({
       <div className="stack-8">
         <span className="label">{connection.label}</span>
         {connection.providerLabel !== connection.label && (
-          <span className="supporting">
-            {saidText({ message: connection.providerLabel, textKey: connection.providerLabelKey })}
-          </span>
+          <span className="supporting">{connection.providerLabel}</span>
         )}
         {error && <span className="field-error">{error}</span>}
       </div>
@@ -743,9 +739,9 @@ function AddConnectionDialog({
             setFromMore(item.kind !== 'subscription' && !COMMON.includes(item.id));
           }}
         >
-          <SpaceMark space={{ id: item.id, name: providerName(item), photo: null }} />
+          <SpaceMark space={{ id: item.id, name: item.label, photo: null }} />
           <span className="tight grow">
-            <span className="label">{providerName(item)}</span>
+            <span className="label">{item.label}</span>
             {isKnown(item.id) && <span className="supporting">{t(`setup.ai.add.about.${item.id}`)}</span>}
           </span>
           <ChevronRight className="flip-rtl" size={16} aria-hidden="true" />
@@ -757,9 +753,9 @@ function AddConnectionDialog({
   return (
     <Dialog
       open={open}
-      title={provider ? t('setup.ai.add.connectTo', { name: providerName(provider) }) : t('setup.ai.add.title')}
+      title={provider ? t('setup.ai.add.connectTo', { name: provider.label }) : t('setup.ai.add.title')}
       intro={!provider && t('setup.ai.add.intro')}
-      icon={provider && <SpaceMark space={{ id: provider.id, name: providerName(provider), photo: null }} />}
+      icon={provider && <SpaceMark space={{ id: provider.id, name: provider.label, photo: null }} />}
       onClose={onClose}
     >
       {!provider ? (
@@ -814,9 +810,7 @@ function AddConnectionDialog({
                   <>
                     {provider.keyUrl && (
                       <>
-                        <OutLink href={provider.keyUrl}>
-                          {t('setup.ai.add.getKey', { name: providerName(provider) })}
-                        </OutLink>
+                        <OutLink href={provider.keyUrl}>{t('setup.ai.add.getKey', { name: provider.label })}</OutLink>
                         <br />
                       </>
                     )}

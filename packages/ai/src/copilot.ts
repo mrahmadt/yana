@@ -1,7 +1,6 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { type Said, say } from '@app/text';
 import type { LanguageModel } from 'ai';
 import { compatibleBody, explicitLevels, type ReasoningEffort, withAnthropicEffort, withOpenAiEffort } from './effort';
 import { AiError, httpError, isRecord } from './errors';
@@ -31,8 +30,8 @@ const FORM_HEADERS = {
   'user-agent': EDITOR_HEADERS['User-Agent'],
 };
 const LABEL = 'GitHub Copilot';
-const NO_COPILOT = say('aiSignIn.noCopilot');
-const UNREADABLE = say('providers.answerUnread', { provider: 'GitHub' });
+const NO_COPILOT = 'This GitHub account has no Copilot subscription.';
+const UNREADABLE = 'GitHub sent an answer that could not be read.';
 // A Copilot token is renewed when less than this is left of it.
 const RENEW_BEFORE_MS = 60_000;
 
@@ -41,7 +40,7 @@ export type CopilotAttempt = { deviceCode: string; intervalMs: number; expiresAt
 export type CopilotPoll =
   | { status: 'pending'; intervalMs: number }
   | { status: 'approved'; credential: CopilotCredential }
-  | ({ status: 'failed' } & Said);
+  | { status: 'failed'; message: string };
 
 export async function startCopilotSignIn(
   options: AiOptions = {},
@@ -77,7 +76,7 @@ export async function startCopilotSignIn(
 // pending answer carries the interval to wait before the next poll, longer after GitHub asked to slow down.
 export async function pollCopilotSignIn(attempt: CopilotAttempt, options: AiOptions = {}): Promise<CopilotPoll> {
   if (Date.now() >= Date.parse(attempt.expiresAt)) {
-    return { status: 'failed', ...say('aiSignIn.codeExpired') };
+    return { status: 'failed', message: 'The code has expired. Start the sign-in again.' };
   }
   const answer = await send(
     `${GITHUB_URL}/login/oauth/access_token`,
@@ -108,11 +107,11 @@ export async function pollCopilotSignIn(attempt: CopilotAttempt, options: AiOpti
           typeof body.interval === 'number' && body.interval > 0 ? body.interval * 1000 : attempt.intervalMs + 5000,
       };
     case 'expired_token':
-      return { status: 'failed', ...say('aiSignIn.codeExpired') };
+      return { status: 'failed', message: 'The code has expired. Start the sign-in again.' };
     case 'access_denied':
-      return { status: 'failed', ...say('aiSignIn.declinedGitHub') };
+      return { status: 'failed', message: 'The sign-in was declined on GitHub, so nothing was added.' };
     default:
-      return { status: 'failed', ...say('aiSignIn.gitHubRefused') };
+      return { status: 'failed', message: 'GitHub refused the sign-in. Start it again.' };
   }
 }
 
@@ -122,7 +121,7 @@ async function approved(githubToken: string, options: AiOptions): Promise<Copilo
   try {
     session = await exchange({ githubToken, login: '' }, options);
   } catch (error) {
-    if (error instanceof AiError && error.code === 'auth') return { status: 'failed', ...NO_COPILOT };
+    if (error instanceof AiError && error.code === 'auth') return { status: 'failed', message: NO_COPILOT };
     throw error;
   }
   const answer = await send(
@@ -181,7 +180,7 @@ async function exchange(tokens: CopilotTokens, options: AiOptions): Promise<Requ
   }
   const apiUrl = apiUrlOf(body.token, isRecord(body.endpoints) ? body.endpoints.api : undefined);
   if (!isCopilotHost(apiUrl)) {
-    throw new AiError('provider', say('aiSignIn.notCopilotAddress'));
+    throw new AiError('provider', 'GitHub named a Copilot address that is not a Copilot address.');
   }
   return { ...tokens, copilotToken: body.token, apiUrl, expiresAt: body.expires_at * 1000 };
 }
@@ -255,7 +254,7 @@ export async function listCopilotModels(tokens: CopilotTokens, options: AiOption
     fetch: tokenFetch(fresh, options),
   });
   const data = isRecord(body) ? body.data : undefined;
-  if (!Array.isArray(data)) throw new AiError('provider', say('providers.modelListUnread', { provider: 'Copilot' }));
+  if (!Array.isArray(data)) throw new AiError('provider', 'Copilot sent a model list that could not be read.');
   return data.flatMap((entry) => {
     if (!isRecord(entry) || typeof entry.id !== 'string' || entry.id === '' || !isRecord(entry.capabilities)) return [];
     const { type, supports, limits } = entry.capabilities;

@@ -5,10 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { i18n } from '../i18n';
 import { Field, Notice } from './ui';
 
-// The two plain descriptions have a text; anything else is the provider's own words about its voice.
-const about = (description: string) =>
-  description === 'Female' ? i18n.t('voice.female') : description === 'Male' ? i18n.t('voice.male') : description;
-
 // Plays a short sample of `voice` (null: the default one) until it ends or `signal` stops it.
 export type HearVoice = (voice: Voice | null, signal: AbortSignal) => Promise<void>;
 
@@ -82,7 +78,7 @@ export function VoiceSelect({
               <option value="">{loading ? t('voice.loading') : defaultLabel}</option>
               {voices.map((voice) => (
                 <option key={voice.id} value={voice.id}>
-                  {voice.description ? `${voice.name} · ${about(voice.description)}` : voice.name}
+                  {voice.description ? `${voice.name} · ${voice.description}` : voice.name}
                 </option>
               ))}
             </select>

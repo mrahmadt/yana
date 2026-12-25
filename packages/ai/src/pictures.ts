@@ -1,7 +1,6 @@
 import { createGoogle } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { say } from '@app/text';
 import { generateImage, NoImageGeneratedError } from 'ai';
 import type { Usage } from './ai';
 import { AiError, isRecord, REFUSED, toAiError } from './errors';
@@ -51,13 +50,13 @@ export async function makePicture(
 ): Promise<MadePicture> {
   const provider = KEY_PROVIDERS.find(({ id }) => id === credential.provider);
   if (!provider || 'tokens' in credential || !makesPictures(provider.id))
-    throw new AiError('unsupported', say('providers.makesNoPictures'));
-  const label = provider.kind === 'server' ? say('providers.theServer') : provider.label;
+    throw new AiError('unsupported', 'This connection cannot make pictures.');
+  const label = provider.kind === 'server' ? 'The server' : provider.label;
   const baseURL = (provider.baseUrl ?? credential.baseUrl?.trim() ?? '').replace(/\/+$/, '');
   const apiKey = credential.apiKey?.trim() ?? '';
-  if (!baseURL) throw new AiError('provider', say('providers.noAddress'));
+  if (!baseURL) throw new AiError('provider', 'The connection has no server address.');
   if (!apiKey && provider.kind === 'api_key')
-    throw new AiError('auth', say('providers.noKey', { provider: provider.label }));
+    throw new AiError('auth', `The ${provider.label} connection has no API key.`);
 
   // OpenRouter says the tokens and the price in its answer, which the AI SDK does not pass on.
   let said: Record<string, unknown> = {};
@@ -140,9 +139,13 @@ export async function makePicture(
     };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (refused(error)) throw new AiError('refused', say('providers.pictureRules', { provider: label }));
+    if (refused(error))
+      throw new AiError(
+        'refused',
+        `${label} did not make this picture because of its rules on what pictures may show.`,
+      );
     if (NoImageGeneratedError.isInstance(error))
-      throw new AiError('provider', say('providers.noPicture', { provider: label }));
+      throw new AiError('provider', `${label} sent no picture. It may not allow what was asked for.`);
     const failure = toAiError(error, label);
     if (
       images.length &&
@@ -152,7 +155,7 @@ export async function makePicture(
     )
       throw new AiError(
         'unsupported',
-        say(images.length === 1 ? 'providers.pictureNotTaken' : 'providers.picturesNotTaken', { provider: label }),
+        `${label} did not take ${images.length === 1 ? 'the picture' : 'the pictures'} to change. The model chosen for Pictures may not change pictures, or not so many at once: the admin can choose another in the AI settings.`,
       );
     throw failure;
   }

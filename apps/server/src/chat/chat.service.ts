@@ -40,7 +40,7 @@ import {
   type ServerQuestion,
   withBackgroundState,
 } from '@app/contracts';
-import { changed, text, untranslated } from '@app/text';
+import { type Said, say, text, untranslated } from '@app/text';
 import {
   type BeforeApplicationShutdown,
   HttpException,
@@ -248,12 +248,13 @@ import {
   type RunTool,
   type ToolOutcome,
   toolFailed,
+  toolLine,
   toolsTextOf,
   wholeOf,
 } from './tools';
 import { videoTool } from './video-tool';
 import { AllowedAddresses, addressesIn } from './web-addresses';
-import { searchLine, webTools } from './web-tools';
+import { SEARCHED, searchLine, webTools } from './web-tools';
 
 // A chat as its replies read it: `assistantId` is the assistant whose turn it is, a private chat's own or, in a
 // group, the member that answers.
@@ -487,7 +488,7 @@ const keptSteps = (steps: SavedStep[]): SavedStep[] =>
 const KEEP_GOING = 'Go on with the task from where you stopped.';
 // The line of what the person asked another assistant with "@Name".
 const DIRECT_CALL = 'ask-direct';
-const WEB_ACTIONS = { search: 'Searched the web', openPage: 'Opened a page', findInPage: 'Searched within a page' };
+const WEB_ACTIONS = { search: SEARCHED, openPage: 'Opened a page', findInPage: 'Searched within a page' };
 const LAST_LINE =
   'This is your last step for now: answer with what you have found, say what is left to do, and that the person can press Keep going.';
 // The patch of the reply workflow that adds the step boundaries where the person's messages join.
@@ -526,13 +527,20 @@ const STILL_REPLYING = 'chat.stillReplying';
 const NOT_RETRYABLE = 'chat.cannotRetry';
 const NOT_CONTINUABLE = 'chat.cannotGoOn';
 const MODEL_GONE = 'chat.modelGone';
-const INTERRUPTED = 'Yana restarted while this reply was being written.';
-const UPDATED = 'Yana was updated while this reply was being written.';
+const INTERRUPTED = say('chat.interrupted');
+const UPDATED = say('chat.updated');
 const EMPTY_REPLY = 'The AI returned an empty reply.';
-const UNEXPECTED = 'Something went wrong while this reply was being written.';
-const CUT_SHORT = 'Stopped before it finished.';
-const tooLong = (model: string) =>
-  `This chat is too long for ${model}. Try again, or choose a model with a larger context window.`;
+const UNEXPECTED = say('chat.unexpected');
+const CUT_SHORT = toolLine('toolLines.cutShort');
+const tooLong = (model: string) => say('chat.tooLong', { model });
+// Why a reply failed, as its row keeps it: the English, and its key and values for a common reason.
+const reason = (said: Said | string | null) => {
+  const { message, textKey, textValues } = typeof said === 'string' ? untranslated(said) : (said ?? { message: null });
+  return { error: message, errorKey: textKey ?? null, errorValues: textValues ?? null };
+};
+// The same of an error that was thrown.
+const thrown = (error: AiError | HttpException): Said =>
+  error instanceof AiError ? error.said : { ...(error.getResponse() as object), message: error.message };
 // The same once the reply has worked: what it did is there, and trying it again would end the same way.
 const taskTooLong = (model: string) =>
   `This task got too long for ${model}. What it did so far is kept. Ask for a smaller part of it, or choose a model with a larger context window.`;
@@ -570,7 +578,7 @@ const withEnded = (tools: ToolCall[]): ToolCall[] =>
           approval: { ...call.approval, decision: 'stopped' },
         }
       : call.status === 'running' || call.status === 'waiting'
-        ? { ...call, status: 'failed', summary: CUT_SHORT }
+        ? { ...call, status: 'failed', ...CUT_SHORT }
         : call,
   );
 
@@ -581,6 +589,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   offset: call.offset,
   status: outcome.status,
   summary: outcome.summary,
+  ...(outcome.summaryKey && { summaryKey: outcome.summaryKey, summaryValues: outcome.summaryValues }),
   ...(outcome.links?.length && { links: outcome.links }),
   ...(outcome.query && { query: outcome.query }),
   ...(outcome.queries && { queries: outcome.queries }),
@@ -1814,7 +1823,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .set({
             status: 'streaming',
             continuable: false,
-            error: null,
+            ...reason(null),
             attempt: sql`${messages.attempt} + 1`,
             // The lines as they are now, with what was learned since, are what it goes on from, also after a restart.
             continuation: sql`jsonb_set(${messages.continuation}, '{tools}', ${messages.tools})`,
@@ -1872,7 +1881,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .set({
             status: 'streaming',
             text: '',
-            error: null,
+            ...reason(null),
             // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you,
             // which waits until the person answers it.
             // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for, and a
@@ -2043,7 +2052,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .set({
             status: 'failed',
             endedAt: new Date(),
-            error: INTERRUPTED,
+            ...reason(INTERRUPTED),
             tools: withEnded(row.tools as ToolCall[]),
             continuable: false,
             continuation: null,
@@ -2289,7 +2298,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private async failWithoutRun(
     found: { row: MessageRow; chat: SavedChat },
     workflowId: string,
-    error: string,
+    error: Said,
     next: boolean,
   ): Promise<MessageRow | null> {
     const client = await this.pool.connect();
@@ -2304,7 +2313,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .set({
           status: 'failed',
           endedAt: new Date(),
-          error,
+          ...reason(error),
           tools: withEnded(found.row.tools as ToolCall[]),
           continuable: false,
           continuation: null,
@@ -2373,10 +2382,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const first = await isFirstRun(this.pool, workflowId);
     // A reply that waited its turn and never began ends in a step of its own, which starts the next member's; one
     // that is recovered has its steps saved already, and only ends.
-    const fail = async (reason: string) =>
+    const fail = async (why: Said) =>
       first
-        ? savedOnce('unstarted', async () => Boolean(await this.failWithoutRun(found, workflowId, reason, true)))
-        : Boolean(await this.failWithoutRun(found, workflowId, reason, false));
+        ? savedOnce('unstarted', async () => Boolean(await this.failWithoutRun(found, workflowId, why, true)))
+        : Boolean(await this.failWithoutRun(found, workflowId, why, false));
     if (!chat) {
       await fail(INTERRUPTED);
       return;
@@ -2388,8 +2397,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     } catch (error) {
       if (isDurableError(error)) throw error;
       // A reply that waited its turn and never began was not interrupted: its assistant has no model.
-      const reason = first && error instanceof BadRequestException ? text(NO_MODEL) : INTERRUPTED;
-      if (await fail(reason)) await this.release(chat);
+      const why = first && error instanceof BadRequestException ? say(NO_MODEL) : INTERRUPTED;
+      if (await fail(why)) await this.release(chat);
       return;
     }
     // A reply that another reply's end put on the queue starts here for the first time: it is not a recovery. It is
@@ -2442,7 +2451,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         text: run.text,
         tools: run.tools,
         sources: run.sources,
-        error: null,
+        ...reason(null),
       })
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')))
       .returning();
@@ -2915,7 +2924,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .set({
           status: 'failed',
           endedAt: new Date(),
-          error: INTERRUPTED,
+          ...reason(INTERRUPTED),
           tools: withEnded(row.tools as ToolCall[]),
           continuable: false,
           continuation: null,
@@ -3004,20 +3013,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           this.logger.warn(`Pictures could not leave the view: ${kindOf(failure)}`),
         );
       if (run.endsUnsaved) {
-        await this.endUnsaved(run, error instanceof Error ? error.message : UNEXPECTED);
+        await this.endUnsaved(
+          run,
+          error instanceof AiError ? error.said : error instanceof Error ? error.message : UNEXPECTED,
+        );
         return;
       }
       const known = error instanceof AiError || error instanceof HttpException;
       if (!known) this.logger.error(`A reply failed: ${kindOf(error)}`);
       if (error instanceof AiError && error.code === 'context') run.tooLong = true;
-      await this.finish(run, 'failed', known ? error.message : UNEXPECTED);
+      await this.finish(run, 'failed', known ? thrown(error) : UNEXPECTED);
     }
   }
 
   // Ends a recovered reply before its saved steps are replayed. Its end cannot be a saved step (the next step number is
   // its saved request's), so it is written as a start ends a reply that no workflow writes: failed, with Try again,
   // its requests for approval closed and what waited for it answered with the person's next message.
-  private async endUnsaved(run: Run, error: string): Promise<void> {
+  private async endUnsaved(run: Run, error: Said | string): Promise<void> {
     run.controller.abort();
     run.ended ??= (async () => {
       try {
@@ -3028,7 +3040,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .set({
             status: 'failed',
             endedAt: new Date(),
-            error,
+            ...reason(error),
             tools: withEnded(run.tools),
             continuable: false,
             continuation: null,
@@ -3313,7 +3325,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return refuse({
         output: { error: 'The reply was stopped, so this did not run.' },
         status: 'failed',
-        summary: CUT_SHORT,
+        ...CUT_SHORT,
       });
     // Outside material read before this call: the model's own search, an outside call of an earlier step, or the task's.
     const outside =
@@ -3475,7 +3487,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const stopped = {
       output: { error: 'The reply was stopped, so this did not finish.' },
       status: 'failed' as const,
-      summary: CUT_SHORT,
+      ...CUT_SHORT,
     };
     const ids: Record<string, string | null> = {};
     let seq = 0;
@@ -4337,7 +4349,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           if (!program) throw new Error('Not a program');
           return this.programs.connect(assistant.id, program, access.headers, name, options);
         },
-        noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && changed(error, hide), of),
+        noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
         allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
         maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
         used: (text) => {
@@ -5777,7 +5789,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private finish(
     run: Run,
     status: 'complete' | 'stopped' | 'failed',
-    error: string | null = null,
+    error: Said | string | null = null,
   ): Promise<ChatMessage | null> {
     // While the server closes, nothing ends: the workflow stays pending and the next start continues it.
     if (this.closing) return new Promise<never>(() => {});
@@ -5800,7 +5812,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const end = {
           status,
           text: run.text,
-          error,
+          ...reason(error),
           tools,
           sources: run.sources,
           // Stopped at its effort limit: Keep going takes it on from its text and steps.

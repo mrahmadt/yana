@@ -1015,9 +1015,9 @@ describe('accounts of a server', () => {
     expect((await sara.put(key, { header: header('home-key-222') })).status).toBe(404);
     // A problem noted for the other account stays; this account's goes with its old key.
     const service = yana.app.get(PluginsService);
-    await service.noteServer(plugin.id, { message: `${plugin.name} (Work) refused the key` });
+    await service.noteServer(plugin.id, `${plugin.name} (Work) refused the key`);
     expect((await admin.put(key, { header: header('home-key-222') })).json.server.lastError).toMatch(/Work/);
-    await service.noteServer(plugin.id, { message: `${plugin.name} (Family) refused the key` });
+    await service.noteServer(plugin.id, `${plugin.name} (Family) refused the key`);
     const rekeyed = await admin.put(key, { header: header('work-key-111') });
     expect(rekeyed.status).toBe(200);
     expect(rekeyed.json.server.lastError).toBeNull();
