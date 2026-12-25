@@ -1,10 +1,14 @@
 import {
+  COMPUTER_OFF,
+  type ComputerUse,
   FILE_MAX_BYTES,
   type FileKind,
   type FileText as FileTextView,
   type FileView,
   isOffice,
+  isUnreadable,
   type MessageFile,
+  SAVED_MAX_BYTES,
 } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -53,14 +57,23 @@ export const attachState = (assistantId: string, file: FileRef): AttachState => 
 });
 
 // Adds a file to an assistant's Files, or to a group's (`groupId`), which every assistant of the group reads. A file
-// larger than the server takes is refused here, with the server's words.
+// larger than Yana reads is taken only by an assistant that can open it on its computer: asked first, so that a large
+// one is not sent to be refused.
 // `from`: the Files page, or the message box, whose files are described only once their message is sent.
 export async function uploadFile(
   owner: string | { groupId: string },
   file: File,
   from: 'files' | 'chat',
 ): Promise<FileView> {
-  if (file.size > FILE_MAX_BYTES) throw new ApiError(i18n.t('files.tooLarge'), 400);
+  if (file.size > FILE_MAX_BYTES) {
+    if (typeof owner === 'string' && file.size > SAVED_MAX_BYTES)
+      throw new ApiError(i18n.t('files.tooLargeForComputer'), 400);
+    const { use } =
+      typeof owner === 'string'
+        ? await api<{ use: ComputerUse }>('GET', `/api/assistants/${owner}/computer-use`)
+        : { use: 'no' };
+    if (use !== 'yes') throw new ApiError(i18n.t('files.tooLarge'), 400, use === 'off' ? COMPUTER_OFF : undefined);
+  }
   const path =
     typeof owner === 'string'
       ? `/api/assistants/${owner}/files?from=${from}`
@@ -70,6 +83,9 @@ export async function uploadFile(
     'x-file-name': encodeURIComponent(file.name),
   });
 }
+
+// Whether a file was refused only because the assistant's computer is off.
+export const needsComputer = (cause: unknown) => cause instanceof ApiError && cause.code === COMPUTER_OFF;
 
 // Opens a file's preview from inside a chat: a file that a reply read or shared.
 export const OpenFile = createContext<((file: FileRef) => void) | null>(null);
@@ -439,11 +455,14 @@ export function FilePreview({
   file: opened,
   onClose: close,
   onUse,
+  computer = false,
 }: {
   file: FileRef | null;
   onClose: () => void;
   // Use in chat; left out where the file is already on the message.
   onUse?: (file: FileRef) => void;
+  // Whether its assistant can open on its computer what Yana cannot read.
+  computer?: boolean;
 }) {
   const { t } = useTranslation();
   // Another version than the one that was opened, chosen here.
@@ -480,7 +499,7 @@ export function FilePreview({
         file &&
         !gone && (
           <>
-            {onUse && !other && !video && !unread && (
+            {onUse && !other && (computer || (!video && !unread)) && (
               <>
                 <Button variant="tonal" className="wide-only" onClick={() => onUse(file)}>
                   <MessageCircle size={16} aria-hidden="true" />
