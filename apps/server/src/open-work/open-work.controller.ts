@@ -1,13 +1,11 @@
 import { type OpenWorkItem, OpenWorkStatusSchema, type OpenWorkView } from '@app/contracts';
 import {
   Body,
-  ConflictException,
   Controller,
   Delete,
   Get,
   HttpCode,
   Inject,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -18,13 +16,14 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db';
 import { assistants } from '../db/schema';
+import { ConflictException, NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { RoutinesService } from '../routines/routines.service';
 import { DB } from '../tokens';
 import { itemView, OPEN_WORK_MAX, OpenWorkService } from './open-work.service';
 
-const GONE = 'This item is no longer in open work';
+const GONE = 'openWork.gone';
 
 // The open work of the signed-in person's own assistants, in every memory mode. Nobody else reaches it, the admin
 // neither.
@@ -67,7 +66,7 @@ export class OpenWorkController {
     await this.own(request, id);
     const result = await this.work.setStatus(id, itemId, status);
     if (!result) throw new NotFoundException(GONE);
-    if ('error' in result) throw new ConflictException('Open work is full.');
+    if ('error' in result) throw new ConflictException('openWork.full');
     return itemView(result.item);
   }
 
@@ -89,7 +88,7 @@ export class OpenWorkController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('status') status: string | undefined,
   ): Promise<{ removed: number }> {
-    if (status !== 'done') throw new NotFoundException('Only done items can be cleared');
+    if (status !== 'done') throw new NotFoundException('openWork.onlyDone');
     await this.own(request, id);
     return { removed: await this.work.clearDone(id) };
   }
@@ -99,6 +98,6 @@ export class OpenWorkController {
       .select({ id: assistants.id })
       .from(assistants)
       .where(and(eq(assistants.id, id), eq(assistants.userId, request.user?.id ?? '')));
-    if (!row) throw new NotFoundException('This assistant no longer exists');
+    if (!row) throw new NotFoundException('assistants.gone');
   }
 }

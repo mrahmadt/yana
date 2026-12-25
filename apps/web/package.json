@@ -7,12 +7,13 @@
     "build": "vite build",
     "check": "tsc --noEmit",
     "dev": "vite",
-    "text:types": "i18next-cli types",
-    "lint:text": "i18next-cli lint --quiet && node scripts/check-text.ts && i18next-cli types --ci --quiet && node scripts/check-translations.ts"
+    "text:types": "i18next-cli types && i18next-cli types --config i18next.server.config.ts",
+    "lint:text": "i18next-cli lint --quiet && node scripts/check-text.ts && i18next-cli types --ci --quiet && i18next-cli types --ci --quiet --config i18next.server.config.ts && node scripts/check-server-text.ts && node scripts/check-translations.ts"
   },
   "devDependencies": {
     "@app/contracts": "workspace:*",
     "@app/design": "workspace:*",
+    "@app/text": "workspace:*",
     "@tanstack/react-query": "5.106.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",

@@ -57,18 +57,12 @@ import {
   type Voice,
   type VoiceChoice,
 } from '@app/contracts';
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-  type OnApplicationBootstrap,
-} from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { multiplierOf, UNCALIBRATED } from '../chat/size';
 import type { Db } from '../db';
 import { aiConnections, aiUsage, assistants, messages, speechCache, type UsageCost } from '../db/schema';
+import { BadRequestException, NotFoundException } from '../errors';
 import { kindOf } from '../quiet-errors';
 import type { SecretBox } from '../secret-box';
 import { SettingsStore } from '../settings/settings-store';
@@ -120,7 +114,7 @@ const ATTEMPT_LIFETIME_MS = 20 * 60 * 1000;
 const SPEECH_KEPT_SINCE = sql`now() - interval '1 day'`;
 // A connection's voices are asked for again after an hour.
 const VOICES_KEPT_MS = 60 * 60 * 1000;
-const NOT_OFFERED = 'Choose a voice this connection offers';
+const NOT_OFFERED = 'ai.voiceNotOffered';
 const SAMPLE = 'Hello! This is how I sound when I read a reply aloud.';
 // A stable ID for this server, which OpenAI's sign-in asks for.
 const HOST_ID = 'chatgpt.hostId';
@@ -215,9 +209,9 @@ export class AiService implements OnApplicationBootstrap {
 
   async add(input: AddConnection): Promise<Connection> {
     const provider = PROVIDERS.find((item) => item.id === input.provider);
-    if (!provider || provider.kind === 'subscription') throw new BadRequestException('Choose a provider');
-    if (provider.kind === 'api_key' && !input.apiKey) throw new BadRequestException('Enter the API key');
-    if (provider.kind === 'server' && !input.baseUrl) throw new BadRequestException('Enter the server address');
+    if (!provider || provider.kind === 'subscription') throw new BadRequestException('ai.chooseProvider');
+    if (provider.kind === 'api_key' && !input.apiKey) throw new BadRequestException('ai.enterKey');
+    if (provider.kind === 'server' && !input.baseUrl) throw new BadRequestException('ai.enterServer');
     const credential: Credential = {
       provider: provider.id,
       ...(input.apiKey ? { apiKey: input.apiKey } : {}),
@@ -238,9 +232,9 @@ export class AiService implements OnApplicationBootstrap {
     try {
       models = await listModels(current, 'chat', { onCredentialChange });
     } catch (error) {
-      throw new BadRequestException(aiErrorMessage(error));
+      throw new BadRequestException({ message: aiErrorMessage(error) });
     }
-    if (models.length === 0) throw new BadRequestException('This connection works, but it offers no chat models.');
+    if (models.length === 0) throw new BadRequestException('ai.noChatModels');
     const embeddingModels = await listModels(current, 'embedding', { onCredentialChange }).catch(() => []);
     const transcriptionModels = await listModels(current, 'transcription', { onCredentialChange }).catch(() => []);
     const imageModels = await listModels(current, 'image', { onCredentialChange }).catch(() => null);
@@ -312,15 +306,15 @@ export class AiService implements OnApplicationBootstrap {
 
   // Checks the new key first, so a key that does not work leaves the connection as it was.
   async replaceKey(id: string, apiKey: string): Promise<Connection> {
-    if (!apiKey) throw new BadRequestException('Enter the API key');
+    if (!apiKey) throw new BadRequestException('ai.enterKey');
     const { row, credential, save } = await this.credential(id);
     if (PROVIDERS.find((item) => item.id === row.provider)?.kind !== 'api_key')
-      throw new BadRequestException('This connection has no API key');
+      throw new BadRequestException('ai.noKey');
     const next: Credential = { ...credential(), apiKey };
     try {
       await listModels(next, 'chat');
     } catch (error) {
-      throw new BadRequestException(aiErrorMessage(error));
+      throw new BadRequestException({ message: aiErrorMessage(error) });
     }
     await save(next);
     return this.refresh(id);
@@ -350,7 +344,7 @@ export class AiService implements OnApplicationBootstrap {
         .returning();
       return this.view(updated ?? row);
     } catch (error) {
-      throw new BadRequestException(aiErrorMessage(error));
+      throw new BadRequestException({ message: aiErrorMessage(error) });
     }
   }
 
@@ -414,8 +408,7 @@ export class AiService implements OnApplicationBootstrap {
       const speakers = (await this.list()).filter((item) => item.speech);
       const connection =
         readAloud.kind === 'connection' ? speakers.find((item) => item.id === readAloud.connectionId) : speakers[0];
-      if (readAloud.kind === 'connection' && !connection)
-        throw new BadRequestException('This connection cannot read text aloud');
+      if (readAloud.kind === 'connection' && !connection) throw new BadRequestException('ai.connectionSilent');
       // A default voice is one of the voice connection's own; any voice of the device is taken as it is.
       if (readAloud.voice && !(connection && (await this.offers(connection, readAloud.voice))))
         throw new BadRequestException(NOT_OFFERED);
@@ -534,9 +527,8 @@ export class AiService implements OnApplicationBootstrap {
   async requireModel(ref: ModelRef, list: ModelList, connections?: Connection[]): Promise<void> {
     const connection = (connections ?? (await this.list())).find((item) => item.id === ref.connectionId);
     const model = connection?.[list].find((item) => item.id === ref.model);
-    if (!model) throw new BadRequestException('Choose an available model');
-    if (ref.effort && !model.efforts.includes(ref.effort))
-      throw new BadRequestException('This model does not offer that reasoning effort');
+    if (!model) throw new BadRequestException('ai.modelNotAvailable');
+    if (ref.effort && !model.efforts.includes(ref.effort)) throw new BadRequestException('ai.effortNotOffered');
   }
 
   // A short sample of reading aloud, through a chosen connection or the first one that can, with `voice` (an id of
@@ -547,7 +539,7 @@ export class AiService implements OnApplicationBootstrap {
   ): Promise<{ audio: Uint8Array; mimeType: string }> {
     const connections = (await this.list()).filter((item) => item.speech);
     const connection = connectionId ? connections.find((item) => item.id === connectionId) : connections[0];
-    if (!connection) throw new BadRequestException('None of your AI connections can read text aloud');
+    if (!connection) throw new BadRequestException('ai.noneReadsAloud');
     return this.speakWith(connection, SAMPLE, voice ?? undefined);
   }
 
@@ -556,14 +548,13 @@ export class AiService implements OnApplicationBootstrap {
     const kept = this.voices.get(connectionId);
     if (kept && Date.now() - kept.at < VOICES_KEPT_MS) return kept.voices;
     const { row, credential, save } = await this.credential(connectionId);
-    if (!SPEECH_PROVIDERS.includes(row.provider))
-      throw new BadRequestException('This connection cannot read text aloud');
+    if (!SPEECH_PROVIDERS.includes(row.provider)) throw new BadRequestException('ai.connectionSilent');
     try {
       const voices = await listVoices(credential(), { onCredentialChange: save });
       this.voices.set(connectionId, { voices, at: Date.now() });
       return voices;
     } catch (error) {
-      throw new BadRequestException(aiErrorMessage(error));
+      throw new BadRequestException({ message: aiErrorMessage(error) });
     }
   }
 
@@ -610,7 +601,7 @@ export class AiService implements OnApplicationBootstrap {
   // A person's sample of a voice, or of the default voice when `voice` is null, through the voice connection.
   async personSample(voice: VoiceChoice | null): Promise<{ audio: Uint8Array; mimeType: string }> {
     const { view, connection } = await this.speaking();
-    if (!connection) throw new BadRequestException('This server does not read replies aloud with its own voices');
+    if (!connection) throw new BadRequestException('ai.noServerVoices');
     if (voice && !(await this.offers(connection, voice))) throw new BadRequestException(NOT_OFFERED);
     return this.speakWith(connection, SAMPLE, (voice ?? view.voice)?.id);
   }
@@ -633,12 +624,12 @@ export class AiService implements OnApplicationBootstrap {
   // The words of a person's recording (M4A), through that model.
   async dictate(audio: Uint8Array<ArrayBuffer>): Promise<string> {
     const model = await this.dictationModel();
-    if (!model) throw new BadRequestException('This server has no model that turns speech into text');
+    if (!model) throw new BadRequestException('ai.noDictation');
     const { credential, save } = await this.credential(model.ref.connectionId);
     try {
       return await transcribe(credential(), model.ref.model, audio, { onCredentialChange: save });
     } catch (error) {
-      throw new BadRequestException(aiErrorMessage(error));
+      throw new BadRequestException({ message: aiErrorMessage(error) });
     }
   }
 
@@ -647,7 +638,7 @@ export class AiService implements OnApplicationBootstrap {
     try {
       return await speak(credential(), text, { onCredentialChange: save, voice });
     } catch (error) {
-      throw new BadRequestException(aiErrorMessage(error));
+      throw new BadRequestException({ message: aiErrorMessage(error) });
     }
   }
 
@@ -662,8 +653,8 @@ export class AiService implements OnApplicationBootstrap {
     piece: number,
   ): Promise<{ audio: Uint8Array; mimeType: string; pieces: number }> {
     const { view, connection } = await this.speaking();
-    if (view.mode === 'device') throw new BadRequestException('Replies are read aloud by your device');
-    if (!connection) throw new BadRequestException('Read aloud is off, or none of the AI connections can read aloud');
+    if (view.mode === 'device') throw new BadRequestException('ai.deviceReads');
+    if (!connection) throw new BadRequestException('ai.readAloudOff');
     const [assistant] = await this.db
       .select({ voice: assistants.voice })
       .from(assistants)
@@ -673,7 +664,7 @@ export class AiService implements OnApplicationBootstrap {
     const plain = ['groq', 'mistral'].includes(connection.provider) ? text.replace(/[[\]]/g, '') : text;
     const pieces = speechPieces(plain, connection.provider === 'groq' ? 200 : 4000);
     const part = pieces[piece];
-    if (!part) throw new BadRequestException('There is nothing more to read aloud');
+    if (!part) throw new BadRequestException('ai.nothingToRead');
     const key = createHash('sha256').update(`${connection.id}\n${voice}\n${part}`).digest('hex');
     const [cached] = await this.db
       .select({ audio: speechCache.audio, mimeType: speechCache.mimeType })
@@ -714,12 +705,12 @@ export class AiService implements OnApplicationBootstrap {
 
   async finishChatGpt(attemptId: string, pastedUrl: string): Promise<Connection> {
     const pending = this.chatgpt.get(attemptId);
-    if (!pending) throw new BadRequestException('This sign-in has expired. Start again.');
+    if (!pending) throw new BadRequestException('ai.signInExpired');
     let credential: Credential;
     try {
       credential = await finishChatGptSignIn(pending.attempt, pastedUrl);
     } catch (error) {
-      throw new BadRequestException(aiErrorMessage(error));
+      throw new BadRequestException({ message: aiErrorMessage(error) });
     }
     this.chatgpt.delete(attemptId);
     return this.save(credential, 'ChatGPT', null);
@@ -734,7 +725,7 @@ export class AiService implements OnApplicationBootstrap {
       this.copilot.set(attemptId, { attempt, expiresAt: Date.parse(expiresAt) });
       return { attemptId, userCode, verificationUri, expiresAt };
     } catch (error) {
-      throw new BadRequestException(aiErrorMessage(error));
+      throw new BadRequestException({ message: aiErrorMessage(error) });
     }
   }
 
@@ -769,7 +760,7 @@ export class AiService implements OnApplicationBootstrap {
     try {
       return (await this.generate(ref, request, meta)).text;
     } catch (error) {
-      throw new BadRequestException(aiErrorMessage(error));
+      throw new BadRequestException({ message: aiErrorMessage(error) });
     }
   }
 
@@ -927,10 +918,9 @@ export class AiService implements OnApplicationBootstrap {
   // A model's context window as the admin entered it, on a connection to their own server only.
   async enterWindow(id: string, input: { model: string; tokens: number | null }): Promise<Connection> {
     const { row } = await this.credential(id);
-    if (row.provider !== 'openai-compatible')
-      throw new BadRequestException('A context window can be entered only for your own model server.');
+    if (row.provider !== 'openai-compatible') throw new BadRequestException('ai.windowOwnServer');
     if (!(row.models as ListedModel[]).some((model) => model.id === input.model))
-      throw new BadRequestException('This connection has no such model. Refresh its models first.');
+      throw new BadRequestException('ai.noSuchModel');
     // Only this model's entry, and only its entered size: a limit learned meanwhile stays.
     const model = input.model;
     const entry = sql`coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb)`;
@@ -944,7 +934,7 @@ export class AiService implements OnApplicationBootstrap {
       })
       .where(eq(aiConnections.id, id))
       .returning();
-    if (!updated) throw new NotFoundException('This connection no longer exists');
+    if (!updated) throw new NotFoundException('ai.connectionGone');
     return this.view(updated);
   }
 
@@ -1161,7 +1151,7 @@ export class AiService implements OnApplicationBootstrap {
   // The stored credential, and a way to keep a refreshed one.
   private async credential(id: string) {
     const [row] = await this.db.select().from(aiConnections).where(eq(aiConnections.id, id));
-    if (!row) throw new NotFoundException('This connection no longer exists');
+    if (!row) throw new NotFoundException('ai.connectionGone');
     let current = this.box.openJson<Credential>(row.credential);
     const save = async (next: Credential) => {
       current = next;

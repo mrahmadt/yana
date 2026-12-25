@@ -1,3 +1,4 @@
+import { problem } from '@app/text';
 import { z } from 'zod';
 
 // A person's saved places: Home, Work, Gym. Their own, for all their assistants in every space.
@@ -9,14 +10,14 @@ export const PLACE_NAME_MAX = 60;
 export const PLACE_ADDRESS_MAX = 300;
 
 const PlaceFields = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(PLACE_NAME_MAX),
+  name: z.string().trim().min(1, problem('validation.enterName')).max(PLACE_NAME_MAX),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   radiusM: z
     .number()
     .int()
-    .min(PLACE_RADIUS_MIN, `Use at least ${PLACE_RADIUS_MIN} m`)
-    .max(PLACE_RADIUS_MAX, `Use at most ${PLACE_RADIUS_MAX} m`),
+    .min(PLACE_RADIUS_MIN, problem('validation.radiusTooSmall', { metres: PLACE_RADIUS_MIN }))
+    .max(PLACE_RADIUS_MAX, problem('validation.radiusTooBig', { metres: PLACE_RADIUS_MAX })),
   // What the person typed or the lookup found, shown under the name.
   address: z.string().trim().max(PLACE_ADDRESS_MAX).nullable(),
 });
@@ -41,7 +42,9 @@ export type Place = {
 };
 
 // What a person typed or pasted to find a point: coordinates, a Google Maps link or an address.
-export const PlaceLookupSchema = z.object({ text: z.string().trim().min(1, 'Enter an address or a link').max(2000) });
+export const PlaceLookupSchema = z.object({
+  text: z.string().trim().min(1, problem('validation.enterAddressOrLink')).max(2000),
+});
 // `source`: where the point came from. A lookup gives up to three candidates; empty when nothing was found.
 export type PlaceFound = { lat: number; lng: number; address: string | null };
 export type PlaceLookup = {

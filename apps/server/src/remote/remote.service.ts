@@ -10,8 +10,10 @@ import {
   TUNNEL_IDLE_MS,
 } from '@app/cloud-protocol';
 import type { CloudUsage, RemoteState } from '@app/contracts';
-import { BadRequestException, Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { say, text } from '@app/text';
+import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import type { Config } from '../config';
+import { BadRequestException } from '../errors';
 import { SettingsStore } from '../settings/settings-store';
 import { SetupService } from '../setup/setup.service';
 import { CONFIG } from '../tokens';
@@ -32,7 +34,7 @@ class CloudError extends Error {
     readonly status: number,
     readonly code?: string,
   ) {
-    super(`Yana Cloud answered with an error (HTTP ${status}).`);
+    super(text('remote.cloudError', { status }));
   }
 }
 
@@ -175,7 +177,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
         this.link = null;
         // A previous attempt may have reached Cloud but lost its reply.
         await this.release(link);
-        throw new BadRequestException('This approval has expired. Start again.');
+        throw new BadRequestException('remote.approvalExpired');
       }
       throw this.cloudProblem(error);
     }
@@ -236,7 +238,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
 
   async useCustom(customUrl: string, replyPort?: number): Promise<RemoteState> {
     const url = new URL(customUrl);
-    if (url.protocol !== 'https:') throw new BadRequestException('Enter an address that starts with https://');
+    if (url.protocol !== 'https:') throw new BadRequestException('remote.enterHttps');
     await this.leaveCloud(replyPort);
     await this.save({ ...(await this.stored()), mode: 'custom', customUrl: url.origin });
     return this.state();
@@ -246,7 +248,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
   async useCloud(): Promise<RemoteState> {
     const stored = await this.stored();
     if (!stored.cloud || !(await this.settings.secret(CREDENTIAL)))
-      throw new BadRequestException('Connect to Yana Cloud first');
+      throw new BadRequestException('remote.connectFirst');
     await this.save({ ...stored, mode: 'cloud' });
     await this.connect(stored.cloud.tunnelUrl);
     return this.state();
@@ -333,14 +335,11 @@ export class RemoteAccessService implements OnApplicationShutdown {
   }
 
   private cloudProblem(error: unknown) {
-    if (!(error instanceof CloudError))
-      return new BadRequestException('Yana could not reach Yana Cloud. Check this server’s internet connection.');
-    if (error.status === 401)
-      return new BadRequestException({ status: 401, message: 'Yana Cloud no longer recognizes this server.' });
-    if (error.status === 409)
-      return new BadRequestException('A Yana Cloud account can connect up to three servers. Remove one first.');
-    if (error.status === 429) return new BadRequestException('Too many requests to Yana Cloud. Wait a moment.');
-    return new BadRequestException(error.message);
+    if (!(error instanceof CloudError)) return new BadRequestException('remote.unreachable');
+    if (error.status === 401) return new BadRequestException({ status: 401, ...say('remote.notRecognized') });
+    if (error.status === 409) return new BadRequestException('remote.serversFull');
+    if (error.status === 429) return new BadRequestException('remote.tooMany');
+    return new BadRequestException('remote.cloudError', { status: error.status });
   }
 
   private async cloud(method: string, path: string, body: unknown, timeoutMs: number, signed = true): Promise<unknown> {

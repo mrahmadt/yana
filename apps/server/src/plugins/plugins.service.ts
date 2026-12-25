@@ -8,7 +8,7 @@ import {
   type QuestionAnswer,
   type ToolRule,
 } from '@app/contracts';
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
@@ -26,6 +26,7 @@ import {
   pluginViewPages,
   pluginViews,
 } from '../db/schema';
+import { ForbiddenException } from '../errors';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
@@ -563,7 +564,7 @@ export class PluginsService {
   // Refuses, with why, what the catalog blocks.
   refuseBlocked(plugin: { server?: string; source?: string }): void {
     const reason = this.catalog.blockedReason(plugin);
-    if (reason) throw new ForbiddenException(`The plugin catalog blocks this plugin. ${reason}`);
+    if (reason) throw new ForbiddenException('plugins.blocked', { reason });
   }
 
   // A new sign-in of an account (its sign-in expired, or it had a key): its key is no longer sent.

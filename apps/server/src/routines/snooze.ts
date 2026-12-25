@@ -7,7 +7,6 @@ import {
   Inject,
   Injectable,
   Logger,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -20,6 +19,7 @@ import { ChatEvents } from '../chat/events';
 import { messageView } from '../chat/message-view';
 import type { Db } from '../db';
 import { chats, messages, openWork } from '../db/schema';
+import { NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { kindOf } from '../quiet-errors';
@@ -175,7 +175,7 @@ export class ReminderSnooze {
   }
 }
 
-const missing = () => new NotFoundException('This reminder is no longer in the chat.');
+const missing = () => new NotFoundException('routines.reminderGone');
 
 @Controller('api')
 @UseGuards(SignedInGuard)

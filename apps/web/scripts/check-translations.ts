@@ -1,12 +1,13 @@
 // Finds where a language's file does not match the English one: a missing or unknown key, a missing plural form, and
-// other {{values}} or tags (docs/translating.md). It reads every file in src/locales, also of a language that is not
+// other {{values}} or tags (docs/translating.md). It reads every file in src/locales, and in the locales of
+// packages/text (the texts that the server writes), also of a language that is not
 // turned on yet. It cannot see that an English text changed its meaning.
 //
 //   node scripts/check-translations.ts   fails on any difference
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const LOCALES = join(import.meta.dirname, '../src/locales');
+const FOLDERS = ['src/locales', '../../packages/text/src/locales'];
 
 // The values that hold a plural's number: `count`, or `amount` when the screen formats it.
 const NUMBERS = new Set(['{{count}}', '{{amount}}']);
@@ -64,16 +65,25 @@ export function translationProblems(language: string, english: unknown, translat
 }
 
 function main(): void {
-  const read = (file: string): unknown => JSON.parse(readFileSync(join(LOCALES, file), 'utf8'));
-  const english = read('en.json');
-  const files = readdirSync(LOCALES).filter((file) => file.endsWith('.json') && file !== 'en.json');
-  const problems = files.flatMap((file) => translationProblems(file.replace('.json', ''), english, read(file)));
+  const languages: string[][] = [];
+  const problems = FOLDERS.flatMap((folder) => {
+    const path = join(import.meta.dirname, '..', folder);
+    const read = (file: string): unknown => JSON.parse(readFileSync(join(path, file), 'utf8'));
+    const files = readdirSync(path).filter((file) => file.endsWith('.json') && file !== 'en.json');
+    languages.push(files);
+    return files.flatMap((file) =>
+      translationProblems(file.replace('.json', ''), read('en.json'), read(file)).map((each) => `${folder}: ${each}`),
+    );
+  });
+  // A language has both files, or its people read the server's texts in English.
+  for (const file of languages.flat())
+    if (!languages.every((files) => files.includes(file))) problems.push(`${file}  is not in both folders`);
   for (const problem of problems) console.error(problem);
   if (problems.length > 0) {
-    console.error(`\n${problems.length} problem(s) in the translations in src/locales. See docs/translating.md.`);
+    console.error(`\n${problems.length} problem(s) in the translations. See docs/translating.md.`);
     process.exit(1);
   }
-  console.log(`The translations match en.json: ${files.length} file(s).`);
+  console.log(`The translations match en.json: ${languages.flat().length} file(s).`);
 }
 
 if (import.meta.main) main();

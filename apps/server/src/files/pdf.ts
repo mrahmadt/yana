@@ -1,12 +1,12 @@
-import { BadRequestException } from '@nestjs/common';
 import { extractTextItems, getDocumentProxy, renderPageAsImage } from 'unpdf';
+import { BadRequestException } from '../errors';
 
 // PDFs among the assistants' files: known by their bytes, read with PDF.js (through unpdf) as they arrive, their text
 // kept page by page, and page 1 drawn as a thumbnail with @napi-rs/canvas.
 
-export const PDF_PASSWORD = 'This PDF has a password. Save a copy without the password and add that.';
-export const PDF_UNREADABLE = 'This PDF could not be read.';
-export const PDF_TOO_LONG = 'This PDF has more than 500 pages.';
+export const PDF_PASSWORD = 'files.pdfPassword';
+export const PDF_UNREADABLE = 'files.pdfUnreadable';
+export const PDF_TOO_LONG = 'files.pdfTooLong';
 
 export const PDF_MAX_PAGES = 500;
 // Reading a PDF stops after this long, and keeps at most this much text.
