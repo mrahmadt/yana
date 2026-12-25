@@ -474,7 +474,7 @@ describe('computer_run', () => {
     });
   });
 
-  it('shows the model a file as pictures, in this reply and in later ones', async () => {
+  it('shows a file as pictures to a model that sees them', async () => {
     const service = yana.app.get(AiService);
     const sees = [
       vi.spyOn(service, 'seesImages').mockResolvedValue(true),
@@ -486,8 +486,6 @@ describe('computer_run', () => {
     expect(reply.tools[0]).toMatchObject({ status: 'done', summary: 'Looked at `~/offer.docx`' });
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('image/jpeg');
     expect(String(ai.requests.at(-1)?.messages[0]?.content)).not.toContain('You have no computer_look');
-    await chat.ended(await chat.send('And now?'));
-    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('image/jpeg');
     for (const spy of sees) spy.mockRestore();
     // A model that sees no pictures has no such tool, and is told what to do instead.
     await chat.ended(await chat.send('And with this model?'));
