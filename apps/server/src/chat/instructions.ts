@@ -398,14 +398,16 @@ export function instructionsFor(input: {
       : memory.canSave
         ? FACTS_GUIDE
         : FACTS_READ_ONLY;
+  // The web tools without a search engine: pages only.
+  const noSearch = input.web && input.search === false ? 'search the web, ' : '';
   return [
     frame,
     BASE_RULES +
       '\n' +
       (input.asked
-        ? `- Give ${input.asked.direct ? person : input.asked.by} the finished result as your answer, complete in itself. Do not wait for a reply. You cannot save notes, set reminders, open files, use apps, ask other assistants or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web for this task.'}\n- When you need something that only ${person} knows, do not guess: do what you can, then end your answer with the question.`
+        ? `- Give ${input.asked.direct ? person : input.asked.by} the finished result as your answer, complete in itself. Do not wait for a reply. You cannot ${noSearch}save notes, set reminders, open files, use apps, ask other assistants or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web for this task.'}\n- When you need something that only ${person} knows, do not guess: do what you can, then end your answer with the question.`
         : input.work
-          ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot save notes, set reminders${input.asks ? ` or open ${input.computer ? 'the files in their Files' : 'files'}. Of what a tool can change or send elsewhere, do only what the task asks for` : ', open files, use apps or send anything elsewhere'}. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
+          ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot ${noSearch}save notes, set reminders${input.asks ? ` or open ${input.computer ? 'the files in their Files' : 'files'}. Of what a tool can change or send elsewhere, do only what the task asks for` : ', open files, use apps or send anything elsewhere'}. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
           : limits(
               Boolean(memory),
               Boolean(input.web),
