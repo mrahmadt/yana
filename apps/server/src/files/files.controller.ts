@@ -9,6 +9,7 @@ import {
   FileUpdateSchema,
   type FileVersions,
   type FileView,
+  type SpaceFileView,
 } from '@app/contracts';
 import {
   BadRequestException,
@@ -95,6 +96,11 @@ export class FilesController {
   @Get('assistants/:id/files')
   list(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView[]> {
     return this.files.list(userId(request), id);
+  }
+
+  @Get('spaces/:id/files')
+  listOfSpace(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<SpaceFileView[]> {
+    return this.files.listOfSpace(userId(request), id);
   }
 
   // One file as the body (application/octet-stream), its name in X-File-Name, percent-encoded.
