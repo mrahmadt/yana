@@ -592,3 +592,43 @@ describe('the versions of a file', () => {
     expect(await text(id)).toBe('ours');
   });
 });
+
+describe('in a routine', () => {
+  const run = async (script: Call[], extra: Record<string, unknown> = {}) => {
+    const path = `/api/assistants/${assistant}/routines`;
+    const made = await owner.post(path, { kind: 'work', name: 'Weekly', message: 'Make my report.', ...extra });
+    expect(made.status).toBe(201);
+    ai.script = script;
+    expect((await owner.post(`${path}/${made.json.id}/runs`)).status).toBe(201);
+    return vi.waitFor(
+      async () => {
+        const [last] = (await owner.get(`${path}/${made.json.id}/runs`)).json;
+        expect(last?.status).not.toBe('running');
+        expect(last).toBeDefined();
+        return last;
+      },
+      { timeout: 20_000, interval: 50 },
+    );
+  };
+  const report = async () =>
+    ((await owner.get(`/api/assistants/${assistant}/chat`)).json.messages as ChatMessage[]).at(-1);
+
+  it('the files it made go with the report, a changed one as the same file', async () => {
+    computer.files.set('/home/yana/weekly.csv', Buffer.from('week,total\n51,12\n'));
+    const give = { name: 'file_from_computer', args: { path: '~/weekly.csv', description: 'The week' } };
+    const note = { name: 'file_write', args: { name: 'notes.md', description: 'Notes', content: '# Notes' } };
+    expect(await run([give, note])).toMatchObject({ status: 'complete' });
+    const first = await report();
+    expect(first?.tools.map((call) => [call.name, call.file?.name])).toEqual([
+      ['file_from_computer', 'weekly.csv'],
+      ['file_write', 'notes.md'],
+    ]);
+    expect(lastAsked()).toContain('goes with your report');
+    const id = first?.tools[0]?.file?.id;
+    // The name is taken: the second try says which file it replaces.
+    computer.files.set('/home/yana/weekly.csv', Buffer.from('week,total\n52,15\n'));
+    expect(await run([give, { ...give, args: { ...give.args, replaces: id } }])).toMatchObject({ status: 'complete' });
+    expect((await report())?.tools.map((call) => call.file)).toEqual([expect.objectContaining({ id, version: 2 })]);
+    expect(await textOf(id ?? '')).toContain('52,15');
+  });
+});

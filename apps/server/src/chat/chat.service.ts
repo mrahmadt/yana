@@ -148,6 +148,7 @@ import { type VideoEnd, VideoJobs, type VideoRow } from '../videos/jobs';
 import {
   cutAtLeast,
   documentsSent,
+  EARLIER_SCREEN,
   exchangesOf,
   fileBlock,
   fileReference,
@@ -164,6 +165,7 @@ import {
   photoResult,
   pictureNotShown,
   QUIET_MS,
+  SCREENS_IN_VIEW,
   withFile,
 } from './attachments';
 import { ChatSearch, type SearchScope } from './chat-search';
@@ -433,8 +435,6 @@ type Continuation = {
   model?: ModelRef;
   pausedAt?: string;
 };
-// The newest pictures of the screen that a model call holds; older ones become a line.
-const SCREENS_IN_VIEW = 3;
 const KEEP_FOR = 7 * 24 * 3_600_000;
 const LEARN_WAIT_MS = 15_000;
 // What a continuation keeps: its newest steps, each call's result cut to a size, and no private search results.
@@ -4944,7 +4944,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         screens: SCREENS_IN_VIEW,
         reference: (file: { fileId: string; name: string; page?: number }) =>
           file.fileId.startsWith('screen:')
-            ? 'An earlier picture of the screen.'
+            ? EARLIER_SCREEN
             : file.page !== undefined
               ? pictureNotShown(file.name)
               : fileReference(file.name, false, file.fileId, true),
