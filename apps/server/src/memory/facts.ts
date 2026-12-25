@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AiService, type UsageMeta } from '../ai/ai.service';
+import { toolLine } from '../chat/tools';
 import type { Db } from '../db';
 import { assistants, memoryFacts, memoryNotes, messages, serverSettings } from '../db/schema';
 import { kindOf } from '../quiet-errors';
@@ -422,7 +423,9 @@ export class FactsService {
               name: 'learned',
               offset: reply.text.length,
               status: 'done',
-              summary: `${result.change === 'changed' ? 'Updated in memory' : 'Remembered'}: ${shownFact(result.fact.content)}`,
+              ...toolLine(result.change === 'changed' ? 'toolLines.updatedInMemory' : 'toolLines.remembered', {
+                note: shownFact(result.fact.content),
+              }),
             });
           }
           if (lines.length === 0) return;

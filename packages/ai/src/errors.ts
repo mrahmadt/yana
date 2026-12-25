@@ -1,3 +1,4 @@
+import { type Said, say } from '@app/text';
 import { APICallError } from 'ai';
 
 export type AiErrorCode =
@@ -24,20 +25,42 @@ export type AiErrorCode =
 export const REFUSED = /moderation|safety|content.?policy|prohibited.?content|content.?filter|flagged/i;
 
 // A failure of a provider. Its message is a short sentence that is safe to show a person: it never holds a key, a
-// token or anything that the provider sent back.
+// token or anything that the provider sent back. `said`: the same with its key, for a common failure.
 export class AiError extends Error {
+  readonly said: Said;
   constructor(
     readonly code: AiErrorCode,
-    message: string,
+    said: Said | string,
     // With `context`: the most input the model takes, in tokens, when the provider named it.
     readonly limit?: number,
   ) {
-    super(message);
+    super(typeof said === 'string' ? said : said.message);
     this.name = 'AiError';
+    this.said = typeof said === 'string' ? { message: said } : said;
   }
   // The provider's HTTP status, when it answered with one.
   status?: number;
 }
+
+type Failure =
+  | 'refusedKey'
+  | 'noCredit'
+  | 'limited'
+  | 'slow'
+  | 'unreachable'
+  | 'chatTooLong'
+  | 'noModel'
+  | 'failed'
+  | 'brokeOff';
+
+// Whom a sentence is about: a provider's name, or words that have a text of their own.
+const named = (label: string): Said | string =>
+  label === SERVER ? say('providers.theServer') : label === PROVIDER ? say('providers.theProvider') : label;
+export const SERVER = 'The server';
+export const PROVIDER = 'The provider';
+
+// One of the common failures of a provider, with its key.
+export const failure = (key: Failure, label: string): Said => say(`providers.${key}`, { provider: named(label) });
 
 // A refusal of a request because what was sent is more than the model takes. A rate, a quota or an output limit is not
 // one, even when it speaks of tokens; a refusal that names the context and also counts the output is.
@@ -188,20 +211,20 @@ function classify(status: number, text: string, label: string): AiError {
   // size, so its pictures are not sent again.
   if (status === 413 && context?.limit === undefined)
     return new AiError('too_large', `${label} refused the request as too large.`);
-  if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
+  if (context) return new AiError('context', failure('chatTooLong', label), context.limit);
   if (status === 401 || status === 403 || (status === 400 && UNKNOWN_KEY.test(text))) {
-    return new AiError('auth', `${label} did not accept the credentials. Check the API key, or sign in again.`);
+    return new AiError('auth', failure('refusedKey', label));
   }
   if (status === 402 || ((status === 400 || status === 429) && OUT_OF_CREDIT.test(text))) {
-    return new AiError('rate_limited', `${label} says the account is out of credit or quota.`);
+    return new AiError('rate_limited', failure('noCredit', label));
   }
   if (status === 429) {
-    return new AiError('rate_limited', `${label} is limiting requests. Try again in a moment.`);
+    return new AiError('rate_limited', failure('limited', label));
   }
   if (status === 404) {
-    return new AiError('not_found', `${label} did not find the model.`);
+    return new AiError('not_found', failure('noModel', label));
   }
-  return new AiError('provider', `${label} returned an error (HTTP ${status}).`);
+  return new AiError('provider', say('providers.httpError', { provider: named(label), status }));
 }
 
 // Turns whatever a provider call threw into an AiError. It reads the status and body of an AI SDK error without
@@ -265,11 +288,11 @@ export function toAiError(error: unknown, label: string): AiError {
   for (const current of chain(error)) {
     const text = [current.message, current.responseBody].filter((part) => typeof part === 'string').join('\n');
     const context = text ? contextRefusal(text) : null;
-    if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
+    if (context) return new AiError('context', failure('chatTooLong', label), context.limit);
     const pictures = text ? pictureError(text, label) : null;
     if (pictures) return pictures;
   }
-  if (isTimeout(error)) return new AiError('network', `${label} did not answer in time.`);
-  if (isConnectionFailure(error)) return new AiError('network', `${label} could not be reached.`);
-  return new AiError('provider', `${label} failed unexpectedly.`);
+  if (isTimeout(error)) return new AiError('network', failure('slow', label));
+  if (isConnectionFailure(error)) return new AiError('network', failure('unreachable', label));
+  return new AiError('provider', failure('failed', label));
 }

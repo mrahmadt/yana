@@ -29,6 +29,7 @@ import { type HearVoice, playSound, VoiceSelect } from '../components/voice-sele
 import { i18n } from '../i18n';
 import { formatNumber } from '../i18n/format';
 import { OutLink } from '../i18n/links';
+import { saidText } from '../i18n/said';
 import { StepFooter, type StepProps } from './footer';
 
 // The name of a reasoning effort, in the interface's language.
@@ -956,7 +957,7 @@ function CopilotSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
           return;
         }
         setAttempt(null);
-        if (result.status === 'failed') setError(result.message);
+        if (result.status === 'failed') setError(saidText(result));
         else await added.current();
       } catch (cause) {
         if (!stopped) setError(errorText(cause));
@@ -1257,7 +1258,7 @@ function ModelTest({ connections }: { connections: Connection[] }) {
           </p>
         </Notice>
       )}
-      {result && !result.ok && <Notice tone="error">{result.message}</Notice>}
+      {result && !result.ok && <Notice tone="error">{saidText(result)}</Notice>}
     </>
   );
 }
