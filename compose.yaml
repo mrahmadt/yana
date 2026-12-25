@@ -39,12 +39,28 @@ services:
       COMPUTERS_NETWORK: ${COMPUTERS_NETWORK:-open}
       COMPUTERS_NETWORK_REASON: ${COMPUTERS_NETWORK_REASON:-}
       BACKUP_DIR: ${BACKUP_DIR:-./backups}
+      UPDATE_CHECK: ${UPDATE_CHECK:-on}
+      # A release has its own compose.yaml, which says `release` (scripts/release-files.mjs).
+      YANA_INSTALL: source
       PORT: 3000
     volumes:
       - files:/data/files
       - ${BACKUP_DIR:-./backups}:/data/backups
     ports:
       - "${YANA_PORT:-3000}:3000"
+    # An update puts the earlier version back when the new one does not become healthy. The first start of a version may
+    # take long: it changes the database.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:3000/api/setup/status').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      start_period: 10m
 
   # Assistants' computers, on when .env has COMPOSE_PROFILES=computers (./install.sh writes it). The computer service
   # is the only part of Yana that holds Docker's socket; it publishes no port.
@@ -57,6 +73,7 @@ services:
     environment:
       COMPUTERS_SECRET: ${COMPUTERS_SECRET:-}
       COMPUTERS_NETWORK: ${COMPUTERS_NETWORK:-open}
+      COMPUTER_IMAGE: yana-computer:local
       # Part of this installation's mark on its computers, so that two installations on one Docker stay apart.
       YANA_PROJECT: ${COMPOSE_PROJECT_NAME}
       PORT: 4000

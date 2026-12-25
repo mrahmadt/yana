@@ -2458,15 +2458,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The text of a reply that has ended, in one of the person's chats.
-  async replyText(userId: string, chatId: string, messageId: string): Promise<{ text: string; assistantId: string }> {
-    const chat = await this.own(userId, chatId);
+  async replyText(
+    userId: string,
+    chatId: string,
+    messageId: string,
+  ): Promise<{ text: string; assistantId: string | null }> {
+    const chat = await this.saved(userId, chatId);
     const [row] = await this.db
-      .select({ text: messages.text, role: messages.role, status: messages.status })
+      .select({
+        text: messages.text,
+        role: messages.role,
+        status: messages.status,
+        assistantId: messages.assistantId,
+      })
       .from(messages)
       .where(and(eq(messages.id, messageId), eq(messages.chatId, chat.id)));
     if (row?.role !== 'assistant') throw new NotFoundException('chat.replyGone');
     if (row.status === 'streaming') throw new BadRequestException('chat.stillWritten');
-    return { text: row.text, assistantId: chat.assistantId };
+    return { text: row.text, assistantId: chat.assistantId ?? row.assistantId };
   }
 
   // A picture of the assistant's screen that a reply of this person's chat took.
@@ -4414,6 +4423,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             workflowId: run.workflowId,
             sentAt: new Date(run.choices.reminderAt),
             listBudget: () => pageRoom,
+            ...(this.config.WEB_ADDRESS_RULE !== 'off' && {
+              allowedPage: (url: string) => this.allowedAddress(run, url),
+            }),
           },
           changeRestriction,
           Boolean(run.choices.places),

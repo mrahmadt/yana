@@ -5,6 +5,8 @@ import type {
   MessageQuote,
   NotificationKind,
   PackageServer,
+  PageCheck,
+  PageWatch,
   PayLimit,
   PluginProgram,
   Reminder,
@@ -173,6 +175,8 @@ export const serverSettings = pgTable('server_settings', {
   plugins: jsonb('plugins'),
   // Backups: whether they are on, how many to keep, and why the last one failed.
   backups: jsonb('backups'),
+  // Updates of Yana: the last check, the newest release, and until when the mark in the menus is hidden.
+  updates: jsonb('updates'),
   updatedAt: timestamp('updated_at')
     .defaultNow()
     .$onUpdate(() => new Date())
@@ -429,6 +433,11 @@ export const routines = pgTable(
     hookFilter: jsonb('hook_filter').$type<HookFilter>(),
     hookIgnored: integer('hook_ignored').notNull().default(0),
     hookIgnoredAt: timestamp('hook_ignored_at', { withTimezone: true }),
+    // Started when a web page changes: the page, what the last check found, the page's lines then, and the next check.
+    watch: jsonb('watch').$type<PageWatch>(),
+    watchState: jsonb('watch_state').$type<PageCheck & { failures: number; failingSince: string | null }>(),
+    watchText: text('watch_text'),
+    nextCheckAt: timestamp('next_check_at', { withTimezone: true }),
     // Manual work has no schedule.
     date: text('date'),
     time: text('time'),
@@ -452,6 +461,7 @@ export const routines = pgTable(
   (table) => [
     index('routines_assistant_idx').on(table.assistantId),
     index('routines_place_idx').on(table.placeId).where(sql`${table.placeId} is not null`),
+    index('routines_check_idx').on(table.nextCheckAt).where(sql`${table.watch} is not null`),
     index('routines_open_work_idx').on(table.openWorkId).where(sql`${table.openWorkId} is not null`),
   ],
 );
@@ -735,6 +745,8 @@ export const savedReplies = pgTable(
       .references(() => messages.id, { onDelete: 'set null' }),
     assistantId: uuid('assistant_id').notNull(),
     assistantName: text('assistant_name').notNull(),
+    // The group's name when the reply was saved. Null for a reply of a private chat.
+    groupName: text('group_name'),
     kite: text('kite').notNull(),
     title: text('title').notNull(),
     text: text('text').notNull(),
