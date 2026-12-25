@@ -6,6 +6,7 @@ import {
   GROUP_REPLIES_MAX,
   isCommandDraft,
   isPageFailure,
+  isToolFailure,
   isUnread,
   isUnreadable,
   MESSAGE_FILES_MAX,
@@ -1332,17 +1333,31 @@ export function Reply({
       <Notice tone="warning">
         <div className="stack-8">
           <strong className="reminder-text" dir="auto">
-            {isPageFailure(reason)
+            {isToolFailure(reason)
               ? taskName
-                ? t('routines.page.failureName', { name: taskName })
-                : t('routines.page.failureTitle')
-              : taskName
-                ? t('routines.failureName', { name: taskName })
-                : t('routines.failureTitle')}
+                ? t('routines.plugin.failureName', { name: taskName })
+                : t('routines.plugin.failureTitle')
+              : isPageFailure(reason)
+                ? taskName
+                  ? t('routines.page.failureName', { name: taskName })
+                  : t('routines.page.failureTitle')
+                : taskName
+                  ? t('routines.failureName', { name: taskName })
+                  : t('routines.failureTitle')}
           </strong>
           <p>{t(`routines.failure.${reason}`)}</p>
-          {isPageFailure(reason) ? (
-            <p>{t(paused ? 'routines.page.pausedHint' : 'routines.page.goesOn')}</p>
+          {isPageFailure(reason) || isToolFailure(reason) ? (
+            <p>
+              {t(
+                paused
+                  ? isToolFailure(reason)
+                    ? 'routines.plugin.pausedHint'
+                    : 'routines.page.pausedHint'
+                  : isToolFailure(reason)
+                    ? 'routines.plugin.goesOn'
+                    : 'routines.page.goesOn',
+              )}
+            </p>
           ) : (
             paused && <p>{t('routines.autoPaused')}</p>
           )}

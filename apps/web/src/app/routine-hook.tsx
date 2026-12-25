@@ -25,6 +25,54 @@ type Flags = Partial<Pick<RoutineHook, 'hasKey' | 'hasGithub' | 'hasStandard' | 
 // An action gives the flags its confirmed write changed, so the dialog is right even if the refresh after it fails.
 type Run = (action: () => Promise<Flags | undefined>) => Promise<boolean>;
 
+// Which new items of a plugin start its task.
+export function CheckFilter({
+  path,
+  userId,
+  onSaved,
+  onBusy,
+}: {
+  path: string;
+  userId: string;
+  onSaved: () => void;
+  onBusy: (busy: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const queryKey = ['routine-filter', userId, path];
+  const filter = useQuery({
+    queryKey,
+    queryFn: () => api<{ filter: HookFilter | null }>('GET', `${path}/hook/filter`),
+    networkMode: 'always',
+    // The form keeps what the person types: it opens with the filter as it is now.
+    gcTime: 0,
+  });
+  const [busy, setBusy] = useState(false);
+  if (filter.isPending) return <Loading shape="rows" />;
+  if (!filter.data)
+    return (
+      <Notice tone="error">
+        {errorText(filter.error)}
+        <Button onClick={() => void filter.refetch()}>{t('chat.tryAgain')}</Button>
+      </Notice>
+    );
+  const run: Run = async (action) => {
+    if (busy) return false;
+    setBusy(true);
+    onBusy(true);
+    try {
+      const flags = await action();
+      if (flags) client.setQueryData(queryKey, { filter: flags.filter ?? null });
+      return true;
+    } finally {
+      setBusy(false);
+      onBusy(false);
+      onSaved();
+    }
+  };
+  return <HookFilterForm path={path} saved={filter.data.filter} github={false} busy={busy} run={run} items />;
+}
+
 // The address of a task that other services start, and its key. The key is shown here once, right after it is made.
 export function HookDetails({
   path,
@@ -433,12 +481,15 @@ function HookFilterForm({
   github,
   busy,
   run,
+  items,
 }: {
   path: string;
   saved: HookFilter | null;
   github: boolean;
   busy: boolean;
   run: Run;
+  // About the new items of a plugin instead of requests.
+  items?: boolean;
 }) {
   const { t } = useTranslation();
   const ids = useId();
@@ -498,7 +549,7 @@ function HookFilterForm({
         save();
       }}
     >
-      <p className="supporting">{t('routines.filter.hint')}</p>
+      <p className="supporting">{t(items ? 'routines.plugin.filter.hint' : 'routines.filter.hint')}</p>
       <Field label={t('routines.filter.words')} hint={t('routines.filter.wordsHint')}>
         {(props) => (
           <input
@@ -517,7 +568,7 @@ function HookFilterForm({
       <fieldset className="stack-8 routine-filter-fields" aria-describedby={`${ids}-fields-hint`}>
         <legend className="label">{t('routines.filter.fields')}</legend>
         <p className="supporting" id={`${ids}-fields-hint`}>
-          {t('routines.filter.fieldsHint')}
+          {t(items ? 'routines.plugin.filter.fieldsHint' : 'routines.filter.fieldsHint')}
         </p>
         {fields.map((field, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity of their own and keep their order.
@@ -525,7 +576,7 @@ function HookFilterForm({
             <input
               className="input"
               aria-label={t('routines.filter.path', { n: index + 1 })}
-              placeholder={t('routines.filter.pathExample')}
+              placeholder={items ? undefined : t('routines.filter.pathExample')}
               value={field.path}
               maxLength={200}
               disabled={busy}
@@ -536,7 +587,7 @@ function HookFilterForm({
               className="input"
               aria-label={t('routines.filter.values', { n: index + 1 })}
               aria-describedby={`${ids}-values-hint`}
-              placeholder={t('routines.filter.valuesExample')}
+              placeholder={items ? undefined : t('routines.filter.valuesExample')}
               value={field.values}
               maxLength={4000}
               disabled={busy}
@@ -608,7 +659,13 @@ function HookFilterForm({
       {error && <Notice tone="error">{error}</Notice>}
       {done && (
         <p className="supporting" role="status">
-          {t(done === 'saved' ? 'routines.filter.saved' : 'routines.filter.removed')}
+          {t(
+            done === 'saved'
+              ? 'routines.filter.saved'
+              : items
+                ? 'routines.plugin.filter.removed'
+                : 'routines.filter.removed',
+          )}
         </p>
       )}
       <div className="row">

@@ -23,7 +23,29 @@ const input = z.object({
     .string()
     .optional()
     .describe('With page: run only when the page starts to say these exact words. Empty to remove.'),
-  checkEvery: z.number().int().min(5).max(1440).optional().describe('With page: minutes between checks. Default 15.'),
+  tool: z
+    .string()
+    .optional()
+    .describe(
+      'Propose: run when this tool of a plugin gives something new, not on a schedule. Its name in your tools.',
+    ),
+  input: z
+    .preprocess((value) => {
+      if (typeof value !== 'string') return value ?? undefined;
+      try {
+        return JSON.parse(value);
+      } catch {
+        return value;
+      }
+    }, z.record(z.string(), z.unknown()).optional())
+    .describe('With tool: its arguments.'),
+  checkEvery: z
+    .number()
+    .int()
+    .min(5)
+    .max(1440)
+    .optional()
+    .describe('With page or tool: minutes between checks. Default 15, or 60 for a plugin that runs on your computer.'),
   place: z.string().optional().describe('Start at this saved place, by its name, instead of at a time.'),
   event: z.enum(['arrive', 'leave']).optional().describe('With place.'),
   once: z.boolean().optional().describe('With place: only the next time. Every time if omitted.'),
@@ -54,7 +76,8 @@ export const ROUTINE_GUIDE = [
   '- Use minutes for a delay or a local date and time. For repeats use repeat; intervals need every and unit (at least 5 minutes). Omit date and time to start after one interval. Ask if the target or one-time date is unclear. No passwords, PINs or codes.',
   '- For work that another service starts (a shop, an alarm, a script), propose with webhook and no schedule. Say what to do with each request. The person sets up how callers prove themselves (a key, a GitHub secret or the signing secret of a service) on the Routines page; never ask for, invent or repeat a key or secret.',
   '- To be told when a web page changes (a price, news, tickets), propose with page and no schedule. Do not open the page first: after web_fetch you cannot propose in the same reply, and propose reads it for you and refuses one that cannot be watched. Yana then checks it without AI and runs the task only on a change. It sees text only, not pages behind a sign-in. Give says only for words that will stand on the page exactly so. Set onlyWhenNeeded, and say in the message which changes matter. For “let me know when” once, set endAfterReport too.',
-  '- A task has the web, the vault and, when you have a computer, its commands, files and browser with the saved logins; it cannot pay, and what needs the person is left for its report. One with webhook or page uses the computer only when the person turns on “Can use the computer” on the Routines page, which you cannot do.',
+  '- To be told when an app has something new (an email, an issue, an event) and a plugin has a tool for it, propose with tool, its input and no schedule. Do not call the tool first: propose tries it once. The tool must only read and give a list; if it is refused for that, offer a schedule. Ask it for the narrowest list, newest first, with at least 25 items and no dates that go stale. Yana then calls it without AI, remembers what it has seen and runs the task on each new item only. Set onlyWhenNeeded when not every new item matters.',
+  '- A task has the web, the vault and, when you have a computer, its commands, files and browser with the saved logins; it cannot pay, and what needs the person is left for its report. One with webhook, page or tool uses the computer only when the person turns on “Can use the computer” on the Routines page, which you cannot do.',
 ].join('\n');
 // With it, where the place tools are there too.
 export const PLACE_ROUTINE_GUIDE =
@@ -81,18 +104,30 @@ const refused = (error: string): ToolOutcome => ({
   output: { error },
 });
 
+type Approval = ReturnType<NonNullable<RunTool['approval']>>;
+
 export function routineTool(
   service: RoutinesService,
   context: Omit<ChatWrite, 'signal' | 'callId' | 'step'>,
   restriction: () => string | null,
   // Whether the assistant has the place tools. A small model does not: neither can it start a routine at a place.
   places: boolean,
+  // The approval of a plugin's tool, which a proposal tries once.
+  trial?: (tool: string, input: unknown, call: Parameters<NonNullable<RunTool['approval']>>[1]) => Approval,
 ): RunTool {
   return {
     input: places ? input : input.omit({ place: true, event: true, once: true }),
     description:
       'Manage plain reminders (save, list, pause, resume, delete) or propose scheduled AI work (propose, list_work).',
     pending: 'Checking routines…',
+    ...(trial && {
+      approval: (raw, call) => {
+        const { data } = input.safeParse(raw);
+        return data?.action === 'propose' && data.tool && !restriction()
+          ? trial(data.tool, data.input ?? {}, call)
+          : null;
+      },
+    }),
     async run(raw, { signal, callId, step }) {
       const command = input.parse(raw);
       const reason = restriction();
