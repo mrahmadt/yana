@@ -6,7 +6,7 @@ import ar from '../locales/ar.json';
 import en from '../locales/en.json';
 import es from '../locales/es.json';
 import { documentLanguage, i18n, startI18n } from '.';
-import { commaList, formatBytes, formatList, formatMoney, formatNumber, formatUsd } from './format';
+import { commaList, formatBytes, formatList, formatMoney, formatNumber, formatUsd, withoutMarks } from './format';
 import { pickLanguage } from './languages';
 
 const texts = { ar, es };
@@ -214,6 +214,11 @@ describe('values and lists in a sentence', () => {
     expect(formatBytes(4200)).toMatch(/^4[.,]2 KB$/);
     expect(commaList(['Nora', 'سارة'])).toBe('Nora, سارة');
     expect(formatUsd('19.19') + formatList(['a', 'b'])).not.toMatch(/[\u2066-\u2069]/);
+  });
+
+  it('takes the marks off a value that is copied', async () => {
+    await show('ar');
+    expect(withoutMarks(formatBytes(4200))).toBe('4.2 KB');
   });
 
   it('names a pasted picture without invisible marks', async () => {

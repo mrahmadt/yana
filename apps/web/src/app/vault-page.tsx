@@ -1091,7 +1091,7 @@ function KeyForm({
               <div key={n} className="vault-pair">
                 <input
                   className="input vault-mono"
-                  dir="ltr"
+                  dir={name ? 'ltr' : undefined}
                   {...NO_FILL}
                   aria-label={t('vault.form.headerNameN', { n: n + 1 })}
                   placeholder={t('vault.form.name')}
@@ -1103,7 +1103,7 @@ function KeyForm({
                 />
                 <input
                   className="input vault-mono"
-                  dir="ltr"
+                  dir={value ? 'ltr' : undefined}
                   {...NO_FILL}
                   aria-label={t('vault.form.headerValueN', { n: n + 1 })}
                   placeholder={t('vault.form.value')}
