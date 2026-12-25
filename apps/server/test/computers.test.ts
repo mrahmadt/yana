@@ -539,6 +539,14 @@ describe('computers', () => {
     await expect(fetch(yana.url + at(report), { headers }).then((answer) => answer.text())).rejects.toThrow();
     fake.state.breakOff = false;
 
+    // The phone app's own request has no sign-in: a link for one download, once.
+    const link = (await owner.post('/api/downloads', { address: at(report) })).json.link;
+    const phone = await fetch(`${yana.url}/api/downloads/${link}`);
+    expect([phone.status, await phone.text()]).toEqual([200, 'first']);
+    expect((await fetch(`${yana.url}/api/downloads/${link}`)).status).not.toBe(200);
+    expect((await owner.post('/api/downloads', { address: '/api/me' })).status).toBe(400);
+    expect((await yana.browser().post('/api/downloads', { address: at(report) })).status).toBe(401);
+
     expect((await save(report)).json).toEqual({ name: 'تقرير.txt', result: 'saved' });
     expect((await save(report)).json).toEqual({ name: 'تقرير.txt', result: 'same' });
     fake.state.files.set(report, 'second');

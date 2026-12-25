@@ -27,6 +27,15 @@ export function readFile(args: unknown): PageFile | null {
   return { name: fileName(name), type, data };
 }
 
+// A download that the app does itself, to the phone's disk: its name, and the link that works once for it.
+export function readDownload(args: unknown): { name: string; link: string } | null {
+  if (typeof args !== 'object' || args === null) return null;
+  const { name, link } = args as Record<string, unknown>;
+  return typeof name === 'string' && typeof link === 'string' && /^[\w-]{32}$/.test(link)
+    ? { name: fileName(name), link }
+    : null;
+}
+
 export function fileName(name: string): string {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes.
   const safe = name.replace(/[/\\:*?"<>|\u0000-\u001f]+/g, '_').replace(/^\.+/, '');

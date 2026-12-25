@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { randomUUID } from 'expo-crypto';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import { shareAsync } from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -10,7 +10,7 @@ import { linkTarget } from '../../desktop/src/rules';
 import en from '../../web/src/locales/en.json';
 import { speechLanguages, useDictation } from './dictation';
 import { useLook } from './look';
-import { readFile, readMessage } from './messages';
+import { readDownload, readFile, readMessage } from './messages';
 import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
@@ -102,6 +102,10 @@ export function ServerScreen({
       case 'file': {
         const file = readFile(args);
         return file ? shareFile(file) : undefined;
+      }
+      case 'download': {
+        const wanted = readDownload(args);
+        return wanted ? download(server, wanted) : undefined;
       }
       case 'file-failed':
         return Alert.alert(en.mobile.downloadFailed);
@@ -195,6 +199,20 @@ export function ServerScreen({
       bounces={false}
     />
   );
+}
+
+// A file of any size: from the server to the phone's disk, then to the share sheet. The one before it is no longer
+// needed, and goes.
+async function download(server: string, { name, link }: { name: string; link: string }) {
+  try {
+    const folder = new Directory(Paths.cache, 'downloads');
+    if (folder.exists) folder.delete();
+    folder.create();
+    const file = await File.downloadFileAsync(`${server}/api/downloads/${link}`, new File(folder, name));
+    await shareAsync(file.uri, { dialogTitle: name });
+  } catch {
+    Alert.alert(en.mobile.downloadFailed);
+  }
 }
 
 async function shareFile({ name, type, data }: { name: string; type: string; data: string }) {

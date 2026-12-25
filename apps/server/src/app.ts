@@ -12,6 +12,7 @@ import { type Auth, authHeaders } from './auth';
 import { compressJson } from './compress';
 import type { Config } from './config';
 import type { Db } from './db';
+import { addressOf } from './files/download-links';
 import { UPLOAD_PATH } from './files/files.controller';
 import { PluginCatalogService } from './plugins/catalog';
 import { QuietExceptionFilter } from './quiet-errors';
@@ -80,7 +81,7 @@ function acceptUploads(fastify: FastifyInstance) {
 }
 
 export async function createApp(config: Config, db: Db): Promise<NestFastifyApplication> {
-  const adapter = new FastifyAdapter({ trustProxy: true, bodyLimit: 1024 * 1024 });
+  const adapter = new FastifyAdapter({ trustProxy: true, bodyLimit: 1024 * 1024, rewriteUrl: addressOf });
   const app = await NestFactory.create<NestFastifyApplication>(AppModule.forRoot(config, db), adapter, {
     logger: ['warn', 'error', 'fatal'],
   });
