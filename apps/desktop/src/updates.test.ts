@@ -105,6 +105,24 @@ describe('updates', () => {
     expect(asked).toEqual(['Yana could not check for a new version']);
   });
 
+  it('tries again an hour after a daily check that failed', async () => {
+    const check = vi.fn(async (): Promise<string | null> => '1.1.0').mockRejectedValueOnce(new Error('offline'));
+    const { asked, updates } = setup([2], { check });
+    updates.start();
+    await settle();
+    expect(asked).toEqual([]);
+    await vi.advanceTimersByTimeAsync(DAY / 24);
+    expect(asked).toEqual(['Yana Desktop 1.1.0 is available']);
+  });
+
+  it('answers once when the person clicks twice', async () => {
+    const { asked, updates } = setup([], { check: async () => null });
+    updates.item().click();
+    updates.item().click();
+    await settle();
+    expect(asked).toHaveLength(1);
+  });
+
   it('says that there is nothing new when the person asked', async () => {
     const { asked, updates } = setup([], { check: async () => null });
     updates.item().click();

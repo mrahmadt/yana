@@ -38,6 +38,7 @@ export function createUpdates(shell: UpdateShell) {
   let found = '';
   let checkedAt = 0;
   let asking = false;
+  let checkingByHand = false;
   // A question or a message that the person has not seen yet, because the window was hidden.
   let waiting: (() => Promise<void>) | null = null;
 
@@ -114,6 +115,8 @@ export function createUpdates(shell: UpdateShell) {
       newer = await shell.check();
     } catch (error) {
       console.warn('Could not look for a new version', error);
+      // Such as a start at login before the network is up: tried again at the next look, not a day later.
+      if (!byHand) checkedAt = 0;
       if (byHand) await tell(text('desktop.updates.failed'), text('desktop.updates.failedText'));
       return;
     }
@@ -125,6 +128,17 @@ export function createUpdates(shell: UpdateShell) {
     if (newer && (byHand || !remindAt || Date.parse(remindAt) <= Date.now())) await show(offer);
     else if (!newer && byHand)
       await tell(text('desktop.updates.upToDate'), withVersion('desktop.updates.installed', shell.version));
+  }
+
+  // A second click while the first is being answered adds nothing.
+  async function checkByHand(): Promise<void> {
+    if (checkingByHand) return;
+    checkingByHand = true;
+    try {
+      await check(true);
+    } finally {
+      checkingByHand = false;
+    }
   }
 
   function tick(): void {
@@ -158,7 +172,7 @@ export function createUpdates(shell: UpdateShell) {
           enabled: true,
           click: click(() => show(offer)),
         };
-      return { label: text('desktop.updates.checkItem'), enabled: true, click: click(() => check(true)) };
+      return { label: text('desktop.updates.checkItem'), enabled: true, click: click(checkByHand) };
     },
   };
 }

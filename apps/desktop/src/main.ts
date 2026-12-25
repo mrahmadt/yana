@@ -168,7 +168,9 @@ const updates =
           const last = buttons.length - 1;
           if (!mainWindow) return last;
           const options = { message, detail, buttons, defaultId: 0, cancelId: last, noLink: true };
-          return (await dialog.showMessageBox(mainWindow, options)).response;
+          const { response } = await dialog.showMessageBox(mainWindow, options);
+          // Quitting closes the question; that is no answer.
+          return quitting ? -1 : response;
         },
         visible: () => mainWindow?.isVisible() === true && !mainWindow.isMinimized(),
         showWindow: () => showWindow(),
