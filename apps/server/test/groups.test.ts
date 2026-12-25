@@ -6,6 +6,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
 import { FactsService } from '../src/memory/facts';
 import { RoutineScheduler } from '../src/routines/scheduler';
@@ -2470,7 +2471,11 @@ describe('the reminders and routines of a group’s members', () => {
       calls('routine', { action: 'save', message: 'Ask for the late checkout', place: 'Hotel', event: 'arrive' }),
       { text: 'Set.' },
     );
+    const publish = vi.spyOn(yana.app.get(ChatEvents), 'publish');
     await answered('@Travel save the hotel, and remind us there of the late checkout', pair.chatId);
+    // An open phone app watches it from now on.
+    expect(publish.mock.calls.map(([, event]) => event.type)).toContain('places');
+    publish.mockRestore();
     expect((await all()).at(-1)?.tools.map((call) => call.status)).toEqual(['done', 'done']);
     const [hotel] = (await owner.get('/api/places')).json;
     const view = (await owner.get(`/api/assistants/${travel}/routines`)).json;
