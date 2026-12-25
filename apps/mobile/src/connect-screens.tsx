@@ -81,6 +81,7 @@ export function ConnectScreen({
           style={{
             // An address reads left to right in every language.
             direction: 'ltr',
+            textAlign: 'left',
             fontFamily: FONT,
             fontSize: clarity.text.body.fontSize,
             color: colors.ink,

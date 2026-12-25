@@ -6,7 +6,7 @@ import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'rea
 import { AppState, BackHandler, Keyboard, TextInput, View } from 'react-native';
 import { useTexts } from './language';
 import { FONT, useLook } from './look';
-import { fill } from './news-words';
+import { digits, fill } from './news-words';
 import { askServer, readPhone } from './phone';
 import { Button, Frame, Notice, Words } from './ui';
 
@@ -121,7 +121,7 @@ export function SignInScreen({ ask, onDone }: { ask: SignInAsk; onDone: () => vo
         <TextInput
           ref={field}
           value={number}
-          onChangeText={(text) => setNumber(text.replace(/\D/g, ''))}
+          onChangeText={(text) => setNumber(digits(text))}
           inputMode="numeric"
           maxLength={2}
           autoFocus

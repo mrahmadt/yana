@@ -68,6 +68,10 @@ export function fill(text: string, values: Record<string, string>): string {
   });
 }
 
+// The digits of what a person typed, as 0 to 9: an Arabic keyboard types ٠ to ٩.
+export const digits = (typed: string): string =>
+  typed.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660)).replace(/\D/g, '');
+
 // As NotificationService.swift does on iOS.
 export function newsWords(words: ReturnType<typeof pushWords>, news: PhoneNews): { title: string; body: string } {
   const key = WORD_KEYS[news.kind];

@@ -23,7 +23,8 @@ type TextStyle = 'page-title' | 'body' | 'label' | 'supporting';
 // Arabic words, with the spaces between them.
 const ARABIC = /([\u0600-\u06ff\u0750-\u077f\u0870-\u08ff]+(?:\s+[\u0600-\u06ff\u0750-\u077f\u0870-\u08ff]+)*)/;
 
-// The text of a screen. It aligns with the screen's direction (`direction` in App.tsx).
+// The text of a screen. To React Native `left` is the side where the screen's direction starts (`direction` in App.tsx);
+// without it, an iPhone in Arabic aligns an English text to the right.
 export function Words({
   look = 'body',
   tone,
@@ -35,7 +36,10 @@ export function Words({
   return (
     <Text
       {...props}
-      style={[{ ...clarity.text[look], fontFamily: FONT, color: tone ? colors['ink-muted'] : colors.ink }, style]}
+      style={[
+        { ...clarity.text[look], fontFamily: FONT, textAlign: 'left', color: tone ? colors['ink-muted'] : colors.ink },
+        style,
+      ]}
     >
       {children.split(ARABIC).map((part, at) =>
         at % 2 ? (

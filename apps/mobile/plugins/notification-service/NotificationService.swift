@@ -5,8 +5,7 @@ import UserNotifications
 
 // A push carries a kind and IDs only (Yana Cloud passes it on and must not see more). This fetches what it is about
 // from the person's own server and writes the notification's words, with the assistant's picture: iOS puts Yana's icon
-// on its corner. When the server does not answer in time, the phone shows the kind's own words, which came with the
-// push, and Yana's icon alone.
+// on its corner. When the server does not answer in time, the phone shows the kind's own words and Yana's icon alone.
 final class NotificationService: UNNotificationServiceExtension {
   private var deliver: ((UNNotificationContent) -> Void)?
   private var content: UNMutableNotificationContent?
