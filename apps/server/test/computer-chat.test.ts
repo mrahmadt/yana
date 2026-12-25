@@ -959,6 +959,30 @@ describe('a routine with the computer', () => {
     ).toBe(0);
   });
 
+  it('does not pay through the screen either', async () => {
+    const chat = await newChat('Salma');
+    const { start, ended } = await routine(chat.assistantId);
+    const service = yana.app.get(AiService);
+    const sees = [
+      vi.spyOn(service, 'seesImages').mockResolvedValue(true),
+      vi.spyOn(service, 'toolImages').mockResolvedValue(true),
+    ];
+    const press = { calls: [{ name: 'screen_act', args: { actions: [{ action: 'click', x: 5, y: 5 }] } }] };
+    ai.script.push(open, act(), press, { text: 'Ready to pay.' });
+    fake.nextFill = {
+      ok: false,
+      completed: 0,
+      url: 'https://bank.example/',
+      payment: { button: 'Pay', total: null, url: 'https://bank.example/' },
+    };
+    const before = fake.screens.length;
+    await start();
+    await ended();
+    for (const spy of sees) spy.mockRestore();
+    expect(told()).toContain('a routine does not pay');
+    expect(fake.screens.length).toBe(before);
+  });
+
   it('has none with Computer off', async () => {
     const chat = await newChat('Salma');
     await owner.patch(`/api/assistants/${chat.assistantId}`, { computer: false });

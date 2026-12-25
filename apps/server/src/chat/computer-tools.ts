@@ -702,10 +702,12 @@ export function computerTools(options: {
               )
                 return {
                   output: {
-                    error: `The page of ${cardOn} in your browser has the person’s card filled in, so the screen is not used now: a press could pay without their Allow. Use browser_act, and browser_pay for the press that pays; or open another page with browser_open first.`,
+                    error: options.alone
+                      ? `The page of ${cardOn} in your browser is ready to be paid, and a routine does not pay: the screen is not used on it. Say in the report what is ready.`
+                      : `The page of ${cardOn} in your browser has the person’s card filled in, so the screen is not used now: a press could pay without their Allow. Use browser_act, and browser_pay for the press that pays; or open another page with browser_open first.`,
                   },
                   status: 'failed',
-                  summary: 'Didn’t use the screen: a card is filled in on the page',
+                  summary: `Didn’t use the screen: ${options.alone ? 'the page is ready to be paid' : 'a card is filled in on the page'}`,
                 };
               return screenOne(actions, context);
             }),
@@ -1222,7 +1224,8 @@ export function computerTools(options: {
               const targets = answer.targets ?? [];
               const completed = answer.completed ?? 0;
               const filledCard = steps.some((step, index) => index <= completed && fills.get(step)?.card);
-              const card = filledCard && { cardOn: hostOf(answer.url) };
+              // A press that pays in a routine: the screen does not do it either.
+              const card = (filledCard || (options.alone && answer.payment)) && { cardOn: hostOf(answer.url) };
               const paying = sent[completed];
               const refusal = answer.payment && (await options.payments.refusal(answer.payment));
               if (answer.payment && refusal)

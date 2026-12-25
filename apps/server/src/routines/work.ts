@@ -540,7 +540,9 @@ export class RoutineWork {
         ...(input.screen && {
           images: async ({ fileId }: { fileId: string }) => {
             const png = screens.get(fileId.slice('screen:'.length));
-            return png ? { data: new Uint8Array(png), mediaType: 'image/png' } : { text: `[${EARLIER_SCREEN}]` };
+            return png
+              ? { data: new Uint8Array(png), mediaType: 'image/png' }
+              : { text: '[This picture of the screen is no longer kept. Use screen_look to see the screen.]' };
           },
           imageLimit: { max: IMAGES_IN_VIEW, screens: SCREENS_IN_VIEW, reference: () => EARLIER_SCREEN },
         }),
