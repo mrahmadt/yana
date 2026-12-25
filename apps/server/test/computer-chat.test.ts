@@ -2202,6 +2202,226 @@ describe('background jobs', () => {
   });
 });
 
+describe('the computers of a group’s members', () => {
+  const run = (args: Record<string, unknown>) => ({ calls: [{ name: 'computer_run', args }] });
+  const look = () => yana.app.get(ComputerJobs).check();
+  // The newest request of a member, told apart by its name in its instructions.
+  const requestOf = (name: string) =>
+    ai.requests.findLast((request) => request.messages[0]?.content.startsWith(`You are ${name}.`));
+  async function newGroup(...names: string[]) {
+    const members = await Promise.all(names.map(async (name) => (await newChat(name)).assistantId));
+    const made = await owner.post(`/api/spaces/${spaceId}/groups`, {
+      name: names.join(' and '),
+      assistantIds: members,
+    });
+    expect(made.status).toBe(201);
+    const { id, chatId } = made.json as { id: string; chatId: string };
+    const all = async () => {
+      const chat = (await owner.get(`/api/groups/${id}/chat`)).json;
+      const list = chat.messages as ChatMessage[];
+      return chat.activeReply && !list.some((message) => message.id === chat.activeReply.id)
+        ? [...list, chat.activeReply as ChatMessage]
+        : list;
+    };
+    return {
+      id,
+      chatId,
+      members,
+      all,
+      say: async (text: string) => {
+        const sent = await owner.post(`/api/chats/${chatId}/messages`, { text });
+        expect(sent.status).toBe(201);
+      },
+      quiet: () =>
+        vi.waitFor(
+          async () => {
+            const list = await all();
+            if (list.some((message) => message.status === 'streaming')) throw new Error('Still streaming');
+            return list;
+          },
+          { timeout: 15_000, interval: 50 },
+        ),
+      card: () =>
+        vi.waitFor(
+          async () => {
+            for (const message of await all())
+              for (const call of message.tools)
+                if (call.status === 'waiting' && call.approval) return { ...call.approval, by: message.assistantId };
+            throw new Error('No card yet');
+          },
+          { timeout: 15_000, interval: 50 },
+        ),
+    };
+  }
+  const started = (list: ChatMessage[]) => {
+    const id = list.flatMap((message) => message.tools).findLast((call) => call.computer?.job)?.computer?.job?.id;
+    if (!id) throw new Error('No job');
+    return id;
+  };
+
+  it('are each member’s own, and Computer off is offered to turn on', async () => {
+    const pair = await newGroup('Lina', 'Majd');
+    const [lina = '', majd = ''] = pair.members;
+    await owner.patch(`/api/assistants/${majd}`, { computer: false });
+    ai.script.push(run({ command: 'uname' }), { text: 'Debian.' }, { text: 'As Lina says.' });
+    await pair.say('@Lina @Majd What runs there?');
+    const list = await pair.quiet();
+    expect(list.slice(-2).map((message) => [message.assistantId, message.text])).toEqual([
+      [lina, 'Debian.'],
+      [majd, 'As Lina says.'],
+    ]);
+    expect(fake.computers.has(lina)).toBe(true);
+    expect(fake.computers.has(majd)).toBe(false);
+    const tools = (name: string) => requestOf(name)?.tools?.map((tool) => tool.function.name) ?? [];
+    expect(tools('Lina')).toEqual(expect.arrayContaining(['computer_run', 'browser_open', 'computer_needs_you']));
+    expect(tools('Majd')).toContain('computer_offer');
+    expect(tools('Majd')).not.toContain('computer_run');
+    // What Lina's command printed is not given to Majd: only what she said.
+    expect(JSON.stringify(requestOf('Majd')?.messages.slice(1))).not.toContain('GNU/Linux');
+  });
+
+  it('stay awake while their card waits in the group, and go on once it is answered', async () => {
+    const pair = await newGroup('Nadia', 'Osama');
+    const [nadia = ''] = pair.members;
+    ai.script.push(run({ command: 'echo hi' }), {
+      calls: [{ name: 'computer_needs_you', args: { reason: 'Please solve the CAPTCHA.' } }],
+    });
+    await pair.say('@Nadia Sign me in.');
+    const card = await pair.card();
+    expect(card).toMatchObject({ by: nadia, needsYou: true });
+    await yana.db.pool.query(`update computers set last_used_at = now() - interval '1 hour' where assistant_id = $1`, [
+      nadia,
+    ]);
+    await yana.app.get(ComputersService).tick();
+    expect(fake.computers.get(nadia)?.running).toBe(true);
+    expect((await owner.post(`/api/approvals/${card.id}`, { decision: 'allow' })).status).toBe(204);
+    expect((await pair.quiet()).at(-1)?.tools.at(-1)).toMatchObject({ name: 'computer_needs_you', status: 'done' });
+  });
+
+  it('pay with a card of the vault only after its card, also under Never ask without a limit', async () => {
+    const made = await owner.post(`/api/spaces/${spaceId}/vault`, {
+      kind: 'card',
+      title: 'Group Visa',
+      number: '4111 1111 1111 1111',
+      expiry: '08/34',
+      name: 'Omar Haddad',
+      cvc: '917',
+    });
+    expect(made.status).toBe(201);
+    const pair = await newGroup('Rami', 'Salma');
+    const [rami = ''] = pair.members;
+    await owner.put('/api/me/approvals', { mode: 'never' });
+    try {
+      const steps = [
+        { kind: 'fill_card', ref: 'e1', card: 'Group Visa', detail: 'number', reason: 'A ticket, 84 SAR.' },
+      ];
+      ai.script.push(
+        { calls: [{ name: 'browser_open', args: { url: 'https://shop.example/checkout' } }] },
+        { calls: [{ name: 'browser_act', args: { steps } }] },
+        { text: 'Not paid.' },
+      );
+      const before = fake.browsers.length;
+      await pair.say('@Rami Buy a ticket.');
+      const card = await pair.card();
+      expect(card).toMatchObject({ by: rami, cardAsk: { host: 'shop.example' } });
+      expect((await owner.post(`/api/approvals/${card.id}`, { decision: 'deny' })).status).toBe(204);
+      await pair.quiet();
+      expect(fake.browsers.length).toBe(before + 1);
+    } finally {
+      await owner.put('/api/me/approvals', { mode: 'ask' });
+    }
+  });
+
+  it('tell a job’s end in the group where it was started, and that member answers it', async () => {
+    const pair = await newGroup('Tariq', 'Wafa');
+    const [tariq = '', wafa = ''] = pair.members;
+    ai.script.push(run({ command: 'long build', background: true }), { text: 'Started.' }, { text: 'I wait.' });
+    await pair.say('@Tariq @Wafa Build it.');
+    const id = started(await pair.quiet());
+    fake.jobs.set(id, { state: 'done', code: 0, output: 'built in 40 minutes' });
+    ai.script.push({ text: 'The build is done.' });
+    await look();
+    await vi.waitFor(async () => expect((await pair.all()).at(-1)?.text).toBe('The build is done.'), {
+      timeout: 15_000,
+    });
+    const list = await pair.quiet();
+    expect(list.at(-2)).toMatchObject({ assistantId: tariq, routine: { kind: 'job', jobId: id, exitCode: 0 } });
+    expect(list.at(-1)).toMatchObject({ assistantId: tariq, status: 'complete' });
+    expect(requestOf('Tariq')?.messages.at(-1)?.content).toContain('built in 40 minutes');
+    // Nothing in the member's own chat; and the other member does not read the job as its own.
+    expect((await owner.get(`/api/assistants/${tariq}/chat`)).json.messages).toEqual([]);
+    ai.script.push({ text: 'Good.' });
+    await pair.say('@Wafa And you?');
+    expect((await pair.quiet()).at(-1)?.assistantId).toBe(wafa);
+    const read = JSON.stringify(requestOf('Wafa')?.messages.slice(1));
+    expect(read).toContain('The build is done.');
+    expect(read).not.toContain('built in 40 minutes');
+  });
+
+  it('tell a job that ends during a turn after everyone has answered, once', async () => {
+    const pair = await newGroup('Yara', 'Ziad');
+    const [yara = '', ziad = ''] = pair.members;
+    ai.script.push(run({ command: 'long scan', background: true }), { text: 'Started.' });
+    await pair.say('@Yara Scan it.');
+    const id = started(await pair.quiet());
+    // Ziad answers, and Yara after him: the job ends while he writes.
+    ai.script.push(run({ command: 'hold' }));
+    await pair.say('@Ziad @Yara What else?');
+    await vi.waitFor(() => expect(fake.holding).toBe(true), { timeout: 15_000 });
+    fake.jobs.set(id, { state: 'done', code: 0, output: 'scanned' });
+    await look();
+    const before = (await pair.all()).length;
+    ai.script.push({ text: 'Mine is done.' }, { text: 'And the scan is done.' });
+    fake.release?.();
+    await vi.waitFor(async () => expect((await pair.all()).at(-1)?.text).toBe('And the scan is done.'), {
+      timeout: 15_000,
+    });
+    // Yara's turn read the notice as it came before it: one reply says it, not two.
+    const list = await pair.quiet();
+    expect(list.slice(before).map((message) => message.assistantId)).toEqual([yara]);
+    expect(requestOf('Yara')?.messages.at(-1)?.content).toContain('scanned');
+
+    // With only Ziad to answer, Yara follows him.
+    ai.script.push(run({ command: 'long scan 2', background: true }), { text: 'Started.' });
+    await pair.say('@Yara Again.');
+    const second = started(await pair.quiet());
+    ai.script.push(run({ command: 'hold' }));
+    await pair.say('@Ziad Wait.');
+    await vi.waitFor(() => expect(fake.holding).toBe(true), { timeout: 15_000 });
+    fake.jobs.set(second, { state: 'done', code: 0, output: 'scanned twice' });
+    await look();
+    ai.script.push({ text: 'Waited.' }, { text: 'The second scan is done.' });
+    fake.release?.();
+    await vi.waitFor(async () => expect((await pair.all()).at(-1)?.text).toBe('The second scan is done.'), {
+      timeout: 15_000,
+    });
+    const end = (await pair.quiet()).filter((message) => !message.routine).slice(-2);
+    expect(end.map((message) => message.assistantId)).toEqual([ziad, yara]);
+  });
+
+  it('tell a job in the member’s own chat once it has left the group', async () => {
+    const trio = await newGroup('Adam', 'Bana', 'Celine');
+    const [adam = '', ...others] = trio.members;
+    ai.script.push(run({ command: 'long copy', background: true }), { text: 'Started.' });
+    await trio.say('@Adam Copy it.');
+    const id = started(await trio.quiet());
+    expect((await owner.patch(`/api/groups/${trio.id}`, { assistantIds: others })).status).toBeLessThan(300);
+    const before = (await trio.all()).length;
+    fake.jobs.set(id, { state: 'done', code: 0, output: 'copied' });
+    ai.script.push({ text: 'Copied.' });
+    await look();
+    await vi.waitFor(
+      async () =>
+        expect((await owner.get(`/api/assistants/${adam}/chat`)).json.messages.at(-1)).toMatchObject({
+          text: 'Copied.',
+          status: 'complete',
+        }),
+      { timeout: 15_000 },
+    );
+    expect((await trio.all()).length).toBe(before);
+  });
+});
+
 describe('computer_needs_you', () => {
   const waitingCard = (chat: Awaited<ReturnType<typeof newChat>>, id: string) =>
     vi.waitFor(
