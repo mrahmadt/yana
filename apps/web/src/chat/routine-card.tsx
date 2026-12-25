@@ -1,6 +1,6 @@
 import type { RoutineProposal, WorkPlan } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bot, CalendarPlus, Webhook } from 'lucide-react';
+import { Bot, CalendarPlus, Eye, Webhook } from 'lucide-react';
 import { useContext, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
@@ -9,6 +9,7 @@ import { PlaceStartText } from '../app/at-place';
 import { assistantTab } from '../app/data';
 import { modelName, useModelChoices } from '../app/model-names';
 import { RepeatDescription } from '../app/repeat-fields';
+import { PageStartText } from '../app/watched-page';
 import { Button } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { Approvals } from './approval-card';
@@ -17,11 +18,11 @@ import { AskEnd, AskFacts, AskShell } from './ask-shell';
 // The routine as its row on the Routines page, then what it does and when it writes.
 function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; model?: string | null }) {
   const { t } = useTranslation();
-  const { schedule, webhook, place } = plan;
+  const { schedule, webhook, place, watch } = plan;
   const next = schedule?.next[0];
   // A time of day leads, as on the page; an interval has none of its own.
   const timed = !plan.done && schedule && schedule.repeat?.kind !== 'interval';
-  const Icon = webhook ? Webhook : Bot;
+  const Icon = webhook ? Webhook : watch ? Eye : Bot;
   return (
     <>
       <div className="ask-routine">
@@ -46,6 +47,8 @@ function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; mod
               )
             ) : place ? (
               <PlaceStartText {...place} />
+            ) : watch ? (
+              <PageStartText watch={watch} />
             ) : (
               t(webhook ? 'routines.proposal.webhook' : 'routines.proposal.manual')
             )}
@@ -64,6 +67,22 @@ function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; mod
       </div>
       <AskFacts
         facts={[
+          ...(watch
+            ? [
+                {
+                  name: t('routines.page.page'),
+                  value: (
+                    <span className="tight">
+                      {watch.title && <bdi>{watch.title}</bdi>}
+                      <bdi className="reminder-text" dir="ltr">
+                        {watch.url}
+                      </bdi>
+                      {watch.says && <span className="supporting">{t('routines.page.saysNow')}</span>}
+                    </span>
+                  ),
+                },
+              ]
+            : []),
           {
             name: t('routines.proposal.task'),
             value: (

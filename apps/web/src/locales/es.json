@@ -307,6 +307,36 @@
       "addPlace": "Agregar un lugar",
       "needsPhone": "Tu teléfono detecta esto. Necesita la app de Yana, con la ubicación siempre permitida. Abre la app una vez después de guardar un lugar nuevo."
     },
+    "page": {
+      "page": "Página",
+      "address": "Dirección de la página",
+      "addressHint": "Una página pública que se abra sin iniciar sesión.",
+      "words": "Solo cuando la página diga (opcional)",
+      "wordsHint": "Las palabras exactas, como «ya a la venta». La tarea se ejecuta cuando aparecen en la página.",
+      "often": "Revisar",
+      "changes": "Cuando cambie {{site}}",
+      "says": "Cuando {{site}} diga «{{words}}»",
+      "every": "{{every}}, Yana revisa la página",
+      "check": {
+        "none": "Aún sin revisar",
+        "first": "Primera revisión: {{at}}",
+        "same": "Última revisión: {{at}} · sin cambios",
+        "changed": "Última revisión: {{at}} · cambió",
+        "waits": "Última revisión: {{at}} · aún no lo dice",
+        "says": "Última revisión: {{at}} · la página lo dice ahora y debe dejar de decirlo para que la tarea pueda empezar otra vez",
+        "failed": "No se pudo leer la página: {{at}}. Yana sigue revisándola."
+      },
+      "saysNow": "La página ya lo dice. La tarea se ejecuta cuando las palabras desaparezcan y vuelvan a aparecer.",
+      "endAfterReport": "Dejar de revisar cuando encuentre algo",
+      "untilMatch": "Solo cuando hay algo que informar, y deja de revisar la primera vez que encuentra algo",
+      "failureTitle": "No se pudo revisar una página web",
+      "failureName": "No se pudo revisar la página: {{name}}",
+      "goesOn": "Yana sigue revisándola.",
+      "paused": "En pausa: no se puede revisar la página",
+      "pausedHint": "La rutina está en pausa. Reanúdala cuando la página vuelva a funcionar o elige otra en «Editar rutina».",
+      "addressWrong": "Escribe la dirección completa de una página web pública, como example.com/news.",
+      "computerHint": "Activa esto solo si confías en todas las personas que pueden escribir en esta página, también en comentarios o reseñas. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión cuando la página cambie. Su computadora también debe estar activada."
+    },
     "failure": {
       "auth": "El servicio de IA rechazó el acceso. Pide al administrador que revise la conexión de IA.",
       "model": "El modelo de IA no está disponible. Revisa el modelo de respuestas del asistente o el que elegiste para esta tarea en «Editar rutina».",
@@ -317,7 +347,10 @@
       "sensitive": "Quita las contraseñas y los códigos de la tarea antes de ejecutarla de nuevo.",
       "interrupted": "La ejecución se interrumpió. Usa «Ejecutar ahora» para intentarlo de nuevo.",
       "provider": "El servicio de IA no pudo terminar la tarea. Revisa el modelo de respuestas e inténtalo de nuevo.",
-      "place_deleted": "Su lugar se eliminó. Elige otro lugar para volver a activarla."
+      "place_deleted": "Su lugar se eliminó. Elige otro lugar para volver a activarla.",
+      "page_down": "La página no respondió o no se pudo abrir.",
+      "page_gone": "La página ya no existe.",
+      "page_unreadable": "El sitio no permitió ver la página o Yana no puede leerla."
     },
     "run": "Ejecutar ahora",
     "onDemand": "Tarea del asistente",
@@ -523,6 +556,8 @@
       "scheduleHint": "A la hora que elijas, una vez o de forma repetida.",
       "place": "En un lugar",
       "placeHint": "Cuando llegues a uno de tus lugares guardados o salgas de él.",
+      "page": "Cuando cambie una página web",
+      "pageHint": "Yana revisa la página y ejecuta la tarea solo cuando algo cambia en ella. Revisarla no usa IA.",
       "manual": "Solo cuando yo la inicie",
       "manualHint": "Usa «Ejecutar ahora» en tu lista de rutinas.",
       "webhook": "Cuando un servicio la llame",
@@ -575,7 +610,7 @@
     },
     "pauseAll": {
       "label": "Pausar todo",
-      "on": "Nada se inicia a su hora ni desde un servicio. «Ejecutar ahora» sigue funcionando. Cuando desactives esto, se omiten las repeticiones que ya pasaron; una rutina de una sola vez que ya tocaba se ejecuta una vez, tarde."
+      "on": "Nada se inicia a su hora ni desde un servicio o una página web. «Ejecutar ahora» sigue funcionando. Cuando desactives esto, se omiten las repeticiones que ya pasaron; una rutina de una sola vez que ya tocaba se ejecuta una vez, tarde."
     },
     "row": {
       "manualOnly": "Solo cuando tú la inicies",

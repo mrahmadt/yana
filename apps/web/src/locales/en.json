@@ -303,6 +303,36 @@
       "addPlace": "Add a place",
       "needsPhone": "Your phone notices this. It needs the Yana app, with your location always allowed. Open the app once after you save a new place."
     },
+    "page": {
+      "page": "Page",
+      "address": "Address of the page",
+      "addressHint": "A public page that opens without signing in.",
+      "words": "Only when the page says (optional)",
+      "wordsHint": "Exact words, such as “on sale now”. The task runs when they appear on the page.",
+      "often": "Check",
+      "changes": "When {{site}} changes",
+      "says": "When {{site}} says “{{words}}”",
+      "every": "{{every}}, Yana checks the page",
+      "check": {
+        "none": "Not checked yet",
+        "first": "First look: {{at}}",
+        "same": "Last check: {{at}} · no change",
+        "changed": "Last check: {{at}} · changed",
+        "waits": "Last check: {{at}} · not there yet",
+        "says": "Last check: {{at}} · the page says it now, and must stop saying it before the task can start again",
+        "failed": "Couldn’t read the page: {{at}}. Yana keeps checking."
+      },
+      "saysNow": "The page already says this. The task runs when the words go away and come back.",
+      "endAfterReport": "Stop checking after the first match",
+      "untilMatch": "Only when there’s something to report, and stop checking after the first match",
+      "failureTitle": "Couldn’t check a web page",
+      "failureName": "Couldn’t check the page: {{name}}",
+      "goesOn": "Yana keeps checking it.",
+      "paused": "Paused: the page can’t be checked",
+      "pausedHint": "The routine is paused. Resume it when the page works again, or choose another page in Edit routine.",
+      "addressWrong": "Enter the full address of a public web page, such as example.com/news.",
+      "computerHint": "Turn this on only if you trust everyone who can write on this page, also in comments or reviews. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when the page changes. Its Computer must be on too."
+    },
     "failure": {
       "auth": "The AI service rejected the sign-in. Ask the admin to check the AI connection.",
       "model": "The AI model is unavailable. Check the assistant’s reply model, or the model chosen for this task in Edit routine.",
@@ -313,7 +343,10 @@
       "sensitive": "Remove passwords and codes from the task before running it again.",
       "interrupted": "The run was interrupted. Use Run now to try again.",
       "provider": "The AI service couldn’t finish the task. Check the reply model and try again.",
-      "place_deleted": "Its place was deleted. Choose another place to turn it back on."
+      "place_deleted": "Its place was deleted. Choose another place to turn it back on.",
+      "page_down": "The page didn’t answer or couldn’t be reached.",
+      "page_gone": "The page no longer exists.",
+      "page_unreadable": "The site refused to show the page, or Yana can’t read it."
     },
     "run": "Run now",
     "onDemand": "Assistant task",
@@ -510,6 +543,8 @@
       "scheduleHint": "At a time you choose, once or repeating.",
       "place": "At a place",
       "placeHint": "When you arrive at or leave one of your saved places.",
+      "page": "When a web page changes",
+      "pageHint": "Yana checks the page and runs the task only when something on it changed. Checking uses no AI.",
       "manual": "Only when I start it",
       "manualHint": "Use Run now in your list of routines.",
       "webhook": "When a service calls it",
@@ -562,7 +597,7 @@
     },
     "pauseAll": {
       "label": "Pause all",
-      "on": "Nothing starts on its schedule or from a service. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
+      "on": "Nothing starts on its schedule or from a service or a web page. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
     },
     "row": {
       "manualOnly": "Only when you start it",
