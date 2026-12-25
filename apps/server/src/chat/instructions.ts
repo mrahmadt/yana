@@ -28,9 +28,17 @@ const BASE_RULES = [
 ].join('\n');
 
 // What the chat is and what it cannot do yet, while it has no tools for it: each tool that a later step adds takes
-// its part out. `notes`: whether the assistant keeps notes; `web`: whether it can search the web and read pages.
-function limits(notes: boolean, web: boolean, files = false, routines = false, computer = false): string {
+// its part out. `notes`: whether the assistant keeps notes; `web`: whether it can read pages; `search`: and search the web.
+function limits(
+  notes: boolean,
+  web: boolean,
+  files = false,
+  routines = false,
+  computer = false,
+  search = true,
+): string {
   const cannot = [
+    ...(web && !search ? ['search the web'] : []),
     ...(web && files
       ? []
       : [web ? 'open files' : files ? 'search the web or open links' : 'search the web, open files or links']),
@@ -307,6 +315,8 @@ export function instructionsFor(input: {
   summary?: { text: string; from: string; to: string };
   // Whether the reply has the web tools, and whether the web address rule holds for them (it does unless false).
   web?: boolean;
+  // Whether web_search is among them (it is unless false): only with a search engine set up.
+  search?: boolean;
   // Whether the vault's tools are offered.
   vault?: boolean;
   // Whether the reply has the tools of the assistant's files; 'group': of the group's, in its chat.
@@ -388,15 +398,24 @@ export function instructionsFor(input: {
       : memory.canSave
         ? FACTS_GUIDE
         : FACTS_READ_ONLY;
+  // The web tools without a search engine: pages only.
+  const noSearch = input.web && input.search === false ? 'search the web, ' : '';
   return [
     frame,
     BASE_RULES +
       '\n' +
       (input.asked
-        ? `- Give ${input.asked.direct ? person : input.asked.by} the finished result as your answer, complete in itself. Do not wait for a reply. You cannot save notes, set reminders, open files, use apps, ask other assistants or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web for this task.'}\n- When you need something that only ${person} knows, do not guess: do what you can, then end your answer with the question.`
+        ? `- Give ${input.asked.direct ? person : input.asked.by} the finished result as your answer, complete in itself. Do not wait for a reply. You cannot ${noSearch}save notes, set reminders, open files, use apps, ask other assistants or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web for this task.'}\n- When you need something that only ${person} knows, do not guess: do what you can, then end your answer with the question.`
         : input.work
-          ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot save notes, set reminders${input.asks ? ` or open ${input.computer ? 'the files in their Files' : 'files'}. Of what a tool can change or send elsewhere, do only what the task asks for` : ', open files, use apps or send anything elsewhere'}. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
-          : limits(Boolean(memory), Boolean(input.web), Boolean(input.files), input.routines, Boolean(input.computer)) +
+          ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot ${noSearch}save notes, set reminders${input.asks ? ` or open ${input.computer ? 'the files in their Files' : 'files'}. Of what a tool can change or send elsewhere, do only what the task asks for` : ', open files, use apps or send anything elsewhere'}. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
+          : limits(
+              Boolean(memory),
+              Boolean(input.web),
+              Boolean(input.files),
+              input.routines,
+              Boolean(input.computer),
+              input.search !== false,
+            ) +
             (input.computerOffer
               ? ' Your computer is turned off: when the work needs it, call computer_offer, and the person can turn it on.'
               : '')),
@@ -408,7 +427,7 @@ export function instructionsFor(input: {
           ? OPEN_WORK_RUN
           : OPEN_WORK_READ_ONLY
       : '',
-    input.web ? webGuide(input.addressRule !== false) : '',
+    input.web ? webGuide(input.addressRule !== false, input.search !== false) : '',
     input.vault ? (input.work ? (input.asks ? VAULT_WORK_ASKS_GUIDE : VAULT_WORK_GUIDE) : VAULT_GUIDE) : '',
     input.files ? (input.files === 'group' ? GROUP_FILES_GUIDE : FILES_GUIDE) : '',
     input.writeFiles

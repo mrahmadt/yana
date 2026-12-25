@@ -237,6 +237,9 @@ describe('asking another assistant', () => {
     expect(asked).toHaveLength(1);
     const text = JSON.stringify(asked[0]?.messages);
     expect(asked[0]?.messages[0]?.content).toContain("Nora, the main assistant of Omar's space, asks you");
+    // No search engine is set up: it reads pages, and its instructions do not name the search tool that it lacks.
+    expect(asked[0]?.messages[0]?.content).toContain('You cannot search the web, save notes');
+    expect(asked[0]?.messages[0]?.content).not.toContain('web_search');
     expect(text).toContain('Nora asks you:');
     expect(text).toContain('Find a flight from Riyadh to Istanbul');
     expect(text).not.toContain('secret-word-ZEBRA');
