@@ -413,8 +413,9 @@ export class AppController {
     // Its computers and their homes, then its shared folder, go after the rows.
     const deleted = await this.db.transaction(async (tx) => {
       const own = and(eq(spaces.id, id), eq(spaces.userId, owner));
-      // The usage stays, without its links. Left to the keys, the deletion fails on a server restored from a backup,
-      // where PostgreSQL follows them in another order and finds a chat gone while a row still names it.
+      // The usage stays, without its links. Left to the keys, PostgreSQL clears them one by one and can find a chat gone
+      // that a row still names: for a group's chat always, for an assistant's after a restore from a backup, which
+      // makes the keys in another order.
       await tx
         .update(aiUsage)
         .set({ spaceId: null, assistantId: null, chatId: null })

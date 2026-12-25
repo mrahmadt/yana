@@ -449,20 +449,35 @@ describe('file_from_computer', () => {
     expect((await stranger.upload(`/api/assistants/${assistant}/files`, 'a.zip', zip)).status).toBe(404);
   });
 
-  it('deletes a space in which an assistant has replied; its usage stays', async () => {
-    // PostgreSQL follows the keys in the order they were made: after a restore from a backup, this one comes late.
-    await yana.db.pool.query(`alter table chats drop constraint chats_assistant_id_assistants_id_fk,
-      add constraint chats_assistant_id_assistants_id_fk foreign key (assistant_id) references assistants on delete cascade`);
+  it.each(['a group', 'an assistant'])('deletes a space in which %s has replied; its usage stays', async (who) => {
+    // A restore from a backup makes the keys in another order, in which PostgreSQL follows this one late.
+    if (who === 'an assistant')
+      await yana.db.pool.query(`alter table chats drop constraint chats_assistant_id_assistants_id_fk,
+        add constraint chats_assistant_id_assistants_id_fk foreign key (assistant_id) references assistants on delete cascade`);
     const space = (await owner.post('/api/spaces', { name: 'Trip', assistantName: 'Guide' })).json;
-    const path = `/api/assistants/${space.mainAssistantId}/chat`;
-    await say((await owner.get(path)).json.chatId, { text: 'Hello' }, path);
-    const used = await yana.db.pool.query('select id from ai_usage where space_id = $1', [space.id]);
-    expect(used.rowCount).toBeGreaterThan(0);
+    let path = `/api/assistants/${space.mainAssistantId}/chat`;
+    if (who === 'a group') {
+      const cook = await owner.post(`/api/spaces/${space.id}/assistants`, {
+        name: 'Cook',
+        personality: null,
+        kite: null,
+        instructions: '',
+        about: '',
+      });
+      const assistantIds = [space.mainAssistantId, cook.json.id];
+      path = `/api/groups/${(await owner.post(`/api/spaces/${space.id}/groups`, { name: 'Trip', assistantIds })).json.id}/chat`;
+    }
+    await say((await owner.get(path)).json.chatId, { text: '@Guide Hello' }, path);
+    const used = await vi.waitFor(async () => {
+      const found = await yana.db.pool.query('select id from ai_usage where space_id = $1', [space.id]);
+      expect(found.rowCount).toBeGreaterThan(0);
+      return found.rows.map((row) => row.id);
+    });
     expect((await owner.request('DELETE', `/api/spaces/${space.id}`)).status).toBe(204);
     const left = await yana.db.pool.query('select space_id, assistant_id, chat_id from ai_usage where id = any($1)', [
-      used.rows.map((row) => row.id),
+      used,
     ]);
-    expect(left.rows).toEqual(used.rows.map(() => ({ space_id: null, assistant_id: null, chat_id: null })));
+    expect(left.rows).toEqual(used.map(() => ({ space_id: null, assistant_id: null, chat_id: null })));
   });
 
   it('leaves nothing of an upload that breaks off', async () => {
