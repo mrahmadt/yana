@@ -20,4 +20,4 @@ Work as a designer with a point of view about this very subject, not from a temp
 
 ## Verify (always)
 
-Look at it with `computer_look`, at the normal width and with `width: 390`. For anything that people use, also try it: open `file:///home/yana/…` with `browser_open`, fill in and press things, and check the numbers against your own calculation. Fix what is wrong and look again before you give it to the person.
+Look at it with `computer_look`, at the normal width and with `width: 390`. For anything that people use, also try it: `browser_open` opens no files, so serve the folder for ten minutes with `(setsid timeout 600 python3 -m http.server 8765 --directory ~/folder >/dev/null 2>&1 &)`, open `http://localhost:8765/page.html`, fill in and press things, and check the numbers against your own calculation. Do not write a test program for it. Fix what is wrong and look again before you give it to the person.
