@@ -443,8 +443,11 @@ export class RoutineWork {
           },
           hide,
           ...fits,
-          deliver: (name, bytes, description, replaces) =>
-            this.files.deliver(task.userId, owner, name, bytes, description, writer, replaces),
+          files: {
+            receive: (content) => this.files.receive(content),
+            deliver: (name, received, description, replaces) =>
+              this.files.deliver(task.userId, owner, name, received, description, writer, replaces),
+          },
           ...(input.screen && {
             screen: {
               save: async (png) => {
