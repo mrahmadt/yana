@@ -864,12 +864,6 @@ export default interface Resources {
       },
       "useAutomatic": "Use automatic kite"
     },
-    "later": {
-      "updates": {
-        "text": "A daily check for a new version of Yana, and Install.",
-        "title": "Updates"
-      }
-    },
     "look": {
       "addPhoto": "Add a photo",
       "changePhoto": "Change photo",
@@ -2456,7 +2450,6 @@ export default interface Resources {
         "account": "Your account",
         "server": "This server"
       },
-      "laterStep": "This comes in a later step.",
       "notifications": {
         "couldntFinish": "Couldn’t finish",
         "couldntFinishText": "An assistant could not finish a reply.",
@@ -2650,7 +2643,34 @@ export default interface Resources {
         "timeZoneHint": "Routines and times of this space's assistants use it.",
         "yourTimeZone": "Your time zone ({{zone}})"
       },
-      "title": "Settings"
+      "title": "Settings",
+      "updates": {
+        "attention": "A new version of Yana is ready",
+        "check": "Check now",
+        "checked": "Last successful check: {{time}}. Yana checks once a day.",
+        "computers": "This update makes the assistants’ computers again. Their files and sign-ins stay. Programs installed with sudo are removed.",
+        "failed": "Yana could not check for a new version. It tries again every hour.",
+        "install": {
+          "back": "Yana is off for a few minutes, and work in progress is interrupted. If the new version does not start, the present one comes back with its data.",
+          "copied": "Copied.",
+          "copy": "Copy command",
+          "copyFailed": "The command could not be copied. Select it and copy it yourself.",
+          "run": "On the server machine, open the Yana folder and run:",
+          "source": "This Yana is built from its source. It is off for a few minutes during the update. Make a backup first: this way of updating does not go back by itself.",
+          "title": "Install the update"
+        },
+        "installed": "Yana {{version}} is installed on this server.",
+        "later": "Remind me in a week",
+        "loadFailed": "Updates could not be loaded",
+        "loading": "Loading updates…",
+        "neverChecked": "Yana has not checked for a new version yet.",
+        "off": "The check for new versions is off: UPDATE_CHECK=off is set in the .env file on the server machine.",
+        "published": "Published on {{date}}",
+        "ready": "Yana {{version}} is ready",
+        "reminder": "Yana reminds you again on {{date}}.",
+        "rules": "This update asks for the sudo password on the server machine, because the network rules for the assistants’ computers changed.",
+        "upToDate": "Yana is up to date."
+      }
     },
     "setup": {
       "ai": {
