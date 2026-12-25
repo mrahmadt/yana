@@ -10,8 +10,8 @@ import {
   type TextProps,
   View,
 } from 'react-native';
-import en from '../../web/src/locales/en.json';
-import { FONT, useLook } from './look';
+import { useTexts } from './language';
+import { FONT, FONT_ARABIC, useLook } from './look';
 
 const LOGOS = {
   light: require('../../../brand/logo/png/yana-horizontal-color-light.png'),
@@ -20,13 +20,34 @@ const LOGOS = {
 
 type TextStyle = 'page-title' | 'body' | 'label' | 'supporting';
 
-export function Words({ look = 'body', tone, style, ...props }: TextProps & { look?: TextStyle; tone?: 'muted' }) {
+// Arabic words, with the spaces between them.
+const ARABIC = /([\u0600-\u06ff\u0750-\u077f\u0870-\u08ff]+(?:\s+[\u0600-\u06ff\u0750-\u077f\u0870-\u08ff]+)*)/;
+
+// The text of a screen. It aligns with the screen's direction (`direction` in App.tsx).
+export function Words({
+  look = 'body',
+  tone,
+  style,
+  children,
+  ...props
+}: TextProps & { look?: TextStyle; tone?: 'muted'; children: string }) {
   const { colors } = useLook();
   return (
     <Text
       {...props}
       style={[{ ...clarity.text[look], fontFamily: FONT, color: tone ? colors['ink-muted'] : colors.ink }, style]}
-    />
+    >
+      {children.split(ARABIC).map((part, at) =>
+        at % 2 ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text, always drawn together.
+          <Text key={at} style={{ fontFamily: FONT_ARABIC }}>
+            {part}
+          </Text>
+        ) : (
+          part
+        ),
+      )}
+    </Text>
   );
 }
 
@@ -96,6 +117,7 @@ export function Notice({ children }: { children: ReactNode }) {
 // Under the page while a file arrives on the phone; one that is there within a second shows nothing.
 export function Downloading() {
   const { colors } = useLook();
+  const { mobile } = useTexts();
   const [shown, setShown] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setShown(true), 1000);
@@ -115,7 +137,7 @@ export function Downloading() {
       }}
     >
       <ActivityIndicator size="small" color={colors.ink} />
-      <Words look="label">{en.mobile.downloading}</Words>
+      <Words look="label">{mobile.downloading}</Words>
     </View>
   );
 }
@@ -123,6 +145,7 @@ export function Downloading() {
 // A page with one thing on it, as the web's AuthFrame: the logo over a title, one line under it, and the content.
 export function Frame({ title, text, children }: { title: string; text?: string; children: ReactNode }) {
   const { theme } = useLook();
+  const { mobile } = useTexts();
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView
@@ -132,7 +155,7 @@ export function Frame({ title, text, children }: { title: string; text?: string;
         <View style={{ width: '100%', maxWidth: clarity.width.auth, gap: clarity.space[4] }}>
           <Image
             source={LOGOS[theme]}
-            accessibilityLabel={en.mobile.logo}
+            accessibilityLabel={mobile.logo}
             resizeMode="contain"
             style={{ height: clarity.space[6], width: '100%' }}
           />

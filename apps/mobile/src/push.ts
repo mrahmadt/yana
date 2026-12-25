@@ -4,7 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import en from '../../web/src/locales/en.json';
+import { textsNow } from './language';
 import { newsWords, pushWords } from './news-words';
 import { askServer, type Phone, readPhone } from './phone';
 
@@ -15,7 +15,6 @@ const CHANNEL = 'news';
 const TASK = 'yana-news';
 // Without a token in this time the server still gets to know the phone, for its places; the next time tries again.
 const TOKEN_MS = 10_000;
-const words = pushWords(en.desktop.news, en.mobile.news);
 
 // While Yana is open on the phone, its own screens show what is new.
 Notifications.setNotificationHandler({
@@ -30,14 +29,19 @@ Notifications.setNotificationHandler({
 // Android: a push is data only, and the app writes the notification. On iOS the notification extension does
 // (plugins/notification-service), as iOS does not start the app for a push.
 if (Platform.OS === 'android') {
-  void Notifications.setNotificationChannelAsync(CHANNEL, {
-    name: en.mobile.news.channel,
-    importance: Notifications.AndroidImportance.HIGH,
-  });
+  nameChannel(textsNow().mobile.news.channel);
   TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK, async ({ data }) => {
     if ('data' in data) await show(messageOf(data.data));
   });
   void Notifications.registerTaskAsync(TASK).catch(() => {});
+}
+
+// The name of Yana's notifications in Android's settings. Given again, it changes.
+export function nameChannel(name: string): void {
+  void Notifications.setNotificationChannelAsync(CHANNEL, {
+    name,
+    importance: Notifications.AndroidImportance.HIGH,
+  });
 }
 
 // `message`: what it is news of; none for a question that only the app can show. `assistant`: whom it is from.
@@ -63,6 +67,8 @@ function messageOf(data: Record<string, unknown>): Push | null {
 async function show(push: Push | null) {
   const phone = await readPhone();
   if (!push || !phone) return;
+  const { desktop, mobile } = textsNow();
+  const words = pushWords(desktop.news, mobile.news);
   // Without an answer the notification says only what kind of news there is.
   const answer = push.message === null ? Promise.reject() : askServer(phone, 'GET', `/api/phone/news/${push.message}`);
   const [news, image] = await Promise.all([

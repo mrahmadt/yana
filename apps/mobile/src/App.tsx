@@ -1,13 +1,15 @@
 import { clarity } from '@app/design/native';
 import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect, useState } from 'react';
+import { use, useEffect, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConnectScreen, UnreachableScreen } from './connect-screens';
+import { LanguageContext, shownLanguage, tellExtension, useTexts } from './language';
 import { ThemeContext } from './look';
 import { forgetPhone } from './phone';
 import { forgetPlaces } from './places';
+import { nameChannel } from './push';
 import { ServerScreen } from './server-screen';
 import { readSaved, type Saved, save } from './settings';
 import { SignInScreen, useSignInAsk } from './sign-in-screen';
@@ -21,22 +23,25 @@ export function App() {
   const system = useColorScheme() === 'dark' ? 'dark' : 'light';
   const [saved, setSaved] = useState(readSaved);
   const theme = saved.theme ?? system;
+  const language = shownLanguage(saved.language);
   return (
     <ThemeContext value={theme}>
-      <SafeAreaProvider>
-        <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
-        <Shell
-          saved={saved}
-          onSave={(change) =>
-            setSaved((before) => {
-              const next = { ...before, ...change };
-              save(next);
-              return next;
-            })
-          }
-          canvas={clarity.colors[theme].canvas}
-        />
-      </SafeAreaProvider>
+      <LanguageContext value={language}>
+        <SafeAreaProvider>
+          <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
+          <Shell
+            saved={saved}
+            onSave={(change) =>
+              setSaved((before) => {
+                const next = { ...before, ...change };
+                save(next);
+                return next;
+              })
+            }
+            canvas={clarity.colors[theme].canvas}
+          />
+        </SafeAreaProvider>
+      </LanguageContext>
     </ThemeContext>
   );
 }
@@ -49,6 +54,14 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   const [open, setOpen] = useState<string | null>(null);
   const [ask, endAsk] = useSignInAsk();
   const { server } = saved;
+  const language = use(LanguageContext);
+  const { channel } = useTexts().mobile.news;
+
+  // What shows notifications while the app is closed.
+  useEffect(() => {
+    if (Platform.OS === 'android') nameChannel(channel);
+    else void tellExtension(language).catch(() => {});
+  }, [language, channel]);
 
   useEffect(() => {
     if (shown !== 'server' || ask) void SplashScreen.hideAsync();
@@ -63,7 +76,8 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: canvas, ...edges }}>
+    // The app's own direction, as the phone may be in another language. The page in the web view has its own.
+    <View style={{ flex: 1, backgroundColor: canvas, direction: language === 'ar' ? 'rtl' : 'ltr', ...edges }}>
       {shown === 'server' && server ? (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <ServerScreen
@@ -81,6 +95,9 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
             }}
             onTheme={(theme) => {
               if (theme !== saved.theme) onSave({ theme });
+            }}
+            onLanguage={(language) => {
+              if (language !== saved.language) onSave({ language });
             }}
           />
         </KeyboardAvoidingView>

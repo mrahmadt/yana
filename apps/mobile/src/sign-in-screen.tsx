@@ -4,12 +4,11 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as Notifications from 'expo-notifications';
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Keyboard, TextInput, View } from 'react-native';
-import en from '../../web/src/locales/en.json';
+import { useTexts } from './language';
 import { FONT, useLook } from './look';
+import { fill } from './news-words';
 import { askServer, readPhone } from './phone';
 import { Button, Frame, Notice, Words } from './ui';
-
-const words = en.mobile.signIn;
 
 // Face ID, a fingerprint or the phone's passcode. Null: the person unlocked it.
 export async function unlock(reason: string): Promise<'no-lock' | 'cancelled' | null> {
@@ -52,6 +51,8 @@ export function useSignInAsk(): [SignInAsk | null, () => void] {
 // passcode. The phone's screen and not the server's page, as the app speaks here with its own secret.
 export function SignInScreen({ ask, onDone }: { ask: SignInAsk; onDone: () => void }) {
   const { colors } = useLook();
+  const { mobile, settings } = useTexts();
+  const words = mobile.signIn;
   const [number, setNumber] = useState('');
   const field = useRef<ComponentRef<typeof TextInput>>(null);
   const [busy, setBusy] = useState(false);
@@ -72,7 +73,7 @@ export function SignInScreen({ ask, onDone }: { ask: SignInAsk; onDone: () => vo
     setProblem(null);
     try {
       const locked = given === null ? null : await unlock(words.unlock);
-      if (locked === 'no-lock') setProblem(en.settings.phone.approveNoLock);
+      if (locked === 'no-lock') setProblem(settings.phone.approveNoLock);
       if (locked) return;
       const phone = await readPhone();
       if (!phone) return setEnd('ended');
@@ -100,14 +101,14 @@ export function SignInScreen({ ask, onDone }: { ask: SignInAsk; onDone: () => vo
 
   const device =
     ask.app && ask.system
-      ? words.device.replace('{{app}}', ask.app).replace('{{system}}', ask.system)
+      ? fill(words.device, { app: ask.app, system: ask.system })
       : (ask.app ?? ask.system ?? words.unknownDevice);
   return (
     <Frame title={words.title} text={words.text}>
       <View style={{ gap: clarity.space[0] }}>
         <Words look="label">{device}</Words>
         <Words look="supporting" tone="muted">
-          {words.address.replace('{{address}}', ask.address)}
+          {fill(words.address, { address: ask.address })}
         </Words>
       </View>
       {problem && (
