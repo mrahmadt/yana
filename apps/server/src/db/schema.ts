@@ -743,6 +743,8 @@ export const savedReplies = pgTable(
       .references(() => messages.id, { onDelete: 'set null' }),
     assistantId: uuid('assistant_id').notNull(),
     assistantName: text('assistant_name').notNull(),
+    // The group's name when the reply was saved. Null for a reply of a private chat.
+    groupName: text('group_name'),
     kite: text('kite').notNull(),
     title: text('title').notNull(),
     text: text('text').notNull(),

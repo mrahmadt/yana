@@ -22,6 +22,7 @@ import {
   speakable,
   type ToolCall,
   teamLabels,
+  type VoiceChoice,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -168,7 +169,7 @@ const NEAR_END = 80;
 
 // A group's chat on this screen. Its members, in the group's order, answer under their own names; one that was
 // deleted is not among them. Its files are its own. What belongs to one assistant's chat is left out until a group
-// has it: commands, saved replies and reading aloud. `read`: the newest reply that the person has seen in it; `former`: the space's
+// has it: commands. `read`: the newest reply that the person has seen in it; `former`: the space's
 // other assistants, which may have been its members and keep their names on what they wrote.
 export type GroupChat = {
   id: string;
@@ -260,6 +261,9 @@ export function ChatView({
     );
   const writerName = (id: string | null | undefined) =>
     labelOf(id) ?? group?.former?.find((assistant) => assistant.id === id)?.name ?? t('groups.formerMember');
+  // The assistant that wrote a reply. In a group, none once it was deleted.
+  const writerOf = (reply: ChatMessage) =>
+    assistant ?? [...(group?.members ?? []), ...(group?.former ?? [])].find((each) => each.id === reply.assistantId);
   // A sentence about a reply's writer, or the one for a writer that is no longer in the group.
   const replyToLabel = (id: string | null | undefined) => {
     const name = labelOf(id);
@@ -307,7 +311,7 @@ export function ChatView({
   // Where the chat was scrolled to last, to tell the person moving up from the chat growing.
   const lastTop = useRef(0);
   const { me } = useOutletContext<ShellContext>();
-  const readAloud = useReadAloud(chat.chatId, me.readAloud, assistant?.voice ?? null);
+  const readAloud = useReadAloud(chat.chatId, me.readAloud);
   useEffect(() => {
     if (readAloud.reading && !chat.messages.some((message) => message.id === readAloud.reading?.id)) readAloud.stop();
   }, [chat.messages, readAloud.reading, readAloud.stop]);
@@ -908,10 +912,11 @@ export function ChatView({
                                       !(message.routine?.kind === 'video' && message.routine.failed) && (
                                         <ReplyActions
                                           message={message}
-                                          scope={group ? null : { userId: me.user.id, spaceId }}
+                                          scope={writerOf(message) ? { userId: me.user.id, spaceId } : null}
                                           savedId={saved ? (saved.get(message.id) ?? null) : undefined}
                                           timeZone={me.user.timeZone ?? undefined}
-                                          readAloud={!group && me.readAloud.mode !== 'off' ? readAloud : null}
+                                          readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                                          voice={writerOf(message)?.voice ?? null}
                                           announce={setAnnounce}
                                           reply={
                                             group && {
@@ -1814,17 +1819,20 @@ function ReplyActions({
   savedId,
   timeZone,
   readAloud,
+  voice,
   announce,
   reply,
 }: {
   message: ChatMessage;
-  // null: replies cannot be saved here.
+  // null: the reply cannot be saved, as its assistant was deleted.
   scope: SavedScope | null;
   // undefined until the space's bookmarks are known; null for an unsaved reply.
   savedId: string | null | undefined;
   timeZone?: string;
   // null: replies cannot be read aloud here.
   readAloud: ReadAloud | null;
+  // Its writer's voice; null for the default voice.
+  voice: VoiceChoice | null;
   announce: (text: string) => void;
   // In a group's chat: the next message answers this reply. `label`: the button's name, with the reply's writer.
   reply?: { label: string; start: () => void } | false;
@@ -1936,7 +1944,7 @@ function ReplyActions({
             className="icon-button"
             aria-label={t('chat.readAloud')}
             title={t('chat.readAloud')}
-            onClick={() => readAloud.start(message)}
+            onClick={() => readAloud.start(message, voice)}
           >
             <Volume2 size={18} aria-hidden="true" />
           </button>

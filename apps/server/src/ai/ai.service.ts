@@ -648,17 +648,17 @@ export class AiService implements OnApplicationBootstrap {
   // voice: the assistant's own while the voice connection has it, else the default voice, else the standard one.
   async readAloud(
     messageId: string,
-    assistantId: string,
+    // Null for a reply in a group whose assistant was deleted.
+    assistantId: string | null,
     text: string,
     piece: number,
   ): Promise<{ audio: Uint8Array; mimeType: string; pieces: number }> {
     const { view, connection } = await this.speaking();
     if (view.mode === 'device') throw new BadRequestException('ai.deviceReads');
     if (!connection) throw new BadRequestException('ai.readAloudOff');
-    const [assistant] = await this.db
-      .select({ voice: assistants.voice })
-      .from(assistants)
-      .where(eq(assistants.id, assistantId));
+    const [assistant] = assistantId
+      ? await this.db.select({ voice: assistants.voice }).from(assistants).where(eq(assistants.id, assistantId))
+      : [];
     const own = assistant?.voice as VoiceChoice | null | undefined;
     const voice = (own?.provider === connection.provider ? own : view.voice)?.id ?? '';
     const plain = ['groq', 'mistral'].includes(connection.provider) ? text.replace(/[[\]]/g, '') : text;
