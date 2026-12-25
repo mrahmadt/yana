@@ -159,12 +159,13 @@ export class PluginsController {
     const url = this.addressOf(input.address);
     try {
       const read = await this.readServer(userOf(request), url, input);
+      const name = this.catalog.serverName(url) ?? read.name;
       // A server may list its tools to anybody and ask for a sign-in only when one is used: the catalog knows.
       const kind = !input.header && !input.signIn && this.catalog.signIn(url)?.kind;
       if (kind === 'self' || kind === 'app')
-        return { name: read.name, address: url, tools: [], more: false, signIn: { selfRegister: kind === 'self' } };
+        return { name, address: url, tools: [], more: false, signIn: { selfRegister: kind === 'self' } };
       return {
-        name: read.name,
+        name,
         address: url,
         more: read.more,
         tools: read.tools.map(toolView),
@@ -174,7 +175,14 @@ export class PluginsController {
         const signIn = await signInOf(url, this.loopback);
         // The catalog knows a service that offers registration and then refuses it.
         if (signIn && this.catalog.signIn(url)?.kind === 'app') signIn.selfRegister = false;
-        if (signIn) return { name: URL.parse(url)?.host ?? url, address: url, tools: [], more: false, signIn };
+        if (signIn)
+          return {
+            name: this.catalog.serverName(url) ?? URL.parse(url)?.host ?? url,
+            address: url,
+            tools: [],
+            more: false,
+            signIn,
+          };
       }
       throw asRequestError(error);
     }
@@ -189,7 +197,10 @@ export class PluginsController {
     const read = await this.readServer(userOf(request), url, input).catch((error) => {
       throw asRequestError(error);
     });
-    const added = answer(await this.plugins.addServer(userOf(request), { ...read, address: url }));
+    const name = this.catalog.serverName(url) ?? read.name;
+    const added = answer(
+      await this.plugins.addServer(userOf(request), { ...read, name, serverName: read.name, address: url }),
+    );
     // Used up once a server holds it.
     if (input.signIn) await this.signIns.signedIn(userOf(request), input.signIn, true);
     return added;
