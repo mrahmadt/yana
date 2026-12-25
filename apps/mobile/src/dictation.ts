@@ -13,7 +13,8 @@ import {
   useSpeechRecognitionEvent,
 } from 'expo-speech-recognition';
 import { useCallback, useEffect, useRef } from 'react';
-import { AppState, Platform, Settings } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import { phoneLanguages } from './language';
 import { hear, nothing, speechLanguage, wordsOf } from './speech-words';
 
 // Typed for the page in apps/web/src/phone/bridge.ts.
@@ -40,10 +41,7 @@ const LAST_WORDS_MS = 5000;
 
 const QUIET: ExpoSpeechRecognitionErrorCode[] = ['aborted', 'no-speech', 'speech-timeout', 'interrupted'];
 
-// The phone's first language. Intl would say the app's, and the app itself is in English.
-const phoneLanguage = () =>
-  (Platform.OS === 'ios' && (Settings.get('AppleLanguages') as string[] | undefined)?.[0]) ||
-  Intl.DateTimeFormat().resolvedOptions().locale;
+const phoneLanguage = () => phoneLanguages()[0] ?? 'en-US';
 
 // Android's service names only the languages it can have on the phone. Google's also knows these, online.
 const ONLINE =

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
+import ar from '../../web/src/locales/ar.json';
 import en from '../../web/src/locales/en.json';
-import { newsWords, pushWords } from './news-words';
+import { fill, newsWords, pushWords } from './news-words';
 
 const words = pushWords(en.desktop.news, en.mobile.news);
 
@@ -13,4 +14,11 @@ it('writes a notification from what the server says', () => {
   const reminder = { ...news, kind: 'reminder', text: 'Buy milk' } as const;
   expect(newsWords(words, reminder)).toEqual({ title: 'Reminder from Nora', body: 'Buy milk' });
   expect(words.reminder).toBe('You have a reminder');
+});
+
+it('keeps a value in its own order in an Arabic text', () => {
+  const arabic = pushWords(ar.desktop.news, ar.mobile.news);
+  const news = { kind: 'waiting', name: 'Nora', group: null, text: '', path: '/s/1/a/2' } as const;
+  expect(newsWords(arabic, news).title).toBe('\u2068Nora\u2069 في انتظارك');
+  expect(fill(en.mobile.signIn.device, { app: 'Chrome', system: '$& OS' })).toBe('Chrome on $& OS');
 });
