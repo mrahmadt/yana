@@ -27,7 +27,7 @@ export function agenda(routines: Routine[], today: string): AgendaGroup[] {
     if (row.kind === 'work' && row.running) return { id: 'running', kind: 'running' };
     const when = scheduleOf(row);
     if (!when) {
-      const paused = row.kind === 'work' && row.webhook && !row.enabled;
+      const paused = row.kind === 'work' && (row.webhook || !!row.watch) && !row.enabled;
       return paused ? { id: 'paused', kind: 'paused' } : { id: 'asked', kind: 'asked' };
     }
     if (when.done) return { id: 'ended', kind: 'ended' };

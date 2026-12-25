@@ -4409,6 +4409,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             workflowId: run.workflowId,
             sentAt: new Date(run.choices.reminderAt),
             listBudget: () => pageRoom,
+            ...(this.config.WEB_ADDRESS_RULE !== 'off' && {
+              allowedPage: (url: string) => this.allowedAddress(run, url),
+            }),
           },
           changeRestriction,
           Boolean(run.choices.places),

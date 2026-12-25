@@ -66,4 +66,12 @@ describe('a proposed routine', () => {
     }
     expect(card({ webhook: true, paused: true })).toContain('refused');
   });
+
+  it('names the page it watches, its full address and words that are there already', () => {
+    const watch = { url: 'https://www.shop.example/kite?id=7', phrase: 'in stock', every: 60 };
+    const html = card({ watch: { ...watch, title: 'Kites', says: true } });
+    for (const part of ['When shop.example says “in stock”', 'Every hour', watch.url, 'Kites', 'already says this'])
+      expect(html).toContain(part);
+    expect(card({ watch: { ...watch, phrase: null } })).toContain('When shop.example changes');
+  });
 });
