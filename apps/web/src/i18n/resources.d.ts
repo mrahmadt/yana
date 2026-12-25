@@ -2861,7 +2861,7 @@ export default interface Resources {
           "dictation": "Dictation",
           "dictationDevice": "The phone’s own",
           "dictationHint": "Turns what people say into text in the Yana phone app.",
-          "noSpeakers": "None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer.",
+          "noSpeakers": "None of your connections can read aloud, so each phone or computer uses its own voice. Google, xAI, Groq, Mistral and OpenRouter can read aloud.",
           "off": "Off",
           "readAloud": "Read aloud",
           "readAloudDevice": "The phone’s or computer’s own",

@@ -220,8 +220,8 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
   // The page open in a group, so that switching keeps it.
   const pageIn = (group: 'assistant' | 'space', fallback: string) =>
     new RegExp(`^/settings/${group}/[^/]+/([^/]+)`).exec(pathname)?.[1] ?? fallback;
-  // One group is open: the one of the page that is open, until the person opens another or closes it.
-  const current = (/^\/settings\/([^/]+)/.exec(pathname)?.[1] ?? 'assistant') as SettingsGroup;
+  // One group is open: the one of the page that is open (none on the menu's own page on a phone), until the person opens another or closes it.
+  const current = (/^\/settings\/([^/]+)/.exec(pathname)?.[1] ?? null) as SettingsGroup | null;
   const [chosen, setChosen] = useState<{ on: string; group: SettingsGroup | null } | null>(null);
   const opened = chosen?.on === pathname ? chosen.group : current;
   const groupProps = (group: SettingsGroup) => ({

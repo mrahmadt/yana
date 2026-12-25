@@ -132,6 +132,7 @@ import { CodeAskCard } from './code-ask-card';
 import { useCommandMenu } from './command-menu';
 import { useCommandResults } from './command-results';
 import { ComputerOffer } from './computer-offer';
+import { deviceSpeaks } from './device-voice';
 import { dirOf } from './direction';
 import {
   addPicked,
@@ -345,6 +346,7 @@ export function ChatView({
   const lastTop = useRef(0);
   const { me } = useOutletContext<ShellContext>();
   const readAloud = useReadAloud(chat.chatId, me.readAloud);
+  const canReadAloud = me.readAloud.mode === 'server' || (me.readAloud.mode === 'device' && deviceSpeaks());
   useEffect(() => {
     if (readAloud.reading && !chat.messages.some((message) => message.id === readAloud.reading?.id)) readAloud.stop();
   }, [chat.messages, readAloud.reading, readAloud.stop]);
@@ -946,7 +948,7 @@ export function ChatView({
                                             scope={writerOf(message) ? { userId: me.user.id, spaceId } : null}
                                             savedId={saved ? (saved.get(message.id) ?? null) : undefined}
                                             timeZone={me.user.timeZone ?? undefined}
-                                            readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                                            readAloud={canReadAloud ? readAloud : null}
                                             voice={writerOf(message)?.voice ?? null}
                                             announce={setAnnounce}
                                             reply={
