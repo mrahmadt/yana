@@ -311,7 +311,7 @@ export class AboutYouSuggestions {
   }
 
   // The waiting suggestions of a chat (reset) or of an assistant (deletion) go; dismissed ones stay for the person.
-  async forgetWaiting(db: Pick<Db, 'delete'>, which: { chatId: string } | { assistantIds: string[] }) {
+  async forgetWaiting(db: Pick<Db, 'delete' | 'update'>, which: { chatId: string } | { assistantIds: string[] }) {
     if ('assistantIds' in which && which.assistantIds.length === 0) return;
     await db.delete(aboutYouSuggestions).where(
       and(
@@ -322,5 +322,11 @@ export class AboutYouSuggestions {
           : inArray(aboutYouSuggestions.assistantId, which.assistantIds),
       ),
     );
+    // Those that stay lose their links here: left to the keys, the deletion that follows can fail (see deleteSpace).
+    if ('assistantIds' in which)
+      await db
+        .update(aboutYouSuggestions)
+        .set({ assistantId: null, chatId: null, replyId: null })
+        .where(inArray(aboutYouSuggestions.assistantId, which.assistantIds));
   }
 }
