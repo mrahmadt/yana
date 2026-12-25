@@ -6,6 +6,8 @@
 #   REGISTRY            another registry (for a try); then nothing is made on GitHub
 #   BEFORE              yana-release.json of the release before; without it, that of the newest one on GitHub
 set -euo pipefail
+# A command that fails inside $(…) ends the release too.
+shopt -s inherit_errexit
 
 fail() {
   printf 'Error: %s\n' "$*" >&2
@@ -39,7 +41,7 @@ fi
 
 # Builds an image for each kind of machine, joins them under one name, and gives that name with its digest.
 image() {
-  local name="$registry/$1:$2" host tags=()
+  local name="$registry/$1:$2" host digest tags=()
   shift 2
   for host in "${DOCKER_HOST:-}" ${ARM64_DOCKER_HOST:+"$ARM64_DOCKER_HOST"}; do
     local arch tag
@@ -50,7 +52,8 @@ image() {
     tags+=("$tag")
   done
   docker buildx imagetools create -t "$name" "${tags[@]}" >&2
-  printf '%s@%s' "${name%:*}" "$(docker buildx imagetools inspect "$name" --format '{{.Manifest.Digest}}')"
+  digest="$(docker buildx imagetools inspect "$name" --format '{{.Manifest.Digest}}')"
+  printf '%s@%s' "${name%:*}" "$digest"
 }
 
 server="$(image yana-server "$version" -f apps/server/Dockerfile .)"
