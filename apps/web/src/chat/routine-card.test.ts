@@ -74,4 +74,24 @@ describe('a proposed routine', () => {
       expect(html).toContain(part);
     expect(card({ watch: { ...watch, phrase: null } })).toContain('When shop.example changes');
   });
+
+  it('shows which plugin it checks, with the tool, its arguments and what is there now', () => {
+    const check = {
+      plugin: 'Gmail',
+      account: 'Work',
+      tool: 'list_mail',
+      input: { folder: 'inbox', max: 25 },
+      every: 15,
+    };
+    const html = card({ check: { ...check, pluginId: 'p', accountId: 'a', hash: 'h', found: 3 } });
+    for (const part of [
+      'When Gmail (Work) has something new',
+      'Every 15 minutes',
+      'list_mail',
+      'folder: inbox',
+      'max: 25',
+      '3 items',
+    ])
+      expect(html).toContain(part);
+  });
 });

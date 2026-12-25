@@ -22,7 +22,7 @@ import { CARD_WORDS, type LoginFill, type LoginFills, vaultStep } from '../vault
 import { LOOK_ID, SCREEN_ID } from './attachments';
 import { clean, cutOutput } from './cut-output';
 import { beforeKept, cardOf, errorOf, SECRET_DESCRIPTION } from './file-tools';
-import { type AskedCall, hiddenIn, type RunTool, type ToolOutcome } from './tools';
+import { type AskedCall, hiddenIn, type RunTool, type ToolOutcome, toolLine } from './tools';
 
 const HOME = '/home/yana';
 // The most of a command's output that the model gets, in characters; less when the reply's room for outside material
@@ -327,10 +327,14 @@ export function computerTools(options: {
     const env = await options.env?.();
     const line = lineOf(command);
     const shown = { command: clean(options.hide(command)), exitCode: null, output: '' };
-    const failed = (error: string, summary: string, ended?: 'stopped' | 'unknown'): ToolOutcome => ({
+    const failed = (
+      error: string,
+      line: string | Pick<ToolOutcome, 'summary'>,
+      ended?: 'stopped' | 'unknown',
+    ): ToolOutcome => ({
       output: { error },
       status: 'failed',
-      summary,
+      ...(typeof line === 'string' ? { summary: line } : line),
       computer: { ...shown, ...(ended && { ended }) },
     });
     if (signal.aborted) return failed('The reply was stopped, so the command did not run.', `\`${line}\` did not run`);
@@ -371,7 +375,11 @@ export function computerTools(options: {
           'unknown',
         );
       const message = options.hide(error instanceof Error ? error.message : String(error));
-      return failed(`The command did not run: ${message}`, `\`${line}\` did not run: ${message}`);
+      const known = error instanceof ComputerServiceError && error.said.textKey ? error.said : { message };
+      return failed(
+        `The command did not run: ${message}`,
+        toolLine('toolLines.commandNotRun', { command: line, reason: known }),
+      );
     }
     if (result.cwd) cwd = result.cwd;
     // Hidden here too, before anything is kept: the saved steps of the reply hold no value given to the command.
@@ -389,7 +397,7 @@ export function computerTools(options: {
           folder: cwd,
         },
         status: 'done',
-        summary: `In the background: \`${line}\``,
+        ...toolLine('toolLines.inBackground', { command: line }),
         computer: {
           command: shown.command,
           exitCode: null,
@@ -398,16 +406,16 @@ export function computerTools(options: {
         },
       };
     }
-    const summary =
+    const ran =
       ended === 'stopped'
-        ? `\`${line}\` stopped`
+        ? { summary: `\`${line}\` stopped` }
         : ended === 'timedout'
-          ? `\`${line}\` timed out after ${timeoutSeconds} s`
+          ? { summary: `\`${line}\` timed out after ${timeoutSeconds} s` }
           : ended === 'toolarge'
-            ? `\`${line}\` ended: too much output`
+            ? { summary: `\`${line}\` ended: too much output` }
             : result.code === 0
-              ? `Ran \`${line}\``
-              : `\`${line}\` failed (exit ${result.code})`;
+              ? toolLine('toolLines.ran', { command: line })
+              : toolLine('toolLines.commandFailed', { command: line, code: result.code });
     // A command that ran is done for the reply, whatever its exit code: a search that finds nothing exits 1, and the
     // model reads the code.
     return {
@@ -420,7 +428,7 @@ export function computerTools(options: {
         ...(ended === 'stopped' && { ended: 'Stopped.' }),
       },
       status: 'done',
-      summary,
+      ...ran,
       computer: {
         command: shown.command,
         exitCode: result.code,
@@ -1747,7 +1755,7 @@ export function computerTools(options: {
                     version: answer.version,
                   },
                   status: 'done',
-                  summary: `Read ${where}`,
+                  ...toolLine('toolLines.read', { name: where }),
                 };
               // Whole lines from the start, as many as the room takes: the next read goes on from the last one.
               const room = Math.min(MAX_OUTPUT, Math.max(1_000, options.maxChars()));
@@ -1776,7 +1784,7 @@ export function computerTools(options: {
                   version: answer.version,
                 },
                 status: 'done',
-                summary: `Read ${where}`,
+                ...toolLine('toolLines.read', { name: where }),
               };
             },
           );
@@ -1806,7 +1814,7 @@ export function computerTools(options: {
             (answer) => ({
               output: { path: answer.path, created: answer.created, bytes: answer.bytes, version: answer.version },
               status: 'done',
-              summary: `Wrote ${quoted(shownPath(String(answer.path)))}`,
+              ...toolLine('toolLines.wrote', { name: quoted(shownPath(String(answer.path))) }),
               computerFile: { path: String(answer.path), preview: clean(options.hide(content.slice(0, SHOWN_FILE))) },
             }),
           );
@@ -1834,7 +1842,7 @@ export function computerTools(options: {
             (answer) => ({
               output: { path: answer.path, replaced: answer.replaced, line: answer.line, version: answer.version },
               status: 'done',
-              summary: `Edited ${quoted(shownPath(String(answer.path)))}`,
+              ...toolLine('toolLines.edited', { name: quoted(shownPath(String(answer.path))) }),
               computerFile: {
                 path: String(answer.path),
                 old: clean(options.hide(old.slice(0, SHOWN_FILE))),

@@ -68,7 +68,7 @@ import type { SecretBox } from '../secret-box';
 import { SettingsStore } from '../settings/settings-store';
 import { SetupService } from '../setup/setup.service';
 import { DB, SECRET_BOX } from '../tokens';
-import { aiErrorMessage } from './errors';
+import { aiErrorSaid } from './errors';
 import { ModelCatalogService } from './model-catalog';
 
 type Row = typeof aiConnections.$inferSelect;
@@ -232,7 +232,7 @@ export class AiService implements OnApplicationBootstrap {
     try {
       models = await listModels(current, 'chat', { onCredentialChange });
     } catch (error) {
-      throw new BadRequestException({ message: aiErrorMessage(error) });
+      throw new BadRequestException(aiErrorSaid(error));
     }
     if (models.length === 0) throw new BadRequestException('ai.noChatModels');
     const embeddingModels = await listModels(current, 'embedding', { onCredentialChange }).catch(() => []);
@@ -314,7 +314,7 @@ export class AiService implements OnApplicationBootstrap {
     try {
       await listModels(next, 'chat');
     } catch (error) {
-      throw new BadRequestException({ message: aiErrorMessage(error) });
+      throw new BadRequestException(aiErrorSaid(error));
     }
     await save(next);
     return this.refresh(id);
@@ -344,7 +344,7 @@ export class AiService implements OnApplicationBootstrap {
         .returning();
       return this.view(updated ?? row);
     } catch (error) {
-      throw new BadRequestException({ message: aiErrorMessage(error) });
+      throw new BadRequestException(aiErrorSaid(error));
     }
   }
 
@@ -554,7 +554,7 @@ export class AiService implements OnApplicationBootstrap {
       this.voices.set(connectionId, { voices, at: Date.now() });
       return voices;
     } catch (error) {
-      throw new BadRequestException({ message: aiErrorMessage(error) });
+      throw new BadRequestException(aiErrorSaid(error));
     }
   }
 
@@ -629,7 +629,7 @@ export class AiService implements OnApplicationBootstrap {
     try {
       return await transcribe(credential(), model.ref.model, audio, { onCredentialChange: save });
     } catch (error) {
-      throw new BadRequestException({ message: aiErrorMessage(error) });
+      throw new BadRequestException(aiErrorSaid(error));
     }
   }
 
@@ -638,7 +638,7 @@ export class AiService implements OnApplicationBootstrap {
     try {
       return await speak(credential(), text, { onCredentialChange: save, voice });
     } catch (error) {
-      throw new BadRequestException({ message: aiErrorMessage(error) });
+      throw new BadRequestException(aiErrorSaid(error));
     }
   }
 
@@ -710,7 +710,7 @@ export class AiService implements OnApplicationBootstrap {
     try {
       credential = await finishChatGptSignIn(pending.attempt, pastedUrl);
     } catch (error) {
-      throw new BadRequestException({ message: aiErrorMessage(error) });
+      throw new BadRequestException(aiErrorSaid(error));
     }
     this.chatgpt.delete(attemptId);
     return this.save(credential, 'ChatGPT', null);
@@ -725,7 +725,7 @@ export class AiService implements OnApplicationBootstrap {
       this.copilot.set(attemptId, { attempt, expiresAt: Date.parse(expiresAt) });
       return { attemptId, userCode, verificationUri, expiresAt };
     } catch (error) {
-      throw new BadRequestException({ message: aiErrorMessage(error) });
+      throw new BadRequestException(aiErrorSaid(error));
     }
   }
 
@@ -734,7 +734,7 @@ export class AiService implements OnApplicationBootstrap {
     if (!pending) return { status: 'failed', message: 'This sign-in has expired. Start again.' };
     const result = await pollCopilotSignIn(pending.attempt).catch((error: unknown) => ({
       status: 'failed' as const,
-      message: aiErrorMessage(error),
+      ...aiErrorSaid(error),
     }));
     if (result.status === 'pending') {
       pending.attempt = { ...pending.attempt, intervalMs: result.intervalMs };
@@ -760,7 +760,7 @@ export class AiService implements OnApplicationBootstrap {
     try {
       return (await this.generate(ref, request, meta)).text;
     } catch (error) {
-      throw new BadRequestException({ message: aiErrorMessage(error) });
+      throw new BadRequestException(aiErrorSaid(error));
     }
   }
 

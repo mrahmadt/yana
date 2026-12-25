@@ -59,7 +59,7 @@ export class ServerSettingsService {
       await this.ai.requireModel(input.memoryModel, 'models');
       await this.ai.requireModel(input.embeddingModel, 'embeddingModels');
       const test = await this.ai.testEmbedding(input.embeddingModel);
-      if (!test.ok) throw new BadRequestException('settings.embeddingFailed', { reason: test.message });
+      if (!test.ok) throw new BadRequestException('settings.embeddingFailed', { reason: test });
       await this.settings.update({ memory: input });
     } else {
       await this.settings.update({ memory: { mode: input.mode } });

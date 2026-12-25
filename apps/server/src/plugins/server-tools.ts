@@ -173,7 +173,8 @@ export function serverRunTools(options: {
   ) => Promise<QuestionAnswer>;
   // Keeps the view of a call and gives its id. Without it, no view is read.
   keepView?: (view: KeptView) => Promise<string>;
-}): { tools: Record<string, RunTool>; close: () => Promise<void> } {
+  // `own`: every tool by its name, also when `tools` offers the finder in their place.
+}): { tools: Record<string, RunTool>; own: Record<string, RunTool>; close: () => Promise<void> } {
   const connections = new Map<string, Promise<Client>>();
   const secrets = options.secrets ?? [];
   // The call that runs on each connection (a reply runs one at a time), for the questions its server asks meanwhile.
@@ -433,6 +434,7 @@ export function serverRunTools(options: {
   }
   return {
     tools: options.choices.length > SERVER_TOOLS_PER_REPLY ? finders(options.choices, tools, options.maxChars) : tools,
+    own: tools,
     close: async () => {
       const open = [...connections.values()];
       connections.clear();

@@ -5,13 +5,14 @@ import type { CatalogSignIn, ChatMessage, PluginView } from '@app/contracts';
 import { NodeStreamableHTTPServerTransport, toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, inputRequired, McpServer } from '@modelcontextprotocol/server';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { Config } from '../src/config';
 import { pluginCatalog, plugins } from '../src/db/schema';
 import { PluginCatalogService } from '../src/plugins/catalog';
 import { PluginsController } from '../src/plugins/plugins.controller';
 import { PluginsService } from '../src/plugins/plugins.service';
+import { PageWatches } from '../src/routines/page-watches';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -2220,4 +2221,271 @@ describe.each([
       expect((await chat.ended(id)).status).toBe('complete');
       expect(rooms.got).toEqual([{ action: 'accept', content: { room: 'Oak', people: 2 } }]);
     });
+});
+
+describe('a routine that starts when a plugin has something new', () => {
+  // A mailbox: `list_mail` only reads, `send_mail` does not. `renamed`: another definition of list_mail.
+  const box = { mail: [] as object[], down: false, renamed: false, asked: [] as unknown[], locked: false };
+  let http: Server;
+  let url = '';
+  beforeAll(async () => {
+    const handler = toNodeHandler(
+      createMcpHandler(() => {
+        const server = new McpServer({ name: 'Mail', version: '1.0.0' });
+        server.registerTool(
+          'list_mail',
+          {
+            description: box.renamed ? 'Lists other mail' : 'Lists mail',
+            inputSchema: z.object({ folder: z.string() }),
+            annotations: { readOnlyHint: true },
+          },
+          async (input) => {
+            box.asked.push(input);
+            return { content: [{ type: 'text', text: JSON.stringify({ messages: box.mail }) }] };
+          },
+        );
+        server.registerTool('send_mail', { inputSchema: z.object({}) }, async () => ({ content: [] }));
+        server.registerTool(
+          'describe_mail',
+          { inputSchema: z.object({}), annotations: { readOnlyHint: true } },
+          async () => ({ content: [{ type: 'text', text: 'You have a lot of mail today.' }] }),
+        );
+        return server;
+      }),
+    );
+    http = createServer((request, response) => {
+      if (box.down || (box.locked && !request.headers['x-api-key'])) response.writeHead(box.down ? 503 : 401).end();
+      else void handler(request, response);
+    });
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`;
+  });
+  beforeEach(() => {
+    Object.assign(box, {
+      mail: [{ id: 'm1', from: 'Lina', subject: 'Lunch' }],
+      down: false,
+      renamed: false,
+      asked: [],
+    });
+    ai.script.length = 0;
+  });
+  afterAll(() => {
+    http?.closeAllConnections();
+    http?.close();
+  });
+
+  const waiting = (assistantId: string) =>
+    vi.waitFor(
+      async () => {
+        const chat = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+        const card = [chat.activeReply, ...chat.messages]
+          .flatMap((message) => message?.tools ?? [])
+          .find((tool: { status: string }) => tool.status === 'waiting');
+        if (!card) throw new Error('No card yet');
+        return card;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const setup = async () => {
+    const plugin = (await admin.post('/api/plugins/servers', { address: url })).json as PluginView;
+    const assistantId = await newAssistant();
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {});
+    const chat = await chatOf(assistantId);
+    ai.script.push({ text: 'Hello.' });
+    await chat.say('Hi');
+    const list = toolsOf().find((name) => name.endsWith('__list_mail')) as string;
+    return { plugin, assistantId, chat, list, path: `/api/assistants/${assistantId}/routines` };
+  };
+  type Setup = Awaited<ReturnType<typeof setup>>;
+  const propose = ({ list }: Setup, over: Record<string, unknown> = {}) =>
+    ai.script.push({
+      calls: [
+        {
+          name: 'routine',
+          args: {
+            action: 'propose',
+            name: 'Bills',
+            message: 'Tell me about new bills.',
+            tool: list,
+            input: { folder: 'inbox' },
+            onlyWhenNeeded: true,
+            ...over,
+          },
+        },
+      ],
+    });
+  // Allows the trial, saves the card, and gives what the tests look at.
+  const saved = async () => {
+    const made = await setup();
+    const { chat, assistantId, path } = made;
+    propose(made);
+    const reply = await chat.send('Tell me when a bill comes by email');
+    const card = await waiting(assistantId);
+    expect(card.approval).toMatchObject({ always: true, detail: '{"folder":"inbox"}' });
+    // Nothing is sent to the plugin before the person agrees.
+    expect(box.asked).toEqual([]);
+    await admin.post(`/api/approvals/${card.approval.id}`, { decision: 'allow' });
+    const { tools } = await chat.ended(reply);
+    const proposal = tools?.find((tool) => tool.proposal)?.proposal;
+    expect(proposal?.after).toMatchObject({
+      schedule: null,
+      check: { plugin: 'Mail', account: null, tool: 'list_mail', input: { folder: 'inbox' }, every: 15, found: 1 },
+    });
+    expect((await admin.post(`${path}/proposals/${reply}/${proposal?.id}`, { decision: 'save' })).status).toBe(204);
+    const row = async () => (await admin.get(path)).json.routines[0];
+    const { id } = await row();
+    const check = async () => {
+      const before = (await row()).lastCheck?.at;
+      await yana.db.pool.query("update routines set next_check_at = now() - interval '1 second' where id = $1", [id]);
+      await yana.app.get(PageWatches).sweep();
+      await vi.waitFor(async () => expect((await row()).lastCheck?.at).not.toBe(before), { timeout: 15_000 });
+      return (await row()).lastCheck.found;
+    };
+    const runs = async () => (await admin.get(`${path}/${id}/runs`)).json;
+    const settled = (n: number) =>
+      vi.waitFor(
+        async () => {
+          const all = await runs();
+          expect(all).toHaveLength(n);
+          expect(all.every((run: { status: string }) => run.status !== 'running')).toBe(true);
+        },
+        { timeout: 15_000 },
+      );
+    return { ...made, item: `${path}/${id}`, row, check, runs, settled };
+  };
+
+  it('is made in chat after one trial, and starts for new items only, given as outside material', async () => {
+    const { row, check, runs, settled, item } = await saved();
+    expect(await check()).toBe('first');
+    expect(await row()).toMatchObject({ enabled: true, webhook: false, watch: null, computer: false });
+    const requests = ai.requests.length;
+    expect(await check()).toBe('same');
+    // Something else about a known message is not a new message.
+    box.mail = [{ id: 'm1', from: 'Lina', subject: 'Lunch', read: true }];
+    expect(await check()).toBe('same');
+    expect(await runs()).toEqual([]);
+    expect(ai.requests.length).toBe(requests);
+
+    box.mail = [{ id: 'm3', subject: 'Water bill' }, { id: 'm2', subject: 'Power bill' }, ...box.mail];
+    ai.script.push({ text: 'Two bills came.' });
+    expect(await check()).toBe('changed');
+    await settled(1);
+    const input = JSON.stringify(ai.requests.at(-1)?.messages);
+    for (const part of ['list_mail of Mail', 'Water bill', 'Power bill', 'outside material'])
+      expect(input).toContain(part);
+    expect(input).not.toContain('Lunch');
+    expect(await check()).toBe('same');
+    expect(await runs()).toHaveLength(1);
+    expect(box.asked.every((asked) => JSON.stringify(asked) === '{"folder":"inbox"}')).toBe(true);
+    // By hand: nothing new is claimed.
+    ai.script.push({ text: 'Nothing new.' });
+    expect((await admin.post(`${item}/runs`)).status).toBe(201);
+    await settled(2);
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('started this run by hand');
+  });
+
+  it('starts only for items that its filter lets through; the form changes how often, never the check', async () => {
+    const { row, check, runs, settled, item } = await saved();
+    await check();
+    const filter = { words: ['bill'], fields: [], events: [] };
+    expect((await admin.put(`${item}/hook/filter`, { filter })).status).toBe(200);
+    expect((await admin.get(`${item}/hook/filter`)).json).toEqual({ filter });
+    expect((await sara.get(`${item}/hook/filter`)).status).toBe(404);
+    // It has no address.
+    expect((await admin.get(`${item}/hook`)).status).toBe(404);
+    box.mail = [{ id: 'm2', subject: 'News' }, ...box.mail];
+    expect(await check()).toBe('same');
+    expect(await row()).toMatchObject({ filtered: true, ignored: 1 });
+    expect(await runs()).toEqual([]);
+    box.mail = [{ id: 'm3', subject: 'Water bill' }, ...box.mail];
+    ai.script.push({ text: 'A bill came.' });
+    expect(await check()).toBe('changed');
+    await settled(1);
+
+    const edit = {
+      kind: 'work',
+      message: 'Tell me about new bills, briefly.',
+      watch: null,
+      webhook: false,
+      schedule: null,
+    };
+    expect((await admin.put(item, { ...edit, check: { every: 60, tool: 'send_mail' } })).status).toBe(400);
+    expect((await admin.put(item, { ...edit, check: { every: 60 } })).json).toMatchObject({
+      enabled: true,
+      filtered: true,
+      check: { tool: 'list_mail', every: 60 },
+      lastCheck: { found: 'changed' },
+    });
+    expect((await admin.put(item, { ...edit, check: null })).json).toMatchObject({
+      enabled: false,
+      filtered: false,
+      check: null,
+      lastCheck: null,
+    });
+    expect((await admin.put(item, { ...edit, check: { every: 60 } })).status).toBe(409);
+  });
+
+  it('says why a check fails: what may pass goes on, a changed or blocked tool pauses at once', async () => {
+    const { row, check, plugin, assistantId } = await saved();
+    await check();
+    const notes = async () =>
+      ((await admin.get(`/api/assistants/${assistantId}/chat`)).json.messages as ChatMessage[]).flatMap((message) =>
+        message.routine?.kind === 'failure' ? [[message.routine.reason, message.routine.paused]] : [],
+      );
+    box.down = true;
+    for (let n = 0; n < 4; n++) expect(await check()).toBe('failed');
+    expect(await notes()).toEqual([['tool_down', false]]);
+    expect(await row()).toMatchObject({ enabled: true, failure: null });
+    // What came meanwhile is not lost.
+    box.down = false;
+    box.mail = [{ id: 'm2', subject: 'Water bill' }, ...box.mail];
+    ai.script.push({ text: 'A bill came.' });
+    expect(await check()).toBe('changed');
+    await vi.waitFor(async () => expect((await row()).running).toBeNull(), { timeout: 15_000 });
+
+    box.renamed = true;
+    const again = await admin.post(`/api/plugins/${plugin.id}/check`, {});
+    expect((await admin.post(`/api/plugins/${plugin.id}/accept`, { seen: again.json.seen })).status).toBe(201);
+    const calls = box.asked.length;
+    expect(await check()).toBe('failed');
+    expect(box.asked).toHaveLength(calls);
+    expect(await row()).toMatchObject({ enabled: false, autoPaused: true, failure: 'tool_gone' });
+    expect((await notes()).at(-1)).toEqual(['tool_gone', true]);
+  });
+
+  it('refuses a tool that can change things, one without a list, and a trial that the person denies', async () => {
+    const made = await setup();
+    const { chat, list, path, assistantId } = made;
+    for (const [tool, input, reason] of [
+      [list.replace('list_mail', 'send_mail'), {}, 'only reads'],
+      ['nothing__here', {}, 'no plugin tool'],
+      [list, { folder: 'inbox', password: 'hunter2-Secret!9' }, 'passwords'],
+      // The plugin's own words are outside material: the assistant gets Yana's.
+      [list, { folder: 5 }, 'Compare the input'],
+    ] as const) {
+      propose(made, { tool, input });
+      ai.script.push({ text: 'I could not.' });
+      const reply = await chat.send('Watch my mail');
+      // Only a tool that reads is tried, so only its card shows.
+      if (tool === list)
+        await admin.post(`/api/approvals/${(await waiting(assistantId)).approval.id}`, { decision: 'allow' });
+      const { tools } = await chat.ended(reply);
+      expect(tools?.some((each) => each.proposal)).toBe(false);
+      expect(JSON.stringify(toolResults())).toContain(reason);
+    }
+    propose(made, { tool: list.replace('list_mail', 'describe_mail'), input: {} });
+    ai.script.push({ text: 'I could not.' });
+    const words = await chat.send('Watch my mail');
+    await admin.post(`/api/approvals/${(await waiting(assistantId)).approval.id}`, { decision: 'allow' });
+    await chat.ended(words);
+    expect(JSON.stringify(toolResults())).toContain('one list of items');
+
+    propose(made);
+    ai.script.push({ text: 'All right.' });
+    const denied = await chat.send('Watch my mail');
+    await admin.post(`/api/approvals/${(await waiting(assistantId)).approval.id}`, { decision: 'deny' });
+    expect((await chat.ended(denied)).tools?.some((each) => each.proposal)).toBe(false);
+    expect(box.asked).toEqual([]);
+    expect((await admin.get(path)).json.routines).toEqual([]);
+  });
 });

@@ -11,6 +11,15 @@ describe('the texts that the server writes', () => {
     });
   });
 
+  it('takes a sentence as a value of another one', () => {
+    const reason = say('computers.unreachable');
+    expect(say('toolLines.commandNotRun', { command: 'ls', reason })).toEqual({
+      message: '`ls` did not run: The computer service does not answer',
+      textKey: 'toolLines.commandNotRun',
+      textValues: { command: 'ls', reason },
+    });
+  });
+
   it('picks the plural form by count', () => {
     expect(text('places.full', { count: 1 })).toBe('You can save up to 1 place. Delete one first.');
     expect(text('places.full', { count: 50 })).toBe('You can save up to 50 places. Delete one first.');

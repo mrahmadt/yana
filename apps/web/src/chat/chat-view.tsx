@@ -6,6 +6,7 @@ import {
   GROUP_REPLIES_MAX,
   isCommandDraft,
   isPageFailure,
+  isToolFailure,
   isUnread,
   isUnreadable,
   MESSAGE_FILES_MAX,
@@ -120,6 +121,7 @@ import {
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { formatDate, isolate } from '../i18n/format';
+import { lineText, saidText } from '../i18n/said';
 import { PutInBox } from '../plugins/put-in-box';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
@@ -1323,17 +1325,31 @@ export function Reply({
       <Notice tone="warning">
         <div className="stack-8">
           <strong className="reminder-text" dir="auto">
-            {isPageFailure(reason)
+            {isToolFailure(reason)
               ? taskName
-                ? t('routines.page.failureName', { name: taskName })
-                : t('routines.page.failureTitle')
-              : taskName
-                ? t('routines.failureName', { name: taskName })
-                : t('routines.failureTitle')}
+                ? t('routines.plugin.failureName', { name: taskName })
+                : t('routines.plugin.failureTitle')
+              : isPageFailure(reason)
+                ? taskName
+                  ? t('routines.page.failureName', { name: taskName })
+                  : t('routines.page.failureTitle')
+                : taskName
+                  ? t('routines.failureName', { name: taskName })
+                  : t('routines.failureTitle')}
           </strong>
           <p>{t(`routines.failure.${reason}`)}</p>
-          {isPageFailure(reason) ? (
-            <p>{t(paused ? 'routines.page.pausedHint' : 'routines.page.goesOn')}</p>
+          {isPageFailure(reason) || isToolFailure(reason) ? (
+            <p>
+              {t(
+                paused
+                  ? isToolFailure(reason)
+                    ? 'routines.plugin.pausedHint'
+                    : 'routines.page.pausedHint'
+                  : isToolFailure(reason)
+                    ? 'routines.plugin.goesOn'
+                    : 'routines.page.goesOn',
+              )}
+            </p>
           ) : (
             paused && <p>{t('routines.autoPaused')}</p>
           )}
@@ -1440,6 +1456,9 @@ export function Reply({
     message.status === 'streaming' &&
     pieces.at(-1)?.kind !== 'text' &&
     !message.tools.some((call) => call.status === 'running' || call.status === 'waiting');
+  const why = message.error
+    ? saidText({ message: message.error, textKey: message.errorKey, textValues: message.errorValues })
+    : t('chat.failed');
   return (
     <>
       {message.routine?.kind === 'ask' && (
@@ -1623,7 +1642,7 @@ export function Reply({
       )}
       {message.status === 'failed' && (
         <Notice tone="error">
-          <p dir={dirOf(message.error ?? '')}>{message.error ?? t('chat.failed')}</p>
+          <p dir={dirOf(why)}>{why}</p>
           {onRetry && (
             <div className="row">
               <Button onClick={onRetry}>
@@ -1984,10 +2003,11 @@ export const madeIn = (message: ChatMessage) =>
 // name does not turn the line around.
 function FileSummary({ call }: { call: ToolCall }) {
   const name = call.file?.name ?? '';
-  if (!name || !call.summary.endsWith(name)) return <>{call.summary}</>;
+  const line = lineText(call);
+  if (!name || !line.endsWith(name)) return <>{line}</>;
   return (
     <>
-      {call.summary.slice(0, -name.length)}
+      {line.slice(0, -name.length)}
       <bdi>{name}</bdi>
     </>
   );
@@ -2443,7 +2463,7 @@ function CallLine({
         />
         <span>
           {page ? (
-            <WebLink title={call.summary} url={page.url} />
+            <WebLink title={lineText(call)} url={page.url} />
           ) : readFile && openFile ? (
             <button
               type="button"
@@ -2464,7 +2484,7 @@ function CallLine({
             // A tool's line starts with the app's words and may end with the person's (a title, a query, a reminder):
             // the first letter sets the direction, so Arabic words follow the app's instead of turning the line around.
             <span dir="auto">
-              {call.name.startsWith('computer_') ? <WithCode text={call.summary} /> : call.summary}
+              {call.name.startsWith('computer_') ? <WithCode text={lineText(call)} /> : lineText(call)}
             </span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}

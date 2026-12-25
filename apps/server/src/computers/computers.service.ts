@@ -36,6 +36,7 @@ import {
   type ComputerClient,
   ComputerServiceError,
   computerClient,
+  computerSaid,
   type JobAnswer,
   type JobOp,
   type ProgramSpec,
@@ -153,7 +154,8 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     if (!status.image) return { ...base, state: 'off', off: 'image' };
     const [row] = await this.db.select().from(computers).where(eq(computers.assistantId, assistantId));
     if (row?.state === 'starting') return { ...base, state: 'starting' };
-    if (row?.state === 'problem') return { ...base, state: 'problem', problem: row.problem };
+    if (row?.state === 'problem')
+      return { ...base, state: 'problem', problem: row.problem, problemKey: computerSaid(row.problem ?? '').textKey };
     const live = await this.client.one(assistantId).catch(() => null);
     if (!live) return { ...base, state: 'off', off: 'unreachable' };
     const [running] = await this.db
