@@ -1,4 +1,4 @@
-import { problem } from '@app/text';
+import { problem, type Said } from '@app/text';
 import { z } from 'zod';
 import type { ApprovalMode } from './approvals';
 import type { LastMessage, ReadMark, ReplyMark } from './chat';
@@ -158,9 +158,7 @@ export const VoiceSampleSchema = z.object({
   voice: z.string().min(1).max(300).nullable().optional(),
 });
 
-export type ModelTestResult =
-  | { ok: true; reply: string; toolUse: boolean; ms: number }
-  | { ok: false; message: string };
+export type ModelTestResult = { ok: true; reply: string; toolUse: boolean; ms: number } | ({ ok: false } & Said);
 
 export type ChatGptStart = { attemptId: string; authorizeUrl: string; redirectUri: string };
 export const ChatGptFinishSchema = z.object({ attemptId: z.string().min(1), pastedUrl: z.string().min(1).max(4000) });
@@ -168,7 +166,7 @@ export type CopilotStart = { attemptId: string; userCode: string; verificationUr
 export type CopilotPoll =
   | { status: 'pending'; intervalMs: number }
   | { status: 'approved'; connection: Connection }
-  | { status: 'failed'; message: string };
+  | ({ status: 'failed' } & Said);
 
 // Memory
 
@@ -206,7 +204,7 @@ export type SearchSettingsView = {
 };
 export type SearchTestResult =
   | { ok: true; engine: string; usedBackup: boolean; count: number }
-  | { ok: false; message: string };
+  | ({ ok: false } & Said);
 
 // Access from anywhere
 
@@ -598,6 +596,8 @@ export type ComputerView = {
   enabled: boolean;
   state: ComputerState;
   problem: string | null;
+  // The key of `problem`, when it is a common one.
+  problemKey?: string;
   off: ComputerOffReason | null;
   // Background jobs that run on it now: Stop, Restart and Rebuild end them.
   jobs?: number;
@@ -662,6 +662,7 @@ export * from './secret-like';
 export * from './sign-ins';
 export * from './skill-file';
 export * from './speech';
+export * from './updates';
 export * from './usage';
 export * from './vault';
 export * from './vault-import';

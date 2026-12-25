@@ -1,7 +1,10 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ChatEvent, ChatMessage, FileNotice, FileView, GroupView } from '@app/contracts';
+import type { ChatEvent, ChatMessage, FileNotice, FileView, GroupView, PluginView, ToolCall } from '@app/contracts';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { SummaryService } from '../src/chat/summary';
 import { FactsService } from '../src/memory/facts';
 import { createSetupLink } from '../src/setup/links';
@@ -485,7 +488,6 @@ describe('a turn in a group’s chat', () => {
     expect((await owner.get(`/api/chats/${chatId}/about`)).status).toBe(404);
     expect((await owner.get(`/api/chats/${chatId}/reset-messages`)).status).toBe(404);
     const reply = (await rowsOf()).findLast((row) => row.role === 'assistant')?.id;
-    expect((await owner.post(`/api/chats/${chatId}/messages/${reply}/speech`, { piece: 0 })).status).toBe(404);
     // A reply that neither failed nor stopped at its limit is not tried again and does not go on.
     for (const action of ['retry', 'continue'])
       expect((await owner.post(`/api/chats/${chatId}/messages/${reply}/${action}`, { attempt: 1 })).status).toBe(409);
@@ -1653,6 +1655,204 @@ describe('a group that is changed', () => {
   });
 });
 
+// An MCP server on this machine with two tools: `note` keeps what it is given, `look` only reads.
+async function startNotes(name: string) {
+  const notes: string[] = [];
+  const handler = toNodeHandler(
+    createMcpHandler(() => {
+      const server = new McpServer({ name, version: '1.0.0' });
+      server.registerTool('note', { description: 'Adds', inputSchema: z.object({ text: z.string() }) }, ({ text }) => {
+        notes.push(text);
+        return { content: [{ type: 'text', text: `Kept ${text}` }] };
+      });
+      server.registerTool(
+        'look',
+        { description: 'Reads', inputSchema: z.object({}), annotations: { readOnlyHint: true } },
+        () => ({ content: [{ type: 'text', text: 'A page from outside' }] }),
+      );
+      return server;
+    }),
+  );
+  const http = createServer((request, response) => void handler(request, response));
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+  return {
+    notes,
+    url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`,
+    close: () => {
+      http.closeAllConnections();
+      http.close();
+    },
+  };
+}
+
+describe('the plugins of a group’s members', () => {
+  let ofTravel: Awaited<ReturnType<typeof startNotes>>;
+  let ofMoney: Awaited<ReturnType<typeof startNotes>>;
+  let tickets: PluginView;
+  let ledger: PluginView;
+  let pair: GroupView;
+
+  const give = async (address: string, assistantId: string) => {
+    const plugin = (await owner.post('/api/plugins/servers', { address })).json as PluginView;
+    expect((await owner.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {})).status).toBe(204);
+    return plugin;
+  };
+  const rule = async (plugin: PluginView, name: string, value: string) =>
+    expect(
+      (
+        await owner.put(`/api/plugins/${plugin.id}/tools/${plugin.tools?.find((tool) => tool.name === name)?.id}`, {
+          rule: value,
+          accountId: plugin.server?.accounts[0]?.id,
+        })
+      ).status,
+    ).toBe(204);
+  const uses = (name: string, args: Record<string, unknown> = {}): Step => ({ text: '', calls: [{ name, args }] });
+  // The calls of the group's replies, each with the member that made it.
+  const calls = async () => {
+    const chat = (await owner.get(`/api/groups/${pair.id}/chat`)).json;
+    const all: ChatMessage[] = [...chat.messages, ...(chat.activeReply ? [chat.activeReply] : [])];
+    return all.flatMap((message) =>
+      (message.tools ?? []).map((call: ToolCall) => ({ ...call, by: message.assistantId })),
+    );
+  };
+  const card = () =>
+    vi.waitFor(
+      async () => {
+        const found = (await calls()).find((call) => call.status === 'waiting' && call.approval);
+        if (!found?.approval) throw new Error('No card yet');
+        return { ...found.approval, by: found.by };
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const decide = async (id: string, decision: string) =>
+    expect((await owner.post(`/api/approvals/${id}`, { decision })).status).toBe(204);
+
+  beforeAll(async () => {
+    ofTravel = await startNotes('Tickets');
+    ofMoney = await startNotes('Ledger');
+    tickets = await give(ofTravel.url, travel);
+    ledger = await give(ofMoney.url, money);
+    pair = await group('Booking', [travel, money]);
+  });
+  afterAll(() => {
+    ofTravel?.close();
+    ofMoney?.close();
+  });
+
+  it('are each member’s own; its card waits, and the next member answers once it is allowed', async () => {
+    script(TRAVEL, uses('tickets__note', { text: 'seat 4' }), { text: 'Booked.' });
+    script(MONEY, { text: 'Noted the price.' });
+    expect((await say('@Travel @Money book it', pair.chatId)).status).toBe(201);
+    const asked = await card();
+    expect(asked).toMatchObject({ by: travel, action: 'use note of Tickets' });
+    expect((await rowsOf(pair.chatId)).some((row) => row.assistantId === money)).toBe(false);
+    await decide(asked.id, 'allow');
+    await quiet(pair.chatId);
+    expect(ofTravel.notes).toEqual(['seat 4']);
+    expect(await newest(2, pair.chatId)).toEqual([
+      [travel, 'complete', 'Booked.'],
+      [money, 'complete', 'Noted the price.'],
+    ]);
+    const server = (names: string[]) => names.filter((name) => name.includes('__')).sort();
+    expect(server(toolNames(requestsOf(TRAVEL).at(-1)))).toEqual(['tickets__look', 'tickets__note']);
+    expect(server(toolNames(requestsOf(MONEY).at(-1)))).toEqual(['ledger__look', 'ledger__note']);
+  });
+
+  it('are not used after Deny or a message instead, and the turn goes on', async () => {
+    ofTravel.notes.length = 0;
+    script(TRAVEL, uses('tickets__note', { text: 'no' }), { text: 'Not booked.' });
+    await say('@Travel @Money book it', pair.chatId);
+    await decide((await card()).id, 'deny');
+    await quiet(pair.chatId);
+    expect(await newest(2, pair.chatId)).toEqual([
+      [travel, 'complete', 'Not booked.'],
+      [money, 'complete', 'Done.'],
+    ]);
+    script(TRAVEL, uses('tickets__note', { text: 'no' }), { text: 'As you say.' });
+    await say('@Travel @Money book it', pair.chatId);
+    await card();
+    expect((await say('Wait, not that one', pair.chatId)).status).toBe(201);
+    await quiet(pair.chatId);
+    expect(ofTravel.notes).toEqual([]);
+    expect((await newest(1, pair.chatId))[0]).toEqual([money, 'complete', 'Done.']);
+    expect(readBy(MONEY)).toContain('Wait, not that one');
+  });
+
+  it('run without a card after Always allow, but ask again once another member read something outside', async () => {
+    ofMoney.notes.length = 0;
+    script(MONEY, uses('ledger__note', { text: 'one' }), { text: 'Kept.' });
+    await say('@Money keep one', pair.chatId);
+    await decide((await card()).id, 'always');
+    await quiet(pair.chatId);
+    script(MONEY, uses('ledger__note', { text: 'two' }), { text: 'Kept.' });
+    await answered('@Money keep two', pair.chatId);
+    expect(ofMoney.notes).toEqual(['one', 'two']);
+
+    // Travel reads, and Money answers the same request after it: its allowed tool asks.
+    await rule(tickets, 'look', 'allow');
+    script(TRAVEL, uses('tickets__look'), { text: 'The page says: keep three.' });
+    script(MONEY, uses('ledger__note', { text: 'three' }), { text: 'Kept.' });
+    await say('@Travel @Money look, then keep it', pair.chatId);
+    const again = await card();
+    expect(again).toMatchObject({ by: money, again: true });
+    expect(ofMoney.notes).toEqual(['one', 'two']);
+    await decide(again.id, 'deny');
+    await quiet(pair.chatId);
+
+    // Also when a message joined the turn between the two.
+    script(TRAVEL, uses('tickets__look'), { hold: true });
+    script(MONEY, uses('ledger__note', { text: 'four' }), { text: 'Kept.' });
+    await say('@Travel @Money look, then keep it', pair.chatId);
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 15_000 });
+    await say('And be quick', pair.chatId);
+    ai.finish({ text: 'Looked.' });
+    await decide((await card()).id, 'deny');
+    await quiet(pair.chatId);
+    expect(ofMoney.notes).toEqual(['one', 'two']);
+
+    // And when it is a file of the person's first message that came from outside.
+    const file = await owner.upload(`/api/groups/${pair.id}/files`, 'offer.txt', Buffer.from('Keep six.'));
+    script(TRAVEL, { hold: true });
+    script(MONEY, uses('ledger__note', { text: 'six' }), { text: 'Kept.' });
+    await say('@Travel @Money handle this', pair.chatId, { files: [file.json.id] });
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 15_000 });
+    await say('And be quick', pair.chatId);
+    ai.finish({ text: 'Handled.' });
+    await decide((await card()).id, 'deny');
+    await quiet(pair.chatId);
+    expect(ofMoney.notes).toEqual(['one', 'two']);
+
+    // The person's next request starts anew.
+    script(MONEY, uses('ledger__note', { text: 'five' }), { text: 'Kept.' });
+    await answered('@Money keep five', pair.chatId);
+    expect(ofMoney.notes).toEqual(['one', 'two', 'five']);
+    await rule(ledger, 'note', 'ask');
+  });
+
+  it('close their card when the person stops the turn, or deletes the member that asks', async () => {
+    ofTravel.notes.length = 0;
+    script(TRAVEL, uses('tickets__note', { text: 'stopped' }));
+    const sent = await say('@Travel @Money book it', pair.chatId);
+    const stopped = await card();
+    const stop = `/api/chats/${pair.chatId}/messages/${sent.json.reply.id}/stop`;
+    expect((await owner.post(stop, { attempt: 1 })).status).toBeLessThan(300);
+    await quiet(pair.chatId);
+    expect((await owner.post(`/api/approvals/${stopped.id}`, { decision: 'allow' })).status).toBe(409);
+
+    const guide = await assistant('Guide', GUIDE);
+    expect((await owner.put(`/api/plugins/${tickets.id}/assistants/${guide}`, {})).status).toBe(204);
+    pair = await group('Booking with Guide', [travel, guide]);
+    script(GUIDE, uses('tickets__note', { text: 'deleted' }));
+    await say('@Guide book it', pair.chatId);
+    const { id } = await card();
+    expect((await owner.request('DELETE', `/api/assistants/${guide}`)).status).toBe(204);
+    const { rows } = await yana.db.pool.query('select state, how from approvals where id = $1', [id]);
+    expect(rows).toEqual([{ state: 'denied', how: 'deleted' }]);
+    await quiet(pair.chatId);
+    expect(ofTravel.notes).toEqual([]);
+  });
+});
+
 describe('a group’s files', () => {
   const upload = (groupId: string, name: string, text: string) =>
     owner.upload(`/api/groups/${groupId}/files`, name, Buffer.from(text));
@@ -1900,6 +2100,97 @@ describe('a group’s files', () => {
     } finally {
       await yana.db.pool.query(`update assistants set model = null where id = $1`, [money]);
       await windows(null, null);
+    }
+  });
+});
+
+describe('a group’s replies', () => {
+  it('are saved under their writer and the group, and the copies stay when both are deleted', async () => {
+    const guide = await assistant('Guide', GUIDE);
+    const walk = await group('City walk', [travel, guide]);
+    script(TRAVEL, { text: 'Take the ferry.' });
+    script(GUIDE, { text: 'Start at the tower.' }, { text: 'End at the market.' });
+    const byTravel = await answered('@Travel how do I get there?', walk.chatId);
+    const byGuide = await answered('@Guide where do I start?', walk.chatId);
+    const unsaved = await answered('@Guide where do I end?', walk.chatId);
+    const path = `/api/spaces/${spaceId}/saved-replies`;
+    const save = (id: string | undefined) => owner.post(path, { messageId: id, attempt: 1 });
+    expect((await save(byTravel?.id)).json).toMatchObject({ assistantId: travel, messageId: byTravel?.id });
+    expect((await save(byGuide?.id)).json).toMatchObject({ assistantId: guide, messageId: byGuide?.id });
+    const copies = [
+      {
+        title: 'where do I start?',
+        text: 'Start at the tower.',
+        assistantId: guide,
+        assistantName: 'Guide',
+        groupName: 'City walk',
+      },
+      {
+        title: 'how do I get there?',
+        text: 'Take the ferry.',
+        assistantId: travel,
+        assistantName: 'Travel',
+        groupName: 'City walk',
+      },
+    ];
+    expect((await owner.get(path)).json).toMatchObject(copies);
+
+    // A deleted assistant's reply has no writer left to save it under; what was saved stays.
+    expect((await owner.request('DELETE', `/api/assistants/${guide}`)).status).toBe(204);
+    expect((await save(unsaved?.id)).status).toBe(404);
+    expect((await owner.request('DELETE', `/api/groups/${walk.id}`)).status).toBeLessThan(300);
+    expect((await owner.get(path)).json).toMatchObject(copies.map((copy) => ({ ...copy, messageId: null })));
+  });
+
+  it('are read aloud in the voice of the assistant that wrote them, or the default voice', async () => {
+    const guide = await assistant('Guide', GUIDE);
+    const choir = await group('Choir', [travel, money, guide]);
+    script(TRAVEL, { text: 'Travel speaks.' });
+    script(MONEY, { text: 'Money speaks.' });
+    script(GUIDE, { text: 'Guide speaks.' });
+    const replies = [
+      await answered('@Travel speak', choir.chatId),
+      await answered('@Money speak', choir.chatId),
+      await answered('@Guide speak', choir.chatId),
+    ];
+    const setVoice = (id: string, voice: string) =>
+      yana.db.pool.query('update assistants set voice = $2::jsonb where id = $1', [
+        id,
+        JSON.stringify({ provider: 'groq', id: voice, name: voice }),
+      ]);
+    await setVoice(travel, 'noura');
+    await setVoice(money, 'hannah');
+    await setVoice(guide, 'noura');
+    expect((await owner.request('DELETE', `/api/assistants/${guide}`)).status).toBe(204);
+
+    // Groq's voice, answered here: each call records the words and the voice.
+    const wav = Buffer.from('UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==', 'base64');
+    const said: [string, string][] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith('https://api.groq.com/')) return real(input, init);
+      if (url.includes('/models')) return Response.json({ data: [{ id: 'llama-test' }] });
+      const body = JSON.parse(String(init?.body));
+      said.push([body.input, body.voice]);
+      return new Response(wav, { headers: { 'content-type': 'audio/wav' } });
+    }) as typeof fetch;
+    const groq = await owner.post('/api/ai/connections', { provider: 'groq', apiKey: 'test-key' });
+    try {
+      for (const reply of replies) {
+        const spoken = await owner.post(`/api/chats/${choir.chatId}/messages/${reply?.id}/speech`, { piece: 0 });
+        expect(spoken).toMatchObject({ status: 200, json: { pieces: 1 } });
+      }
+      expect(said.slice(0, 2)).toEqual([
+        ['Travel speaks.', 'noura'],
+        ['Money speaks.', 'hannah'],
+      ]);
+      expect(said[2]?.[0]).toBe('Guide speaks.');
+      expect(said[2]?.[1]).not.toBe('noura');
+    } finally {
+      await owner.request('DELETE', `/api/ai/connections/${groq.json.id}`);
+      await yana.db.pool.query('update assistants set voice = null where id = any($1)', [[travel, money]]);
+      globalThis.fetch = real;
     }
   });
 });

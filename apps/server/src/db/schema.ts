@@ -15,6 +15,7 @@ import type {
   RoutineMessage,
   ServerQuestion,
 } from '@app/contracts';
+import type { TextValues } from '@app/text';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -175,6 +176,8 @@ export const serverSettings = pgTable('server_settings', {
   plugins: jsonb('plugins'),
   // Backups: whether they are on, how many to keep, and why the last one failed.
   backups: jsonb('backups'),
+  // Updates of Yana: the last check, the newest release, and until when the mark in the menus is hidden.
+  updates: jsonb('updates'),
   updatedAt: timestamp('updated_at')
     .defaultNow()
     .$onUpdate(() => new Date())
@@ -636,6 +639,9 @@ export const messages = pgTable(
     attempt: integer('attempt').notNull().default(1),
     // Why a reply failed, as a sentence for the person.
     error: text('error'),
+    // The key of `error` in packages/text and its values, for a common reason: the web shows it in the person's language.
+    errorKey: text('error_key'),
+    errorValues: jsonb('error_values').$type<TextValues>(),
     // A reply's tool calls as the page shows them (`ToolCall` in the contracts), in the order they were made.
     tools: jsonb('tools').notNull().default(sql`'[]'::jsonb`),
     // The DBOS workflow that writes this try of the reply; a recovered workflow writes only while it is still this one.
@@ -672,6 +678,10 @@ export const messages = pgTable(
     index('messages_snooze_idx').on(table.snoozeAt).where(sql`${table.snoozeAt} is not null`),
   ],
 );
+
+// Whose reply a message is, in a query of `messages` with its `chats`: the chat's assistant, or in a group's chat the
+// member that wrote it.
+export const writerId = sql<string | null>`coalesce(${chats.assistantId}, ${messages.assistantId})`;
 
 // A receipt for a change made by the assistant. It outlives cancellation, but not a chat reset.
 export const routineChanges = pgTable(
@@ -739,6 +749,8 @@ export const savedReplies = pgTable(
       .references(() => messages.id, { onDelete: 'set null' }),
     assistantId: uuid('assistant_id').notNull(),
     assistantName: text('assistant_name').notNull(),
+    // The group's name when the reply was saved. Null for a reply of a private chat.
+    groupName: text('group_name'),
     kite: text('kite').notNull(),
     title: text('title').notNull(),
     text: text('text').notNull(),

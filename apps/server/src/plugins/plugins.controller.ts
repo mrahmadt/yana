@@ -88,7 +88,7 @@ const SIGN_IN_ENDED = 'plugins.signInEnded';
 
 // A server's problem as the answer to a request: 400 with its words.
 function asRequestError(error: unknown): unknown {
-  return error instanceof ServerProblem ? new BadRequestException({ message: error.message }) : error;
+  return error instanceof ServerProblem ? new BadRequestException(error.said) : error;
 }
 
 // What an account change gives: the plugin, or why it was refused.

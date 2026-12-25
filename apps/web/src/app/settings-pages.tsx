@@ -1196,27 +1196,6 @@ export function StepPage({ step }: { step: 'ai' | 'memory' | 'search' | 'remote'
   );
 }
 
-export function LaterPage({
-  group,
-  groupName,
-  title,
-  text,
-}: {
-  group: SettingsGroup;
-  groupName: string;
-  title: string;
-  text: string;
-}) {
-  const { t } = useTranslation();
-  return (
-    <SettingsPage group={group} groupName={groupName} title={title} intro={text}>
-      <Notice>
-        <p>{t('settings.laterStep')}</p>
-      </Notice>
-    </SettingsPage>
-  );
-}
-
 // An effort level's name and what it is for, in the interface's language.
 export const levelName = (level: EffortLevel) => i18n.t(`settings.effort.levels.${level}.name`);
 export const levelText = (level: EffortLevel) => i18n.t(`settings.effort.levels.${level}.text`);

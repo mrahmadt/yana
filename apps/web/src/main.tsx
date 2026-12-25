@@ -24,7 +24,6 @@ import {
   AboutYouPage,
   ComputerSettingsPage,
   EffortPage,
-  LaterPage,
   PeoplePage,
   ProfilePage,
   SecurityPage,
@@ -35,6 +34,7 @@ import {
 } from './app/settings-pages';
 import { AppShell } from './app/shell';
 import { SpaceFilesPage } from './app/space-files-page';
+import { UpdatesPage } from './app/updates-page';
 import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
 import { VaultRoute } from './app/vault-page';
 import { NotFoundPage } from './components/page-state';
@@ -130,17 +130,7 @@ function App() {
             <Route path="plugins" element={<PluginSettingsPage />} />
             <Route path="places" element={<ServerPlacesPage />} />
             <Route path="backups" element={<BackupsPage />} />
-            <Route
-              path="updates"
-              element={
-                <LaterPage
-                  group="server"
-                  groupName={server}
-                  title={t('later.updates.title')}
-                  text={t('later.updates.text')}
-                />
-              }
-            />
+            <Route path="updates" element={<UpdatesPage />} />
             <Route path="usage" element={<ServerUsagePage />} />
           </Route>
         </Route>

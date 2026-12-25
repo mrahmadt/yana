@@ -40,7 +40,7 @@ import {
   type ServerQuestion,
   withBackgroundState,
 } from '@app/contracts';
-import { text, untranslated } from '@app/text';
+import { type Said, say, untranslated } from '@app/text';
 import {
   type BeforeApplicationShutdown,
   HttpException,
@@ -104,6 +104,7 @@ import {
   user,
   vaultPayLimits,
   videoJobs,
+  writerId,
 } from '../db/schema';
 import { BadRequestException, ConflictException, InternalServerErrorException, NotFoundException } from '../errors';
 import { DescribeService } from '../files/describe';
@@ -248,12 +249,13 @@ import {
   type RunTool,
   type ToolOutcome,
   toolFailed,
+  toolLine,
   toolsTextOf,
   wholeOf,
 } from './tools';
 import { videoTool } from './video-tool';
 import { AllowedAddresses, addressesIn } from './web-addresses';
-import { searchLine, webTools } from './web-tools';
+import { SEARCHED, searchLine, webTools } from './web-tools';
 
 // A chat as its replies read it: `assistantId` is the assistant whose turn it is, a private chat's own or, in a
 // group, the member that answers.
@@ -480,14 +482,17 @@ const keptSteps = (steps: SavedStep[]): SavedStep[] =>
                     },
           },
         };
-      const text = JSON.stringify(call.output ?? null);
+      // The keys of a line are for the page only.
+      const text = JSON.stringify(call.output ?? null, (name, value) =>
+        name === 'summaryKey' || name === 'summaryValues' ? undefined : value,
+      );
       return text.length > KEPT_OUTPUT ? { ...call, output: { cut: text.slice(0, KEPT_OUTPUT) } } : call;
     }),
   }));
 const KEEP_GOING = 'Go on with the task from where you stopped.';
 // The line of what the person asked another assistant with "@Name".
 const DIRECT_CALL = 'ask-direct';
-const WEB_ACTIONS = { search: 'Searched the web', openPage: 'Opened a page', findInPage: 'Searched within a page' };
+const WEB_ACTIONS = { search: SEARCHED, openPage: 'Opened a page', findInPage: 'Searched within a page' };
 const LAST_LINE =
   'This is your last step for now: answer with what you have found, say what is left to do, and that the person can press Keep going.';
 // The patch of the reply workflow that adds the step boundaries where the person's messages join.
@@ -526,13 +531,20 @@ const STILL_REPLYING = 'chat.stillReplying';
 const NOT_RETRYABLE = 'chat.cannotRetry';
 const NOT_CONTINUABLE = 'chat.cannotGoOn';
 const MODEL_GONE = 'chat.modelGone';
-const INTERRUPTED = 'Yana restarted while this reply was being written.';
-const UPDATED = 'Yana was updated while this reply was being written.';
+const INTERRUPTED = say('chat.interrupted');
+const UPDATED = say('chat.updated');
 const EMPTY_REPLY = 'The AI returned an empty reply.';
-const UNEXPECTED = 'Something went wrong while this reply was being written.';
-const CUT_SHORT = 'Stopped before it finished.';
-const tooLong = (model: string) =>
-  `This chat is too long for ${model}. Try again, or choose a model with a larger context window.`;
+const UNEXPECTED = say('chat.unexpected');
+const CUT_SHORT = toolLine('toolLines.cutShort');
+const tooLong = (model: string) => say('chat.tooLong', { model });
+// Why a reply failed, as its row keeps it: the English, and its key and values for a common reason.
+const reason = (said: Said | string | null) => {
+  const { message, textKey, textValues } = typeof said === 'string' ? untranslated(said) : (said ?? { message: null });
+  return { error: message, errorKey: textKey ?? null, errorValues: textValues ?? null };
+};
+// The same of an error that was thrown.
+const thrown = (error: AiError | HttpException): Said =>
+  error instanceof AiError ? error.said : { ...(error.getResponse() as object), message: error.message };
 // The same once the reply has worked: what it did is there, and trying it again would end the same way.
 const taskTooLong = (model: string) =>
   `This task got too long for ${model}. What it did so far is kept. Ask for a smaller part of it, or choose a model with a larger context window.`;
@@ -570,7 +582,7 @@ const withEnded = (tools: ToolCall[]): ToolCall[] =>
           approval: { ...call.approval, decision: 'stopped' },
         }
       : call.status === 'running' || call.status === 'waiting'
-        ? { ...call, status: 'failed', summary: CUT_SHORT }
+        ? { ...call, status: 'failed', ...CUT_SHORT }
         : call,
   );
 
@@ -581,6 +593,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   offset: call.offset,
   status: outcome.status,
   summary: outcome.summary,
+  ...(outcome.summaryKey && { summaryKey: outcome.summaryKey, summaryValues: outcome.summaryValues }),
   ...(outcome.links?.length && { links: outcome.links }),
   ...(outcome.query && { query: outcome.query }),
   ...(outcome.queries && { queries: outcome.queries }),
@@ -1814,7 +1827,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .set({
             status: 'streaming',
             continuable: false,
-            error: null,
+            ...reason(null),
             attempt: sql`${messages.attempt} + 1`,
             // The lines as they are now, with what was learned since, are what it goes on from, also after a restart.
             continuation: sql`jsonb_set(${messages.continuation}, '{tools}', ${messages.tools})`,
@@ -1872,7 +1885,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .set({
             status: 'streaming',
             text: '',
-            error: null,
+            ...reason(null),
             // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you,
             // which waits until the person answers it.
             // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for, and a
@@ -2043,7 +2056,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .set({
             status: 'failed',
             endedAt: new Date(),
-            error: INTERRUPTED,
+            ...reason(INTERRUPTED),
             tools: withEnded(row.tools as ToolCall[]),
             continuable: false,
             continuation: null,
@@ -2289,7 +2302,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private async failWithoutRun(
     found: { row: MessageRow; chat: SavedChat },
     workflowId: string,
-    error: string,
+    error: Said,
     next: boolean,
   ): Promise<MessageRow | null> {
     const client = await this.pool.connect();
@@ -2304,7 +2317,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .set({
           status: 'failed',
           endedAt: new Date(),
-          error,
+          ...reason(error),
           tools: withEnded(found.row.tools as ToolCall[]),
           continuable: false,
           continuation: null,
@@ -2373,10 +2386,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const first = await isFirstRun(this.pool, workflowId);
     // A reply that waited its turn and never began ends in a step of its own, which starts the next member's; one
     // that is recovered has its steps saved already, and only ends.
-    const fail = async (reason: string) =>
+    const fail = async (why: Said) =>
       first
-        ? savedOnce('unstarted', async () => Boolean(await this.failWithoutRun(found, workflowId, reason, true)))
-        : Boolean(await this.failWithoutRun(found, workflowId, reason, false));
+        ? savedOnce('unstarted', async () => Boolean(await this.failWithoutRun(found, workflowId, why, true)))
+        : Boolean(await this.failWithoutRun(found, workflowId, why, false));
     if (!chat) {
       await fail(INTERRUPTED);
       return;
@@ -2388,8 +2401,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     } catch (error) {
       if (isDurableError(error)) throw error;
       // A reply that waited its turn and never began was not interrupted: its assistant has no model.
-      const reason = first && error instanceof BadRequestException ? text(NO_MODEL) : INTERRUPTED;
-      if (await fail(reason)) await this.release(chat);
+      const why = first && error instanceof BadRequestException ? say(NO_MODEL) : INTERRUPTED;
+      if (await fail(why)) await this.release(chat);
       return;
     }
     // A reply that another reply's end put on the queue starts here for the first time: it is not a recovery. It is
@@ -2442,7 +2455,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         text: run.text,
         tools: run.tools,
         sources: run.sources,
-        error: null,
+        ...reason(null),
       })
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')))
       .returning();
@@ -2457,15 +2470,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The text of a reply that has ended, in one of the person's chats.
-  async replyText(userId: string, chatId: string, messageId: string): Promise<{ text: string; assistantId: string }> {
-    const chat = await this.own(userId, chatId);
+  async replyText(
+    userId: string,
+    chatId: string,
+    messageId: string,
+  ): Promise<{ text: string; assistantId: string | null }> {
+    const chat = await this.saved(userId, chatId);
     const [row] = await this.db
-      .select({ text: messages.text, role: messages.role, status: messages.status })
+      .select({
+        text: messages.text,
+        role: messages.role,
+        status: messages.status,
+        assistantId: messages.assistantId,
+      })
       .from(messages)
       .where(and(eq(messages.id, messageId), eq(messages.chatId, chat.id)));
     if (row?.role !== 'assistant') throw new NotFoundException('chat.replyGone');
     if (row.status === 'streaming') throw new BadRequestException('chat.stillWritten');
-    return { text: row.text, assistantId: chat.assistantId };
+    return { text: row.text, assistantId: chat.assistantId ?? row.assistantId };
   }
 
   // A picture of the assistant's screen that a reply of this person's chat took.
@@ -2915,7 +2937,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .set({
           status: 'failed',
           endedAt: new Date(),
-          error: INTERRUPTED,
+          ...reason(INTERRUPTED),
           tools: withEnded(row.tools as ToolCall[]),
           continuable: false,
           continuation: null,
@@ -3004,20 +3026,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           this.logger.warn(`Pictures could not leave the view: ${kindOf(failure)}`),
         );
       if (run.endsUnsaved) {
-        await this.endUnsaved(run, error instanceof Error ? error.message : UNEXPECTED);
+        await this.endUnsaved(
+          run,
+          error instanceof AiError ? error.said : error instanceof Error ? error.message : UNEXPECTED,
+        );
         return;
       }
       const known = error instanceof AiError || error instanceof HttpException;
       if (!known) this.logger.error(`A reply failed: ${kindOf(error)}`);
       if (error instanceof AiError && error.code === 'context') run.tooLong = true;
-      await this.finish(run, 'failed', known ? error.message : UNEXPECTED);
+      await this.finish(run, 'failed', known ? thrown(error) : UNEXPECTED);
     }
   }
 
   // Ends a recovered reply before its saved steps are replayed. Its end cannot be a saved step (the next step number is
   // its saved request's), so it is written as a start ends a reply that no workflow writes: failed, with Try again,
   // its requests for approval closed and what waited for it answered with the person's next message.
-  private async endUnsaved(run: Run, error: string): Promise<void> {
+  private async endUnsaved(run: Run, error: Said | string): Promise<void> {
     run.controller.abort();
     run.ended ??= (async () => {
       try {
@@ -3028,7 +3053,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .set({
             status: 'failed',
             endedAt: new Date(),
-            error,
+            ...reason(error),
             tools: withEnded(run.tools),
             continuable: false,
             continuation: null,
@@ -3313,7 +3338,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return refuse({
         output: { error: 'The reply was stopped, so this did not run.' },
         status: 'failed',
-        summary: CUT_SHORT,
+        ...CUT_SHORT,
       });
     // Outside material read before this call: the model's own search, an outside call of an earlier step, or the task's.
     const outside =
@@ -3475,7 +3500,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const stopped = {
       output: { error: 'The reply was stopped, so this did not finish.' },
       status: 'failed' as const,
-      summary: CUT_SHORT,
+      ...CUT_SHORT,
     };
     const ids: Record<string, string | null> = {};
     let seq = 0;
@@ -3590,7 +3615,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private async checked(run: Run, ask: AskedCall): Promise<boolean | null> {
     if (onlyPerson(ask) || ask.cardAsk || ask.payAsk || ask.as === 'fill_code:backup') return null;
     const [chat] = await this.db
-      .select({ mode: user.approvalMode, userId: user.id, assistantId: chats.assistantId })
+      .select({ mode: user.approvalMode, userId: user.id })
       .from(chats)
       .innerJoin(user, eq(user.id, chats.userId))
       .where(eq(chats.id, run.chatId));
@@ -3617,7 +3642,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .filter((text) => !looksLikeSecret(text))
           .reverse(),
         wholeOf(ask),
-        { kind: 'judge', userId: chat.userId, assistantId: chat.assistantId, chatId: run.chatId, messageId: run.id },
+        { kind: 'judge', userId: chat.userId, assistantId: run.assistantId, chatId: run.chatId, messageId: run.id },
       );
     } catch (error) {
       this.logger.warn(`The safety check of an action failed: ${kindOf(error)}`);
@@ -3630,7 +3655,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // ask, and within the space's spending limit.
   private async runsUnasked(
     db: Pick<Db, 'select'>,
-    chatId: string,
+    run: Pick<Run, 'chatId' | 'assistantId'>,
     ask: AskedCall,
     checked: boolean | null,
   ): Promise<'never' | 'auto' | null> {
@@ -3639,12 +3664,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .select({
         mode: user.approvalMode,
         limit: sql<boolean>`exists (
-          select 1 from ${vaultPayLimits} l join ${assistants} a on a.space_id = l.space_id where a.id = ${chats.assistantId}
+          select 1 from ${vaultPayLimits} l join ${assistants} a on a.space_id = l.space_id where a.id = ${run.assistantId}
         )`,
       })
       .from(chats)
       .innerJoin(user, eq(user.id, chats.userId))
-      .where(eq(chats.id, chatId));
+      .where(eq(chats.id, run.chatId));
     if (person?.mode === 'auto') return checked ? 'auto' : null;
     if (person?.mode !== 'never') return null;
     const pays = ask.payAsk || ask.cardAsk;
@@ -3671,7 +3696,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .from(messages)
         .where(and(this.mine(run), eq(messages.workflowId, run.workflowId)));
       if (!live) return 'ended';
-      const unasked = await this.runsUnasked(tx, run.chatId, ask, checked);
+      const unasked = await this.runsUnasked(tx, run, ask, checked);
       // Auto's check has not seen a message that waits, which may take the action back.
       const [waiting] =
         unasked === 'never'
@@ -3768,7 +3793,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The person's answer to a request of their own chat's reply that still waits for it, within its deadline.
   // `withKey`: a card that asks for a key is allowed only once the vault holds what the person gave. `always`: only on a
-  // plugin tool's card, whose rule it also sets to Allow, or on one for a vault item, whose use it allows the chat's
+  // plugin tool's card, whose rule it also sets to Allow, or on one for a vault item, whose use it allows the reply's
   // assistant: in the same transaction, for later replies.
   async answerApproval(
     userId: string,
@@ -3786,7 +3811,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         pluginAccountId: approvals.pluginAccountId,
         vaultItemId: approvals.vaultItemId,
         vaultUse: approvals.vaultUse,
-        assistantId: chats.assistantId,
+        assistantId: writerId,
         question: approvals.question,
       })
       .from(approvals)
@@ -3861,8 +3886,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     });
   }
 
-  // The requests that wait in the chats of these assistants (or of all of a person's), before they are deleted: their
-  // replies are woken and end, so no wait is left open.
+  // The requests that wait in the replies of these assistants, in a group too (or in all of a person's chats), before
+  // they are deleted: their replies are woken and end, so no wait is left open.
   async closeApprovalsOf(owner: { assistantIds?: string[]; userId?: string }): Promise<void> {
     const assistantIds = owner.assistantIds ?? [];
     if (assistantIds.length === 0 && !owner.userId) return;
@@ -3870,7 +3895,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       sql`${approvals.messageId} in (select m.id from ${messages} m join ${chats} c on c.id = m.chat_id where ${
         owner.userId
           ? sql`c.user_id = ${owner.userId}`
-          : sql`c.assistant_id in (${sql.join(
+          : sql`coalesce(c.assistant_id, m.assistant_id) in (${sql.join(
               assistantIds.map((id) => sql`${id}::uuid`),
               sql`, `,
             )})`
@@ -4159,10 +4184,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         : before.findLast((row) => row.role === 'assistant' && !row.routine && !task.has(row.id))
       )?.seq ?? 0;
     const outside = (call: { name: string }) => outsideCall(call.name);
-    const earlierRead = before.some(
+    // In a group: the message that began the request being answered; those that joined it since are part of it.
+    const requestSeq = group
+      ? (read.findLast((row) => row.role === 'user' && row.delivery !== 'joined')?.seq ?? 0)
+      : Number.POSITIVE_INFINITY;
+    // From `read`: `before` leaves out what the other members' tools did.
+    const earlierRead = read.some(
       (row) =>
         (task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0)) ||
-        (row.routine?.kind === 'job' && row.seq > answered),
+        (row.routine?.kind === 'job' && row.seq > answered) ||
+        // In a group, also what any member read while answering the same request: its words may carry what it read.
+        (row.role === 'assistant' && row.seq > requestSeq && (row.tools.some(outside) || row.sources.length > 0)),
     );
     let taskHasAttachment = false;
     // Also what the reply read before a pause that Keep going continues (saved with the reply).
@@ -4224,7 +4256,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           : undefined,
       skills:
         run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.skillList(assistant.id, run.model.window) : undefined,
-      servers: !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.serverChoices(assistant.id) : undefined,
+      servers: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.serverChoices(assistant.id) : undefined,
       turn: group ? await this.groupTurn(run, group.names) : undefined,
     }));
     const { turn } = run.choices;
@@ -4742,7 +4774,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       Math.max(0, room - cost(instructions(true, '')) - cost(toolsText) - TOOL_ROOM),
       cost,
     );
-    taskHasAttachment = before.some((row) => row.seq > answered && row.role === 'user' && attached.texts.has(row.id));
+    taskHasAttachment = before.some(
+      (row) => (row.seq > answered || row.seq >= requestSeq) && row.role === 'user' && attached.texts.has(row.id),
+    );
     // While a file is in view, OpenAI's own search reads only pages it already holds (the owner's decision). It follows
     // the saved choice, so a recovered reply searches as the first try did, also after a file was deleted.
     if ((attached.inView || run.choices.fileTools) && ownSearch)
@@ -5777,7 +5811,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private finish(
     run: Run,
     status: 'complete' | 'stopped' | 'failed',
-    error: string | null = null,
+    error: Said | string | null = null,
   ): Promise<ChatMessage | null> {
     // While the server closes, nothing ends: the workflow stays pending and the next start continues it.
     if (this.closing) return new Promise<never>(() => {});
@@ -5800,7 +5834,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const end = {
           status,
           text: run.text,
-          error,
+          ...reason(error),
           tools,
           sources: run.sources,
           // Stopped at its effort limit: Keep going takes it on from its text and steps.

@@ -265,10 +265,11 @@ translation in `ar.json` and `es.json` beside it (details in [docs/translating.m
    change, with the words of [docs/translation-words.md](../translation-words.md). When the English meaning changes,
    change the translations too: the check cannot see that.
 10. These rules hold for the web, desktop and mobile, and for the server's errors and validation messages, whose texts
-    are in `packages/text` ("Texts that the server writes" in [docs/translating.md](../translating.md)). The rest of
-    what the server writes follows as soon as it can be translated ("What is still in English" in
-    [docs/translating.md](../translating.md)). The desktop and phone apps' own texts are in the same files, under
-    `desktop` and `mobile` ("The desktop and phone apps" there).
+    are in `packages/text` ("Texts that the server writes" in [docs/translating.md](../translating.md)). The few
+    common lines of providers, computers, plugins, search, tools and failed replies have a key there too; rare
+    technical ones stay English on purpose ("What stays in English" in [docs/translating.md](../translating.md)). The
+    desktop and phone apps' own texts are in the same files, under `desktop` and `mobile` ("The desktop and phone
+    apps" there).
 
 `pnpm lint` fails on new text written in a screen and on a translation that lacks a key, a value or a plural form;
 `pnpm check` fails on a wrong key or a missing value.

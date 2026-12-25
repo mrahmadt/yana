@@ -50,6 +50,12 @@ const card = (over: Partial<Parameters<typeof ApprovalCard>[0]> = {}) =>
   );
 
 describe('the approval card', () => {
+  it('names the member that asks, not the group whose chat it is in', () => {
+    const html = inChat(createElement(Reply, { message: reply([waiting]), name: 'Travel' }), 'Istanbul trip');
+    expect(html).toContain('<bdi>Travel</bdi> asks');
+    expect(html).not.toContain('Istanbul trip');
+  });
+
   it('takes the place of a waiting call in the reply, with its title, detail and both answers', () => {
     const html = inChat(createElement(Reply, { message: reply([waiting]), name: 'Nora' }));
     expect(html).toContain('<li class="tool-line approval"><section class="approval-card"');

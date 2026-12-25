@@ -85,6 +85,7 @@
     "giveKey": "Ingresa la clave en la tarjeta o elige una guardada.",
     "giveLogin": "Ingresa los datos de acceso en la tarjeta.",
     "gone": "Este chat ya no existe",
+    "interrupted": "Yana se reinició mientras se escribía esta respuesta.",
     "jobEnded": "Este trabajo ya terminó.",
     "memoryChanged": "La memoria cambió mientras se escribía esta respuesta. Inténtalo de nuevo.",
     "messageGone": "Este mensaje ya no está en el chat.",
@@ -104,17 +105,24 @@
     "stillReplying": "El asistente todavía está respondiendo. Detenlo o espera a que termine.",
     "stillUpdating": "Este chat todavía se está actualizando. Espera un momento e inténtalo de nuevo.",
     "stillWritten": "Esta respuesta todavía se está escribiendo",
+    "tooLong": "Este chat es demasiado largo para {{model}}. Inténtalo de nuevo o elige un modelo con una ventana de contexto más grande.",
     "tooManyPictures_one": "Como máximo {{count}} imagen por mensaje.",
     "tooManyPictures_many": "Como máximo {{count}} de imágenes por mensaje.",
     "tooManyPictures_other": "Como máximo {{count}} imágenes por mensaje.",
     "typeCode": "Escribe el código en su tarjeta.",
+    "unexpected": "Algo salió mal mientras se escribía esta respuesta.",
+    "updated": "Yana se actualizó mientras se escribía esta respuesta.",
     "videoEnded": "El trabajo en este video ya terminó."
   },
   "computers": {
     "fileGone": "Este archivo ya no está ahí. Actualiza la lista.",
+    "noRoom": "Ahora no hay lugar en el servidor para otra computadora",
+    "notRunning": "La computadora no está en marcha",
     "off": "Las computadoras están desactivadas en este servidor",
     "problem": "La computadora tiene un problema",
-    "turnOnFirst": "Primero activa la computadora"
+    "slowStart": "La computadora no terminó de iniciarse en un minuto",
+    "turnOnFirst": "Primero activa la computadora",
+    "unreachable": "El servicio de computadoras no responde"
   },
   "files": {
     "brokeOff": "El archivo no llegó completo. Inténtalo de nuevo.",
@@ -218,9 +226,11 @@
     "giveHeader": "Ingresa el encabezado y la clave.",
     "gone": "Este plugin ya no existe",
     "goneOrAssistant": "Este plugin o este asistente ya no existe",
+    "keyRefused": "{{server}} rechazó la clave: es posible que necesite una nueva.",
     "labelTaken": "Cada cuenta de un servidor necesita su propia etiqueta.",
     "lastAccount": "Un servidor conserva al menos una cuenta. Quita el servidor en su lugar.",
     "needsComputer": "Este asistente no tiene computadora. Actívala en la configuración del asistente.",
+    "needsSignIn": "{{server}} necesita que vuelvas a iniciar sesión en Plugins.",
     "noPackage": "{{where}} no tiene {{name}}.",
     "noPackageVersion": "{{where}} no tiene la versión {{version}} de {{name}}.",
     "oneVersion": "Indica una sola versión de {{name}}, o ninguna para usar la más nueva.",
@@ -230,10 +240,26 @@
     "signInEnded": "Este inicio de sesión terminó. Vuelve a iniciar sesión.",
     "signedInNoKey": "Esta cuenta usa inicio de sesión y no tiene clave. Vuelve a iniciar sesión.",
     "skillClash": "La habilidad {{skill}} también está en {{plugin}}, que este asistente usa. Cambia el nombre de una de ellas o quítale primero {{plugin}} al asistente.",
+    "slow": "{{server}} tardó demasiado en responder.",
     "toolBlocked": "Bloqueaste esta herramienta",
+    "unreachable": "No se pudo conectar con {{server}}.",
     "viewGone": "Esta vista ya no se conserva",
     "viewNoTool": "Esta vista no puede usar esa herramienta",
     "viewTooLarge": "La respuesta es demasiado grande para una vista"
+  },
+  "providers": {
+    "brokeOff": "{{provider}} se detuvo antes de terminar la respuesta.",
+    "chatTooLong": "{{provider}} indica que el chat es demasiado largo para el modelo.",
+    "failed": "{{provider}} falló de forma inesperada.",
+    "httpError": "{{provider}} devolvió un error (HTTP {{status}}).",
+    "limited": "{{provider}} está limitando las solicitudes. Inténtalo de nuevo en un momento.",
+    "noCredit": "{{provider}} indica que la cuenta se quedó sin saldo o sin cuota.",
+    "noModel": "{{provider}} no encontró el modelo.",
+    "refusedKey": "{{provider}} no aceptó las credenciales. Revisa la clave de API o vuelve a iniciar sesión.",
+    "slow": "{{provider}} no respondió a tiempo.",
+    "theProvider": "El proveedor",
+    "theServer": "El servidor",
+    "unreachable": "{{provider}} no está accesible."
   },
   "remote": {
     "approvalExpired": "Esta aprobación venció. Empieza de nuevo.",
@@ -282,10 +308,14 @@
     "gone": "Esta respuesta guardada ya no existe",
     "originalGone": "La respuesta original ya no está en el chat. Confirma que quieres quitar la respuesta guardada."
   },
+  "search": {
+    "busy": "{{engine}} está ocupado o superó su límite. Inténtalo más tarde.",
+    "unreachable": "No se pudo conectar con {{engine}}."
+  },
   "settings": {
     "checkSearch": "Revisa la configuración de búsqueda",
     "chooseCpus": "Elige las CPU y la memoria",
-    "embeddingFailed": "El modelo de embeddings no funcionó: {{reason}}",
+    "embeddingFailed": "El modelo de embeddings no funcionó: {{reason}}.",
     "gitHubPrivate": "Esta clave también puede leer repositorios privados. Crea una solo para repositorios públicos.",
     "gitHubRefuses": "GitHub no acepta esta clave.",
     "gitHubUnknown": "GitHub no pudo comprobar esta clave. Inténtalo más tarde.",
@@ -305,6 +335,32 @@
   "spaces": {
     "gone": "Este espacio ya no existe",
     "lastOne": "No se puede eliminar tu último espacio"
+  },
+  "toolLines": {
+    "askFailed": "{{name}} no pudo responder: {{reason}}.",
+    "asked": "Se preguntó a {{name}}: {{task}}",
+    "changedInMemory": "Cambiado en la memoria: {{note}}",
+    "commandFailed": "`{{command}}` falló (código de salida {{code}})",
+    "commandNotRun": "`{{command}}` no se ejecutó: {{reason}}.",
+    "cutShort": "Se detuvo antes de terminar.",
+    "edited": "Se editó {{name}}",
+    "inBackground": "En segundo plano: `{{command}}`",
+    "memoryFull": "La memoria está llena, así que no se guardó nada.",
+    "ran": "Se ejecutó `{{command}}`",
+    "read": "Se leyó {{name}}",
+    "readFailed": "No se pudo leer {{name}}",
+    "remembered": "Recordado: {{note}}",
+    "reminderFailed": "No se pudieron cambiar las rutinas.",
+    "reminderSet": "Recordatorio programado para {{when}}",
+    "removedFromMemory": "Eliminado de la memoria: {{note}}",
+    "rewrote": "Se reescribió {{name}}",
+    "savedToMemory": "Guardado en la memoria: {{note}}",
+    "searchFailed": "No se pudo buscar en la web: {{query}}",
+    "searched": "Búsqueda en la web: {{query}}",
+    "updatedInMemory": "Actualizado en la memoria: {{note}}",
+    "writeFailed": "No se pudo escribir un archivo",
+    "wrote": "Se escribió {{name}}",
+    "youAsked": "Preguntaste a {{name}}: {{task}}"
   },
   "validation": {
     "accountLabel": "Ponle una etiqueta a la cuenta",

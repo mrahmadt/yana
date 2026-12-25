@@ -2,6 +2,7 @@ import { anthropic, createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogle, google } from '@ai-sdk/google';
 import { createOpenAI, openai } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import type { Said } from '@app/text';
 import {
   type EmbeddingModel,
   embed,
@@ -27,7 +28,7 @@ import {
   withGoogleEffort,
   withOpenAiEffort,
 } from './effort';
-import { AiError, isRecord, toAiError } from './errors';
+import { AiError, failure, isRecord, PROVIDER, SERVER, toAiError } from './errors';
 import { withGoingOn } from './go-on';
 import {
   hasTranscription,
@@ -78,10 +79,10 @@ function resolve(credential: KeyCredential): Resolved {
 }
 
 function labelOf(credential: Credential): string {
-  if (credential.provider === 'openai-compatible') return 'The server';
+  if (credential.provider === 'openai-compatible') return SERVER;
   if (credential.provider === 'chatgpt') return 'ChatGPT';
   if (credential.provider === 'github-copilot') return 'GitHub Copilot';
-  return KEY_PROVIDERS.find(({ id }) => id === credential.provider)?.label ?? 'The provider';
+  return KEY_PROVIDERS.find(({ id }) => id === credential.provider)?.label ?? PROVIDER;
 }
 
 export async function listModels(
@@ -281,7 +282,7 @@ export async function testModel(
   credential: Credential,
   modelId: string,
   options: AiOptions = {},
-): Promise<{ ok: true; reply: string; toolUse: boolean; ms: number } | { ok: false; message: string }> {
+): Promise<{ ok: true; reply: string; toolUse: boolean; ms: number } | ({ ok: false } & Said)> {
   const started = Date.now();
   const timeout = AbortSignal.timeout(TEST_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
@@ -299,7 +300,7 @@ export async function testModel(
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
     if (timeout.aborted) return { ok: false, message: `${label} did not answer within 60 seconds.` };
-    return { ok: false, message: toAiError(error, label).message };
+    return { ok: false, ...toAiError(error, label).said };
   }
 }
 
@@ -307,7 +308,7 @@ export async function testEmbedding(
   credential: Credential,
   modelId: string,
   options: AiOptions = {},
-): Promise<{ ok: true; dimensions: number } | { ok: false; message: string }> {
+): Promise<{ ok: true; dimensions: number } | ({ ok: false } & Said)> {
   const timeout = AbortSignal.timeout(TEST_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   const label = labelOf(credential);
@@ -319,7 +320,7 @@ export async function testEmbedding(
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
     if (timeout.aborted) return { ok: false, message: `${label} did not answer within 60 seconds.` };
-    return { ok: false, message: toAiError(error, label).message };
+    return { ok: false, ...toAiError(error, label).said };
   }
 }
 
@@ -365,7 +366,7 @@ export async function embedTexts(
     return { embeddings, tokens: counted(usage?.tokens) };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (timeout.aborted) throw new AiError('network', `${label} did not answer in time.`);
+    if (timeout.aborted) throw new AiError('network', failure('slow', label));
     throw toAiError(error, label);
   }
 }
@@ -407,7 +408,7 @@ export async function generateReply(
     return { text, finishReason, usage };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (timeout.aborted) throw new AiError('network', `${label} did not answer in time.`);
+    if (timeout.aborted) throw new AiError('network', failure('slow', label));
     throw toAiError(error, label);
   }
 }
@@ -1148,7 +1149,7 @@ export async function* streamReply(
               if (fits.reduce((sum, message) => sum + messageSize(message, fit.size), 0) <= room)
                 return { ...last, instructions, messages: [...fits, ...ending] };
             }
-            throw new AiError('context', `${label} says the chat is too long for the model.`);
+            throw new AiError('context', failure('chatTooLong', label));
           },
         }),
         ...(offered && {
@@ -1240,7 +1241,7 @@ export async function* streamReply(
           yield { type: 'source', url: part.url, title: part.title ?? '' };
         // The provider's answer broke off: what came is not the whole reply.
         if (part.type === 'finish' && (part.finishReason === 'interrupted' || part.finishReason === 'error'))
-          throw new AiError('provider', `${label} stopped before the reply was finished.`);
+          throw new AiError('provider', failure('brokeOff', label));
       }
       if (lastTurn || handoff) {
         const steps = (await result.steps).map(
