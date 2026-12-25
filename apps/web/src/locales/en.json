@@ -2490,6 +2490,7 @@
     "moreActions": "More actions for {{name}}",
     "deleteTitle": "Delete {{name}}?",
     "deleteBody": "The file is deleted for good. Messages that used it will show “File removed”. What {{assistant}} already wrote stays.",
+    "deleteCopy": "If {{assistant}} has a copy of it on its computer, that copy is removed too. Files that {{assistant}} made from it stay.",
     "deleteConfirm": "Delete file",
     "attach": "Attach a file",
     "attachedList_one": "{{count}} file for the message",

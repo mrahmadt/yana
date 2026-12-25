@@ -7,6 +7,7 @@ import {
   type Computers,
   computers,
   type FileRequest,
+  MAX_TAKEN_BYTES,
   type ProgramSpec,
   type RunSpec,
   type Spec,
@@ -102,6 +103,13 @@ export function handler(service: Computers, secret: string, folders?: Volumes, r
         if (!request)
           return { status: 400, body: { error: 'bad-request', message: 'Send op, cwd, timeZone and the fields' } };
         return { status: 200, body: await service.file(id, request) };
+      }
+      if (method === 'POST' && action === 'drop') {
+        const { names } = (body ?? {}) as { names?: unknown };
+        if (!Array.isArray(names) || names.length > 200 || !names.every((each) => typeof each === 'string'))
+          return { status: 400, body: { error: 'bad-request', message: 'Send names' } };
+        await service.drop(id, names);
+        return { status: 204 };
       }
       if (method === 'POST' && action === 'screen-act') {
         const request = (body ?? {}) as { actions?: unknown; settleMs?: unknown };
@@ -219,6 +227,19 @@ export function handler(service: Computers, secret: string, folders?: Volumes, r
           if (left !== 0) throw new Error('The file changed while it was read');
         };
         return await pipeline(content, exact, response);
+      }
+      if (root === 'computers' && isId(kind) && id?.startsWith('copy?') && !action && request.method === 'PUT') {
+        const asked = new URL(request.url ?? '/', 'http://x').searchParams;
+        const [name, old, size] = [asked.get('name') ?? '', asked.get('old') ?? '', Number(asked.get('size'))];
+        const named = (each: string) => each.length <= 1000 && !/[/\0]/.test(each) && !each.startsWith('.');
+        if (!name || !named(name) || !named(old) || !Number.isInteger(size) || size < 0 || size > MAX_TAKEN_BYTES)
+          return send({ status: 400 });
+        try {
+          return send({ status: 200, body: await service.give(kind, { name, old, size }, request) });
+        } finally {
+          // Else an answer sent before all came would look like a broken connection.
+          request.resume();
+        }
       }
       let text = '';
       for await (const part of request) {

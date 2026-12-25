@@ -4448,6 +4448,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 this.files.deliver(person.id, filesOf(run), name, received, description, writer, replaces),
             },
           }),
+          ...(run.choices.fileTools && {
+            fromFiles: async (id) => {
+              const row = await this.files.row(person.id, id, filesOf(run)).catch(() => null);
+              return (
+                row && {
+                  name: shownName(row),
+                  open: async () => {
+                    const { row: now, size, content } = await this.files.original(person.id, id);
+                    return { name: shownName(now), size, content };
+                  },
+                  taken: async () =>
+                    void (await this.db.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, id))),
+                }
+              );
+            },
+          }),
           payments: this.payments.book(space.id, assistant.id),
           jobs: {
             started: (job) =>

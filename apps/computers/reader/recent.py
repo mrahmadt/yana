@@ -12,6 +12,8 @@ ROOTS = ("/home/yana", "/shared")
 SKIPPED = {"node_modules", "__pycache__", "site-packages"}
 # A download that Chrome has not finished.
 UNFINISHED = (".crdownload",)
+# Yana's read-only copies of the person's own files (give.py): the person has them in Files.
+COPIES = "/home/yana/Files"
 
 most, seconds = int(sys.argv[1]), float(sys.argv[2])
 end = time.monotonic() + seconds
@@ -41,6 +43,8 @@ for folder in folders:
                     folders.append(entry.path)
             elif entry.is_file(follow_symlinks=False):
                 info = entry.stat(follow_symlinks=False)
+                if folder == COPIES and not info.st_mode & 0o222:
+                    continue
                 entry.path.encode()
                 # When it came here, also for a file that kept an older date of its own, as from a ZIP.
                 item = (info.st_ctime_ns // 1_000_000, entry.path, info.st_size)
