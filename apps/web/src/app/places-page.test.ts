@@ -47,8 +47,8 @@ it('lists saved places with their address, never map numbers, radius and a menu 
   ];
   client.setQueryData(['places'], places);
   const text = renderToStaticMarkup(h(QueryClientProvider, { client }, h(PlacesPage)));
-  expect(text).toContain('A point on the map · 150 m around it');
-  expect(text).toContain('Olaya St · 300 m around it');
+  expect(text).toContain('<bdi>A point on the map</bdi> · 150 m around it');
+  expect(text).toContain('<bdi>Olaya St</bdi> · 300 m around it');
   expect(text).toContain('aria-label="More actions for Work"');
   client.setQueryData(['places'], []);
   expect(renderToStaticMarkup(h(QueryClientProvider, { client }, h(PlacesPage)))).toContain('No places yet');
