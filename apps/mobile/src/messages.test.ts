@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fileName, readCode, readFile, readMessage } from './messages';
+import { fileName, readCode, readDownload, readFile, readMessage } from './messages';
 
 it('takes only messages that carry the key of the page', () => {
   const message = JSON.stringify({ key: 'k', id: 1, name: 'change-server', args: null });
@@ -16,6 +16,13 @@ it('gives a download a name that stays in its folder', () => {
   expect(fileName(`${'a'.repeat(300)}.pdf`)).toHaveLength(120);
   expect(fileName(`${'a'.repeat(300)}.pdf`)).toMatch(/\.pdf$/);
   expect(readFile({ name: 'a.txt', type: 'text/plain' })).toBeNull();
+});
+
+it('takes a download only with a link of the server', () => {
+  const link = 'aB-_'.repeat(8);
+  expect(readDownload({ name: '../film.mp4', link })).toEqual({ name: '_film.mp4', link });
+  expect(readDownload({ name: 'film.mp4', link: `${link}/../x` })).toBeNull();
+  expect(readDownload({ link })).toBeNull();
 });
 
 it('a QR code gives the server, and the page that signs the phone in', () => {

@@ -24,6 +24,7 @@ import { ScreenService } from './computers/screen.service';
 import type { Config } from './config';
 import type { Db } from './db';
 import { DescribeService } from './files/describe';
+import { DownloadLinksController } from './files/download-links';
 import { FilesController } from './files/files.controller';
 import { FilesService } from './files/files.service';
 import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
@@ -106,6 +107,7 @@ export class AppModule {
         PluginsController,
         SignInBackController,
         FilesController,
+        DownloadLinksController,
         ComputersController,
         PhoneController,
         SignInsController,

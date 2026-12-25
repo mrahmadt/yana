@@ -37,7 +37,7 @@ describe.runIf(on)('taking a file of a computer', { timeout: 180_000 }, () => {
     server.close();
     await service.remove(id).catch(() => {});
     await service.removeSpace(space).catch(() => {});
-  });
+  }, 60_000);
 
   it('gives the bytes of a file of the home and of the shared folder', async () => {
     await sh(`head -c ${MAX_TAKEN_BYTES} /dev/urandom > ~/big; printf 'سطر\\n\\0' > "/shared/ملف 1.txt"; : > ~/empty`);
@@ -65,9 +65,49 @@ describe.runIf(on)('taking a file of a computer', { timeout: 180_000 }, () => {
     expect((await fetch(url('/home/yana/big'))).status).toBe(401);
   });
 
+  it('gives the person a file of any size', async () => {
+    const size = 300 * 1024 ** 2;
+    await sh(`head -c ${size} /dev/urandom > ~/huge`);
+    const sum = (await sh('sha256sum < ~/huge')).output.slice(0, 64);
+    const { createHash } = await import('node:crypto');
+    const hash = createHash('sha256');
+    const answer = await fetch(`${url('/home/yana/huge')}&whole=1`, { headers });
+    expect(answer.headers.get('content-length')).toBe(String(size));
+    for await (const part of answer.body as unknown as AsyncIterable<Uint8Array>) hash.update(part);
+    expect(hash.digest('hex')).toBe(sum);
+    const outside = await fetch(`${url('/etc/passwd')}&whole=1`, { headers });
+    expect(outside.status).toBe(422);
+    await sh('rm ~/huge');
+  });
+
+  it('lists the newest files, without what programs keep, in a large home too', async () => {
+    await sh(`rm -rf ~/* /shared/*; mkdir -p ~/many ~/app/node_modules/x ~/env/lib ~/.hidden ~/Downloads
+      cd ~/many; python3 -c 'import os
+for i in range(200):
+    os.mkdir(str(i))
+    for j in range(100): open(f"{i}/{j}", "w").close()'
+      touch ~/app/node_modules/x/a ~/env/pyvenv.cfg ~/env/lib/b ~/.hidden/c ~/.d ~/Downloads/film.mp4.crdownload; ln -s /etc/passwd ~/link
+      mkdir ~/Files; echo x > ~/Files/copy.pdf; chmod 444 ~/Files/copy.pdf
+      printf abc > "/shared/ملف.txt"; sleep 0.1; printf 12345 > ~/Downloads/report.pdf; touch -d 2001-01-01 ~/Downloads/report.pdf`);
+    const { port } = server.address() as AddressInfo;
+    const began = Date.now();
+    const answer = await fetch(`http://127.0.0.1:${port}/computers/${id}/recent`, { headers });
+    const took = Date.now() - began;
+    const { files, partial } = (await answer.json()) as Awaited<ReturnType<typeof service.recent>>;
+    console.log(`20,000 files listed in ${took} ms`);
+    expect([partial, files.length]).toEqual([false, 30]);
+    expect(files.slice(0, 2)).toMatchObject([
+      { path: '/home/yana/Downloads/report.pdf', size: 5 },
+      { path: '/shared/ملف.txt', size: 3 },
+    ]);
+    expect(Math.abs((files[0]?.changed ?? 0) - Date.now())).toBeLessThan(60_000);
+    expect(files.slice(2).every(({ path }) => path.startsWith('/home/yana/many/'))).toBe(true);
+  });
+
   it('ends the read when its caller leaves', async () => {
     const reading = async () => (await sh('pgrep -cf "[p]ython3 -I -c"')).output.trim();
-    const request = http.get(url('/home/yana/big'), { headers });
+    await sh(`head -c ${MAX_TAKEN_BYTES} /dev/zero > ~/big`);
+    const request = http.get(`${url('/home/yana/big')}&whole=1`, { headers });
     request.on('error', () => {});
     await new Promise<void>((resolve) =>
       request.on('response', (response) =>

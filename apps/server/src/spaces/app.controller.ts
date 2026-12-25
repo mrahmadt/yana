@@ -10,6 +10,8 @@ import {
   defaultKite,
   EFFORT_LEVELS,
   FirstAssistantSchema,
+  FirstLanguageSchema,
+  type Language,
   type Me,
   type ModelChoices,
   type ModelRef,
@@ -232,6 +234,7 @@ export class AppController {
         email: row.email,
         role: row.role,
         timeZone: row.timeZone,
+        language: row.language,
         photo: row.photo,
         twoFactorEnabled: row.twoFactorEnabled === true,
         notificationsOff: row.notificationsOff,
@@ -257,6 +260,22 @@ export class AppController {
       .update(user)
       .set(input)
       .where(eq(user.id, userId(request)));
+  }
+
+  // The first use tells the account's language. One that is already there stays, such as another device's, and is
+  // the answer. Open as `me` is: the page that sets up two-step sign-in shows it too.
+  @Post('me/first-language')
+  @UseGuards(SessionGuard)
+  @HttpCode(200)
+  async firstLanguage(@Req() request: AuthedRequest, @Body() body: unknown): Promise<{ language: Language }> {
+    const { language } = parseBody(FirstLanguageSchema, body);
+    const own = eq(user.id, userId(request));
+    await this.db
+      .update(user)
+      .set({ language })
+      .where(and(own, isNull(user.language)));
+    const [row] = await this.db.select({ language: user.language }).from(user).where(own);
+    return { language: row?.language ?? language };
   }
 
   @Put('me/notifications')

@@ -83,7 +83,8 @@ export function Dialog({
 }
 
 // `icon`: shown before the label, from Lucide.
-export type MenuItem = { label: string; onSelect: () => void; danger?: boolean; icon?: ReactNode };
+// `off`: why it cannot be chosen now, shown under its label.
+export type MenuItem = { label: string; onSelect: () => void; danger?: boolean; icon?: ReactNode; off?: string };
 
 // The ⋯ menu of a list row. Risky items come last, after a separator.
 export function RowMenu({ label, items, disabled }: { label: string; items: MenuItem[]; disabled?: boolean }) {
@@ -112,13 +113,22 @@ export function RowMenu({ label, items, disabled }: { label: string; items: Menu
       type="button"
       role="menuitem"
       className={`menu-item ${item.danger ? 'danger' : ''}`}
+      aria-disabled={item.off ? true : undefined}
       onClick={() => {
+        if (item.off) return;
         close();
         item.onSelect();
       }}
     >
       {item.icon}
-      {item.label}
+      {item.off ? (
+        <span className="stack-4">
+          {item.label}
+          <span className="supporting">{item.off}</span>
+        </span>
+      ) : (
+        item.label
+      )}
     </button>
   );
   return (
@@ -127,7 +137,12 @@ export function RowMenu({ label, items, disabled }: { label: string; items: Menu
       ref={wrapper}
       className="menu-wrapper"
       onKeyDown={(event) => {
-        if (event.key === 'Escape') close();
+        if (event.key === 'Escape' && open) {
+          // Only the menu, not the dialog that it is in.
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           const all = [...(wrapper.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
           const index = all.indexOf(document.activeElement as HTMLButtonElement);
