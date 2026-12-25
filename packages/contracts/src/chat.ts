@@ -371,7 +371,8 @@ export type MessageQuote = { messageId: string; assistantId: string | null; text
 export const QUOTE_MAX = 200;
 
 // A group: several assistants of one space in one chat with the person. `members`: their ids, in the order chosen.
-// `newest`: its chat's newest reply; `read`: the newest that the person has seen there.
+// `newest`: its chat's newest reply; `routineSeq`: the newest message there that came by itself, as a video; `read`: the
+// newest of both that the person has seen there.
 export type GroupView = {
   id: string;
   spaceId: string;
@@ -380,6 +381,7 @@ export type GroupView = {
   chatId: string;
   members: string[];
   newest: ReplyMark | null;
+  routineSeq?: number;
   read: ReadMark;
   last?: LastMessage;
 };
