@@ -4620,6 +4620,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         zone,
         // The request without tools has no web either.
         web: withTools,
+        search: searchSettings !== null,
         vault: withTools && Boolean(run.choices?.vault),
         files: withTools && Boolean(run.choices?.fileTools) && (group ? 'group' : true),
         writeFiles: withTools && Boolean(run.choices?.writeFiles) && (group ? 'group' : true),

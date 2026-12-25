@@ -59,6 +59,29 @@ describe('instructionsFor', () => {
     }
   });
 
+  it('names web_search only when a search engine is set up', () => {
+    const withSearch = instructionsFor({ ...input, web: true });
+    expect(withSearch).toContain('Use web_search for current facts');
+    expect(withSearch).not.toContain('You cannot search the web');
+    const pagesOnly = instructionsFor({ ...input, web: true, search: false });
+    expect(pagesOnly).not.toContain('web_search');
+    expect(pagesOnly).not.toContain('a search returned');
+    expect(pagesOnly).toContain('Read a page that the person gave with web_fetch.');
+    expect(pagesOnly).toContain('You cannot search the web, open files,');
+    expect(pagesOnly).toContain('ask the person to paste the full link');
+    // Without the web address rule too.
+    // An asked assistant and a routine's run, the same.
+    for (const other of [{ asked: { by: 'Nora' } }, { work: true }]) {
+      expect(instructionsFor({ ...input, ...other, web: true })).not.toContain('You cannot search the web');
+      const text = instructionsFor({ ...input, ...other, web: true, search: false });
+      expect(text).not.toContain('web_search');
+      expect(text).toContain('You cannot search the web, save notes, set reminders');
+    }
+    const open = instructionsFor({ ...input, web: true, search: false, addressRule: false });
+    expect(open).not.toContain('web_search');
+    expect(open).not.toContain('search result');
+  });
+
   it('tells an asked assistant that its answer goes to the main assistant, and that it saves nothing', () => {
     const text = instructionsFor({
       ...input,
