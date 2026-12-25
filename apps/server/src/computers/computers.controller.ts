@@ -2,29 +2,32 @@ import { basename } from 'node:path';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import type { ComputerFileSaved, ComputerFiles, ComputerView } from '@app/contracts';
+import { say, untranslated } from '@app/text';
 import {
-  BadRequestException,
   Body,
-  ConflictException,
   Controller,
-  GatewayTimeoutException,
   Get,
   HttpCode,
   Inject,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
   Query,
   Req,
   Res,
-  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyReply } from 'fastify';
 import type { Db } from '../db';
 import { assistants } from '../db/schema';
+import {
+  BadRequestException,
+  ConflictException,
+  GatewayTimeoutException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '../errors';
 import { disposition } from '../files/files.controller';
 import { FilesService } from '../files/files.service';
 import { type AuthedRequest, SignedInGuard } from '../guards';
@@ -84,10 +87,12 @@ export class ComputersController {
   async screen(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const row = await this.own(request, id);
     const mode = (body as { mode?: unknown } | null)?.mode;
-    if (mode !== 'watch' && mode !== 'control') throw new BadRequestException('Send mode: watch or control');
-    if (!row.computer) throw new BadRequestException('Turn on the computer first');
+    if (mode !== 'watch' && mode !== 'control')
+      throw new BadRequestException(untranslated('Send mode: watch or control'));
+    if (!row.computer) throw new BadRequestException('computers.turnOnFirst');
     const view = await this.computers.view(row.id, true);
-    if (view.state === 'problem') throw new ConflictException(view.problem ?? 'The computer has a problem');
+    if (view.state === 'problem')
+      throw new ConflictException(view.problem ? { message: view.problem } : say('computers.problem'));
     if (view.state !== 'ready') await this.computers.start(row.id).catch(problem);
     return this.screens
       .link(request.headers, request.user?.id ?? '', row.id, mode)
@@ -159,7 +164,7 @@ export class ComputersController {
 
   private async withComputer(request: AuthedRequest, id: string) {
     const row = await this.own(request, id);
-    if (!row.computer) throw new BadRequestException('Turn on the computer first');
+    if (!row.computer) throw new BadRequestException('computers.turnOnFirst');
     return row;
   }
 
@@ -168,25 +173,25 @@ export class ComputersController {
       .select({ id: assistants.id, computer: assistants.computer })
       .from(assistants)
       .where(and(eq(assistants.id, id), eq(assistants.userId, request.user?.id ?? '')));
-    if (!row) throw new NotFoundException('This assistant no longer exists');
+    if (!row) throw new NotFoundException('assistants.gone');
     return row;
   }
 }
 
 function pathOf(path: unknown): string {
   if (typeof path !== 'string' || !path.startsWith('/') || path.length > 4096 || path.includes('\0'))
-    throw new BadRequestException('Send the path of a file');
+    throw new BadRequestException(untranslated('Send the path of a file'));
   return path;
 }
 
 // The service's failure as the answer people see.
 function problem(error: unknown): never {
   if (!(error instanceof ComputerServiceError)) throw error;
-  if (error.code === 'disabled') throw new BadRequestException(error.message);
+  if (error.code === 'disabled') throw new BadRequestException({ message: error.message });
   // Why a file did not come is in words for the assistant.
-  if (error.code === 'file') throw new NotFoundException('This file is no longer there. Refresh the list.');
-  if (error.code === 'gone') throw new NotFoundException(error.message);
-  if (error.code === 'no-room' || error.code === 'busy') throw new ConflictException(error.message);
-  if (error.code === 'not-ready') throw new GatewayTimeoutException(error.message);
-  throw new ServiceUnavailableException(error.message);
+  if (error.code === 'file') throw new NotFoundException('computers.fileGone');
+  if (error.code === 'gone') throw new NotFoundException({ message: error.message });
+  if (error.code === 'no-room' || error.code === 'busy') throw new ConflictException({ message: error.message });
+  if (error.code === 'not-ready') throw new GatewayTimeoutException({ message: error.message });
+  throw new ServiceUnavailableException({ message: error.message });
 }

@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { PLACE_LATE_MINUTES, type PlaceEventReport, type PlaceEventResult } from '@app/contracts';
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { untranslated } from '@app/text';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { enqueueWork } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, routineEvents, routineRuns, routines } from '../db/schema';
+import { BadRequestException } from '../errors';
 import { deliver, trimHistory } from '../routines/delivery';
 import { RoutinesService } from '../routines/routines.service';
 import { runTransaction } from '../routines/run-transaction';
@@ -32,7 +34,8 @@ export class PlaceTriggers {
   async report(userId: string, report: PlaceEventReport): Promise<PlaceEventResult> {
     const observedAt = new Date(report.observedAt);
     const now = Date.now();
-    if (observedAt.getTime() > now + AHEAD_MS) throw new BadRequestException('The report is from the future.');
+    if (observedAt.getTime() > now + AHEAD_MS)
+      throw new BadRequestException(untranslated('The report is from the future.'));
     const late = now - observedAt.getTime() > PLACE_LATE_MINUTES * MINUTE;
     const result: PlaceEventResult = { started: 0, late: 0, repeated: 0 };
     const delivered = await runTransaction(this.db, async (tx, client) => {

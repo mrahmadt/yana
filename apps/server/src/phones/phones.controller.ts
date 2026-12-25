@@ -11,8 +11,8 @@ import {
   SignInAnswerSchema,
   type SignInAsk,
 } from '@app/contracts';
+import { untranslated } from '@app/text';
 import {
-  BadRequestException,
   Body,
   type CanActivate,
   Controller,
@@ -22,16 +22,15 @@ import {
   HttpCode,
   Inject,
   Injectable,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
   Put,
   Req,
   StreamableFile,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
+import { BadRequestException, NotFoundException, UnauthorizedException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { PlacesService } from '../places/places.service';
@@ -51,7 +50,7 @@ export class PhoneGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<PhoneRequest>();
     const secret = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
     request.phone = secret ? await this.phones.bySecret(secret) : undefined;
-    if (!request.phone) throw new UnauthorizedException('Open Yana on this phone to sign in again');
+    if (!request.phone) throw new UnauthorizedException('phones.openAgain');
     return true;
   }
 }
@@ -86,11 +85,11 @@ export class PhoneController {
   async setApprovals(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PhoneApprovals> {
     const input = parseBody(PhoneApprovalsSchema, body);
     if (input.on) {
-      if (!request.user?.twoFactorEnabled) throw new BadRequestException('Turn on two-step sign-in first.');
+      if (!request.user?.twoFactorEnabled) throw new BadRequestException('phones.twoStepFirst');
       await this.sessions.confirm(request, input.password);
     }
     if (!(await this.phones.setApproves(await this.sessions.sessionId(request), input.on)))
-      throw new BadRequestException('This phone is not connected yet. Close Yana, open it again, then try again.');
+      throw new BadRequestException('phones.notConnected');
     return { on: input.on };
   }
 
@@ -125,7 +124,7 @@ export class PhoneController {
   @UseGuards(PhoneGuard)
   async news(@Req() request: PhoneRequest, @Param('id', ParseUUIDPipe) id: string): Promise<PhoneNews> {
     const news = await this.phones.news(request.phone?.userId ?? '', id);
-    if (!news) throw new NotFoundException('This is no longer news');
+    if (!news) throw new NotFoundException(untranslated('This is no longer news'));
     const { chatId: _chat, assistantId: _assistant, createdAt: _created, ...words } = news;
     return words;
   }
@@ -135,7 +134,7 @@ export class PhoneController {
   @UseGuards(PhoneGuard)
   async picture(@Req() request: PhoneRequest, @Param('id', ParseUUIDPipe) id: string): Promise<StreamableFile> {
     const picture = await this.phones.picture(request.phone?.userId ?? '', id);
-    if (!picture) throw new NotFoundException('This assistant is not here');
+    if (!picture) throw new NotFoundException(untranslated('This assistant is not here'));
     return new StreamableFile(picture.bytes, { type: picture.type, length: picture.bytes.length });
   }
 

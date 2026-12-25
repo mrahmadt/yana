@@ -1,10 +1,11 @@
 import type { MemorySettings } from '@app/contracts';
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 import type { Db } from '../db';
 import { memoryNotes } from '../db/schema';
+import { ConflictException } from '../errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { advancedTools } from './advanced-tools';
@@ -17,8 +18,7 @@ export type ReplyMemory =
   | { kind: 'basic'; notes: string; tools: Record<string, RunTool> }
   | { kind: 'advanced'; recall: () => Promise<Fact[]>; tools: Record<string, RunTool> };
 
-const NOTES_CHANGED =
-  'These notes changed while you were editing them, perhaps because the assistant saved one. Nothing was saved. Your text is still in the box: save again to replace the notes with it.';
+const NOTES_CHANGED = 'memory.notesChanged';
 
 // The archive's description of remember (`apps/api/src/memory/memory-tools.ts`).
 const REMEMBER = `Save one short fact about the person to your notes, one fact per call. Your notes come back to you in every later conversation with this person. To change a note, give old_text copied from it and the new content; to remove a note, give old_text and empty content. A fact that is a note already is kept as it is. Your notes hold ${NOTES_MAX_CHARS} characters. Never call it for something the person asked you not to remember, or for a password, PIN, code or key.`;
@@ -193,7 +193,7 @@ export class MemoryService {
             .returning({ id: memoryNotes.assistantId });
       if (written.length > 0) return true;
     }
-    throw new ConflictException('Memory is being changed by something else. Try again.');
+    throw new ConflictException('memory.busy');
   }
 }
 

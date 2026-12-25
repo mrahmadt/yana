@@ -1,8 +1,8 @@
+import { untranslated } from '@app/text';
 import 'reflect-metadata';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { FILE_MAX_BYTES } from '@app/contracts';
-import { PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { FastifyInstance } from 'fastify';
@@ -12,6 +12,7 @@ import { type Auth, authHeaders } from './auth';
 import { compressJson } from './compress';
 import type { Config } from './config';
 import type { Db } from './db';
+import { PayloadTooLargeException, UnsupportedMediaTypeException } from './errors';
 import { addressOf } from './files/download-links';
 import { UPLOAD_PATH } from './files/files.controller';
 import { PluginCatalogService } from './plugins/catalog';
@@ -33,7 +34,7 @@ async function mountAuth(fastify: FastifyInstance, auth: Auth, origin: string) {
       // The admin plugin's routes (impersonation among them) are not offered to the apps, and the one-time code of a
       // phone's approval is the server's own (phones/sign-ins.controller.ts).
       if (pathname.startsWith('/api/auth/admin/') || /^\/api\/auth\/two-factor\/(send|verify)-otp/.test(pathname))
-        return reply.status(404).send({ statusCode: 404, message: 'Not found' });
+        return reply.status(404).send({ statusCode: 404, ...untranslated('Not found') });
       const url = new URL(pathname + search, origin);
       const headers = authHeaders(request);
       const body = Buffer.isBuffer(request.body) && request.body.length > 0 ? request.body : undefined;
@@ -57,7 +58,7 @@ function acceptUploads(fastify: FastifyInstance) {
     const address = request.url.split('?')[0] ?? '';
     if (UPLOAD_PATH.test(address)) return done(null, payload);
     if (address !== '/api/dictation')
-      return done(new UnsupportedMediaTypeException('This address takes no file'), undefined);
+      return done(new UnsupportedMediaTypeException(untranslated('This address takes no file')), undefined);
     const chunks: Buffer[] = [];
     let size = 0;
     let ended = false;
@@ -73,11 +74,9 @@ function acceptUploads(fastify: FastifyInstance) {
       else if (size <= limit) chunks.push(chunk);
     });
     payload.on('end', () =>
-      size > limit
-        ? end(new PayloadTooLargeException('This file is larger than 10 MB.'))
-        : end(null, Buffer.concat(chunks, size)),
+      size > limit ? end(new PayloadTooLargeException('files.tooLarge')) : end(null, Buffer.concat(chunks, size)),
     );
-    payload.on('close', () => size > limit && end(new PayloadTooLargeException('This file is larger than 10 MB.')));
+    payload.on('close', () => size > limit && end(new PayloadTooLargeException('files.tooLarge')));
     payload.on('error', (error) => end(error));
   });
 }

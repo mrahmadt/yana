@@ -1,16 +1,16 @@
-import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { type Said, say } from '@app/text';
 import sharp from 'sharp';
+import { BadRequestException, ServiceUnavailableException } from '../errors';
 
 // Pictures among the assistants' files: known by their bytes, kept as the original, with a resized copy for the
 // model and the preview and a thumbnail for cards, both made once, as the file arrives.
 
 export type ImageType = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif';
 
-export const HEIC =
-  'This is a HEIC photo. Yana takes JPEG, PNG, WebP and GIF for now. Export it as JPEG, or send a screenshot of it.';
-export const UNREADABLE = 'This picture could not be read.';
-export const TOO_MANY_PIXELS = 'This picture is larger than 40 megapixels.';
-export const BUSY = 'Yana is busy with other pictures. Try again in a moment.';
+export const HEIC = 'files.heic';
+export const UNREADABLE = 'files.pictureUnreadable';
+export const TOO_MANY_PIXELS = 'files.tooManyPixels';
+export const BUSY = 'files.busyPictures';
 
 // The copy the model and the preview get fits in this square, and the thumbnail in the smaller one; never enlarged.
 const SIZED = 1568;
@@ -55,15 +55,15 @@ let pending = 0;
 
 // The resized copy (JPEG, or PNG when the picture has transparency) and the thumbnail of a picture: upright, the first
 // frame of an animation, without its metadata (sharp writes none unless told).
-export const makeCopies = (bytes: Buffer): Promise<Copies> => heavy(() => copiesOf(bytes), BUSY);
+export const makeCopies = (bytes: Buffer): Promise<Copies> => heavy(() => copiesOf(bytes), say(BUSY));
 
 // The work of a heavy file, a picture, a PDF or an Office file as it arrives: one at a time; a 503 when too many wait.
 // `hold` keeps the queue's slot for work that goes on after the answer, as a PDF still opening when its time ran out.
 export async function heavy<T>(
   work: (hold: (more: Promise<unknown>) => void) => Promise<T>,
-  busyLine: string,
+  tooBusy: Said,
 ): Promise<T> {
-  if (pending > WAITING) throw new ServiceUnavailableException(busyLine);
+  if (pending > WAITING) throw new ServiceUnavailableException(tooBusy);
   pending += 1;
   const held: Promise<unknown>[] = [];
   const turn = busy.then(() => work((more) => held.push(more)));

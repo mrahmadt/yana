@@ -33,18 +33,15 @@ import {
   type ViewCallAnswer,
   ViewCallSchema,
 } from '@app/contracts';
+import { text } from '@app/text';
 import { type Client, ProtocolError } from '@modelcontextprotocol/client';
 import {
-  BadRequestException,
   Body,
-  ConflictException,
   Controller,
   Delete,
-  ForbiddenException,
   Get,
   HttpCode,
   Inject,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -58,6 +55,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Auth } from '../auth';
 import type { Config } from '../config';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { GITHUB_KEY, SettingsStore } from '../settings/settings-store';
@@ -84,17 +82,14 @@ import { type SignedIn, SignInService } from './sign-in';
 import { packageChanges } from './update';
 import { fitsView, viewPolicy } from './views';
 
-const GONE = 'This plugin no longer exists';
-const VIEW_GONE = 'This view is no longer kept';
+const GONE = 'plugins.gone';
+const VIEW_GONE = 'plugins.viewGone';
 
-const clashText = (clash: Clash) =>
-  `The skill ${clash.skill} is also in ${clash.plugin}, which this assistant uses. Rename one of them, or take ${clash.plugin} away from the assistant first.`;
-
-const SIGN_IN_ENDED = 'This sign-in has ended. Sign in again.';
+const SIGN_IN_ENDED = 'plugins.signInEnded';
 
 // A server's problem as the answer to a request: 400 with its words.
 function asRequestError(error: unknown): unknown {
-  return error instanceof ServerProblem ? new BadRequestException(error.message) : error;
+  return error instanceof ServerProblem ? new BadRequestException({ message: error.message }) : error;
 }
 
 // What an account change gives: the plugin, or why it was refused.
@@ -102,17 +97,17 @@ function accountAnswer(result: AccountResult): PluginView {
   if ('plugin' in result) return result.plugin;
   switch (result.error) {
     case 'gone':
-      throw new NotFoundException('This account no longer exists');
+      throw new NotFoundException('plugins.accountGone');
     case 'full':
-      throw new ConflictException('A server can have at most 20 accounts.');
+      throw new ConflictException('plugins.accountsFull');
     case 'firstLabel':
-      throw new BadRequestException('Give the first account a label too.');
+      throw new BadRequestException('plugins.firstLabel');
     case 'taken':
-      throw new ConflictException('Each account of a server needs its own label.');
+      throw new ConflictException('plugins.labelTaken');
     case 'last':
-      throw new ConflictException('A server keeps at least one account. Remove the server instead.');
+      throw new ConflictException('plugins.lastAccount');
     case 'signedIn':
-      throw new ConflictException('This account signs in and has no key. Sign in again instead.');
+      throw new ConflictException('plugins.signedInNoKey');
   }
 }
 
@@ -126,8 +121,8 @@ const toolView = ({ name, description, readOnly, callers }: ServerTool) => ({
 
 function answer(result: PluginResult): PluginView {
   if ('plugin' in result) return result.plugin;
-  if (result.error === 'full') throw new ConflictException(`You can have at most ${PLUGINS_MAX} plugins.`);
-  throw new ConflictException(clashText(result.clash));
+  if (result.error === 'full') throw new ConflictException('plugins.full', { count: PLUGINS_MAX });
+  throw new ConflictException('plugins.skillClash', result.clash);
 }
 
 // The signed-in person's own plugins, and which of their assistants use each. Nobody else reaches them, the admin
@@ -243,7 +238,7 @@ export class PluginsController {
     const address = programPage(input.program);
     this.plugins.refuseBlocked({ server: address });
     if (!(await this.plugins.hasComputer(userId, input.assistantId)))
-      throw new BadRequestException('This assistant has no computer. Turn it on in the assistant’s settings.');
+      throw new BadRequestException('plugins.needsComputer');
     return { input, address, read: await this.programTools(input.assistantId, input.program, input.env) };
   }
 
@@ -258,13 +253,13 @@ export class PluginsController {
   // A saved program's tools, read on the computer of an assistant that uses it.
   private async savedProgramTools(userId: string, id: string, program: PluginProgram, env: Record<string, string>) {
     const host = await this.plugins.programHost(userId, id);
-    if (!host) throw new BadRequestException('Give this plugin to an assistant that has a computer first.');
+    if (!host) throw new BadRequestException('plugins.giveComputerFirst');
     return this.programTools(host, program, env);
   }
 
   private addressOf(text: string): string {
     const url = serverAddress(text, this.loopback);
-    if (!url) throw new BadRequestException('Enter the server’s address, starting with https://.');
+    if (!url) throw new BadRequestException('plugins.enterAddress');
     this.plugins.refuseBlocked({ server: url.href });
     return url.href;
   }
@@ -277,7 +272,7 @@ export class PluginsController {
   ) {
     if (input.signIn) {
       const found = await this.signIns.signedIn(userId, input.signIn);
-      if (!found || found.address !== address) throw new ServerProblem('signIn', SIGN_IN_ENDED);
+      if (!found || found.address !== address) throw new ServerProblem('signIn', text(SIGN_IN_ENDED));
       const read = await readServer(address, this.signIns.readAccess(found.signedIn), this.loopback);
       return { ...read, headers: null, signIn: found.signedIn };
     }
@@ -340,15 +335,11 @@ export class PluginsController {
     @Body() body: unknown,
   ): Promise<void> {
     const local = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(request.hostname.replace(/:\d+$/, ''));
-    if (request.protocol !== 'https' && !local)
-      throw new BadRequestException(
-        'Paste the address only over https or on the computer Yana runs on. Turn on remote access, or open Yana there.',
-      );
+    if (request.protocol !== 'https' && !local) throw new BadRequestException('plugins.pasteSafely');
     const back = URL.parse(parseBody(SignInPasteSchema, body).address);
-    if (!back || back.searchParams.get('state') !== signInId)
-      throw new BadRequestException('Paste the whole address the sign-in ended on.');
+    if (!back || back.searchParams.get('state') !== signInId) throw new BadRequestException('plugins.pasteWhole');
     const { error } = await this.signIns.finish(back, userOf(request));
-    if (error) throw new BadRequestException(error);
+    if (error) throw new BadRequestException({ message: error });
   }
 
   // A saved server read again, with what changed against its saved tools.
@@ -402,7 +393,7 @@ export class PluginsController {
             : { name: '', tools: [] }),
         }
       : await this.readAgain(userOf(request), id).then((again) => ({ seen: again.seen, ...again.read }));
-    if (now !== seen) throw new ConflictException('The server changed again. Check it again.');
+    if (now !== seen) throw new ConflictException('plugins.changedAgain');
     const plugin = await this.plugins.acceptTools(userOf(request), id, read);
     if (!plugin) throw new NotFoundException(GONE);
     return plugin;
@@ -481,7 +472,7 @@ export class PluginsController {
     const { header, env = {} } = parseBody(AccountKeySchema, body);
     const server = await this.plugins.ownServer(userOf(request), id);
     if (!server) throw new NotFoundException(GONE);
-    if (!server.program && !header) throw new BadRequestException('Give the header and the key.');
+    if (!server.program && !header) throw new BadRequestException('plugins.giveHeader');
     const view = await this.plugins.one(userOf(request), id);
     if (view?.server?.accounts.find((account) => account.id === accountId)?.signIn)
       accountAnswer({ error: 'signedIn' });
@@ -569,8 +560,8 @@ export class PluginsController {
     const server =
       tool?.assistantId &&
       (await this.plugins.accountFor(userOf(request), tool.assistantId, tool.pluginId, tool.accountId));
-    if (!tool || !server) throw new NotFoundException('This view cannot use that tool');
-    if (tool.rule === 'block') throw new ForbiddenException('You blocked this tool');
+    if (!tool || !server) throw new NotFoundException('plugins.viewNoTool');
+    if (tool.rule === 'block') throw new ForbiddenException('plugins.toolBlocked');
     const allowed = tool.rule === 'allow';
     if (!input.allow && !(allowed && (tool.readOnly || input.pressed)))
       return {
@@ -593,7 +584,7 @@ export class PluginsController {
         );
         await this.plugins.noteServer(tool.pluginId, null, tool.account ? who : undefined);
         const result = { content, structuredContent, _meta, isError };
-        if (!fitsView(result)) throw new BadRequestException('The answer is too large for a view');
+        if (!fitsView(result)) throw new BadRequestException('plugins.viewTooLarge');
         return { result };
       } finally {
         await client.close().catch(() => {});
@@ -605,7 +596,7 @@ export class PluginsController {
         : problemOf(error, server.address, Boolean(server.access.auth)).message.replace(/^\S+/, who);
       // Shown on the plugin, as after an assistant's call; not when the server only refused this call.
       if (!(error instanceof ProtocolError)) await this.plugins.noteServer(tool.pluginId, message);
-      throw new BadRequestException(message);
+      throw new BadRequestException({ message });
     }
   }
 
@@ -750,8 +741,8 @@ export class PluginsController {
 
   private async assign(request: AuthedRequest, id: string, assistantId: string, on: boolean) {
     const result = await this.plugins.assign(userOf(request), id, assistantId, on);
-    if (!result) throw new NotFoundException('This plugin or assistant no longer exists');
-    if ('error' in result) throw new ConflictException(clashText(result.clash));
+    if (!result) throw new NotFoundException('plugins.goneOrAssistant');
+    if ('error' in result) throw new ConflictException('plugins.skillClash', result.clash);
   }
 }
 
@@ -759,14 +750,11 @@ const userOf = (request: AuthedRequest) => request.user?.id ?? '';
 
 async function fromGitHub<T>(text: string, read: (address: GitHubAddress) => Promise<T>): Promise<T> {
   const address = gitHubAddress(text);
-  if (!address)
-    throw new BadRequestException(
-      'Enter the address of a GitHub repository or folder, as https://github.com/owner/repository.',
-    );
+  if (!address) throw new BadRequestException('plugins.enterGitHub');
   try {
     return await read(address);
   } catch (error) {
-    if (error instanceof GitHubProblem) throw new BadRequestException(error.message);
+    if (error instanceof GitHubProblem) throw new BadRequestException({ message: error.message });
     throw error;
   }
 }
