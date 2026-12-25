@@ -7,6 +7,9 @@ const PIECE = 250;
 
 const synth = () => (typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null);
 
+// Android's web view, and so the Yana app there, cannot speak.
+export const deviceSpeaks = () => synth() !== null;
+
 // The device's voices. The list is often empty at first and fills a moment later.
 export function useDeviceVoices(enabled = true): SpeechSynthesisVoice[] {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => (enabled ? (synth()?.getVoices() ?? []) : []));
