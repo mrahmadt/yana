@@ -316,6 +316,9 @@ importers:
       '@app/search':
         specifier: workspace:*
         version: link:../../packages/search
+      '@app/text':
+        specifier: workspace:*
+        version: link:../../packages/text
       '@dbos-inc/dbos-sdk':
         specifier: 5.8.0
         version: 5.8.0
@@ -432,6 +435,9 @@ importers:
       '@app/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@app/text':
+        specifier: workspace:*
+        version: link:../../packages/text
       '@tanstack/react-query':
         specifier: 5.106.1
         version: 5.106.1(@types/react@19.3.0)(react@19.3.1)
@@ -526,6 +532,9 @@ importers:
 
   packages/contracts:
     dependencies:
+      '@app/text':
+        specifier: workspace:*
+        version: link:../text
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -543,6 +552,8 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/text: {}
 
 packages:
 

@@ -1,3 +1,4 @@
+import { problem } from '@app/text';
 import { z } from 'zod';
 import type { ApprovalMode } from './approvals';
 import type { LastMessage, ReadMark, ReplyMark } from './chat';
@@ -46,7 +47,7 @@ export type CheckStatus = 'passed' | 'failed' | 'warning';
 export type SystemCheck = { id: string; label: string; status: CheckStatus; required: boolean; detail: string };
 
 export const ServerBasicsSchema = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(80),
+  name: z.string().trim().min(1, problem('validation.enterName')).max(80),
   timeZone: z.string().refine((value) => {
     try {
       new Intl.DateTimeFormat('en', { timeZone: value });
@@ -54,7 +55,7 @@ export const ServerBasicsSchema = z.object({
     } catch {
       return false;
     }
-  }, 'Choose a time zone'),
+  }, problem('validation.chooseTimeZone')),
 });
 export type ServerBasics = z.output<typeof ServerBasicsSchema>;
 
@@ -87,7 +88,7 @@ export type Connection = {
 // figure or Yana's default.
 export const ModelWindowSchema = z.object({
   model: z.string().min(1).max(300),
-  tokens: z.number().int().min(1024, 'Enter at least 1,024 tokens').max(10_000_000).nullable(),
+  tokens: z.number().int().min(1024, problem('validation.fewTokens')).max(10_000_000).nullable(),
 });
 
 export const AddConnectionSchema = z.object({
@@ -263,15 +264,15 @@ export function defaultKite(id: string): string {
 const PhotoSchema = z
   .string()
   .max(400_000)
-  .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, 'Choose a PNG, JPEG or WebP image');
+  .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, problem('validation.chooseImage'));
 
 export const FirstAssistantSchema = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(80),
+  name: z.string().trim().min(1, problem('validation.enterName')).max(80),
   personality: z.enum(PERSONALITIES).nullable(),
   // null: chosen from the assistant's id.
   kite: z
     .string()
-    .refine((value) => KITES.includes(value), 'Choose a kite')
+    .refine((value) => KITES.includes(value), problem('validation.chooseKite'))
     .nullable(),
   instructions: z.string().trim().max(20000),
   about: z.string().trim().max(1000),
@@ -392,12 +393,12 @@ const timeZoneSchema = z.string().refine((value) => {
   } catch {
     return false;
   }
-}, 'Choose a time zone');
+}, problem('validation.chooseTimeZone'));
 
-const languageSchema = z.enum(LANGUAGE_CODES, 'Choose a language');
+const languageSchema = z.enum(LANGUAGE_CODES, problem('validation.chooseLanguage'));
 
 export const ProfileSchema = z.object({
-  name: z.string().trim().min(1, 'Enter your name').max(80),
+  name: z.string().trim().min(1, problem('validation.enterYourName')).max(80),
   // null: the server's time zone.
   timeZone: timeZoneSchema.nullable(),
   // null removes the photo; left out, it stays as it is.
@@ -422,11 +423,11 @@ export const AboutYouSchema = z.object({
 });
 
 export const NewSpaceSchema = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(60),
-  assistantName: z.string().trim().min(1, 'Name the main assistant').max(80),
+  name: z.string().trim().min(1, problem('validation.enterName')).max(60),
+  assistantName: z.string().trim().min(1, problem('validation.nameAssistant')).max(80),
 });
 export const SpaceUpdateSchema = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(60),
+  name: z.string().trim().min(1, problem('validation.enterName')).max(60),
   photo: PhotoSchema.nullable(),
   timeZone: timeZoneSchema.nullable(),
 });
@@ -441,15 +442,15 @@ export type Person = {
   createdAt: string;
 };
 export const NewPersonSchema = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(80),
-  email: z.email('Enter an email address').max(254),
-  password: z.string().min(8, 'Use at least 8 characters').max(128),
+  name: z.string().trim().min(1, problem('validation.enterName')).max(80),
+  email: z.email(problem('validation.enterEmail')).max(254),
+  password: z.string().min(8, problem('validation.shortPassword')).max(128),
 });
 export const PersonUpdateSchema = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(80),
-  email: z.email('Enter an email address').max(254),
+  name: z.string().trim().min(1, problem('validation.enterName')).max(80),
+  email: z.email(problem('validation.enterEmail')).max(254),
 });
-export const PasswordSchema = z.object({ password: z.string().min(8, 'Use at least 8 characters').max(128) });
+export const PasswordSchema = z.object({ password: z.string().min(8, problem('validation.shortPassword')).max(128) });
 
 export const ServerDetailsSchema = ServerBasicsSchema.extend({ mfaRequired: z.boolean() });
 export type ServerDetails = z.output<typeof ServerDetailsSchema>;
@@ -490,7 +491,7 @@ export const EffortSettingsSchema = z
   })
   .refine(
     (value) => EFFORT_LEVELS.indexOf(value.defaultLevel) <= EFFORT_LEVELS.indexOf(value.highestLevel),
-    'Choose a default level that is not above the highest level',
+    problem('validation.defaultAboveHighest'),
   );
 export type EffortSettings = z.output<typeof EffortSettingsSchema>;
 

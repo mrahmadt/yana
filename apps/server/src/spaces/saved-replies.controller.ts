@@ -1,14 +1,11 @@
 import { defaultKite, ReplyReferenceSchema, type SavedReply, type SavedReplyMark } from '@app/contracts';
 import {
-  BadRequestException,
   Body,
-  ConflictException,
   Controller,
   Delete,
   Get,
   HttpCode,
   Inject,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -21,6 +18,7 @@ import { and, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import { ChatSnapshot } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, chats, messages, savedReplies, spaces } from '../db/schema';
+import { BadRequestException, ConflictException, NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { DB } from '../tokens';
@@ -41,7 +39,7 @@ export class SavedRepliesController {
       .select({ id: spaces.id })
       .from(spaces)
       .where(and(eq(spaces.id, spaceId), eq(spaces.userId, userId)));
-    if (!space) throw new NotFoundException('This space no longer exists');
+    if (!space) throw new NotFoundException('spaces.gone');
     return userId;
   }
 
@@ -114,10 +112,10 @@ export class SavedRepliesController {
           ),
         )
         .for('share');
-      if (!reply) throw new NotFoundException('This reply no longer exists');
-      if (reply.attempt !== attempt) throw new ConflictException('This reply has changed. Open it again.');
+      if (!reply) throw new NotFoundException('chat.replyGone');
+      if (reply.attempt !== attempt) throw new ConflictException('savedReplies.changed');
       if (reply.status === 'streaming' || reply.status === 'failed' || !reply.text.trim())
-        throw new BadRequestException('This reply cannot be saved');
+        throw new BadRequestException('savedReplies.cannotSave');
       const [before] = reply.routine
         ? []
         : await tx
@@ -147,7 +145,7 @@ export class SavedRepliesController {
         .select(mark)
         .from(savedReplies)
         .where(and(mine(userId, spaceId), eq(savedReplies.messageId, messageId)));
-      if (!existing) throw new NotFoundException('This saved reply no longer exists');
+      if (!existing) throw new NotFoundException('savedReplies.gone');
       return existing;
     });
   }
@@ -169,7 +167,7 @@ export class SavedRepliesController {
       .returning({ id: savedReplies.id });
     if (removed) return;
     const [copy] = await this.db.select(mark).from(savedReplies).where(target);
-    if (!copy) throw new NotFoundException('This saved reply no longer exists');
-    throw new ConflictException('The original reply is no longer in the chat. Confirm removing the saved reply.');
+    if (!copy) throw new NotFoundException('savedReplies.gone');
+    throw new ConflictException('savedReplies.originalGone');
   }
 }

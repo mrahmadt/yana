@@ -20,6 +20,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@app/text": "workspace:*",
     "zod": "4.6.7"
   }
 }
