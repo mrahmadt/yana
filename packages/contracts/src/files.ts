@@ -17,6 +17,12 @@ export type OfficeKind = (typeof OFFICE_KINDS)[number];
 // an MP4 that an assistant made. `other`: a file from an assistant's computer that Yana keeps without reading it, as a ZIP,
 // one with a password, or a text that is too large; it is only downloaded.
 export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code' | 'image' | 'pdf' | 'video' | 'other' | OfficeKind;
+// Whether an assistant can open a file on its computer: 'off' when it could once its computer is turned on.
+export type ComputerUse = 'yes' | 'off' | 'no';
+// The `error` of an upload that was refused, but would be taken with the assistant's computer on.
+export const COMPUTER_OFF = 'computer-off';
+// Kinds that Yana keeps without reading them: an assistant opens such a file only on its computer.
+export const isUnreadable = (kind: string) => kind === 'other' || kind === 'video';
 export const isOffice = (kind: string): kind is OfficeKind => (OFFICE_KINDS as readonly string[]).includes(kind);
 
 export type FileView = {
