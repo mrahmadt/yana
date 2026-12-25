@@ -106,7 +106,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings, justSaved = fa
               <p>{t('setup.remote.customSaved')}</p>
               {handoff.customUrl && (
                 <a href={handoff.customUrl}>
-                  {handoff.customUrl} <ArrowUpRight size={16} aria-hidden="true" />
+                  <bdi dir="ltr">{handoff.customUrl}</bdi> <ArrowUpRight size={16} aria-hidden="true" />
                 </a>
               )}
             </>
@@ -334,7 +334,9 @@ function LocalAddress({ url }: { url: string }) {
     <section className="stack-8" aria-labelledby="local-title">
       <h2 id="local-title">{t('setup.remote.localAddress')}</h2>
       <p>
-        <a href={url}>{url}</a>
+        <a href={url} dir="ltr">
+          {url}
+        </a>
       </p>
       <p className="supporting">{t('setup.remote.localAlways')}</p>
     </section>

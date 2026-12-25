@@ -214,7 +214,7 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
   return (
     <>
       <NavLink to={back} className="nav-row">
-        <ArrowLeft size={16} aria-hidden="true" />
+        <ArrowLeft size={16} className="flip-rtl" aria-hidden="true" />
         <span className="nav-name">{space ? t('settings.backTo', { name: space.name }) : t('settings.back')}</span>
       </NavLink>
       <p className="section-title settings-title">{t('settings.title')}</p>

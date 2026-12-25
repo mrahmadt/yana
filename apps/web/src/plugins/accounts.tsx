@@ -82,7 +82,7 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
                   ? [
                       {
                         label: t('plugins.accounts.signInAgain'),
-                        icon: <LogIn size={16} aria-hidden="true" />,
+                        icon: <LogIn size={16} className="flip-rtl" aria-hidden="true" />,
                         onSelect: () => setAgain(account),
                       },
                     ]

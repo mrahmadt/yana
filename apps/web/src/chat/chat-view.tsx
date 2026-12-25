@@ -1159,7 +1159,7 @@ export function ChatView({
             busy={chat.busy && acting === 'send'}
             disabled={pickerMenu.isCommand ? pickerMenu.disabled : !canSend}
           >
-            {!(chat.busy && acting === 'send') && <SendHorizontal size={16} aria-hidden="true" />}
+            {!(chat.busy && acting === 'send') && <SendHorizontal size={16} className="flip-rtl" aria-hidden="true" />}
           </Button>
         )}
       </form>
@@ -1822,7 +1822,7 @@ function ReplyActions({
           title={reply.label}
           onClick={reply.start}
         >
-          <ReplyIcon size={18} aria-hidden="true" />
+          <ReplyIcon size={18} className="flip-rtl" aria-hidden="true" />
         </button>
       )}
       {scope && (

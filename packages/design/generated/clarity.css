@@ -29,8 +29,8 @@
   --color-information: #15324c;
   --color-information-soft: #e8f1f6;
 
-  --font-sans: "Rethink Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  --font-display: "Gabarito", system-ui, "Noto Sans", sans-serif;
+  --font-sans: "Rethink Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-display: "Gabarito", "IBM Plex Sans Arabic", system-ui, "Noto Sans", sans-serif;
   --text-page-title-size: 1.75rem;
   --text-page-title-line-height: 1.2143;
   --text-page-title-weight: 600;

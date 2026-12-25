@@ -20,7 +20,8 @@ import {
 const header = 'Generated from packages/design/src/tokens.ts by `pnpm run build` in packages/design. Do not edit.';
 
 const rem = (px: number) => `${Number((px / 16).toFixed(4))}rem`;
-const fontStack = (font: { family: string; fallback: string }) => `"${font.family}", ${font.fallback}`;
+const fontStack = (font: { family: string; arabic: string; fallback: string }) =>
+  `"${font.family}", "${font.arabic}", ${font.fallback}`;
 
 function cssPaint(paint: Paint) {
   if (paint === 'transparent') return 'transparent';

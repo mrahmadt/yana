@@ -913,7 +913,13 @@ function ChatGptSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
             hint={t('setup.ai.chatgpt.addressHint', { url: attempt.redirectUri })}
           >
             {(props) => (
-              <input {...props} className="input" value={pasted} onChange={(event) => setPasted(event.target.value)} />
+              <input
+                {...props}
+                className="input"
+                dir="ltr"
+                value={pasted}
+                onChange={(event) => setPasted(event.target.value)}
+              />
             )}
           </Field>
           <div>

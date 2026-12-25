@@ -1663,12 +1663,12 @@ function Editor({
           <span />
         ) : stepping && view !== 'type' ? (
           <Button disabled={busy} onClick={back}>
-            <ChevronLeft size={16} aria-hidden="true" />
+            <ChevronLeft size={16} className="flip-rtl" aria-hidden="true" />
             {t('routines.steps.back')}
           </Button>
         ) : fresh && view === 'summary' ? (
           <Button disabled={busy} onClick={back}>
-            <ChevronLeft size={16} aria-hidden="true" />
+            <ChevronLeft size={16} className="flip-rtl" aria-hidden="true" />
             {t('routines.steps.back')}
           </Button>
         ) : (

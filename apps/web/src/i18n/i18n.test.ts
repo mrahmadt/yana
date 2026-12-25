@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { findText } from '../../scripts/check-text';
+import { translationProblems } from '../../scripts/check-translations';
 import en from '../locales/en.json';
 import { documentLanguage, i18n, startI18n } from '.';
 import { pickLanguage } from './languages';
@@ -72,6 +73,57 @@ describe('the English file', () => {
         expect(keys.has(`${plural[1]}_other`), key).toBe(true);
       }
     }
+  });
+});
+
+describe('check-translations', () => {
+  const english = {
+    save: 'Save',
+    open: 'Open <page>{{name}}</page>',
+    files_one: '{{count}} file',
+    files_other: '{{count}} files',
+  };
+  const spanish = {
+    save: 'Guardar',
+    open: 'Abrir <page>{{name}}</page>',
+    files_one: 'Un archivo',
+    files_many: '{{count}} de archivos',
+    files_other: '{{count}} archivos',
+  };
+
+  it('accepts a full file, whose forms for one number may say it in words', () => {
+    expect(translationProblems('es', english, spanish)).toEqual([]);
+    const { files_one, files_many, files_other, ...rest } = spanish;
+    const arabic = {
+      ...rest,
+      files_zero: 'لا ملفات',
+      files_one: 'ملف واحد',
+      files_two: 'ملفان',
+      files_few: '{{count}} ملفات',
+      files_many: '{{count}} ملفًا',
+      files_other: '{{count}} ملف',
+    };
+    expect(translationProblems('ar', english, arabic)).toEqual([]);
+    expect(translationProblems('ar', english, { ...arabic, files_few: 'ملفات' })).toEqual([
+      'ar: files_few  lacks {{count}} of the English text',
+    ]);
+  });
+
+  it('names each missing key, unknown key and missing plural form', () => {
+    const { save, files_many, ...rest } = spanish;
+    expect(translationProblems('es', english, { ...rest, old: 'Viejo', files_two: 'Dos' })).toEqual([
+      'es: save  is missing',
+      'es: files_many  plural form "many" is missing',
+      'es: old  is not a key of en.json',
+      'es: files_two  is not a key of en.json',
+    ]);
+  });
+
+  it('names values and tags that differ from the English', () => {
+    expect(translationProblems('es', english, { ...spanish, open: 'Abrir <page>{{nombre}}' })).toEqual([
+      'es: open  lacks {{name}} </page> of the English text',
+      'es: open  has {{nombre}}, which the English text lacks',
+    ]);
   });
 });
 

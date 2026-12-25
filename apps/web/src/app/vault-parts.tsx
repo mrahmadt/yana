@@ -50,7 +50,7 @@ export function KindTile({ kind }: { kind: VaultItem['kind'] }) {
   const Icon = KIND_ICON[kind];
   return (
     <span className="vault-icon" data-kind={kind}>
-      <Icon size={18} aria-hidden="true" />
+      <Icon size={18} className={kind === 'login' ? 'flip-rtl' : undefined} aria-hidden="true" />
     </span>
   );
 }
