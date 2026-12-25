@@ -482,6 +482,7 @@ export class AskWork {
         now,
         zone,
         web,
+        search: search !== null,
         asked: { by, ...(direct && { direct: true }) },
         ...(openWork && { openWork: { canChange: false, items: openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
