@@ -1,7 +1,9 @@
 import {
   isPageFailure,
+  isToolFailure,
   MESSAGE_MAX,
   type ModelRef,
+  PAGE_CHECK,
   type PlaceRoutine,
   type PlaceRoutineInput,
   type ReminderInput,
@@ -29,6 +31,7 @@ import {
   ClipboardList,
   Cpu,
   Eye,
+  Filter,
   Globe2,
   Hand,
   History,
@@ -40,6 +43,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Puzzle,
   ScrollText,
   Square,
   Trash2,
@@ -62,12 +66,21 @@ import { AtPlaceForm, AtPlaces, NO_PLACE, PlaceFields, PlaceStartText, usePlaces
 import { modelName, useModelChoices } from './model-names';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { type AgendaGroup, agenda, urgent } from './routine-agenda';
-import { HookDetails } from './routine-hook';
+import { CheckFilter, HookDetails } from './routine-hook';
 import { IDEAS, ideaStart, type RoutineStart } from './routine-ideas';
 import { dayTime, duration, OUTCOME_ICON, OUTCOME_TONE, type Outcome, outcomeOf, RunUsage } from './routine-runs';
 import { useAssistantDetail } from './settings-nav';
 import type { ShellContext } from './shell';
-import { PageFields, PageRowText, PageStartText, pageDraft, pageOf } from './watched-page';
+import {
+  OftenField,
+  PageFields,
+  PageStartText,
+  PluginAsks,
+  PluginStartText,
+  pageDraft,
+  pageOf,
+  WatchRowText,
+} from './watched-page';
 
 export function RoutinesPage() {
   const { assistantId = '' } = useParams();
@@ -332,7 +345,9 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       const starting = query.state.data?.atPlaces ?? [];
       if ([...rows, ...starting].some((r) => r.kind === 'work' && r.running)) return 1500;
       if (starting.some((r) => r.enabled)) return 10000;
-      return rows.some((r) => scheduleOf(r)?.enabled || (r.kind === 'work' && (r.webhook || r.watch) && r.enabled))
+      return rows.some(
+        (r) => scheduleOf(r)?.enabled || (r.kind === 'work' && (r.webhook || r.watch || r.check) && r.enabled),
+      )
         ? 10000
         : false;
     },
@@ -437,7 +452,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   // How often: the time of day only where the row does not start with it.
   const scheduleText = (r: Routine, group: AgendaGroup): ReactNode => {
     const when = scheduleOf(r);
-    if (r.kind === 'work' && r.watch) return <PageRowText routine={r} timeZone={timeZone} />;
+    if (r.kind === 'work' && (r.watch || r.check)) return <WatchRowText routine={r} timeZone={timeZone} />;
     if (!when) return r.kind === 'work' ? t(r.webhook ? 'routines.row.webhook' : 'routines.row.manualOnly') : null;
     if (when.repeat && when.start)
       return <RepeatDescription repeat={when.repeat} time={when.start.time} bare={!!group.date} />;
@@ -463,7 +478,13 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       return {
         tone: 'error',
         Icon: TriangleAlert,
-        text: t(r.failure && isPageFailure(r.failure) ? 'routines.page.paused' : 'routines.row.autoPaused'),
+        text: t(
+          r.failure && isPageFailure(r.failure)
+            ? 'routines.page.paused'
+            : r.failure && isToolFailure(r.failure)
+              ? 'routines.plugin.paused'
+              : 'routines.row.autoPaused',
+        ),
       };
     if (r.failure || r.lastStatus === 'failed')
       return {
@@ -682,10 +703,11 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                   const running = r.kind === 'work' && !!r.running;
                   const autoPaused = r.kind === 'work' && r.autoPaused;
                   // Its own switch, as it has no schedule.
-                  const standing = r.kind === 'work' && (r.webhook || !!r.watch);
+                  const standing = r.kind === 'work' && (r.webhook || !!r.watch || !!r.check);
                   const switchable = !running && !autoPaused && (standing || (!!when && !when.done));
                   const status = statusOf(r);
-                  const TypeIcon = r.kind !== 'work' ? Bell : webhook ? Webhook : r.watch ? Eye : Bot;
+                  const TypeIcon =
+                    r.kind !== 'work' ? Bell : webhook ? Webhook : r.watch ? Eye : r.check ? Puzzle : Bot;
                   const schedule = scheduleText(r, group);
                   const lines = (
                     <span className="routine-lines">
@@ -770,9 +792,9 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                             })}
                           </p>
                         )}
-                        {r.kind === 'work' && r.webhook && r.filtered && r.ignored > 0 && r.ignoredAt && (
+                        {r.kind === 'work' && (r.webhook || r.check) && r.filtered && r.ignored > 0 && r.ignoredAt && (
                           <p className="supporting">
-                            {t('routines.webhook.ignored', {
+                            {t(r.check ? 'routines.plugin.ignored' : 'routines.webhook.ignored', {
                               count: r.ignored,
                               at: dayTime(t, r.ignoredAt, timeZone),
                             })}
@@ -814,6 +836,15 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                                 {
                                   label: t('routines.webhook.address'),
                                   icon: <KeyRound size={16} aria-hidden="true" />,
+                                  onSelect: () => setHook(r.id),
+                                },
+                              ]
+                            : []),
+                          ...(r.kind === 'work' && r.check
+                            ? [
+                                {
+                                  label: t('routines.filter.title'),
+                                  icon: <Filter size={16} aria-hidden="true" />,
                                   onSelect: () => setHook(r.id),
                                 },
                               ]
@@ -927,13 +958,22 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
         {hook?.kind === 'work' && (
           <>
             <strong dir="auto">{titleOf(hook)}</strong>
-            <HookDetails
-              path={`${path}/${hook.id}`}
-              userId={userId}
-              admin={admin}
-              onKey={() => void client.invalidateQueries({ queryKey })}
-              onBusy={setKeyBusy}
-            />
+            {hook.kind === 'work' && hook.check ? (
+              <CheckFilter
+                path={`${path}/${hook.id}`}
+                userId={userId}
+                onSaved={() => void client.invalidateQueries({ queryKey })}
+                onBusy={setKeyBusy}
+              />
+            ) : (
+              <HookDetails
+                path={`${path}/${hook.id}`}
+                userId={userId}
+                admin={admin}
+                onKey={() => void client.invalidateQueries({ queryKey })}
+                onBusy={setKeyBusy}
+              />
+            )}
           </>
         )}
       </Dialog>
@@ -1059,9 +1099,19 @@ function Editor({
   const { t } = useTranslation();
   const task = reminder !== 'new' && reminder.kind === 'work' ? reminder : null;
   const [work, setWork] = useState(!!task || !!start?.work);
-  const [trigger, setTrigger] = useState<'schedule' | 'manual' | 'webhook' | 'place' | 'page'>(
-    task?.webhook ? 'webhook' : task?.watch ? 'page' : task && !task.schedule ? 'manual' : 'schedule',
-  );
+  const started = task?.webhook
+    ? 'webhook'
+    : task?.watch
+      ? 'page'
+      : task?.check
+        ? 'plugin'
+        : task && !task.schedule
+          ? 'manual'
+          : 'schedule';
+  const [trigger, setTrigger] = useState<'schedule' | 'manual' | 'webhook' | 'place' | 'page' | 'plugin'>(started);
+  // A plugin's check is made in chat: here it can only be made more or less often.
+  const [checkEvery, setCheckEvery] = useState(task?.check?.every ?? PAGE_CHECK.usual);
+  const check = trigger === 'plugin' && task?.check ? { ...task.check, every: checkEvery } : null;
   const [page, setPage] = useState(() => pageDraft(task?.watch));
   const watch = trigger === 'page' && work ? pageOf(page) : null;
   const atPlace = trigger === 'place';
@@ -1106,7 +1156,8 @@ function Editor({
     reminder !== 'new' &&
     JSON.stringify(draft) === JSON.stringify(original) &&
     (!task ||
-      (trigger === (task.webhook ? 'webhook' : task.watch ? 'page' : task.schedule ? 'schedule' : 'manual') &&
+      (trigger === started &&
+        check?.every === task.check?.every &&
         (trigger !== 'page' || JSON.stringify(watch) === JSON.stringify(pageOf(pageDraft(task.watch)))) &&
         onlyWhenNeeded === task.onlyWhenNeeded &&
         endAfterReport === task.endAfterReport &&
@@ -1207,9 +1258,10 @@ function Editor({
         endAfterReport: stopsAfterMatch,
         webhook: trigger === 'webhook',
         watch,
+        check: check && { every: check.every },
         schedule: scheduled ? { ...schedule, expectedNext } : null,
         ...(openWork !== !!task?.openWork && { openWork }),
-        ...((trigger === 'webhook' || watching) && { computer }),
+        ...((trigger === 'webhook' || watching || check) && { computer }),
         // Sent only when changed: an edit never re-sends a model that may have gone meanwhile.
         ...(!sameModel(model, task?.model ?? null) && { model }),
       });
@@ -1223,7 +1275,7 @@ function Editor({
     if (from) return done();
     go(view === 'type' ? 'what' : view === 'what' ? 'when' : 'summary');
   };
-  const stopsAfterMatch = ((scheduled && !!repeat) || watching) && onlyWhenNeeded && endAfterReport;
+  const stopsAfterMatch = ((scheduled && !!repeat) || watching || !!check) && onlyWhenNeeded && endAfterReport;
   // The status that Save will give it, by the server's rules: a finished schedule that changes starts again; an
   // unchanged one stays Done or Ended; a task that moves onto a schedule starts enabled.
   const savedSchedule = task ? task.schedule : when;
@@ -1362,6 +1414,11 @@ function Editor({
         )}
       </span>
     )
+  ) : check ? (
+    <span className="tight">
+      <PluginStartText check={check} />
+      {!task?.enabled && <span className="supporting">{t('routines.proposal.paused')}</span>}
+    </span>
   ) : !scheduled ? (
     trigger === 'manual' ? (
       t('routines.steps.manual')
@@ -1429,7 +1486,7 @@ function Editor({
               !onlyWhenNeeded
                 ? 'routines.summary.everyRun'
                 : stopsAfterMatch
-                  ? watching
+                  ? watching || check
                     ? 'routines.page.untilMatch'
                     : 'routines.summary.untilMatch'
                   : 'routines.summary.whenNeeded',
@@ -1455,7 +1512,7 @@ function Editor({
                   t('routines.summary.openWorkOff')
                 ),
               },
-              ...(trigger === 'webhook' || watching
+              ...(trigger === 'webhook' || watching || check
                 ? [
                     {
                       line: 'computer' as const,
@@ -1485,7 +1542,7 @@ function Editor({
   const triggers = [
     'schedule' as const,
     ...(fresh ? (['place'] as const) : []),
-    ...(work ? (['page', 'manual', 'webhook'] as const) : []),
+    ...(work ? ([...(task?.check ? (['plugin'] as const) : []), 'page', 'manual', 'webhook'] as const) : []),
   ];
   return (
     <form className="stack" onSubmit={submit} noValidate>
@@ -1574,7 +1631,7 @@ function Editor({
                     onChange={() => {
                       setTrigger(kind);
                       // Allowed for one kind of start only: others can write on a page than call an address.
-                      setComputer(!!task?.computer && (kind === 'page' ? !!task.watch : task.webhook));
+                      setComputer(!!task?.computer && kind === started);
                       // Pages change in ways that matter to nobody: a new one starts with a message only when needed.
                       if (kind === 'page' && fresh) setOnlyWhenNeeded(true);
                     }}
@@ -1599,6 +1656,16 @@ function Editor({
               }}
             />
           )}
+          {check && (
+            <>
+              <div className="stack-8">
+                <span className="label">{t('routines.plugin.asks')}</span>
+                <PluginAsks check={check} />
+                <p className="supporting">{t('routines.plugin.asksHint', { name: assistantName })}</p>
+              </div>
+              <OftenField value={checkEvery} busy={busy} onChange={setCheckEvery} />
+            </>
+          )}
           {scheduled && scheduleFields}
           {leavesAddress && <Notice tone="warning">{t('routines.summary.leavesAddress')}</Notice>}
         </>
@@ -1606,7 +1673,7 @@ function Editor({
       {view === 'messages' && (
         <>
           {onlyWhenNeededBox}
-          {((scheduled && repeat) || watching) && onlyWhenNeeded && (
+          {((scheduled && repeat) || watching || check) && onlyWhenNeeded && (
             <label className="check">
               <input
                 type="checkbox"
@@ -1614,7 +1681,7 @@ function Editor({
                 disabled={busy}
                 onChange={(e) => setEndAfterReport(e.target.checked)}
               />
-              {t(watching ? 'routines.page.endAfterReport' : 'routines.endAfterReport')}
+              {t(watching || check ? 'routines.page.endAfterReport' : 'routines.endAfterReport')}
             </label>
           )}
         </>
@@ -1673,7 +1740,14 @@ function Editor({
             {t('routines.computer.label')}
           </label>
           <p className="supporting" id={computerHint}>
-            {t(watching ? 'routines.page.computerHint' : 'routines.computer.hint', { name: assistantName })}
+            {t(
+              watching
+                ? 'routines.page.computerHint'
+                : check
+                  ? 'routines.plugin.computerHint'
+                  : 'routines.computer.hint',
+              { name: assistantName },
+            )}
           </p>
         </div>
       )}

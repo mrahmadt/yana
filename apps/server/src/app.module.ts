@@ -53,6 +53,7 @@ import { RoutineActivityController } from './routines/activity.controller';
 import { RoutineAsks } from './routines/asks';
 import { RoutineHooks } from './routines/hooks';
 import { PageWatches } from './routines/page-watches';
+import { PluginChecks } from './routines/plugin-checks';
 import { RoutinesController } from './routines/routines.controller';
 import { RoutinesService } from './routines/routines.service';
 import { ManualRuns } from './routines/run';
@@ -148,6 +149,7 @@ export class AppModule {
         RemoteAccessService,
         ChatEvents,
         PageWatches,
+        PluginChecks,
         RoutineScheduler,
         RoutineHooks,
         ReminderSnooze,
