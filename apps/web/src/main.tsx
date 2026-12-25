@@ -32,7 +32,7 @@ import {
   SpaceDetailsRoute,
   StepPage,
 } from './app/settings-pages';
-import { AppShell } from './app/shell';
+import { AppShell, SettingsHome } from './app/shell';
 import { SpaceFilesPage } from './app/space-files-page';
 import { UpdatesPage } from './app/updates-page';
 import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
@@ -88,7 +88,7 @@ function App() {
           <Route path="plugins/:pluginId" element={<PluginPage />} />
         </Route>
         <Route path="settings">
-          <Route index element={<Navigate to="account/profile" replace />} />
+          <Route index element={<SettingsHome />} />
           <Route path="assistant/:assistantId">
             <Route index element={<Navigate to="profile" replace />} />
             <Route path="profile" element={<AssistantProfilePage />} />
