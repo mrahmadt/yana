@@ -40,7 +40,7 @@ import { Logo } from '../components/ui';
 import { i18n } from '../i18n';
 import { chooseTheme, savedTheme, type Theme } from '../theme';
 import { activityState, activityWords } from './activity';
-import { spaceTone, useAssistants, useBackupsAttention, useGroups } from './data';
+import { spaceTone, useAssistants, useBackupsAttention, useGroups, useUpdatesAttention } from './data';
 import { NewSpaceDialog } from './new-space';
 import { useSavedMarks } from './saved-replies';
 
@@ -266,8 +266,14 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
   const base = `/s/${space.id}`;
   const many = (assistants.data?.length ?? 0) > 1;
   const separator = t('sidebar.listSeparator');
-  const attention = useBackupsAttention(me.user.role === 'admin');
-  const settingsLabel = [t('settings.title'), attention && t('settings.backups.attention')]
+  const backups = useBackupsAttention(me.user.role === 'admin');
+  const updates = useUpdatesAttention(me.user.role === 'admin');
+  const attention = backups ? 'backups' : updates && 'updates';
+  const settingsLabel = [
+    t('settings.title'),
+    backups && t('settings.backups.attention'),
+    updates && t('settings.updates.attention'),
+  ]
     .filter(Boolean)
     .join(separator);
   const places = [
@@ -368,7 +374,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
       <div className="nav-foot">
         <AccountMenu me={me} />
         <NavLink
-          to={attention ? '/settings/server/backups' : `/settings/space/${space.id}/details`}
+          to={attention ? `/settings/server/${attention}` : `/settings/space/${space.id}/details`}
           className="icon-button"
           aria-label={settingsLabel}
           title={settingsLabel}

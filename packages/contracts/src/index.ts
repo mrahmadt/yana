@@ -662,6 +662,7 @@ export * from './secret-like';
 export * from './sign-ins';
 export * from './skill-file';
 export * from './speech';
+export * from './updates';
 export * from './usage';
 export * from './vault';
 export * from './vault-import';

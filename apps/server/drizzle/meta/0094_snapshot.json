@@ -1,5 +1,5 @@
 {
-  "id": "df3c85e9-568e-4141-9582-c85a568633b3",
+  "id": "449e6041-b2d7-4d80-b8f8-8882d15ffe23",
   "prevId": "9034fb2d-864f-4a7c-8af4-97fde9151288",
   "version": "7",
   "dialect": "postgresql",
@@ -3407,18 +3407,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "error_key": {
-          "name": "error_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error_values": {
-          "name": "error_values",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "tools": {
           "name": "tools",
           "type": "jsonb",
@@ -6106,6 +6094,12 @@
         },
         "backups": {
           "name": "backups",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updates": {
+          "name": "updates",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
