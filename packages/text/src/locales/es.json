@@ -306,6 +306,14 @@
     "gone": "Este espacio ya no existe",
     "lastOne": "No se puede eliminar tu último espacio"
   },
+  "updates": {
+    "backup": "Hay una copia de seguridad o una restauración en curso. Instala la actualización cuando termine.",
+    "changed": "Ahora hay otra versión nueva, o ninguna. Vuelve a mirar la página.",
+    "command": "Esta actualización solo se puede instalar con el comando en la máquina del servidor.",
+    "notStarted": "No se pudo iniciar la actualización. Inténtalo de nuevo.",
+    "runs": "Ya hay una actualización en curso",
+    "unfinished": "Una actualización anterior no terminó. En la máquina del servidor, ejecuta ./install.sh update para continuarla."
+  },
   "validation": {
     "accountLabel": "Ponle una etiqueta a la cuenta",
     "argumentsTooLong": "Los argumentos son demasiado largos en conjunto",

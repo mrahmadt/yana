@@ -2651,7 +2651,10 @@ export default interface Resources {
         "computers": "This update makes the assistants’ computers again. Their files and sign-ins stay. Programs installed with sudo are removed.",
         "failed": "Yana could not check for a new version. It tries again every hour.",
         "install": {
+          "ask": "Install Yana {{version}}?",
           "back": "Yana is off for a few minutes, and work in progress is interrupted. If the new version does not start, the present one comes back with its data.",
+          "button": "Install",
+          "computers": "The Install button works only while the service for the assistants’ computers runs. It is off on this server or does not answer.",
           "copied": "Copied.",
           "copy": "Copy command",
           "copyFailed": "The command could not be copied. Select it and copy it yourself.",
@@ -2669,6 +2672,24 @@ export default interface Resources {
         "ready": "Yana {{version}} is ready",
         "reminder": "Yana reminds you again on {{date}}.",
         "rules": "This update asks for the sudo password on the server machine, because the network rules for the assistants’ computers changed.",
+        "run": {
+          "back": "The new version did not start, so the earlier one runs again with its data. The reason is in the updater’s log: docker logs yana-updater.",
+          "busy": "A backup was running. Try again when it has finished.",
+          "database": "The database did not answer. Try again.",
+          "download": "The new version could not be downloaded. Check the server’s internet connection, then try again.",
+          "leave": "You can leave this page. It goes on by itself when Yana is back.",
+          "notInstalled": "Yana {{version}} was not installed",
+          "off": "Yana is off while it is updated…",
+          "open": "The update stopped before its end. On the server machine, open the Yana folder and run ./install.sh update to go on with it.",
+          "restore": "A restore of the server did not finish. Finish it on the server machine first.",
+          "source": "This Yana is built from its source. Update it on the server machine.",
+          "space": "The server does not have enough free disk space. Free some space, then try again.",
+          "title": "Updating to Yana {{version}}",
+          "unfinished": "An earlier update was cut off. What to do is in the updater’s log: docker logs yana-updater.",
+          "updated": "Yana was updated to {{version}}.",
+          "version": "This version is not newer than the installed one.",
+          "working": "Yana still works while the new version is downloaded…"
+        },
         "upToDate": "Yana is up to date."
       }
     },

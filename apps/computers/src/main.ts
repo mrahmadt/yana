@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
+import { hostname } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import type { BrowserStep } from './browser';
 import {
@@ -15,10 +16,11 @@ import {
 import { docker } from './docker';
 import { installationOf, isId } from './names';
 import { MAX_OFFICE_BYTES, type Office, office } from './office';
+import { isVersion, type Updates, updates } from './update';
 import { isKind, type Volumes, volumes } from './volumes';
 
 // The computer service: the only part of Yana that holds Docker's socket. The main server calls it on Yana's
-// internal network with COMPUTERS_SECRET. It takes ids and sizes, never Docker options.
+// internal network with COMPUTERS_SECRET. It takes ids, sizes and a version's number, never Docker options.
 
 const STATUS = {
   'no-room': 409,
@@ -41,7 +43,7 @@ const MAX_BODY = 700_000;
 
 type Answer = { status: number; body?: unknown };
 
-export function handler(service: Computers, secret: string, folders?: Volumes, reader?: Office) {
+export function handler(service: Computers, secret: string, folders?: Volumes, reader?: Office, updater?: Updates) {
   const expected = Buffer.from(`Bearer ${secret}`);
   const allowed = (header: string | undefined) => {
     const given = Buffer.from(header ?? '');
@@ -52,6 +54,19 @@ export function handler(service: Computers, secret: string, folders?: Volumes, r
     const parts = path.split('/').filter(Boolean);
     if (method === 'GET' && path === '/status') return { status: 200, body: await service.status() };
     if (method === 'GET' && path === '/computers') return { status: 200, body: await service.list() };
+    if (updater && path === '/update') {
+      if (method === 'GET') return { status: 200, body: { update: await updater.state() } };
+      if (method === 'DELETE') {
+        await updater.close();
+        return { status: 204 };
+      }
+      if (method === 'POST') {
+        const { version } = (body ?? {}) as { version?: unknown };
+        if (!isVersion(version)) return { status: 400, body: { error: 'bad-request', message: 'Send version' } };
+        await updater.start(version);
+        return { status: 204 };
+      }
+    }
     if (folders && method === 'GET' && path === '/volumes') return { status: 200, body: await folders.list() };
     if (folders && method === 'POST' && parts[0] === 'volumes' && isKind(parts[1]) && isId(parts[2])) {
       if (parts[3] === 'swap') await folders.swap(parts[1], parts[2]);
@@ -394,7 +409,15 @@ function main() {
   const service = computers(docker(socket), installation, undefined, {
     restricted: process.env.COMPUTERS_NETWORK === 'restricted',
   });
-  const server = http.createServer(handler(service, secret, folders, office(docker(socket), installation)));
+  const server = http.createServer(
+    handler(
+      service,
+      secret,
+      folders,
+      office(docker(socket), installation),
+      updates(docker(socket), hostname(), socket),
+    ),
+  );
   // The files of a computer may take hours to come in.
   server.requestTimeout = 0;
   server.on('upgrade', streamUpgrade(service, secret));

@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { NewVersion, UpdatesView } from '@app/contracts';
+import { type NewVersion, UPDATE_RESULTS, type UpdateRun, type UpdatesView } from '@app/contracts';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { z } from 'zod';
+import { BackupsService } from '../backups/backups.service';
+import { type ComputerClient, ComputerServiceError, computerClient } from '../computers/client';
 import type { Config } from '../config';
+import { ConflictException, ServiceUnavailableException } from '../errors';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG } from '../tokens';
 import { isNewer, KnownReleaseSchema, newestRelease } from './releases';
@@ -37,6 +40,7 @@ export class UpdatesService implements OnApplicationShutdown {
   constructor(
     @Inject(CONFIG) private readonly config: Config,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
+    @Inject(BackupsService) private readonly backups: BackupsService,
   ) {}
 
   async start(): Promise<void> {
@@ -57,20 +61,75 @@ export class UpdatesService implements OnApplicationShutdown {
 
   async view(): Promise<UpdatesView> {
     const { checkedAt, failed, remindAt, ...stored } = await this.stored();
+    const newer = this.newer(stored);
+    const run = await this.run();
     return {
       version: this.installed,
-      source: this.config.YANA_INSTALL === 'source',
+      install:
+        this.config.YANA_INSTALL === 'source'
+          ? 'source'
+          : newer?.rules
+            ? 'rules'
+            : run?.state === 'unknown' || !this.client()
+              ? 'computers'
+              : 'button',
       off: this.config.UPDATE_CHECK === 'off',
       checkedAt,
       failed,
-      newer: this.newer(stored),
+      newer,
       remindAt: remindAt && Date.parse(remindAt) > Date.now() ? remindAt : null,
+      run,
     };
   }
 
   async attention(): Promise<boolean> {
-    const { newer, remindAt } = await this.view();
-    return newer !== null && remindAt === null;
+    const { remindAt, ...stored } = await this.stored();
+    return this.newer(stored) !== null && !(remindAt && Date.parse(remindAt) > Date.now());
+  }
+
+  // Installs the new version that the page showed. The computer service starts its updater, which stops this server.
+  async install(version: string): Promise<void> {
+    const { newer, install, run } = await this.view();
+    if (newer?.version !== version) throw new ConflictException('updates.changed');
+    const client = this.client();
+    if (install !== 'button' || !client) throw new ConflictException('updates.command');
+    if (run?.state === 'running') throw new ConflictException('updates.runs');
+    if (this.backups.isBusy()) throw new ConflictException('updates.backup');
+    await this.asked(client.startUpdate(version));
+  }
+
+  // Closes the message about the last update.
+  async closeRun(): Promise<void> {
+    const client = this.client();
+    if (client) await this.asked(client.closeUpdate());
+  }
+
+  private async asked(answer: Promise<unknown>): Promise<void> {
+    try {
+      await answer;
+    } catch (error) {
+      if (error instanceof ComputerServiceError && error.code === 'busy')
+        throw new ConflictException('updates.unfinished');
+      this.logger.warn(`The computer service did not do it: ${error instanceof Error ? error.message : error}`);
+      throw new ServiceUnavailableException('updates.notStarted');
+    }
+  }
+
+  private client(): ComputerClient | null {
+    const { COMPUTERS_URL, COMPUTERS_SECRET } = this.config;
+    return COMPUTERS_SECRET ? computerClient(COMPUTERS_URL, COMPUTERS_SECRET) : null;
+  }
+
+  private async run(): Promise<UpdateRun | null> {
+    const client = this.config.YANA_INSTALL === 'source' ? null : this.client();
+    if (!client) return null;
+    const update = await client.update().catch(() => undefined);
+    if (update === undefined) return { state: 'unknown' };
+    if (!update) return null;
+    const { version, running } = update;
+    if (running) return { state: 'running', version };
+    const result = UPDATE_RESULTS.find((each) => each === update.result);
+    return result ? { state: 'ended', version, result } : { state: 'stopped', version };
   }
 
   // Check now, at most once a minute.
