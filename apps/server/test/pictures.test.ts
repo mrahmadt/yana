@@ -207,8 +207,10 @@ it('makes a picture, keeps it in Files with its description, and counts it', asy
 
 it('makes at most four in one reply', async () => {
   const before = ai.pictures.length;
-  ai.calls = kite(5);
+  ai.calls = [...kite(4), { ...kite()[0], transparent: true }].reverse();
   const reply = await say('Five more');
+  // This model gives a solid background, which the reply is told where a see-through one was wanted.
+  expect(JSON.stringify(ai.requests.at(-1)?.messages).split('Its background is solid').length - 1).toBe(1);
   expect(reply.tools.map((call) => call.status).sort()).toEqual(['done', 'done', 'done', 'done', 'failed']);
   expect(ai.pictures.length - before).toBe(4);
 });
