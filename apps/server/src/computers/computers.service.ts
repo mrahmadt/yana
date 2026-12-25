@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import type { ComputerView } from '@app/contracts';
 import {
   type BeforeApplicationShutdown,
@@ -6,7 +7,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, asc, count, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
@@ -15,14 +16,17 @@ import {
   assistants,
   chats,
   computerCalls,
+  computerCopies,
   computerJobs,
   computerRemovals,
   computers,
+  files,
   messages,
   screenPictures,
   spaces,
   user,
 } from '../db/schema';
+import { diskName } from '../files/text';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
@@ -58,6 +62,7 @@ const HELD_WAIT_MS = 15 * MINUTE_MS;
 // How long a screen call waits for another one on the same computer.
 const SCREEN_TURN_MS = 120_000;
 const PICTURES_KEPT_MS = 30 * 24 * 3_600_000;
+const COPIES_KEPT_MS = 7 * 24 * 3_600_000;
 
 type RemovalTargets = { assistantIds?: string[]; spaceIds?: string[] };
 
@@ -226,6 +231,8 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       if (lasting) this.tell(assistant.userId, assistantId, true);
       throw error;
     }
+    // Before anything else runs on it.
+    await this.dropCopies([assistantId]);
     await this.db
       .update(computers)
       .set({
@@ -392,6 +399,90 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     state: (now: WorkState) => void,
   ): Promise<T> {
     return this.use(assistantId, state, () => this.need().take(assistantId, path, keep, signal), signal);
+  }
+
+  // Puts a read-only copy of one of the person's files on the computer, with the file's newest content, and gives its
+  // path. `open`: the file's name and bytes, asked for once the computer runs.
+  giveCopy(
+    assistantId: string,
+    fileId: string,
+    open: () => Promise<{ name: string; size: number; content: Readable }>,
+    signal: AbortSignal,
+    state: (now: WorkState) => void,
+  ): Promise<string> {
+    return this.use(
+      assistantId,
+      state,
+      async () => {
+        const mine = and(eq(computerCopies.assistantId, assistantId), eq(computerCopies.fileId, fileId));
+        const [was] = await this.db.select().from(computerCopies).where(mine);
+        const { content, ...file } = await open();
+        let name: string;
+        try {
+          ({ name } = await this.need().give(
+            assistantId,
+            { size: file.size, name: diskName(file.name), old: was?.name ?? '' },
+            content,
+            signal,
+          ));
+        } finally {
+          content.destroy();
+        }
+        // A copy that had this name before is gone: the assistant removed it.
+        await this.db
+          .delete(computerCopies)
+          .where(
+            and(
+              eq(computerCopies.assistantId, assistantId),
+              eq(computerCopies.name, name),
+              ne(computerCopies.fileId, fileId),
+            ),
+          );
+        const values = { name, takenAt: new Date() };
+        await this.db
+          .insert(computerCopies)
+          .values({ assistantId, fileId, ...values })
+          .onConflictDoUpdate({ target: [computerCopies.assistantId, computerCopies.fileId], set: values });
+        return `/home/yana/Files/${name}`;
+      },
+      signal,
+    );
+  }
+
+  // Removes the copies on these running computers whose time is over or whose file was deleted. One that fails is tried
+  // again at the next check.
+  private async dropCopies(assistantIds: string[]): Promise<void> {
+    const due = await this.db
+      .select({ assistantId: computerCopies.assistantId, fileId: computerCopies.fileId, name: computerCopies.name })
+      .from(computerCopies)
+      .leftJoin(files, eq(files.id, computerCopies.fileId))
+      .where(
+        and(
+          inArray(computerCopies.assistantId, assistantIds),
+          or(isNull(files.id), lt(computerCopies.takenAt, new Date(Date.now() - COPIES_KEPT_MS))),
+        ),
+      )
+      .limit(200);
+    for (const assistantId of new Set(due.map((each) => each.assistantId))) {
+      const gone = due.filter((each) => each.assistantId === assistantId);
+      try {
+        await this.need().drop(
+          assistantId,
+          gone.map((each) => each.name),
+        );
+        await this.db.delete(computerCopies).where(
+          and(
+            eq(computerCopies.assistantId, assistantId),
+            inArray(
+              computerCopies.fileId,
+              gone.map((each) => each.fileId),
+            ),
+          ),
+        );
+      } catch (error) {
+        this.logger.warn(`Old copies of files on the computer of ${assistantId}: ${(error as Error).message}`);
+      }
+    }
   }
 
   // Starts a plugin's program on the assistant's computer, woken for it: a byte stream to the program, which ends with
@@ -804,6 +895,8 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       .where(lt(screenPictures.createdAt, new Date(Date.now() - PICTURES_KEPT_MS)))
       .catch((error) => this.logger.warn(`Old screen pictures: ${(error as Error).message}`));
     if (listed.length === 0) return;
+    const awake = listed.filter((each) => each.running).map((each) => each.assistantId);
+    if (awake.length > 0) await this.dropCopies(awake);
     const { sleepAfterMinutes } = await this.serverSettings.computers();
     const idleBefore = Date.now() - sleepAfterMinutes * MINUTE_MS;
     const ids = listed.map((each) => each.assistantId);

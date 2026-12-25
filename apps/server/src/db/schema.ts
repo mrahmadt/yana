@@ -309,6 +309,21 @@ export const computerCalls = pgTable(
   (table) => [primaryKey({ columns: [table.workflowId, table.callId] })],
 );
 
+// Yana's read-only copy of a file of Files on an assistant's computer, by its name in ~/Files there. Removed 7 days after
+// it was last taken, and when the file is deleted; `file_id` stays until then.
+export const computerCopies = pgTable(
+  'computer_copies',
+  {
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    fileId: uuid('file_id').notNull(),
+    name: text('name').notNull(),
+    takenAt: timestamp('taken_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.assistantId, table.fileId] })],
+);
+
 // A command that goes on in the background of an assistant's computer; its end is a notice in the chat, which the
 // assistant's follow-up answers. `id` is the command's run id there. Ended ones are kept a day, with their output there.
 export const computerJobs = pgTable(
