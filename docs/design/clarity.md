@@ -10,7 +10,7 @@ to it from the start.
 | Values: colors, fonts, text styles, spacing, gutters, widths, corners, control sizes, focus ring, button looks | [`packages/design/src/tokens.ts`](../../packages/design/src/tokens.ts), the only source |
 | Web, desktop and Yana Cloud | [`packages/design/generated/clarity.css`](../../packages/design/generated/clarity.css): CSS variables, light and dark |
 | Mobile (React Native) | [`packages/design/generated/clarity.native.ts`](../../packages/design/generated/clarity.native.ts): the same values, resolved per theme |
-| Fonts | [`packages/design/fonts`](../../packages/design/fonts): Rethink Sans and Gabarito, with their licenses |
+| Fonts | [`packages/design/fonts`](../../packages/design/fonts): Rethink Sans, Gabarito and IBM Plex Sans Arabic, with their licenses |
 | Rules for using them | This document |
 
 Rules for every screen:
@@ -48,8 +48,12 @@ the [brand book](../../brand/brand-book.html) and a [guide to which file to use 
 - User messages sit in a neutral gray rounded bubble. Assistant replies are unboxed readable text; rich results and
   approvals have their own bounded surfaces.
 - The Yana kite artwork, wordmark and fonts are brand assets. Clarity does not recolor them.
-- English first, for a global audience. Keep localization and right-to-left support: use logical layout properties
-  (start/end, not left/right) and keep the direction of names, chat text, code and mixed-language content.
+- English first, for a global audience, with Arabic and Spanish. Keep right-to-left support: use logical layout
+  properties (start/end, not left/right) and keep the direction of names, chat text, code and mixed-language content.
+- In right-to-left, an icon that points along the text flips, with the `flip-rtl` class: back and forward arrows, Send,
+  Reply, sign in and out. Clocks, checks, media controls, turning arrows and the ↗ of a link that leaves the app do not.
+- Code, commands, keys, web addresses, emails, phone and card numbers read left to right in every language. `styles.css`
+  does this for `code` and for the email, address, phone, password and one-time code inputs; elsewhere set `dir="ltr"`.
 - Calm, concrete language. No canned enthusiasm, decorative sparkles, fake activity, generic prompt grids or slogans
   on task screens.
 
@@ -92,7 +96,9 @@ Accessibility:
 ## Fonts and text
 
 Use Rethink Sans (`--font-sans`) for reading, controls and page titles. Gabarito (`--font-display`) is only for brand and
-display uses set by the brand kit. Serve the font files from `packages/design/fonts` with the app; sign-in and other
+display uses set by the brand kit. IBM Plex Sans Arabic is the Arabic font: it follows both in their variables, so Arabic
+letters use it while Latin letters and digits stay as they are, and it loads only when a page shows Arabic letters. Keep
+its files unmodified: a changed file may not carry its name. Serve the font files from `packages/design/fonts` with the app; sign-in and other
 sensitive pages make no third-party font, image or analytics requests.
 
 | Text style | Use |
@@ -237,8 +243,8 @@ window chrome stays native.
 
 ## Interface text
 
-The interface is English first and ready for more languages: every text comes from `apps/web/src/locales/en.json`
-(details in [docs/translating.md](../translating.md)).
+The interface is in English, Arabic and Spanish. Every text comes from `apps/web/src/locales/en.json` and has its
+translation in `ar.json` and `es.json` beside it (details in [docs/translating.md](../translating.md)).
 
 1. No interface text in a screen or a component. Every text comes from `t()` or `Trans`, including `aria-label`,
    `title`, `placeholder` and `alt`.
@@ -250,8 +256,13 @@ The interface is English first and ready for more languages: every text comes fr
 6. Dates, times and numbers go through `apps/web/src/i18n/format.ts`.
 7. Names are not translated: Yana, products, providers, search engines, models. Code and commands are not text.
 8. English lives only in `en.json`, never also in the screen as a default.
+9. A change that adds, changes or removes a text updates `en.json` and the file of every other language in the same
+   change, with the words of [docs/translation-words.md](../translation-words.md). When the English meaning changes,
+   change the translations too: the check cannot see that.
+10. These rules hold for web, desktop, mobile and the text that the server writes.
 
-`pnpm lint` fails on new text written in a screen, and `pnpm check` on a wrong key or a missing value.
+`pnpm lint` fails on new text written in a screen and on a translation that lacks a key, a value or a plural form;
+`pnpm check` fails on a wrong key or a missing value.
 
 ## For every screen task
 
@@ -260,6 +271,6 @@ The interface is English first and ready for more languages: every text comes fr
    shared component and describe it here; do not build a local button or theme family.
 3. List the states that apply: ready, empty, loading, disabled or busy, invalid, failed or offline, denied, success,
    unsaved changes, expired and destructive.
-4. Take its words from `en.json` (Interface text).
-5. Check the screen in light and dark, at narrow and wide sizes, with keyboard and screen reader where they apply,
+4. Take its words from `en.json`, and add their translations in the same change (Interface text).
+5. Check the screen in light and dark, at narrow and wide sizes, in English and in Arabic (right to left), with keyboard and screen reader where they apply,
    using test data only.
