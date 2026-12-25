@@ -14,6 +14,7 @@ const page = (ai: StepState, assistant: StepState) => {
     serverName: 'Home',
     timeZone: 'UTC',
     mobileDownloadUrl: 'https://example.com',
+    analytics: false,
   };
   return renderToStaticMarkup(createElement(ReviewStep, { progress, onNext: () => {}, onOpen: () => {} }));
 };
