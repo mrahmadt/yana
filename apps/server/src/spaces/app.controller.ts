@@ -58,7 +58,7 @@ import { ChatSnapshot } from '../chat/events';
 import { lastMessages } from '../chat/last-message';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
-import { approvals, assistants, chats, files, messages, openWork, routines, spaces, user } from '../db/schema';
+import { aiUsage, approvals, assistants, chats, files, messages, openWork, routines, spaces, user } from '../db/schema';
 import { DescribeService } from '../files/describe';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
@@ -412,10 +412,15 @@ export class AppController {
     await this.suggestions.forgetWaiting(this.db, { assistantIds: inside.map((each) => each.id) });
     // Its computers and their homes, then its shared folder, go after the rows.
     const deleted = await this.db.transaction(async (tx) => {
-      const gone = await tx
-        .delete(spaces)
-        .where(and(eq(spaces.id, id), eq(spaces.userId, owner)))
-        .returning({ id: spaces.id });
+      const own = and(eq(spaces.id, id), eq(spaces.userId, owner));
+      // The usage stays, without its links. Left to the keys, PostgreSQL clears them one by one and can find a chat gone
+      // that a row still names: for a group's chat always, for an assistant's after a restore from a backup, which
+      // makes the keys in another order.
+      await tx
+        .update(aiUsage)
+        .set({ spaceId: null, assistantId: null, chatId: null })
+        .where(inArray(aiUsage.spaceId, tx.select({ id: spaces.id }).from(spaces).where(own)));
+      const gone = await tx.delete(spaces).where(own).returning({ id: spaces.id });
       if (gone.length > 0)
         await this.computers.recordRemovals(tx, { assistantIds: inside.map((each) => each.id), spaceIds: [id] });
       return gone;
