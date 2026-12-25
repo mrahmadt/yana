@@ -846,6 +846,9 @@ describe('deletions', () => {
   });
 
   it('deleting the assistant deletes its waiting cards and keeps what was dismissed, without the assistant', async () => {
+    // As after a restore from a backup, which makes the keys in another order: PostgreSQL follows this one late.
+    await yana.db.pool.query(`alter table messages drop constraint messages_chat_id_chats_id_fk,
+      add constraint messages_chat_id_chats_id_fk foreign key (chat_id) references chats on delete cascade`);
     const chat = await newChat('Leaving');
     ai.script.push(suggest({ content: 'I am vegetarian.' }), { text: 'Ok.' });
     const dismissed = cardOf(await chat.say('I am vegetarian'))?.aboutYou?.id ?? '';
