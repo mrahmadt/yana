@@ -41,19 +41,30 @@ describe('voiceFor', () => {
   const arabic = 'موعدك غدًا في الساعة العاشرة.';
   const english = 'Your week is planned.';
 
-  it('reads an Arabic reply with an Arabic voice while Yana is in English', () => {
-    expect(voiceFor(arabic, voices, undefined, 'en')).toEqual({ lang: 'ar-001' });
-    expect(voiceFor(arabic, voices, samantha, 'en')).toEqual({ lang: 'ar-001' });
-    expect(voiceFor(arabic, [], undefined, 'en')).toEqual({ lang: 'ar' });
+  it('reads an Arabic reply with an Arabic voice on a device in English', () => {
+    expect(voiceFor(arabic, voices, undefined, ['en-US'])).toEqual({ lang: 'ar-001' });
+    expect(voiceFor(arabic, voices, samantha, ['en-US'])).toEqual({ lang: 'ar-001' });
+    expect(voiceFor(arabic, [], undefined, ['en-US'])).toEqual({ lang: 'ar' });
   });
 
   it('keeps the chosen voice for its own language, and when the language is not known', () => {
-    expect(voiceFor(arabic, voices, majed, 'en')).toEqual({ voice: majed, lang: 'ar-001' });
-    expect(voiceFor('OK 👍', voices, samantha, 'ar')).toEqual({ voice: samantha, lang: 'en-US' });
+    expect(voiceFor(arabic, voices, majed, ['en-US'])).toEqual({ voice: majed, lang: 'ar-001' });
+    expect(voiceFor('OK 👍', voices, samantha, ['ar'])).toEqual({ voice: samantha, lang: 'en-US' });
   });
 
-  it('leaves a reply in the language of the page to the device', () => {
-    expect(voiceFor(english, voices, undefined, 'en')).toEqual({});
-    expect(voiceFor(english, voices, majed, 'en')).toEqual({});
+  it('leaves a reply in the device’s language to the device', () => {
+    expect(voiceFor(english, voices, undefined, ['en-US'])).toEqual({});
+    expect(voiceFor(english, voices, majed, ['en-US'])).toEqual({});
+  });
+
+  it('keeps a chosen voice of a language that Yana does not have', () => {
+    const thomas = voice('Thomas', 'fr-FR');
+    expect(voiceFor('Je crois que tu as raison.', voices, thomas, ['en-US'])).toEqual({ voice: thomas, lang: 'fr-FR' });
+  });
+
+  it('takes the person’s own accent, then the American one', () => {
+    const several = [voice('Karen', 'en-AU'), voice('Daniel', 'en-GB'), samantha];
+    expect(voiceFor(english, several, undefined, ['ar', 'en-GB'])).toEqual({ lang: 'en-GB' });
+    expect(voiceFor(english, several, undefined, ['ar'])).toEqual({ lang: 'en-US' });
   });
 });

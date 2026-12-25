@@ -19,8 +19,8 @@ export type ReadAloud = {
 };
 
 // Reads one reply of a chat aloud at a time, piece after piece. With the server's voice, the next piece is asked for
-// while one plays; with the device's, the browser reads it, in the assistant's voice when this device has it and it speaks the
-// reply's language.
+// while one plays; with the device's, the browser reads it, in the assistant's voice when this device has it and it
+// speaks the reply's language.
 export function useReadAloud(chatId: string | null, mode: ReadAloudView): ReadAloud {
   const [reading, setReading] = useState<ReadAloud['reading']>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -46,7 +46,7 @@ export function useReadAloud(chatId: string | null, mode: ReadAloudView): ReadAl
         setReading({ id: messageId, phase: 'reading' });
         const words = speakable(text);
         const chosen = findDeviceVoice(deviceVoices, voice, mode.voice);
-        speakOnDevice(words, voiceFor(words, deviceVoices, chosen, i18n.language), (ok) => {
+        speakOnDevice(words, voiceFor(words, deviceVoices, chosen), (ok) => {
           if (run.current !== mine) return;
           setReading(null);
           if (!ok) setFailed(messageId);
