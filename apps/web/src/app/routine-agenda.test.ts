@@ -60,6 +60,7 @@ describe('the order of the Routines page', () => {
         reminder('paused', '2026-12-31', '09:00', { enabled: false }),
         work('manual'),
         work('hook off', { webhook: true, enabled: false }),
+        work('page off', { watch: { url: 'https://a.example/' }, enabled: false }),
         reminder('next', '2026-12-31'),
         work('running', { running: 'run' }),
         work('failed', { failure: 'offline' }),
@@ -70,7 +71,7 @@ describe('the order of the Routines page', () => {
       ['running', 'running'],
       ['tomorrow', 'next'],
       ['asked', 'manual'],
-      ['paused', 'hook off,paused'],
+      ['paused', 'hook off,page off,paused'],
       ['ended', 'ended'],
     ]);
   });

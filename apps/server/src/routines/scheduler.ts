@@ -13,6 +13,7 @@ import { dueInstant } from './clock';
 import { deliver, trimHistory } from './delivery';
 import { recordFailure } from './failure';
 import { RoutineHooks } from './hooks';
+import { PageWatches } from './page-watches';
 import { ManualRuns } from './run';
 import { runTransaction } from './run-transaction';
 import { schedule } from './schedule';
@@ -74,6 +75,7 @@ export class RoutineScheduler implements OnModuleDestroy {
     @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
     @Inject(ReminderSnooze) private readonly snooze: ReminderSnooze,
     @Inject(VaultReminders) private readonly vaultReminders: VaultReminders,
+    @Inject(PageWatches) private readonly pages: PageWatches,
   ) {
     runner = this;
   }
@@ -101,6 +103,8 @@ export class RoutineScheduler implements OnModuleDestroy {
   }
 
   private async scan() {
+    // Not waited for: a slow page never delays a reminder.
+    void this.pages.sweep();
     const rows = await dueRows(this.db);
     for (const { occurrence } of rows) {
       if (this.closing) return;

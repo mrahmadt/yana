@@ -5,6 +5,7 @@ import {
   EVERYONE,
   GROUP_REPLIES_MAX,
   isCommandDraft,
+  isPageFailure,
   isUnread,
   isUnreadable,
   MESSAGE_FILES_MAX,
@@ -1317,10 +1318,20 @@ export function Reply({
       <Notice tone="warning">
         <div className="stack-8">
           <strong className="reminder-text" dir="auto">
-            {taskName ? t('routines.failureName', { name: taskName }) : t('routines.failureTitle')}
+            {isPageFailure(reason)
+              ? taskName
+                ? t('routines.page.failureName', { name: taskName })
+                : t('routines.page.failureTitle')
+              : taskName
+                ? t('routines.failureName', { name: taskName })
+                : t('routines.failureTitle')}
           </strong>
           <p>{t(`routines.failure.${reason}`)}</p>
-          {paused && <p>{t('routines.autoPaused')}</p>}
+          {isPageFailure(reason) ? (
+            <p>{t(paused ? 'routines.page.pausedHint' : 'routines.page.goesOn')}</p>
+          ) : (
+            paused && <p>{t('routines.autoPaused')}</p>
+          )}
           <Link to={`${assistantTab(spaceId, assistantId, 'routines')}#${routineId}`}>
             {t('settings.pages.assistant.routines')}
           </Link>
