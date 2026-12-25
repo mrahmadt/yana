@@ -239,7 +239,16 @@ const markOf = (message: ChatMessage): ReplyMark => ({
 
 // A message of a group's chat: a member's reply is followed until it ends, for Yana Desktop's notifications.
 function heardInGroup(queryClient: QueryClient, groupId: string, message: ChatMessage) {
-  if (message.role !== 'assistant' || message.routine) return;
+  if (message.role !== 'assistant') return;
+  if (message.routine) {
+    const { kind } = message.routine;
+    const failed = kind === 'video' && message.routine.failed;
+    const waits = kind === 'job' && message.routine.waits;
+    if (kind !== 'video' && !waits) return;
+    const news = waits ? 'waiting' : failed ? 'couldnt-finish' : 'replied';
+    tellOfGroup(queryClient, groupId, message.assistantId ?? null, news, message.text);
+    return;
+  }
   followGroupReply(
     queryClient,
     { groupId, assistantId: message.assistantId ?? null, mark: markOf(message) },
@@ -256,7 +265,11 @@ function followGroupReply(
   const news = newsOf(groupReplies.get(mark.id)?.mark ?? null, mark);
   if (mark.status === 'streaming') groupReplies.set(mark.id, reply);
   else groupReplies.delete(mark.id);
-  if (!news) return;
+  if (news) tellOfGroup(queryClient, groupId, assistantId, news, text);
+}
+
+// As `tellAbout`, for a member's message in a group.
+function tellOfGroup(queryClient: QueryClient, groupId: string, assistantId: string | null, news: News, text?: string) {
   const group = namedGroups.get(groupId);
   const writer = assistantId ? (listed(queryClient, assistantId) ?? named.get(assistantId)) : undefined;
   void tellNews(
