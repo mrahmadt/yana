@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { Language } from '@app/contracts/languages';
 
 // The texts the app's main process shows itself (menu items, the tray), from the web app's files like every other
-// Yana text (docs/translating.md). Menu items with a system role get the system's own words. The build copies the
+// Yana text (docs/translating.md). Menu items with a system role get Electron's own words. The build copies the
 // files next to the compiled code, so a packaged app has them; in the repository they are read from the web app.
 type Texts = Record<string, unknown>;
 const here = dirname(fileURLToPath(import.meta.url));
