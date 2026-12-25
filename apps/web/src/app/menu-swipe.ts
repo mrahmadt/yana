@@ -7,7 +7,9 @@ import { usePhone } from '../phone/bridge';
 
 // An assistant's page with its tabs, a group's chat, and the places of a space in the side menu.
 const MENU_PAGES = /^\/s\/[^/]+(\/(a\/[^/]+(\/[^/]+)?|g\/[^/]+|files|activity|plugins|saved-replies))?\/?$/;
-export const swipeOpensMenu = (path: string) => path === '/' || MENU_PAGES.test(path);
+// The pages of the settings menu, which opens there; an item of the vault goes back to the list.
+const SETTINGS_PAGES = /^\/settings\/(account|server|(assistant|space)\/[^/]+)\/[^/]+(\/payments)?\/?$/;
+export const swipeOpensMenu = (path: string) => path === '/' || MENU_PAGES.test(path) || SETTINGS_PAGES.test(path);
 
 // `shown`: how much of the menu shows, 0 to 1. `speed`: in screen points a millisecond, towards open. A flick decides
 // by its direction, a slow swipe by where it ends.

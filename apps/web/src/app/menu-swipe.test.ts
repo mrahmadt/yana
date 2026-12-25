@@ -1,14 +1,25 @@
 import { expect, it } from 'vitest';
 import { staysOpen, swipeOpensMenu } from './menu-swipe';
 
-it.each(['/', '/s/1', '/s/1/a/2', '/s/1/a/2/routines', '/s/1/g/3', '/s/1/files', '/s/1/activity', '/s/1/plugins'])(
-  'opens the menu on %s',
-  (path) => expect(swipeOpensMenu(path)).toBe(true),
-);
+it.each([
+  '/',
+  '/s/1',
+  '/s/1/a/2',
+  '/s/1/a/2/routines',
+  '/s/1/g/3',
+  '/s/1/files',
+  '/s/1/activity',
+  '/s/1/plugins',
+  '/settings/account/phone',
+  '/settings/server/backups',
+  '/settings/assistant/2/profile',
+  '/settings/space/1/vault',
+  '/settings/space/1/vault/payments',
+])('opens the menu on %s', (path) => expect(swipeOpensMenu(path)).toBe(true));
 
 it.each([
   '/settings',
-  '/settings/account/phone',
+  '/settings/space/1/vault/5',
   '/s/1/plugins/4',
   '/s/1/new-assistant',
   '/s/1/groups/new',
