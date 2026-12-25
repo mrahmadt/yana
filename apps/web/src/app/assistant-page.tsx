@@ -27,7 +27,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet, useLocation, useOutletContext, useParams } from 'react-router';
 import { api } from '../api';
 import { ChatView } from '../chat/chat-view';
-import type { Mentionable } from '../chat/mention-menu';
+import { type Mentionable, mentionable } from '../chat/mentions';
 import { type ComputerTab, OpenScreen, type ScreenFor } from '../chat/needs-you-card';
 import { useChat } from '../chat/use-chat';
 import { AssistantMark } from '../components/kite';
@@ -65,11 +65,7 @@ export function AssistantPage() {
     if (!listed?.isMain || !assistants) return undefined;
     const others = assistants.filter((item) => item.id !== listed.id).slice(0, 20);
     const labels = teamLabels(others.map((item) => item.name));
-    return others.map((item, index) => ({
-      id: item.id,
-      label: labels[index] ?? item.name,
-      about: item.about.trim().split('\n')[0] ?? '',
-    }));
+    return others.map((item, index) => mentionable(item, labels[index] ?? item.name));
   }, [assistants, listed]);
   const saved = useSavedMarks({ userId: me.user.id, spaceId: space?.id ?? '' });
   if (!space || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(assistantId))

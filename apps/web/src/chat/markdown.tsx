@@ -9,6 +9,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useMemo,
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +17,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { copyText } from './clipboard';
 import { textDirection } from './direction';
+import { MentionChip } from './mention-chip';
+import { type Mentionable, Mentionables, mentionPieces } from './mentions';
 
 // Where a link in a reply may lead: the web and mail. Anything else is shown as the text it was written with. A mail
 // link keeps only its recipients: a subject or a message filled in by the reply could carry what the person wrote.
@@ -241,14 +244,40 @@ function directBlocks() {
   };
 }
 
-const components = { pre: CodeBlock, a: ExternalLink, img: ImageLink };
+// The names after "@" of those that the chat may name, each in an element of its own; not in code or in a link.
+function mentionChips(team: Mentionable[]) {
+  const visit = (node: TreeNode) => {
+    if (node.tagName === 'code' || node.tagName === 'pre' || node.tagName === 'a') return;
+    node.children = node.children?.flatMap((child): TreeNode[] => {
+      if (child.type !== 'text') {
+        visit(child);
+        return [child];
+      }
+      return mentionPieces(child.value ?? '', team).map(({ text, member }) => {
+        const words = { type: 'text', value: text };
+        return member
+          ? { type: 'element', tagName: 'mention', properties: { member: member.id }, children: [words] }
+          : words;
+      });
+    });
+  };
+  return () => visit;
+}
+
+function Mention({ member, children }: { member?: string; children?: ReactNode }) {
+  const named = useContext(Mentionables).find((one) => one.id === member);
+  return named ? <MentionChip member={named} /> : children;
+}
+
+const components = { pre: CodeBlock, a: ExternalLink, img: ImageLink, mention: Mention };
 const remarkPlugins = [remarkGfm];
-const rehypePlugins = [linkedImageLabels, directBlocks];
 
 // What an assistant writes, as Markdown. Raw HTML in it is shown as text, never run. Parsed again only when its text
 // changes: while one reply streams, the others on the page stay as they are. The pictures it may show come from
 // `PictureAddresses`.
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  const team = useContext(Mentionables);
+  const rehypePlugins = useMemo(() => [linkedImageLabels, directBlocks, mentionChips(team)], [team]);
   return (
     <div className="markdown">
       <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
