@@ -379,13 +379,73 @@ it('leaves a video alone when the reply that started it is tried again', async (
   await finish();
 });
 
-it('is not offered in a group, and follows the admin’s choice', async () => {
-  const group = await admin.post(`/api/spaces/${space}/groups`, {
+it('comes in the group where it was asked for, from the member that made it', async () => {
+  const main = (await admin.get(`/api/spaces/${space}/assistants`)).json[0].id as string;
+  const third = (
+    await admin.post(`/api/spaces/${space}/assistants`, {
+      name: 'Pilot',
+      personality: null,
+      kite: null,
+      instructions: '',
+      about: '',
+    })
+  ).json.id as string;
+  const made = await admin.post(`/api/spaces/${space}/groups`, {
     name: 'Studio',
-    assistantIds: [assistant, (await admin.get(`/api/spaces/${space}/assistants`)).json[0].id],
+    assistantIds: [assistant, main, third],
   });
-  await say('@Kite hello', group.json.chatId);
-  expect(offered()).not.toContain('generate_video');
+  const { id: group, chatId } = made.json;
+  const inGroup = async (): Promise<ChatMessage[]> => (await admin.get(`/api/groups/${group}/chat`)).json.messages;
+  const listed = async () => (await admin.get(`/api/spaces/${space}/groups`)).json[0];
+  const own = (await messages()).length;
+  const ownFiles = (await admin.get(`/api/assistants/${assistant}/files`)).json.length;
+
+  ai.calls = [kite({ name: 'group-kite' })];
+  await say('@Kite make a video', chatId);
+  expect(offered()).toContain('generate_video');
+  await finish();
+  const video = (await inGroup()).at(-1);
+  expect(video).toMatchObject({
+    assistantId: assistant,
+    routine: { kind: 'video', name: 'group-kite' },
+    tools: [{ status: 'done', file: { name: 'group-kite.mp4' } }],
+  });
+  expect((await inGroup()).at(-2)?.tools).toMatchObject([{ video: { state: 'done' } }]);
+  expect(await messages()).toHaveLength(own);
+  expect((await admin.get(`/api/groups/${group}/files`)).json).toMatchObject([{ name: 'group-kite.mp4' }]);
+  expect((await admin.get(`/api/assistants/${assistant}/files`)).json).toHaveLength(ownFiles);
+
+  // New for the person until it is seen.
+  expect((await listed()).routineSeq).toBe(video?.seq);
+  await admin.post(`/api/chats/${chatId}/read`, { messageId: video?.id, attempt: 1 });
+  expect((await listed()).read.routineSeq).toBe(video?.seq);
+
+  // Another member reads that it came, as what its maker said.
+  await say('@Pilot what do you think?', chatId);
+  const read = JSON.stringify(ai.requests.at(-1)?.messages);
+  expect(read).toContain('<reply from=\\"Kite');
+  expect(read).toContain('group-kite');
+
+  // Stopped, it does not come; and once its maker has left the group, it comes in its own chat.
+  ai.calls = [kite()];
+  await say('@Kite another', chatId);
+  const stop = (await inGroup()).at(-1)?.tools[0]?.video?.id ?? '';
+  expect((await admin.post(`/api/videos/${encodeURIComponent(stop)}/stop`)).status).toBe(204);
+  expect((await inGroup()).at(-1)?.tools).toMatchObject([{ video: { state: 'stopped' } }]);
+  ai.calls = [kite({ name: 'late-kite' })];
+  await say('@Kite one more', chatId);
+  // Also when its own chat was never opened.
+  await query('delete from chats where assistant_id = $1', [assistant]);
+  const before = (await inGroup()).length;
+  expect((await admin.patch(`/api/groups/${group}`, { assistantIds: [main, third] })).status).toBeLessThan(300);
+  await finish();
+  expect(await inGroup()).toHaveLength(before);
+  expect((await messages()).at(-1)).toMatchObject({ routine: { kind: 'video', name: 'late-kite' } });
+  chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId;
+  expect((await admin.get(`/api/assistants/${assistant}/files`)).json).toHaveLength(ownFiles + 1);
+});
+
+it('follows the admin’s choice', async () => {
   await say('Hello');
   expect(offered()).toContain('generate_video');
   expect((await setting({ kind: 'off' })).status).toBe(204);

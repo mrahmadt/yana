@@ -103,6 +103,15 @@ describe('what Yana Desktop is asked to tell', () => {
     expect(told.map(({ news }) => news)).toEqual(['couldnt-finish', 'needs-you', 'needs-you', 'replied']);
   });
 
+  it('tells a video that came in a group, or could not be made, and a job after which the member waits', () => {
+    const routine = (id: string, over: object) =>
+      inGroup({ id, status: 'complete', text: 'A kite.', routine: { videoId: id, name: 'kite', ...over } as never });
+    routine('v1', { kind: 'video' });
+    routine('v2', { kind: 'video', failed: 'Refused' });
+    routine('j1', { kind: 'job' });
+    routine('j2', { kind: 'job', waits: true });
+    expect(told.map(({ news }) => news)).toEqual(['replied', 'couldnt-finish', 'waiting']);
+  });
   it('tells of a group the page does not know, in the space of the one who wrote', () => {
     for (const status of ['streaming', 'complete'] as const)
       heard(client, { type: 'group-message', chatId: 'cx', groupId: 'gx', message: message({ id: 'r6', status }) });

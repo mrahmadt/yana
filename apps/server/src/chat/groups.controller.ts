@@ -165,6 +165,9 @@ export class GroupsController {
         chatId: chats.id,
         readSeq: chats.readSeq,
         readAttempt: chats.readAttempt,
+        routineSeq: chats.routineSeq,
+        readRoutineSeq: chats.readRoutineSeq,
+        deletedThrough: chats.deletedThrough,
       })
       .from(groups)
       .innerJoin(chats, eq(chats.groupId, groups.id))
@@ -206,7 +209,7 @@ export class GroupsController {
       this.db,
       rows.map((row) => row.chatId),
     );
-    return rows.map(({ readSeq, readAttempt, ...row }) => {
+    return rows.map(({ readSeq, readAttempt, routineSeq, readRoutineSeq, deletedThrough, ...row }) => {
       const reply = newest.find((each) => each.chatId === row.chatId);
       return {
         ...row,
@@ -214,7 +217,8 @@ export class GroupsController {
         newest: reply
           ? { id: reply.id, seq: reply.seq, attempt: reply.attempt, status: reply.status as ReplyMark['status'] }
           : null,
-        read: { seq: readSeq, attempt: readAttempt },
+        ...(routineSeq > deletedThrough && { routineSeq }),
+        read: { seq: readSeq, attempt: readAttempt, ...(readRoutineSeq && { routineSeq: readRoutineSeq }) },
         ...(last.has(row.chatId) && { last: last.get(row.chatId) }),
       };
     });

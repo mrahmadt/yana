@@ -331,7 +331,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
         {groups.data?.map((group) => {
           const to = `${base}/g/${group.id}`;
           // The chat that is open says it has been seen as soon as it is.
-          const unread = pathname !== to && isUnread(group.newest, group.read);
+          const unread = pathname !== to && isUnread(group.newest, group.read, group.routineSeq);
           const members = group.members.flatMap((id) => assistants.data?.find((item) => item.id === id) ?? []);
           const writer = assistants.data?.find((item) => item.id === group.last?.assistantId)?.name;
           const text = rowText(group.last, undefined, writer);
