@@ -7,8 +7,9 @@ import { resultOf } from '../plugins/mcp';
 
 // What a plugin's check found, compared with what earlier checks found. No AI here.
 
-// The items of a list that a check reads, and the IDs that it remembers.
+// The items of a list that a check reads, and the marks that it remembers: at most two for an item.
 const ITEMS_MAX = 1_000;
+const MARKS_MAX = 2 * ITEMS_MAX;
 // What one start gives a run: at most this many items and bytes; the others wait for the next check.
 const NEW_MAX = 25;
 const NEW_BYTES = 30_000;
@@ -20,7 +21,8 @@ type Fields = Record<string, unknown>;
 const isFields = (value: unknown): value is Fields =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-// Why a check failed. `said`: for the assistant that tries it before it is saved.
+// Why a check failed. `said`: for the assistant that tries it before it is saved, in Yana's words: the plugin's own are
+// outside material.
 export class CheckProblem extends Error {
   constructor(
     readonly reason: Extract<RoutineFailure, `tool_${string}`>,
@@ -36,7 +38,7 @@ export const checkProblem = (error: unknown, known: boolean): { reason: RoutineF
 };
 
 export const sameCheck = (a: PluginCheck, b: PluginCheck | null | undefined) =>
-  !!b && isDeepStrictEqual({ ...a, every: 0, plugin: '' }, { ...b, every: 0, plugin: '' });
+  !!b && isDeepStrictEqual({ ...a, every: 0, plugin: '', parts: true }, { ...b, every: 0, plugin: '', parts: true });
 
 // The one list in an answer, at the first depth that has any: `[…]`, `{"issues": […]}`, `{"data": {"items": […]}}`.
 // Null when there is none, or two that Yana would have to choose from. An answer that only counts to zero has no items.
@@ -62,20 +64,27 @@ const parsed = (text: string): unknown => {
   }
 };
 
-// The items that a tool answered with. `known`: as above.
-export function itemsOf(result: { content?: unknown; structuredContent?: unknown; isError?: unknown }, known: boolean) {
+// The items that a tool answered with. `known`: as above. `parts`: whether it gave a part of the answer for each item, so
+// that one part alone is one item, not something to look for a list in.
+export function itemsOf(
+  result: { content?: unknown; structuredContent?: unknown; isError?: unknown },
+  known: boolean,
+  before = false,
+): { items: unknown[]; parts: boolean } {
   const { text, failed } = resultOf(result);
   if (failed)
-    throw new CheckProblem('tool_unreadable', untranslated(`The tool answered with an error: ${text.slice(0, 1_000)}`));
-  const parts = Array.isArray(result.content) ? (result.content as { type?: string; text?: string }[]) : [];
-  const values = parts.map((part) => (part.type === 'text' ? parsed(part.text ?? '') : undefined));
-  const found =
-    listIn(result.structuredContent) ??
-    // Some servers give a part for each item.
-    (values.length > 1 && values.every(isFields) ? values : null) ??
-    listIn(values.length === 1 ? values[0] : undefined);
-  if (found) return found.slice(0, ITEMS_MAX);
-  if (known && text.length <= NOTHING_CHARS && !text.includes('[')) return [];
+    throw new CheckProblem(
+      'tool_unreadable',
+      untranslated('The tool answered with an error. Compare the input with what the tool takes.'),
+    );
+  const content = Array.isArray(result.content) ? (result.content as { type?: string; text?: string }[]) : [];
+  const values = content.map((part) => (part.type === 'text' ? parsed(part.text ?? '') : undefined));
+  const whole = listIn(result.structuredContent);
+  const parts = !whole && values.length > (before ? 0 : 1) && values.every(isFields);
+  const items = whole ?? (parts ? values : listIn(values.length === 1 ? values[0] : undefined));
+  if (items) return { items: items.slice(0, ITEMS_MAX), parts };
+  if (known && text.length <= NOTHING_CHARS && !text.includes('[') && !/^\W*error/i.test(text))
+    return { items: [], parts: before };
   throw new CheckProblem(
     'tool_unreadable',
     untranslated('The tool does not answer with one list of items in JSON, so Yana cannot see what is new.'),
@@ -94,10 +103,21 @@ const canonical = (value: unknown): unknown =>
         )
       : value;
 
+const mark = (own: unknown) =>
+  createHash('sha256')
+    .update(JSON.stringify(canonical(own)) ?? '')
+    .digest('base64url')
+    .slice(0, 16);
+
+// IDs that say whose or where an item is, not which one.
+const ELSEWHERE =
+  /^(user|author|owner|creator|sender|account|channel|project|repo|repository|team|org|organization|workspace|parent)id$/;
+
 // What makes an item the same one at the next check: its ID; else every ID, number or key that it names; else its
-// address; else all of it.
-function markOf(item: unknown): string {
-  let own: unknown = item;
+// address; else all of it. `sure`: it is the item's own ID. Without one, two items can look like the same: `whole` tells
+// them apart.
+function marksOf(item: unknown): { own: string; whole: string; sure: boolean } {
+  const whole = mark(item);
   if (isFields(item)) {
     const named = Object.entries(item)
       .filter(([, value]) => (typeof value === 'string' && value) || typeof value === 'number')
@@ -107,18 +127,20 @@ function markOf(item: unknown): string {
         .filter(test)
         .map(({ key, value }) => [key, value])
         .sort();
-    own =
-      [
-        of(({ name }) => name === 'id'),
-        of(({ name }) => name === 'uuid' || name === 'guid'),
-        of(({ key, name }) => /(?:[a-z]I[dD]|[_-]id)$/.test(key) || ['pageid', 'sha', 'number', 'key'].includes(name)),
-        of(({ name }) => ['url', 'link', 'uri', 'href', 'permalink', 'htmlurl', 'weburl'].includes(name)),
-      ].find((each) => each.length) ?? item;
+    const ids = [
+      of(({ name }) => name === 'id'),
+      of(({ name }) => name === 'uuid' || name === 'guid'),
+      of(
+        ({ key, name }) =>
+          !ELSEWHERE.test(name) &&
+          (/(?:[a-z]I[dD]|[_-]id)$/.test(key) || ['pageid', 'sha', 'number', 'key'].includes(name)),
+      ),
+      of(({ name }) => ['url', 'link', 'uri', 'href', 'permalink', 'htmlurl', 'weburl'].includes(name)),
+    ];
+    const at = ids.findIndex((each) => each.length);
+    if (at >= 0) return { own: mark(ids[at]), whole, sure: at < 2 };
   }
-  return createHash('sha256')
-    .update(JSON.stringify(canonical(own)) ?? '')
-    .digest('base64url')
-    .slice(0, 16);
+  return { own: whole, whole, sure: true };
 }
 
 const shown = (item: unknown) => {
@@ -136,10 +158,15 @@ export function newItems(items: unknown[], seen: string | null, starts: (item: s
   let bytes = 0;
   let ignored = 0;
   let full = false;
-  for (const item of items) {
-    const mark = markOf(item);
-    if (now.has(mark)) continue;
-    if (seen !== null && !known.has(mark)) {
+  const marked = items.map((item) => ({ item, ...marksOf(item) }));
+  const looks = new Map<string, Set<string>>();
+  for (const { own, whole } of marked) looks.set(own, (looks.get(own) ?? new Set()).add(whole));
+  for (const { item, own, whole, sure } of marked) {
+    // Different items that share what they are known by here: each is known by all of it. `=`: all of an item as it is
+    // now, to know it if that happens at the next check; no longer kept than that.
+    const marks = sure ? [own] : (looks.get(own)?.size ?? 0) > 1 ? [whole] : [own, `=${whole}`];
+    if (marks.some((each) => now.has(each))) continue;
+    if (seen !== null && ![...marks, whole, `=${whole}`].some((each) => known.has(each))) {
       if (!starts(clean(typeof item === 'string' ? item : JSON.stringify(item)))) ignored++;
       else {
         const text = shown(item);
@@ -151,12 +178,14 @@ export function newItems(items: unknown[], seen: string | null, starts: (item: s
         bytes += size;
       }
     }
-    now.add(mark);
+    for (const each of marks) now.add(each);
   }
   return {
     found,
     ignored,
-    seen: JSON.stringify([...now, ...before.filter((mark) => !now.has(mark))].slice(0, ITEMS_MAX)),
+    seen: JSON.stringify(
+      [...now, ...before.filter((each) => !now.has(each) && !each.startsWith('='))].slice(0, MARKS_MAX),
+    ),
   };
 }
 

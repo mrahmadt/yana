@@ -1823,10 +1823,11 @@ export default interface Resources {
         },
         "found_one": "{{count}} item there now. Only later ones start the task.",
         "found_other": "{{count}} items there now. Only later ones start the task.",
+        "goesOn": "Yana keeps checking it.",
         "ignored_one": "{{count}} new item didn’t match the filter and was ignored. Last {{at}}.",
         "ignored_other": "{{count}} new items didn’t match the filter and were ignored. Last {{at}}.",
         "paused": "Paused: the plugin can’t be checked",
-        "pausedHint": "The routine is paused. Resume it when the plugin works again.",
+        "pausedHint": "The routine is paused. Resume it when this is fixed.",
         "starts": "When {{plugin}} has something new"
       },
       "proposal": {

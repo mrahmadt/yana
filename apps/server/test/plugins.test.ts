@@ -2460,6 +2460,8 @@ describe('a routine that starts when a plugin has something new', () => {
       [list.replace('list_mail', 'send_mail'), {}, 'only reads'],
       ['nothing__here', {}, 'no plugin tool'],
       [list, { folder: 'inbox', password: 'hunter2-Secret!9' }, 'passwords'],
+      // The plugin's own words are outside material: the assistant gets Yana's.
+      [list, { folder: 5 }, 'Compare the input'],
     ] as const) {
       propose(made, { tool, input });
       ai.script.push({ text: 'I could not.' });

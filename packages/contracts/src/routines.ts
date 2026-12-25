@@ -82,6 +82,8 @@ export type PluginCheck = {
   hash: string;
   input: Record<string, unknown>;
   every: number;
+  // The tool gives a part of its answer for each item, as the trial in the chat showed.
+  parts?: boolean;
 };
 // What the last check found: the first look only records how things are. `says`: whether a page had the words.
 export type PageCheck = { at: string; found: 'first' | 'same' | 'changed' | 'failed'; says: boolean };

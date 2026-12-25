@@ -353,7 +353,8 @@
       "failureTitle": "Couldn’t check a plugin",
       "failureName": "Couldn’t check the plugin: {{name}}",
       "paused": "Paused: the plugin can’t be checked",
-      "pausedHint": "The routine is paused. Resume it when the plugin works again.",
+      "goesOn": "Yana keeps checking it.",
+      "pausedHint": "The routine is paused. Resume it when this is fixed.",
       "computerHint": "Turn this on only if you trust everyone whose words can reach this plugin, such as anyone who can email you. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when something new comes. Its Computer must be on too."
     },
     "failure": {

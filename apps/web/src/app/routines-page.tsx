@@ -941,7 +941,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       <Dialog
         open={!!hook}
         busy={keyBusy}
-        title={t('routines.webhook.address')}
+        title={t(hook?.kind === 'work' && hook.check ? 'routines.filter.title' : 'routines.webhook.address')}
         onClose={() => {
           if (keyBusy) return;
           const row = hookId;
@@ -958,7 +958,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
         {hook?.kind === 'work' && (
           <>
             <strong dir="auto">{titleOf(hook)}</strong>
-            {hook.kind === 'work' && hook.check ? (
+            {hook.check ? (
               <CheckFilter
                 path={`${path}/${hook.id}`}
                 userId={userId}

@@ -122,7 +122,7 @@ export class PageWatches implements OnModuleDestroy {
     try {
       const { signal } = this.closing;
       if (watch) look = await lookAt(watch, this.config.WEB_ALLOW_LOOPBACK === true, signal);
-      else if (plugin) items = await this.plugins.items({ userId, assistantId }, plugin, known, signal);
+      else if (plugin) items = (await this.plugins.items({ userId, assistantId }, plugin, known, signal)).items;
     } catch (error) {
       if (this.closing.signal.aborted) return;
       problem = error;
