@@ -155,6 +155,14 @@ export function fileReference(name: string, removed: boolean, id?: string | null
     : `[A file was attached here: ${named}. Its content is no longer in view; open it again with file_read when it is needed.]`;
 }
 
+// What stands for a file that Yana cannot read: it is never in view. `computer`: whether this reply can open it there.
+export function unreadReference(name: string, id: string, size: number, computer: boolean): string {
+  const line = `A file was attached here: ${name} (id ${id}), ${Math.max(1, Math.round(size / 1024)).toLocaleString('en-US')} KB. Its content is not here, and file_read cannot open it.`;
+  return computer
+    ? `[${line} To know what it holds, take it to your computer with file_to_computer and open it there with a program.]`
+    : `[${line} It can only be opened on your computer, which you do not have now: say so, and do not guess what it holds.]`;
+}
+
 // What names a picture in its message, for the model to name it and open it again; `blind`: the model cannot see it.
 export const photoLine = (name: string, id: string, blind = false) =>
   `[Photo: ${name} (id ${id})]${blind ? " (this model can't see pictures)" : ''}`;

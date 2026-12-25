@@ -2,9 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, type ReadStream } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { VIDEO_MAX_BYTES } from '@app/ai';
 import {
+  COMPUTER_OFF,
+  type ComputerUse,
   FILE_MAX_BYTES,
   type FileKind,
   type FileNotice,
@@ -13,6 +16,7 @@ import {
   type FileVersions,
   type FileView,
   isOffice,
+  isUnreadable,
   type MessageFile,
   OFFICE_KINDS,
   PREVIEW_MAX_CHARS,
@@ -57,18 +61,17 @@ import {
   SIZED_JPEG,
   SIZED_PNG,
   THUMBNAIL,
+  TOO_MANY_PIXELS,
   UNREADABLE,
 } from './images';
 import { OFFICE_BROKEN, OFFICE_MEDIA, OFFICE_PASSWORD, officeHint, readOffice, WrongEnding } from './office';
-import { isPdf, keptText, readPdf, shownPdf } from './pdf';
+import { isPdf, keptText, PDF_TOO_LONG, readPdf, shownPdf } from './pdf';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
 type FileRow = typeof files.$inferSelect;
 type KeptRow = typeof fileVersions.$inferSelect;
 // A file as one of its versions has it: `kept`, its text, when that is not the present one.
 type VersionRow = FileRow & { kept?: { text: string | null; pages: number[] | null } };
-// Kinds that Yana keeps without reading them: they get no description of their own.
-const UNREAD: string[] = ['other', 'video'];
 // The assistant that writes a file, and the reply it writes it in: all that one reply writes counts as one change.
 // `replyId`: a reply, or a routine's run.
 export type Writer = { assistantId: string; replyId: string };
@@ -116,12 +119,18 @@ const NOT_PDF = 'This file is not a PDF.';
 const NOT_VIDEO = 'This file is not a video.';
 const NO_TEXT = 'This file is a picture: it has no text.';
 export const NO_OTHER_TEXT =
-  'Yana cannot read this file from Files, so it cannot be opened or attached to a message here. It can be downloaded.';
+  'Yana cannot read this file from Files. The person can download it, and an assistant can open it only on its computer.';
 const NO_VIDEO_TEXT = 'This file is a video: it cannot be read or attached to a message.';
 export const NOT_UTF8 =
   'This file is not in a text encoding Yana reads. Save it as UTF-8 text (in most editors: Save as, Encoding, UTF-8) and attach it again.';
 export const TOO_LARGE = 'This file is larger than 10 MB.';
 const TOO_LARGE_TO_SAVE = 'This file is larger than 100 MB.';
+// Why a whole and unlocked file cannot be read here: an assistant can open it on its computer.
+const WHOLE_BUT_UNREAD = new Set([NOT_TEXT, NOT_UTF8, HEIC, TOO_MANY_PIXELS, PDF_TOO_LONG]);
+const isTooLarge = (error: unknown) => error instanceof BadRequestException && error.message === TOO_LARGE;
+// The same refusal, for the page to offer to turn the assistant's computer on.
+const computerOff = (message: string) => new BadRequestException({ statusCode: 400, message, error: COMPUTER_OFF });
+const BROKE_OFF = 'The file did not all arrive. Try again.';
 const NO_ROOM = 'There is no room left on the disk of this server, so the file was not saved.';
 const GONE = 'This file no longer exists';
 export const NOT_REWRITTEN = 'Only a text file can be changed: not a picture, a PDF or an Office file.';
@@ -306,21 +315,51 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return rows.map(fileView);
   }
 
-  // Keeps an uploaded file. The same bytes under the same name give back the file kept before, so an upload that is
-  // retried makes no second one. A picture is known by its bytes, whatever its name, and gets its copies first.
-  // `origin`: added in Files, or in the chat's message box, where it is described only once a message carries it.
+  // Keeps a file that the person adds, as it comes: written to the disk first, so that a large one is never held in
+  // memory. The same bytes under the same name give back the file kept before, so an upload that is retried makes no
+  // second one. `origin`: added in Files, or in the chat's message box, where it is described only once a message
+  // carries it. `computer`: whether the assistant can open one that Yana cannot read, or one larger than Yana reads.
   async upload(
+    userId: string,
+    owner: FileOwner,
+    rawName: string,
+    content: Readable,
+    origin: 'files' | 'chat',
+    computer: ComputerUse,
+  ): Promise<FileView> {
+    const name = cleanName(rawName);
+    let received: Received;
+    try {
+      received = await this.receive(
+        content.iterator({ destroyOnReturn: false }),
+        computer === 'yes' ? SAVED_MAX_BYTES : FILE_MAX_BYTES,
+      );
+    } catch (error) {
+      if (content.errored) throw new BadRequestException(BROKE_OFF);
+      // The rest is read and dropped, so that the browser gets the answer.
+      content.resume();
+      throw computer === 'off' && isTooLarge(error) ? computerOff(TOO_LARGE) : error;
+    }
+    try {
+      const read = () => this.readUploaded(name, received, computer);
+      return await this.keep(userId, owner, name, received.sha256, read, { origin });
+    } finally {
+      await rm(received.folder, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  // Keeps a file that an assistant wrote, from its bytes.
+  private async keepWritten(
     userId: string,
     owner: string | FileOwner,
     rawName: string,
     bytes: Buffer,
-    origin: 'files' | 'chat' | 'assistant' = 'files',
     writer?: Writer,
   ): Promise<FileView> {
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const name = cleanName(rawName);
-    return this.keep(userId, owner, name, sha256, () => this.read(name, bytes, sha256, origin === 'assistant'), {
-      origin,
+    return this.keep(userId, owner, name, sha256, () => this.read(name, bytes, sha256, true), {
+      origin: 'assistant',
       writer,
     });
   }
@@ -359,7 +398,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
             changedIn: writer?.replyId,
             // One that an assistant wrote comes with its description.
             descriptionState:
-              assistant.describeFiles && origin !== 'assistant' && !UNREAD.includes(content.columns.kind)
+              assistant.describeFiles && origin !== 'assistant' && !isUnreadable(content.columns.kind)
                 ? origin === 'chat'
                   ? 'draft'
                   : 'waiting'
@@ -391,10 +430,10 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   // What a file holds, read and checked: a picture and a PDF by their bytes, whatever the name. It throws, in words for
-  // the person, for one that Yana does not keep. Only an assistant's MP4 is kept as a video; a person's own is refused.
-  private async read(name: string, bytes: Buffer, sha256: string, fromAssistant: boolean): Promise<Content> {
+  // the person, for one that Yana does not keep. An MP4 is kept only where `videos` says so.
+  private async read(name: string, bytes: Buffer, sha256: string, videos: boolean): Promise<Content> {
     // Its name says so too: pictures as AVIF, and sound, begin the same way.
-    const video = fromAssistant && isMp4(bytes) && extensionOf(name) === '.mp4';
+    const video = videos && isMp4(bytes) && extensionOf(name) === '.mp4';
     if (bytes.length > (video ? VIDEO_MAX_BYTES : FILE_MAX_BYTES)) throw new BadRequestException(TOO_LARGE);
     const imageType = imageTypeOf(bytes);
     const pdf = !imageType && isPdf(bytes);
@@ -445,9 +484,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     };
   }
 
-  // A file as it comes from a computer: written to the files volume, never held in memory. What is not kept in the end
+  // A file as it comes, from a computer or from the person: written to the files volume, never held in memory. What is not kept in the end
   // goes with its folder, by the sweep at the latest.
-  async receive(content: AsyncIterable<Uint8Array>): Promise<Received> {
+  async receive(content: AsyncIterable<Uint8Array>, max = SAVED_MAX_BYTES): Promise<Received> {
     const folder = this.folderOf(randomUUID());
     const path = join(folder, '.part');
     const hash = createHash('sha256');
@@ -459,7 +498,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         async function* (parts: AsyncIterable<Uint8Array>) {
           for await (const part of parts) {
             size += part.length;
-            if (size > SAVED_MAX_BYTES) throw new BadRequestException(TOO_LARGE_TO_SAVE);
+            if (size > max) throw new BadRequestException(max === FILE_MAX_BYTES ? TOO_LARGE : TOO_LARGE_TO_SAVE);
             hash.update(part);
             yield part;
           }
@@ -473,17 +512,41 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return { folder, path, size, sha256: hash.digest('hex') };
   }
 
-  // What a received file holds: read as an uploaded one when Yana can, else kept as it is.
-  private async readReceived(name: string, { path, size, sha256 }: Received): Promise<Content> {
-    let video = false;
-    if (size <= FILE_MAX_BYTES) {
+  // What a file from the person holds. One that Yana cannot read, or is too large to read, is kept as it is only where
+  // the assistant can open it on its computer; one that is locked or damaged is refused, with what to do.
+  private async readUploaded(name: string, received: Received, computer: ComputerUse): Promise<Content> {
+    if (received.size <= FILE_MAX_BYTES)
+      try {
+        const bytes = await readFile(received.path);
+        return {
+          ...(await this.read(name, bytes, received.sha256, computer === 'yes')),
+          bytes: { path: received.path },
+        };
+      } catch (error) {
+        if (!(error instanceof BadRequestException) || !WHOLE_BUT_UNREAD.has(error.message)) throw error;
+        if (computer === 'off') throw computerOff(error.message);
+        if (computer === 'no') throw error;
+      }
+    return this.unread(name, received);
+  }
+
+  // What a file from a computer holds: read as an uploaded one when Yana can, else kept as it is.
+  private async readReceived(name: string, received: Received): Promise<Content> {
+    const { path, size, sha256 } = received;
+    if (size <= FILE_MAX_BYTES)
       try {
         return { ...(await this.read(name, await readFile(path), sha256, true)), bytes: { path } };
       } catch (error) {
         // Busy, or away: tried again. A wrong name is put right by the assistant.
         if (!(error instanceof BadRequestException) || error instanceof WrongEnding) throw error;
       }
-    } else {
+    return this.unread(name, received);
+  }
+
+  // A file kept without being read; a video that is too large to be read whole still plays.
+  private async unread(name: string, { path, size, sha256 }: Received): Promise<Content> {
+    let video = false;
+    if (size > FILE_MAX_BYTES) {
       const file = await open(path);
       const { buffer } = await file.read(Buffer.alloc(12), 0, 12, 0).finally(() => file.close());
       video = isMp4(buffer) && extensionOf(name) === '.mp4';
@@ -716,7 +779,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     writer?: Writer,
   ): Promise<FileView> {
     const name = await this.freeName(userId, owner, rawName);
-    const saved = await this.upload(userId, owner, name, writtenBytes(name, text), 'assistant', writer);
+    const saved = await this.keepWritten(userId, owner, name, writtenBytes(name, text), writer);
     return this.update(userId, saved.id, { description }, owner, 'assistant');
   }
 
@@ -734,7 +797,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     if (!type) throw new BadRequestException(UNREADABLE);
     const stem = rawName.replace(/\.(png|jpe?g|webp|gif|svg)$/i, '');
     const name = await this.freeName(userId, owner, `${stem}.${type === 'image/jpeg' ? 'jpg' : type.slice(6)}`);
-    const saved = await this.upload(userId, owner, name, bytes, 'assistant', writer);
+    const saved = await this.keepWritten(userId, owner, name, bytes, writer);
     return this.update(userId, saved.id, { description }, owner, 'assistant');
   }
 
@@ -748,7 +811,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   ): Promise<FileView> {
     if (!isMp4(bytes)) throw new BadRequestException(NOT_VIDEO);
     const name = await this.freeName(userId, owner, `${rawName.replace(/\.(mp4|mov|webm)$/i, '')}.mp4`);
-    const saved = await this.upload(userId, owner, name, bytes, 'assistant');
+    const saved = await this.keepWritten(userId, owner, name, bytes);
     return this.update(userId, saved.id, { description }, owner, 'assistant');
   }
 

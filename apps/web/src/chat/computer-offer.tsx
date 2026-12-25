@@ -7,34 +7,21 @@ import { api, errorText } from '../api';
 import { Button } from '../components/ui';
 import { AskEnd, AskShell } from './ask-shell';
 
-// Under the chat's newest reply, when its work needed the assistant's computer and the person has it turned off: a
-// button that turns it on, and then a line that says to ask again. Nothing shows when it was on already.
-export function ComputerOffer({ assistantId, name }: { assistantId: string; name: string }) {
-  const { t } = useTranslation();
+// Turns an assistant's computer on, and reads again what shows it.
+export function useTurnOnComputer(assistantId: string, onDone: () => void) {
   const queryClient = useQueryClient();
-  const assistant = useQuery({
-    queryKey: ['assistant', assistantId],
-    queryFn: () => api<AssistantDetail>('GET', `/api/assistants/${assistantId}`),
-  });
-  const id = useId();
   const [busy, setBusy] = useState(false);
-  const [turnedOn, setTurnedOn] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!assistant.data) return null;
-  if (assistant.data.computer && !turnedOn) return null;
-
   const turnOn = async () => {
     setBusy(true);
     setError(null);
     try {
       await api('PATCH', `/api/assistants/${assistantId}`, { computer: true });
-      setTurnedOn(true);
+      onDone();
       await Promise.all(
-        [
-          ['assistant', assistantId],
-          ['assistants', assistant.data.spaceId],
-          ['computer', assistantId],
-        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+        [['assistant', assistantId], ['assistants'], ['computer', assistantId]].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
       );
     } catch (cause) {
       setError(errorText(cause));
@@ -42,6 +29,22 @@ export function ComputerOffer({ assistantId, name }: { assistantId: string; name
       setBusy(false);
     }
   };
+  return { busy, error, turnOn: () => void turnOn() };
+}
+
+// Under the chat's newest reply, when its work needed the assistant's computer and the person has it turned off: a
+// button that turns it on, and then a line that says to ask again. Nothing shows when it was on already.
+export function ComputerOffer({ assistantId, name }: { assistantId: string; name: string }) {
+  const { t } = useTranslation();
+  const assistant = useQuery({
+    queryKey: ['assistant', assistantId],
+    queryFn: () => api<AssistantDetail>('GET', `/api/assistants/${assistantId}`),
+  });
+  const id = useId();
+  const [turnedOn, setTurnedOn] = useState(false);
+  const { busy, error, turnOn } = useTurnOnComputer(assistantId, () => setTurnedOn(true));
+  if (!assistant.data) return null;
+  if (assistant.data.computer && !turnedOn) return null;
 
   return (
     <div role="status">
@@ -65,7 +68,7 @@ export function ComputerOffer({ assistantId, name }: { assistantId: string; name
       >
         {!turnedOn && (
           <AskEnd error={error}>
-            <Button variant="primary" busy={busy} onClick={() => void turnOn()}>
+            <Button variant="primary" busy={busy} onClick={turnOn}>
               {t('chat.computerOffer.turnOn')}
             </Button>
           </AskEnd>

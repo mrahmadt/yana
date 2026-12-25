@@ -31,6 +31,7 @@ import type {
 import {
   askedIn,
   GROUP_REPLIES_MAX,
+  isUnreadable,
   teamLabels as labelsOf,
   MESSAGE_IMAGES_MAX,
   QUOTE_MAX,
@@ -166,6 +167,7 @@ import {
   pictureNotShown,
   QUIET_MS,
   SCREENS_IN_VIEW,
+  unreadReference,
   withFile,
 } from './attachments';
 import { ChatSearch, type SearchScope } from './chat-search';
@@ -1165,7 +1167,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       else others += fileReference(each.name, false, each.file, true);
     }
     const room = roomOf(model.window, model.maxOutput);
-    const references = rows.map((row) => tokensOf(fileReference(shownName(row), false, row.id, true)));
+    const references = rows.map((row) =>
+      tokensOf(
+        isUnreadable(row.kind)
+          ? unreadReference(shownName(row), row.id, row.size, true)
+          : fileReference(shownName(row), false, row.id, true),
+      ),
+    );
     let free =
       room -
       Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)) -
@@ -1188,6 +1196,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         continue;
       }
       const name = shownName(row);
+      // One that Yana cannot read is named, always.
+      if (isUnreadable(row.kind)) {
+        plan.push({ end: null, included: false });
+        continue;
+      }
       if (row.kind === 'image') {
         const space = free + (references[index] ?? 0);
         const whole =
@@ -5210,6 +5223,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return decided;
     });
     const kept = new Set(run.files.kept);
+    // The attached files that Yana cannot read, as they are now, with their sizes.
+    const named = attached.flatMap((row) => (row.fileId && !row.included ? [row.fileId] : []));
+    const unread = new Map(
+      (named.length === 0
+        ? []
+        : await this.db
+            .select({ id: files.id, kind: files.kind, size: files.size })
+            .from(files)
+            .where(inArray(files.id, named))
+      ).flatMap((row) => (isUnreadable(row.kind) ? [[row.id, row.size] as const] : [])),
+    );
     // The content is read once for the reply: a smaller try of its request, after a file was deleted, sends the same.
     const fileChars = new Map<string, number>();
     if (!run.fileContents) {
@@ -5381,12 +5405,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         if (size > older) block = null;
         else older -= size;
       }
+      const size = each.fileId === null ? undefined : unread.get(each.fileId);
       if (each.callId === undefined)
         pieces.push({
           messageId: each.messageId,
           position: each.position ?? 0,
           text:
             block ??
+            (each.fileId && size !== undefined
+              ? unreadReference(each.name, each.fileId, size, Boolean(run.choices?.computer))
+              : null) ??
             fileReference(
               each.name,
               each.fileId === null,
