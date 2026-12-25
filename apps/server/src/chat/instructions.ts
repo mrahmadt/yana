@@ -206,6 +206,9 @@ export const answerToModel = (answer: string, name: string) =>
 export const FORMER_MEMBER = 'An assistant that left the group';
 export const saidInGroup = (name: string, text: string) =>
   `<reply from=${JSON.stringify(name)}>\n${text.replace(/<\/\s*reply\s*>/gi, '<\\/reply>')}\n</reply>`;
+// In a group's chat: the video of another member that came, as its words.
+export const videoInGroup = (person: string, name: string, description: string) =>
+  `[The video ${JSON.stringify(name)} is ready, and ${person} has it in this chat. What it shows: ${JSON.stringify(description)}]`;
 // A message of the person sent with Reply: the reply it answers, in a line before the person's words. `name`: its
 // writer, null when it is the member whose turn it is.
 export const quotedInGroup = (person: string, name: string | null, text: string) =>
