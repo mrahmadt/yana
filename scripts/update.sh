@@ -59,10 +59,11 @@ fi
 
 # Docker starts the updater again when it was cut off.
 while :; do
+  docker logs --follow --since 1s "$updater" 2>&1 | grep -v '^RESULT ' || true
   state="$(docker inspect -f '{{.State.Status}}' "$updater" 2>/dev/null)" ||
     fail "The updater was removed before it finished. Run ./install.sh update again to see what to do."
+  # After following it: the line of an earlier run is still in the log.
   if [ "$state" = exited ] || docker logs --tail 1 "$updater" 2>&1 | grep -q '^RESULT '; then break; fi
-  docker logs --follow --since 1s "$updater" 2>&1 | grep -v '^RESULT ' || true
   sleep 1
 done
 docker update --restart no "$updater" >/dev/null
