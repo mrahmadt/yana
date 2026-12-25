@@ -1692,7 +1692,7 @@
     "delete": {
       "action": "Delete group",
       "title": "Delete {{name}}?",
-      "body": "The group’s messages and files are deleted. Its assistants stay, with their memory and their own chats."
+      "body": "The group’s messages and files are deleted. Its assistants stay, with their memory and their own chats. Saved replies stay in the space."
     }
   },
   "savedReplies": {
@@ -1719,9 +1719,11 @@
     "noMatches": "No matching replies",
     "noMatchesHint": "Try different words or clear the search.",
     "meta": "<assistant>{{name}}</assistant> · <date>{{date}}</date>",
+    "metaGroup": "<assistant>{{name}}</assistant> in <group>{{group}}</group> · <date>{{date}}</date>",
     "today": "Today",
     "yesterday": "Yesterday",
     "savedAt": "<assistant>{{name}}</assistant> · Saved <date>{{date}}</date>",
+    "savedAtGroup": "<assistant>{{name}}</assistant> in <group>{{group}}</group> · Saved <date>{{date}}</date>",
     "back": "Back to saved replies",
     "missing": "This reply is no longer saved.",
     "originalGone": "The original reply is no longer in the chat.",

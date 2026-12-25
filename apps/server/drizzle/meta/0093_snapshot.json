@@ -1,5 +1,5 @@
 {
-  "id": "1ea98d04-18dc-49a7-bba6-30f825b8085d",
+  "id": "9034fb2d-864f-4a7c-8af4-97fde9151288",
   "prevId": "ac65c10d-2c3a-4997-9e4a-080fc197bc27",
   "version": "7",
   "dialect": "postgresql",
@@ -5783,6 +5783,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "group_name": {
+          "name": "group_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "kite": {
           "name": "kite",
           "type": "text",
@@ -6088,12 +6094,6 @@
         },
         "backups": {
           "name": "backups",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updates": {
-          "name": "updates",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

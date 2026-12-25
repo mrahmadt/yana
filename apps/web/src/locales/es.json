@@ -1727,7 +1727,7 @@
     "delete": {
       "action": "Eliminar grupo",
       "title": "¿Eliminar {{name}}?",
-      "body": "Se eliminan los mensajes y archivos del grupo. Sus asistentes se quedan, con su memoria y sus propios chats."
+      "body": "Se eliminan los mensajes y archivos del grupo. Sus asistentes se quedan, con su memoria y sus propios chats. Las respuestas guardadas se quedan en el espacio."
     }
   },
   "savedReplies": {
@@ -1754,9 +1754,11 @@
     "noMatches": "Ninguna respuesta coincide",
     "noMatchesHint": "Prueba con otras palabras o borra la búsqueda.",
     "meta": "<assistant>{{name}}</assistant> · <date>{{date}}</date>",
+    "metaGroup": "<assistant>{{name}}</assistant> en <group>{{group}}</group> · <date>{{date}}</date>",
     "today": "Hoy",
     "yesterday": "Ayer",
     "savedAt": "<assistant>{{name}}</assistant> · Guardada: <date>{{date}}</date>",
+    "savedAtGroup": "<assistant>{{name}}</assistant> en <group>{{group}}</group> · Guardada: <date>{{date}}</date>",
     "back": "Volver a respuestas guardadas",
     "missing": "Esta respuesta ya no está guardada.",
     "originalGone": "La respuesta original ya no está en el chat.",
