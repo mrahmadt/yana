@@ -1545,6 +1545,7 @@ export function Reply({
                   key={call.id}
                   call={call}
                   shot={shots.get(call.id)}
+                  writer={name}
                   pictures={shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none'}
                 />
               ),
@@ -2156,8 +2157,10 @@ function WithCode({ text }: { text: string }) {
 // what it found.
 const PAGE_TOOLS = new Set(['web_fetch', 'browser_open', 'browser_read', 'browser_act', 'browser_pay', 'browser_tabs']);
 
-export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string }) {
-  const approvals = useContext(Approvals);
+export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string; writer?: string }) {
+  const chat = useContext(Approvals);
+  // A card names the reply's writer: in a group, the member that asks.
+  const approvals = chat && { ...chat, name: props.writer ?? chat.name };
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
