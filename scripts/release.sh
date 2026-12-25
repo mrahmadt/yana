@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Makes a release of the server from the present commit:  scripts/release.sh <file with the release notes>
+# The version is that of apps/server/package.json. Images go to $REGISTRY; the release on GitHub stays a draft until
+# somebody publishes it there. Needs `docker login` for the registry, and `gh`.
+#   ARM64_DOCKER_HOST   the Docker of an ARM machine, such as unix:///tmp/arm.sock; without it, only this machine's kind
+#   REGISTRY            another registry (for a try); then nothing is made on GitHub
+#   BEFORE              yana-release.json of the release before; without it, that of the newest one on GitHub
+set -euo pipefail
+
+fail() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+OFFICIAL=ghcr.io/mrahmadt
+registry="${REGISTRY:-$OFFICIAL}"
+notes="${1:-}"
+[ -f "$notes" ] || fail "Give the file with the release notes."
+notes="$(cd "$(dirname "$notes")" && pwd)/$(basename "$notes")"
+cd "$(dirname "$0")/.."
+[ -z "$(git status --porcelain)" ] || fail "Commit the changes first: a release is made from a commit."
+version="$(node -p "require('./apps/server/package.json').version")"
+if [ "$registry" = "$OFFICIAL" ]; then
+  [ -n "${ARM64_DOCKER_HOST:-}" ] || fail "Set ARM64_DOCKER_HOST: a release is for both kinds of machine."
+  if gh release view "server-v$version" >/dev/null 2>&1; then fail "server-v$version is there already."; fi
+fi
+
+out=release
+rm -rf "$out"
+mkdir -p "$out/yana/scripts"
+
+before="${BEFORE:-}"
+if [ -z "$before" ] && [ "$registry" = "$OFFICIAL" ]; then
+  last="$(gh release list --limit 100 --exclude-drafts --json tagName --jq '.[].tagName' | grep -E '^server-v[0-9.]+$' | sort -V | tail -1 || true)"
+  if [ -n "$last" ]; then
+    gh release download "$last" --pattern yana-release.json --output "$out/before.json"
+    before="$out/before.json"
+  fi
+fi
+
+# Builds an image for each kind of machine, joins them under one name, and gives that name with its digest.
+image() {
+  local name="$registry/$1:$2" host tags=()
+  shift 2
+  for host in "${DOCKER_HOST:-}" ${ARM64_DOCKER_HOST:+"$ARM64_DOCKER_HOST"}; do
+    local arch tag
+    arch="$(DOCKER_HOST="$host" docker version --format '{{.Server.Arch}}')"
+    tag="$name-$arch"
+    DOCKER_HOST="$host" docker build --provenance=false -t "$tag" "$@" >&2
+    DOCKER_HOST="$host" docker push "$tag" >&2
+    tags+=("$tag")
+  done
+  docker buildx imagetools create -t "$name" "${tags[@]}" >&2
+  printf '%s@%s' "${name%:*}" "$(docker buildx imagetools inspect "$name" --format '{{.Manifest.Digest}}')"
+}
+
+server="$(image yana-server "$version" -f apps/server/Dockerfile .)"
+computers="$(image yana-computers "$version" -f apps/computers/Dockerfile .)"
+# The computers' image is large, and a new one makes every computer again: only when its folder changed.
+tree="$(git rev-parse HEAD:apps/computers/image)"
+if [ -n "$before" ] && [ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).computers.tree' "$before")" = "$tree" ]; then
+  computer="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).computers.image' "$before")"
+else
+  computer="$(image yana-computer "$version" apps/computers/image)"
+fi
+
+node scripts/release-files.mjs compose "$version" "$server" "$computers" "$computer" >"$out/yana/compose.yaml"
+cp install.sh .env.example "$out/yana/"
+cp scripts/restore.sh scripts/restrict-computers.sh scripts/update.sh "$out/yana/scripts/"
+rules="$(git rev-parse HEAD:scripts/restrict-computers.sh)"
+node scripts/release-files.mjs manifest "$version" "$computer" "$tree" "$rules" ${before:+"$before"} >"$out/yana-release.json"
+
+mkdir "$out/updater"
+cp scripts/updater/Dockerfile scripts/updater/update.sh "$out/updater/"
+cp -R "$out/yana" "$out/updater/release"
+image yana-updater "$version" "$out/updater" >/dev/null
+tar -czf "$out/yana-server-$version.tar.gz" -C "$out" yana
+
+if [ "$registry" = "$OFFICIAL" ]; then
+  # Not GitHub's "latest": that is Desktop's.
+  gh release create "server-v$version" --draft --latest=false --target "$(git rev-parse HEAD)" --title "Yana $version" \
+    --notes-file "$notes" "$out/yana-server-$version.tar.gz" "$out/yana-release.json"
+fi
+printf 'Yana %s is ready in %s/.\n' "$version" "$out"
