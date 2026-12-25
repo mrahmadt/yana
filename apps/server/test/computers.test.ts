@@ -572,6 +572,16 @@ describe('computers', () => {
       await stranger.post(`${path}/save`, { path: report }),
     ])
       expect(answer.status).toBe(404);
+    // A link asks as the person who made it, and only while they are signed in.
+    const linked = async (by: typeof owner, address: string, before?: () => Promise<unknown>) => {
+      const made = await by.post('/api/downloads', { address });
+      await before?.();
+      return (await fetch(`${yana.url}/api/downloads/${made.json.link}`)).status;
+    };
+    expect(await linked(stranger, at(report))).toBe(404);
+    expect(await linked(stranger, at(report), () => stranger.post('/api/auth/sign-out'))).toBe(401);
+    const file = (await owner.get(`/api/assistants/${main}/files`)).json[0].id;
+    expect(await linked(owner, `/api/files/${file}/content?download=1`)).toBe(200);
     expect((await owner.get(at('/etc/passwd'))).status).toBe(404);
     expect((await owner.get(`${path}/content?path=relative`)).status).toBe(400);
     expect((await owner.get(`${path}/content`)).status).toBe(400);
