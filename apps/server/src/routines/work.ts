@@ -210,8 +210,9 @@ export class RoutineWork {
     // The vault's reads, as in chat only with a window where they fit.
     const vault = window >= OPEN_WORK_MIN_WINDOW;
     const pictures = window >= OPEN_WORK_MIN_WINDOW && (await this.ai.pictureModel()) !== null;
-    // One that others can start by a request gets the computer only when the person turned that on.
-    const computer = asks && vault && assistant.computer && this.computers.on && (!task.webhook || task.computer);
+    // One that others can start, by a request or by what they write on a page, gets the computer only when the person turned that on.
+    const computer =
+      asks && vault && assistant.computer && this.computers.on && (!(task.webhook || task.watch) || task.computer);
     // Whether the model sees the pictures of the screen that its tools give.
     const screen = computer && (await this.ai.seesImages(ref)) && (await this.ai.toolImages(ref));
     const system = (web: boolean) =>
@@ -314,7 +315,7 @@ export class RoutineWork {
         task.onlyWhenNeeded &&
         'A change of the page that does not matter for the instruction is nothing to report.',
       task.endAfterReport &&
-        'Only a verified match for the exact condition counts. Ignore unrelated news. On a match write MATCH alone on the first line, then the report. Only a scheduled match ends this task. A prior manual result does not count.',
+        `Only a verified match for the exact condition counts. Ignore unrelated news. On a match write MATCH alone on the first line, then the report. Only a ${task.watch ? 'match after a change of the page' : 'scheduled match'} ends this task. A prior manual result does not count.`,
       facts,
     ]
       .filter(Boolean)

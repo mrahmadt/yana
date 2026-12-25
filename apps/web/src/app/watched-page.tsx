@@ -1,5 +1,6 @@
 import { type AssistantWork, PAGE_CHECK, type PageWatch, PageWatchSchema } from '@app/contracts';
 import type { TFunction } from 'i18next';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field } from '../components/ui';
 import { isolate } from '../i18n/format';
@@ -75,10 +76,16 @@ export function PageFields({
   onChange: (value: PageDraft) => void;
 }) {
   const { t } = useTranslation();
+  const [left, setLeft] = useState(false);
+  const wrong = left && !!value.url.trim() && !pageOf(value);
   const choices = EVERY.includes(value.every) ? EVERY : [...EVERY, value.every].sort((a, b) => a - b);
   return (
     <div className="stack">
-      <Field label={t('routines.page.address')} hint={t('routines.page.addressHint')}>
+      <Field
+        label={t('routines.page.address')}
+        hint={t('routines.page.addressHint')}
+        error={wrong ? t('routines.page.addressWrong') : null}
+      >
         {(props) => (
           <input
             {...props}
@@ -93,6 +100,7 @@ export function PageFields({
             readOnly={busy}
             maxLength={2000}
             value={value.url}
+            onBlur={() => setLeft(true)}
             onChange={(event) => onChange({ ...value, url: event.target.value })}
           />
         )}

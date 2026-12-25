@@ -1744,6 +1744,7 @@ export default interface Resources {
       "page": {
         "address": "Address of the page",
         "addressHint": "A public page that opens without signing in.",
+        "addressWrong": "Enter the full address of a public web page, such as example.com/news.",
         "changes": "When {{site}} changes",
         "check": {
           "changed": "Last check: {{at}} · changed",
@@ -1754,8 +1755,9 @@ export default interface Resources {
           "says": "Last check: {{at}} · the page says it now, and must stop saying it before the task can start again",
           "waits": "Last check: {{at}} · not there yet"
         },
+        "computerHint": "Turn this on only if you trust everyone who can write on this page, also in comments or reviews. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when the page changes. Its Computer must be on too.",
         "endAfterReport": "Stop checking after the first match",
-        "every": "Checked: {{every}}",
+        "every": "{{every}}, Yana checks the page",
         "failureName": "Couldn’t check the page: {{name}}",
         "failureTitle": "Couldn’t check a web page",
         "goesOn": "Yana keeps checking it.",

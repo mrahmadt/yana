@@ -314,7 +314,7 @@
       "often": "Revisar",
       "changes": "Cuando cambie {{site}}",
       "says": "Cuando {{site}} diga «{{words}}»",
-      "every": "Revisión: {{every}}",
+      "every": "{{every}}, Yana revisa la página",
       "check": {
         "none": "Aún sin revisar",
         "first": "Primera revisión: {{at}}",
@@ -331,7 +331,9 @@
       "failureName": "No se pudo revisar la página: {{name}}",
       "goesOn": "Yana sigue revisándola.",
       "paused": "En pausa: no se puede revisar la página",
-      "pausedHint": "La rutina está en pausa. Reanúdala cuando la página vuelva a funcionar."
+      "pausedHint": "La rutina está en pausa. Reanúdala cuando la página vuelva a funcionar.",
+      "addressWrong": "Escribe la dirección completa de una página web pública, como example.com/news.",
+      "computerHint": "Activa esto solo si confías en todas las personas que pueden escribir en esta página, también en comentarios o reseñas. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión cuando la página cambie. Su computadora también debe estar activada."
     },
     "failure": {
       "auth": "El servicio de IA rechazó el acceso. Pide al administrador que revise la conexión de IA.",

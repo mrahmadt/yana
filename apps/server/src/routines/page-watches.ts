@@ -71,7 +71,15 @@ export class PageWatches implements OnModuleDestroy {
         if (!watch || this.checking.has(id) || this.closing.signal.aborted) continue;
         const check = this.check(id, version, watch)
           // Never the error's text: it can hold the page's address.
-          .catch((error) => this.logger.warn(`Could not check a page: ${kindOf(error)}`))
+          .catch(async (error) => {
+            this.logger.warn(`Could not check a page: ${kindOf(error)}`);
+            // Not again at the next scan: a fault here must not read the site every few seconds.
+            await this.db
+              .update(routines)
+              .set({ nextCheckAt: new Date(Date.now() + watch.every * 60_000) })
+              .where(and(eq(routines.id, id), eq(routines.occurrenceId, version)));
+          })
+          .catch((error) => this.logger.warn(`Could not put off a check: ${kindOf(error)}`))
           .finally(() => this.checking.delete(id));
         this.checking.set(id, check);
       }
@@ -89,12 +97,12 @@ export class PageWatches implements OnModuleDestroy {
 
   private async check(id: string, version: string, watch: NonNullable<Row['watch']>) {
     let look: Look | null = null;
-    let problem: Problem | null = null;
+    let problem: unknown;
     try {
       look = await lookAt(watch, this.config.WEB_ALLOW_LOOPBACK === true, this.closing.signal);
     } catch (error) {
       if (this.closing.signal.aborted) return;
-      problem = pageProblem(error);
+      problem = error;
     }
     const event = await runTransaction(this.db, async (tx, client) => {
       // Any edit or switch meanwhile gives it another version: this look is not for it.
@@ -111,7 +119,7 @@ export class PageWatches implements OnModuleDestroy {
       if (!assistant || assistant.paused) return;
       const at = new Date();
       const nextCheckAt = new Date(at.getTime() + row.watch.every * 60_000);
-      if (!look) return this.failed(tx, row, problem ?? pageProblem(null), at, nextCheckAt);
+      if (!look) return this.failed(tx, row, pageProblem(problem, row.watchText !== null), at, nextCheckAt);
       const first = row.watchText === null;
       const change = first
         ? null
