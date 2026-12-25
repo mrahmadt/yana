@@ -1,5 +1,8 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { UpdatesView } from '@app/contracts';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { BackupsService } from '../src/backups/backups.service';
 import { createSetupLink } from '../src/setup/links';
 import { UpdatesService } from '../src/updates/updates.service';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -80,7 +83,7 @@ it('finds the newest release of the server, not of Desktop, a draft or a test ve
     { tag: 'server-v1.10.0' },
   ];
   const view = await check();
-  expect(view).toMatchObject({ version: '1.0.0', failed: false, off: false, source: false });
+  expect(view).toMatchObject({ version: '1.0.0', failed: false, off: false, install: 'computers', run: null });
   expect(view.newer).toMatchObject({ version: '1.10.0', notes: 'Notes of server-v1.10.0' });
   expect(await attention()).toBe(true);
 });
@@ -145,4 +148,112 @@ it('is for admins only', async () => {
   expect((await person.get(`${API}/attention`)).status).toBe(403);
   expect((await person.post(`${API}/check`)).status).toBe(403);
   expect((await person.post(`${API}/later`)).status).toBe(403);
+});
+
+// Stands in for the computer service: the state of its updater, and what it was asked.
+async function withService(
+  work: (service: { update: unknown; status: number; calls: string[] }) => Promise<void>,
+): Promise<void> {
+  const service = { update: null as unknown, status: 200, calls: [] as string[] };
+  const server = createServer((request, response) => {
+    let text = '';
+    request.on('data', (part) => {
+      text += part;
+    });
+    request.on('end', () => {
+      if (request.url !== '/update') return void response.writeHead(404).end();
+      if (request.method === 'GET') return void response.end(JSON.stringify({ update: service.update }));
+      service.calls.push(`${request.method} ${text}`);
+      response
+        .writeHead(service.status)
+        .end(
+          service.status < 300
+            ? ''
+            : JSON.stringify({ error: service.status === 409 ? 'busy' : 'internal', message: 'x' }),
+        );
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  Object.assign(yana.config, {
+    COMPUTERS_SECRET: 'x'.repeat(32),
+    COMPUTERS_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+  });
+  try {
+    await work(service);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+const install = (version: string) => admin.post(`${API}/install`, { version });
+
+it('installs the version that the page showed', async () => {
+  releases = [{ tag: 'server-v1.1.0' }];
+  await withService(async (service) => {
+    expect(await check()).toMatchObject({ install: 'button', run: null });
+    expect(await install('1.2.0')).toMatchObject({ status: 409, json: { textKey: 'updates.changed' } });
+    expect(service.calls).toEqual([]);
+    expect((await install('1.1.0')).status).toBe(204);
+    expect(service.calls).toEqual(['POST {"version":"1.1.0"}']);
+    service.update = { version: '1.1.0', running: true, result: null };
+    expect((await admin.get(API)).json).toMatchObject({ run: { state: 'running', version: '1.1.0' } });
+    expect(await install('1.1.0')).toMatchObject({ status: 409, json: { textKey: 'updates.runs' } });
+    service.update = null;
+    service.status = 409;
+    expect(await install('1.1.0')).toMatchObject({ status: 409, json: { textKey: 'updates.unfinished' } });
+  });
+});
+
+it('tells how the last update ended, and closes its message', async () => {
+  await withService(async (service) => {
+    service.update = { version: '1.1.0', running: false, result: 'back' };
+    expect((await admin.get(API)).json).toMatchObject({ run: { state: 'ended', version: '1.1.0', result: 'back' } });
+    service.update = { version: '1.1.0', running: false, result: null };
+    expect((await admin.get(API)).json).toMatchObject({ run: { state: 'stopped', version: '1.1.0' } });
+    expect((await admin.request('DELETE', `${API}/run`)).status).toBe(204);
+    expect(service.calls).toEqual(['DELETE ']);
+    service.status = 409;
+    expect(await admin.request('DELETE', `${API}/run`)).toMatchObject({
+      status: 409,
+      json: { textKey: 'updates.unfinished' },
+    });
+    service.status = 500;
+    expect(await admin.request('DELETE', `${API}/run`)).toMatchObject({
+      status: 503,
+      json: { textKey: 'updates.noAnswer' },
+    });
+  });
+});
+
+it('gives the command when the button cannot do it', async () => {
+  releases = [{ tag: 'server-v1.1.0', rules: '1.1.0' }];
+  await withService(async (service) => {
+    yana.config.COMPUTERS_NETWORK = 'restricted';
+    expect((await check()).install).toBe('rules');
+    expect(await install('1.1.0')).toMatchObject({ status: 409, json: { textKey: 'updates.command' } });
+    yana.config.YANA_INSTALL = 'source';
+    expect(await check()).toMatchObject({ install: 'source', run: null });
+    yana.config.YANA_INSTALL = 'release';
+    expect(service.calls).toEqual([]);
+  });
+  // The service is gone now.
+  yana.config.COMPUTERS_NETWORK = 'open';
+  yana.config.COMPUTERS_SECRET = 'x'.repeat(32);
+  expect(await check()).toMatchObject({ install: 'computers', run: { state: 'unknown' } });
+});
+
+it('does not start during a backup', async () => {
+  releases = [{ tag: 'server-v1.1.0' }];
+  await withService(async (service) => {
+    await check();
+    const backups = vi.spyOn(yana.app.get(BackupsService), 'isBusy').mockReturnValue(true);
+    expect(await install('1.1.0')).toMatchObject({ status: 409, json: { textKey: 'updates.backup' } });
+    expect(service.calls).toEqual([]);
+    backups.mockRestore();
+  });
+});
+
+it('lets only admins install', async () => {
+  expect((await person.post(`${API}/install`, { version: '1.1.0' })).status).toBe(403);
+  expect((await person.request('DELETE', `${API}/run`)).status).toBe(403);
 });

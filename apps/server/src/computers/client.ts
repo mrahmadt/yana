@@ -63,6 +63,10 @@ export type JobOp = 'state' | 'read' | 'stop' | 'remove';
 // The files of a computer (an assistant's home) or a space's shared folder.
 export type VolumeRef = { kind: 'home' | 'shared'; id: string };
 
+// An update of Yana that the computer service started, or ./install.sh. `result`: how it ended, a word of
+// scripts/updater/update.sh; null while it runs and when it was stopped before its end.
+export type UpdateState = { version: string; running: boolean; result: string | null };
+
 export type ScreenAction = { action: string } & Record<string, unknown>;
 export const DATE_FORMATS = [
   'DD/MM/YYYY',
@@ -288,6 +292,9 @@ export function computerClient(url: string, secret: string) {
     discardVolume: (ref: VolumeRef) => done(volume('POST', ref, 'discard')),
     // The text of a Word, Excel or PowerPoint file. The service itself stops after 60 seconds.
     readOffice: (bytes: Buffer) => call<{ kind: string; text: string }>('POST', '/office', bytes, 90_000),
+    update: async () => (await call<{ update: UpdateState | null }>('GET', '/update', undefined, 5_000)).update,
+    startUpdate: (version: string) => call<null>('POST', '/update', { version }),
+    closeUpdate: () => call<null>('DELETE', '/update'),
     status: () => call<ComputerStatus>('GET', '/status', undefined, 5_000),
     list: () => call<ComputerListed[]>('GET', '/computers'),
     one: (assistantId: string) => call<{ exists: boolean; running: boolean }>('GET', `/computers/${assistantId}`),

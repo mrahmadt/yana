@@ -14,6 +14,10 @@ export class DockerError extends Error {
 
 export type Docker = {
   call<T = unknown>(method: string, path: string, body?: unknown): Promise<T>;
+  // An answer that is not JSON, such as a log.
+  raw(method: string, path: string): Promise<Buffer>;
+  // Downloads an image by its whole name, with a tag.
+  pull(image: string): Promise<void>;
   // Runs a command in a running container and returns its exit code and output (stdout and stderr together).
   // `timeoutMs`: how long it may stay silent (60 seconds unless given).
   exec(
@@ -76,6 +80,21 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
       throw new DockerError(answer.status, message.trim() || `Docker answered ${answer.status}`);
     }
     return (text ? JSON.parse(text) : null) as T;
+  };
+
+  const raw: Docker['raw'] = async (method, path) => {
+    const answer = await request(method, path);
+    if (answer.status >= 400) throw new DockerError(answer.status, answer.body.toString().trim());
+    return answer.body;
+  };
+
+  // Docker answers 200 before it downloads, then one line of JSON for each step. A failure is one of them.
+  const pull: Docker['pull'] = async (image) => {
+    const lines = (await raw('POST', `/images/create?fromImage=${encodeURIComponent(image)}`)).toString().split('\n');
+    for (const line of lines) {
+      const { error } = (line.trim() ? JSON.parse(line) : {}) as { error?: string };
+      if (error) throw new Error(error);
+    }
   };
 
   const exec: Docker['exec'] = async (container, cmd, options = {}) => {
@@ -189,7 +208,7 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
     });
   };
 
-  return { call, exec, tunnel, command, pipe };
+  return { call, raw, pull, exec, tunnel, command, pipe };
 }
 
 // Docker's stream frames: one byte for the stream, three zero bytes, four bytes of length, then the bytes.
