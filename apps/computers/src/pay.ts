@@ -154,8 +154,10 @@ export function totalOf(facts: Pick<PressFacts, 'name' | 'text'>): Money | null 
 
 // Words of a press that pays by itself.
 const PAYS = folded(
-  /^pay$|\bpay(?: now| with| by| using| securely| and\b| &|\s?[^a-z\s]*\d|\s+(?:US|CA|AU|HK|S|NZ|R|MX)?[$€£])|\b(?:and|&) pay\b|\bpay\s*(?:SAR|AED|USD|EUR|GBP)|\bplace (?:your |my |the )?order|\b(?:complete|submit|confirm|finish|finalize) (?:your |my |the )?(?:order|purchase|payment|checkout)|\bbuy (?:it )?now|\b(?:make|send|authori[sz]e) (?:a |the )?payment|^(?:purchase|checkout and pay)$|\bone[- ]?click (?:buy|order)|ادفع|(?:تأكيد|أكد|إتمام|أتم|تنفيذ|أكمل|إكمال|إنهاء) (?:عملية )?(?:الدفع|الطلب|الشراء)|إرسال الطلب|اشتري? الآن|اطلب الآن|شراء الآن|دفع الآن|^دفع$/i,
+  /^pay$|\bpay(?: now| with| by| using| securely| and\b| &|\s?[^a-z\s]*\d|\s+(?:US|CA|AU)?[$€£])|\b(?:and|&) pay\b|\bpay\s*(?:SAR|AED|USD|EUR|GBP)|\bplace (?:your |my |the )?order|\b(?:complete|submit|confirm|finish|finalize) (?:your |my |the )?(?:order|purchase|payment|checkout)|\bbuy (?:it )?now|\b(?:make|send|authori[sz]e) (?:a |the )?payment|^(?:purchase|checkout and pay)$|\bone[- ]?click (?:buy|order)|ادفع|(?:تأكيد|أكد|إتمام|أتم|تنفيذ|أكمل|إكمال|إنهاء) (?:عملية )?(?:الدفع|الطلب|الشراء)|إرسال الطلب|اشتري? الآن|اطلب الآن|شراء الآن|دفع الآن|^دفع$/i,
 );
+// "Pay" and an amount with any sign or code that Yana reads, such as "Pay HK$500".
+const PAYS_AMOUNT = new RegExp(`\\bpay\\s+${SIGN}\\s?\\d`, 'i');
 // Words that pay only when an amount is shown.
 const MAY_PAY = folded(
   /\b(?:subscribe|donate|book(?: now)?|reserve|start (?:my |your )?(?:subscription|membership|plan)|upgrade|renew|top ?up|tip|give)\b|اشترك|تبرع|احجز|حجز الآن|تجديد|شحن الرصيد/i,
@@ -181,7 +183,7 @@ export function paymentOf(facts: PressFacts): Payment | null {
   const onTheWay = ON_THE_WAY.test(said) && !/\b(?:and|&) pay\b/i.test(said);
   const short = name.length <= BUTTON_MAX && !onTheWay;
   const pays =
-    (short && PAYS.test(said)) ||
+    (short && (PAYS.test(said) || PAYS_AMOUNT.test(name))) ||
     (short && (MAY_PAY.test(said) || ENDS.test(said)) && total !== null) ||
     (facts.cardForm && facts.sends && !onTheWay && !BESIDE_CARD.test(said));
   return pays ? { url: facts.url, button: name.slice(0, 120), total } : null;
