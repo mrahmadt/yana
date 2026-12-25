@@ -1,4 +1,4 @@
-import { FirstAssistantSchema, LaterSchema, ServerBasicsSchema } from '@app/contracts';
+import { FirstAssistantSchema, LaterSchema, SetupServerSchema } from '@app/contracts';
 import { Body, Controller, Get, HttpCode, Inject, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { AiService } from '../ai/ai.service';
 import { DRAFT_MAX_OUTPUT_TOKENS, draftPrompt, draftSystem, parseDraft } from '../assistants/drafts';
@@ -34,7 +34,7 @@ export class SetupController {
   @UseGuards(AdminGuard)
   @HttpCode(204)
   async server(@Body() body: unknown) {
-    await this.setup.saveServer(parseBody(ServerBasicsSchema, body));
+    await this.setup.saveServer(parseBody(SetupServerSchema, body));
   }
 
   @Post('later')

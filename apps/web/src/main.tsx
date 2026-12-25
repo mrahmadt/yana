@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { createBrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ActivityPage } from './app/activity-page';
+import { AnalyticsPage } from './app/analytics-page';
 import { ApprovalsPage } from './app/approvals-page';
 import { AssistantChatPage, AssistantPage, MovedTab } from './app/assistant-page';
 import { AssistantComputerPage, AssistantModelPage, AssistantProfilePage } from './app/assistant-settings';
@@ -132,6 +133,7 @@ function App() {
             <Route path="backups" element={<BackupsPage />} />
             <Route path="updates" element={<UpdatesPage />} />
             <Route path="usage" element={<ServerUsagePage />} />
+            <Route path="analytics" element={<AnalyticsPage />} />
           </Route>
         </Route>
         <Route path="*" element={<NotFoundPage />} />
