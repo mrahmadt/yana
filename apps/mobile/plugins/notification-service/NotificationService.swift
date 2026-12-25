@@ -5,8 +5,7 @@ import UserNotifications
 
 // A push carries a kind and IDs only (Yana Cloud passes it on and must not see more). This fetches what it is about
 // from the person's own server and writes the notification's words, with the assistant's picture: iOS puts Yana's icon
-// on its corner. When the server does not answer in time, the phone shows the kind's own words, which came with the
-// push, and Yana's icon alone.
+// on its corner. When the server does not answer in time, the phone shows the kind's own words and Yana's icon alone.
 final class NotificationService: UNNotificationServiceExtension {
   private var deliver: ((UNNotificationContent) -> Void)?
   private var content: UNMutableNotificationContent?
@@ -22,7 +21,10 @@ final class NotificationService: UNNotificationServiceExtension {
   ) {
     deliver = contentHandler
     content = request.content.mutableCopy() as? UNMutableNotificationContent
-    let ids = (request.content.userInfo["body"] as? [String: Any])?["ids"] as? [String: String]
+    let body = request.content.userInfo["body"] as? [String: Any]
+    // The kind's own words in Yana's language; iOS wrote them in the phone's.
+    if let kind = body?["kind"] as? String { content?.body = words(kind) }
+    let ids = body?["ids"] as? [String: String]
     guard let ids, let phone = Phone.saved() else { return finish() }
     let answers = DispatchGroup()
     if let message = ids["message"] {
@@ -98,10 +100,20 @@ final class NotificationService: UNNotificationServiceExtension {
   }
 
   private func words(_ key: String, _ values: [String: String] = [:]) -> String {
-    values.reduce(NSLocalizedString(key, comment: "")) { text, value in
-      text.replacingOccurrences(of: "{{\(value.key)}}", with: value.value)
+    let text = NSLocalizedString(key, tableName: "Words", bundle: texts, comment: "")
+    // In an Arabic text each value keeps its own order, as `fill` in src/news-words.ts does.
+    let arabic = text.unicodeScalars.contains { (0x600...0x6FF).contains($0.value) }
+    return values.reduce(text) { text, value in
+      text.replacingOccurrences(
+        of: "{{\(value.key)}}", with: arabic ? "\u{2068}\(value.value)\u{2069}" : value.value)
     }
   }
+
+  // The texts in the language that the app shows (src/language.ts); without it, in the phone's.
+  private lazy var texts: Bundle = kept("yana.language")
+    .flatMap { String(data: $0, encoding: .utf8) }
+    .flatMap { Bundle.main.path(forResource: $0, ofType: "lproj") }
+    .flatMap { Bundle(path: $0) } ?? .main
 }
 
 // GET /api/phone/news/:id (`PhoneNews` in packages/contracts).
@@ -113,23 +125,26 @@ private struct News: Decodable {
   let path: String
 }
 
-// What the app saved with expo-secure-store (src/phone.ts) in the keychain group that both share.
+// What the app saved with expo-secure-store in the keychain group that both share.
+private func kept(_ key: String) -> Data? {
+  let query: [String: Any] = [
+    kSecClass as String: kSecClassGenericPassword,
+    kSecAttrService as String: "app:no-auth",
+    kSecAttrAccount as String: Data(key.utf8),
+    kSecReturnData as String: true,
+    kSecMatchLimit as String: kSecMatchLimitOne,
+  ]
+  var found: CFTypeRef?
+  guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess else { return nil }
+  return found as? Data
+}
+
+// src/phone.ts.
 private struct Phone: Decodable {
   let server: String
   let secret: String
 
   static func saved() -> Phone? {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "app:no-auth",
-      kSecAttrAccount as String: Data("yana.phone".utf8),
-      kSecReturnData as String: true,
-      kSecMatchLimit as String: kSecMatchLimitOne,
-    ]
-    var found: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else {
-      return nil
-    }
-    return try? JSONDecoder().decode(Phone.self, from: data)
+    kept("yana.phone").flatMap { try? JSONDecoder().decode(Phone.self, from: $0) }
   }
 }

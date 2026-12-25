@@ -43,8 +43,12 @@ const strings = (words: Record<string, string>) =>
     .join('');
 
 // Adds the iOS extension that writes a push's words (notification-service/NotificationService.swift). `words`: its
-// texts and those of the push itself (its `loc-key` is its kind), from en.json.
-export const withNotificationService: ConfigPlugin<{ words: Record<string, string> }> = (config, { words }) => {
+// texts in each language. The app has the same ones (app.config.ts), for a push that the extension did not get to: its
+// `loc-key` is its kind. The file is not called Localizable.strings, as the project would take the app's for it.
+export const withNotificationService: ConfigPlugin<{ words: Record<string, Record<string, string>> }> = (
+  config,
+  { words },
+) => {
   let next = withInfoPlist(config, (mod) => {
     mod.modResults.CFBundleDevelopmentRegion = 'en';
     mod.modResults.NSUserActivityTypes = ['INSendMessageIntent'];
@@ -59,7 +63,7 @@ export const withNotificationService: ConfigPlugin<{ words: Record<string, strin
   next = withDangerousMod(next, [
     'ios',
     (mod) => {
-      const { projectRoot, platformProjectRoot, projectName = 'Yana' } = mod.modRequest;
+      const { projectRoot, platformProjectRoot } = mod.modRequest;
       const folder = join(platformProjectRoot, TARGET);
       mkdirSync(folder, { recursive: true });
       cpSync(join(projectRoot, 'plugins/notification-service', `${TARGET}.swift`), join(folder, `${TARGET}.swift`));
@@ -68,35 +72,29 @@ export const withNotificationService: ConfigPlugin<{ words: Record<string, strin
         join(folder, `${TARGET}.entitlements`),
         plist(`<key>keychain-access-groups</key><array><string>${KEYCHAIN[0]}</string></array>`),
       );
-      // The same texts for both: the app's copy names a push that the extension could not reach a server for.
-      for (const place of [folder, join(platformProjectRoot, projectName)])
-        writeFileSync(join(place, 'Localizable.strings'), strings(words));
+      for (const [language, texts] of Object.entries(words)) {
+        mkdirSync(join(folder, `${language}.lproj`), { recursive: true });
+        writeFileSync(join(folder, `${language}.lproj`, 'Words.strings'), strings(texts));
+      }
       return mod;
     },
   ]);
   return withXcodeProject(next, (mod) => {
     const project = mod.modResults;
-    const appName = mod.modRequest.projectName ?? 'Yana';
     const appId = mod.ios?.bundleIdentifier;
     if (project.pbxTargetByName(TARGET)) return mod;
     // The library fails to add a target's dependency when the project has none yet.
     project.hash.project.objects.PBXTargetDependency ??= {};
     project.hash.project.objects.PBXContainerItemProxy ??= {};
     const target = project.addTarget(TARGET, 'app_extension', TARGET, `${appId}.${TARGET}`);
-    const files = [`${TARGET}.swift`, 'Info.plist', `${TARGET}.entitlements`, 'Localizable.strings'];
+    const texts = Object.keys(words).map((language) => `${language}.lproj/Words.strings`);
+    const files = [`${TARGET}.swift`, 'Info.plist', `${TARGET}.entitlements`, ...texts];
     const group = project.addPbxGroup(files, TARGET, TARGET);
     const main = project.getFirstProject().firstProject.mainGroup;
     project.addToPbxGroup(group.uuid, main);
     project.addBuildPhase([`${TARGET}.swift`], 'PBXSourcesBuildPhase', 'Sources', target.uuid);
-    project.addBuildPhase(['Localizable.strings'], 'PBXResourcesBuildPhase', 'Resources', target.uuid);
+    project.addBuildPhase(texts, 'PBXResourcesBuildPhase', 'Resources', target.uuid);
     project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', target.uuid);
-    // The app's own copy of the texts.
-    const appTarget = project.findTargetKey(appName) ?? project.getFirstTarget().uuid;
-    project.addResourceFile(
-      `${appName}/Localizable.strings`,
-      { target: appTarget },
-      project.findPBXGroupKey({ name: appName }),
-    );
     for (const item of Object.values(project.pbxXCBuildConfigurationSection()) as {
       buildSettings?: Record<string, string>;
     }[]) {

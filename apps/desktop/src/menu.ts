@@ -1,7 +1,7 @@
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import { text } from './text';
 
-// The app's menu bar: the system's own items (with the system's words) and Change server. On a Mac it is the menu
+// The app's menu bar: Electron's standard items (with Electron's words) and Change server. On a Mac it is the menu
 // at the top of the screen; on Windows and Linux, the bar of the window.
 export function setMenu(changeServer: () => void): void {
   const mac = process.platform === 'darwin';
