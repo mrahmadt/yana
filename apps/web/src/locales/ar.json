@@ -4275,6 +4275,27 @@
       "startAtLogin": "التشغيل عند تسجيل الدخول",
       "quit": "إنهاء Yana"
     },
+    "updates": {
+      "checkItem": "التحقق من وجود تحديثات…",
+      "updateItem": "التحديث إلى الإصدار {{version}}…",
+      "restartItem": "إعادة التشغيل للتحديث إلى الإصدار {{version}}…",
+      "downloading": "جارٍ تنزيل التحديث…",
+      "available": "يتوفر الإصدار {{version}} من Yana Desktop",
+      "installed": "لديك الإصدار {{version}}.",
+      "update": "تحديث",
+      "notes": "ما الجديد",
+      "later": "ذكّرني بعد أسبوع",
+      "ready": "الإصدار {{version}} من Yana Desktop جاهز",
+      "readyText": "يُعاد تشغيل Yana لتثبيته. إذا اخترت «لاحقًا»، فسيُثبَّت عند إنهاء Yana.",
+      "restart": "إعادة التشغيل الآن",
+      "notNow": "لاحقًا",
+      "upToDate": "لديك أحدث إصدار من Yana Desktop",
+      "failed": "تعذّر على Yana التحقق من وجود إصدار جديد",
+      "failedText": "تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.",
+      "notDownloaded": "تعذّر تثبيت الإصدار {{version}} من Yana Desktop",
+      "notDownloadedText": "تحقق من اتصالك بالإنترنت. على أجهزة Mac، تحقق أيضًا من أن Yana في مجلد التطبيقات. ثم حاول مرة أخرى.",
+      "ok": "حسنًا"
+    },
     "news": {
       "replied": "رد جديد من {{name}}",
       "repliedInGroup": "رد جديد من {{name}} في {{group}}",

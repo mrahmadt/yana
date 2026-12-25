@@ -642,6 +642,27 @@ export default interface Resources {
         "retry": "Try again",
         "text": "Check that the server is on and that this computer can reach it, then try again.",
         "title": "Yana can’t reach your server"
+      },
+      "updates": {
+        "available": "Yana Desktop {{version}} is available",
+        "checkItem": "Check for updates…",
+        "downloading": "Downloading the update…",
+        "failed": "Yana could not check for a new version",
+        "failedText": "Check your internet connection, then try again.",
+        "installed": "You have {{version}}.",
+        "later": "Remind me in a week",
+        "notDownloaded": "Yana Desktop {{version}} could not be installed",
+        "notDownloadedText": "Check your internet connection. On a Mac, also check that Yana is in the Applications folder. Then try again.",
+        "notNow": "Later",
+        "notes": "What’s new",
+        "ok": "OK",
+        "ready": "Yana Desktop {{version}} is ready",
+        "readyText": "Yana restarts to install it. If you choose Later, it is installed when you quit Yana.",
+        "restart": "Restart now",
+        "restartItem": "Restart to update to {{version}}…",
+        "upToDate": "Yana Desktop is up to date",
+        "update": "Update",
+        "updateItem": "Update to {{version}}…"
       }
     },
     "files": {
