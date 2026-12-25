@@ -898,7 +898,8 @@ p.vault-mono[dir],
 
 .setup-footer {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
   padding-block-start: var(--space-16);
