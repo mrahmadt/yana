@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
+import { commaList } from '../i18n/format';
 
 // Import logins from a CSV file: read in the browser, previewed, then sent as logins. The file itself never leaves.
 
@@ -173,7 +174,7 @@ function Preview({
       </p>
       {failed && (
         <Notice tone="error">
-          <p>{failed}</p>
+          <p dir="auto">{failed}</p>
         </Notice>
       )}
       {!fits && (
@@ -212,13 +213,10 @@ function Preview({
               <li key={group.reason}>
                 {t(`vault.import.reasons.${group.reason}`, { count: group.rows.length })}{' '}
                 <span className="supporting">
-                  <bdi>
-                    {group.rows
-                      .slice(0, 3)
-                      .map((one) => one.title || t('vault.import.line', { line: one.line }))
-                      .join(', ')}
-                    {group.rows.length > 3 ? '…' : ''}
-                  </bdi>
+                  {commaList(
+                    group.rows.slice(0, 3).map((one) => one.title || t('vault.import.line', { line: one.line })),
+                  )}
+                  {group.rows.length > 3 ? '…' : ''}
                 </span>
               </li>
             ))}

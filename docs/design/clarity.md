@@ -54,6 +54,8 @@ the [brand book](../../brand/brand-book.html) and a [guide to which file to use 
   Reply, sign in and out. Clocks, checks, media controls, turning arrows and the ↗ of a link that leaves the app do not.
 - Code, commands, keys, web addresses, emails, phone and card numbers read left to right in every language. `styles.css`
   does this for `code` and for the email, address, phone, password and one-time code inputs; elsewhere set `dir="ltr"`.
+- A name, title or value in another direction than the page keeps its own order but starts on the side where the page's
+  text starts: put it in `<bdi>`, or set `dir="auto"` on its `.label` or `.supporting` text. `styles.css` aligns it.
 - Calm, concrete language. No canned enthusiasm, decorative sparkles, fake activity, generic prompt grids or slogans
   on task screens.
 
@@ -254,7 +256,8 @@ translation in `ar.json` and `es.json` beside it (details in [docs/translating.m
 3. A text with a number passes `count`, and the file holds the plural forms (`facts_one`, `facts_other`).
 4. A sentence that holds a link or emphasis is one key, shown with `Trans` (`OutLink` for a link that leaves the app).
 5. A constant holds keys, never text; the text is looked up when the screen draws.
-6. Dates, times and numbers go through `apps/web/src/i18n/format.ts`.
+6. Dates, times, numbers, sizes, money and lists go through `apps/web/src/i18n/format.ts`, which also keeps each one in
+   its own order inside an Arabic sentence.
 7. Names are not translated: Yana, products, providers, search engines, models. Code and commands are not text.
 8. English lives only in `en.json`, never also in the screen as a default.
 9. A change that adds, changes or removes a text updates `en.json` and the file of every other language in the same

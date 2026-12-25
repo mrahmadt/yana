@@ -11,11 +11,13 @@ const EXTENSIONS: Record<string, string> = {
 
 // The name of a picture pasted into the message box: "Pasted image Dec 18, 2026 3:04 PM.png".
 export function pastedName(type: string, now: Date): string {
-  return i18n.t('files.pastedName', {
+  const name = i18n.t('files.pastedName', {
     date: formatDate(now, { dateStyle: 'medium' }),
     time: formatDate(now, { timeStyle: 'short' }),
     ext: EXTENSIONS[type] ?? 'png',
   });
+  // A file's name keeps none of the invisible marks that order a date on screen.
+  return name.replace(/[\u200E\u200F\u2068\u2069]/g, '');
 }
 
 // What a paste into the message box does: its pictures become files of the message, and its text, if any, goes into

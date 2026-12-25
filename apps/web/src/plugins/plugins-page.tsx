@@ -11,6 +11,7 @@ import { ConfirmDialog, MenuButton, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
+import { commaList } from '../i18n/format';
 import { isOf, matches, updateReady, useCatalog } from './catalog';
 import { AddEntryDialog } from './catalog-page';
 import { usePluginActions, usePlugins } from './data';
@@ -409,14 +410,14 @@ export function RemoveDialog({
             <p>
               <Trans
                 i18nKey="plugins.package.stay"
-                values={{ names: stay.join(t('sidebar.listSeparator')) }}
-                components={{ names: <bdi /> }}
+                values={{ names: commaList(stay) }}
+                components={{ names: <span /> }}
               />
             </p>
           )}
           {failed && (
             <Notice tone="error">
-              <p>{failed}</p>
+              <p dir="auto">{failed}</p>
             </Notice>
           )}
         </>

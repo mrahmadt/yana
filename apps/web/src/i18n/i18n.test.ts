@@ -1,9 +1,15 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findText } from '../../scripts/check-text';
 import { translationProblems } from '../../scripts/check-translations';
+import { pastedName } from '../chat/paste';
+import ar from '../locales/ar.json';
 import en from '../locales/en.json';
+import es from '../locales/es.json';
 import { documentLanguage, i18n, startI18n } from '.';
+import { commaList, formatBytes, formatList, formatMoney, formatNumber, formatUsd } from './format';
 import { pickLanguage } from './languages';
+
+const texts = { ar, es };
 
 describe('pickLanguage', () => {
   it('takes the first wanted language that is turned on, by its base code', () => {
@@ -177,11 +183,41 @@ describe('check-text', () => {
 describe('formatBytes', () => {
   beforeAll(() => startI18n(['en']));
 
-  it('writes a size as before, in steps of 1000', async () => {
-    const { formatBytes } = await import('./format');
+  it('writes a size as before, in steps of 1000', () => {
     expect(formatBytes(512)).toBe('512 bytes');
     expect(formatBytes(1500)).toBe('1.5 KB');
     expect(formatBytes(12_000_000)).toBe('12 MB');
     expect(formatBytes(2_500_000_000_000_000)).toBe('2500 TB');
+  });
+});
+
+describe('values and lists in a sentence', () => {
+  // The page's own switch reaches only the languages that are turned on; this one also those that are not.
+  const show = async (language: 'ar' | 'es' | 'en') => {
+    if (language !== 'en') i18n.addResourceBundle(language, 'translation', { ...texts[language] });
+    await i18n.changeLanguage(language);
+  };
+  beforeAll(() => startI18n(['en']));
+  afterAll(() => i18n.changeLanguage('en'));
+
+  it('keeps each value in its own order in Arabic, and writes US dollars as "$19.19"', async () => {
+    await show('ar');
+    expect(formatBytes(4200)).toBe('\u20684.2 KB\u2069');
+    expect(formatNumber(3_186_000, { useGrouping: false })).toBe('\u20683186000\u2069');
+    expect(formatUsd('19.19')).toBe('\u2068$19.19\u2069');
+    expect(formatMoney(19_190, 'USD')).toBe('\u2068$19.19\u2069');
+    expect(commaList(['Nora', 'سارة'])).toBe('\u2068Nora\u2069، \u2068سارة\u2069');
+  });
+
+  it.each(['en', 'es'] as const)('adds no invisible marks in %s', async (language) => {
+    await show(language);
+    expect(formatBytes(4200)).toMatch(/^4[.,]2 KB$/);
+    expect(commaList(['Nora', 'سارة'])).toBe('Nora, سارة');
+    expect(formatUsd('19.19') + formatList(['a', 'b'])).not.toMatch(/[\u2066-\u2069]/);
+  });
+
+  it('names a pasted picture without invisible marks', async () => {
+    await show('ar');
+    expect(pastedName('image/png', new Date('2026-12-25T12:00:00Z'))).not.toMatch(/[\u200E\u200F\u2066-\u2069]/);
   });
 });

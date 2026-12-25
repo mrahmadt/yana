@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { SpaceMark } from '../app/sidebar';
 import { TextToggle } from '../components/overlay';
+import { commaList } from '../i18n/format';
 
 // A plugin without a picture of its own shows its first letter on a soft colour chosen from its id.
 export function PluginIcon({ plugin, small }: { plugin: { id: string; name: string }; small?: boolean }) {
@@ -97,7 +98,7 @@ export function ToolSummary({ tools }: { tools: PluginToolView[] }) {
   const inShort = (some: PluginToolView[]) =>
     some.length <= 5 && some.every((tool) => tool.description && tool.description.length <= 60)
       ? some.map((tool) => tool.description.replace(/[.\s]*$/, '.')).join(' ')
-      : some.map((tool) => tool.name).join(t('sidebar.listSeparator'));
+      : commaList(some.map((tool) => tool.name));
   return (
     <ul className="card list tool-summary">
       {groupsOf(tools).map(({ id: group, Icon, tools: some }) => (

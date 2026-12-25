@@ -16,7 +16,9 @@ the same change.
 - The rule holds for the web now, and for desktop, mobile and the text that the server writes as soon as that text can
   be translated (see "What is still in English").
 - In `ar.json`, a command or path that starts or ends with a sign (`/help`, `./install.sh`) has the invisible mark
-  U+200E before or after it. Keep it: without it the sign shows on the wrong side.
+  U+200E before or after it. Keep it: without it the sign shows on the wrong side. So has a fixed amount with a Latin
+  unit (`64 KB`), before the number. A value that comes in with `{{…}}` needs none when it is made in
+  `apps/web/src/i18n/format.ts`; put any other in `<bdi>`, or in `isolate()` from there.
 
 ## Where things are
 

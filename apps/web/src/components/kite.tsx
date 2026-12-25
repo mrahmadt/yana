@@ -6,7 +6,7 @@ import outlineUrl from '../../../../brand/motion/working-outline.svg?url';
 import outlineStillUrl from '../../../../brand/motion/working-outline-still.svg?url';
 import { MOTION, type MotionState, motionSvg, OUTLINE, TILE_CORNER } from '../../../../brand/src/motion.mjs';
 import { i18n } from '../i18n';
-import { formatNumber } from '../i18n/format';
+import { commaList, formatNumber } from '../i18n/format';
 import type en from '../locales/en.json';
 import { Button } from './ui';
 
@@ -140,7 +140,7 @@ export function AssistantStack({
 }: {
   assistants: Pick<AssistantView, 'id' | 'name' | 'kite' | 'photo'>[];
 }) {
-  const names = assistants.map((one) => one.name).join(i18n.t('sidebar.listSeparator'));
+  const names = commaList(assistants.map((one) => one.name));
   const more = assistants.length - 3;
   return (
     <span className="assistant-stack" title={names}>
