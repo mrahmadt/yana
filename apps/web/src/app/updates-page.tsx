@@ -107,7 +107,7 @@ export function UpdatesPage() {
           <p>{t('settings.updates.failed')}</p>
         </Notice>
       )}
-      {!newer && !view.failed && view.checkedAt && (
+      {!view.off && !newer && !view.failed && view.checkedAt && (
         <Notice tone="success">
           <p>{t('settings.updates.upToDate')}</p>
         </Notice>
