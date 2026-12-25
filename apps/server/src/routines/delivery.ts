@@ -1,8 +1,8 @@
-import type { ChatEvent, ChatMessage, RoutineMessage } from '@app/contracts';
+import type { ChatMessage, RoutineMessage } from '@app/contracts';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { messageView } from '../chat/message-view';
+import { messageEvent, messageView } from '../chat/message-view';
 import type { Db } from '../db';
-import { chats, messages, routineEvents, routineRuns } from '../db/schema';
+import { chats, groupMembers, messages, routineEvents, routineRuns } from '../db/schema';
 
 type Tx = Pick<Db, 'insert' | 'select' | 'update' | 'delete'>;
 
@@ -22,29 +22,52 @@ export async function dropWaiting(tx: Pick<Db, 'delete'>, routineId: string) {
   await tx.delete(routineEvents).where(and(eq(routineEvents.routineId, routineId), eq(routineEvents.claimed, false)));
 }
 
+// The group where an assistant's routine writes: null once the assistant is no longer a member, or the group is gone.
+export async function groupToTell(
+  db: Pick<Db, 'select'>,
+  { assistantId, groupId }: { assistantId: string; groupId: string | null },
+): Promise<string | null> {
+  if (!groupId) return null;
+  const [member] = await db
+    .select({ groupId: groupMembers.groupId })
+    .from(groupMembers)
+    .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.assistantId, assistantId)));
+  return member?.groupId ?? null;
+}
+
 // Called in the same transaction that records the run. Share the chat lock with Send and reset;
 // only the caller, after commit, may tell the person's open pages.
 export async function deliver(
   tx: Tx,
-  owner: { userId: string; assistantId: string },
+  owner: { userId: string; assistantId: string; groupId: string | null },
   text: string,
   routine: RoutineMessage,
   sources: ChatMessage['sources'] = [],
   tools: ChatMessage['tools'] = [],
-): Promise<Extract<ChatEvent, { type: 'message' }>> {
+) {
   const { userId, assistantId } = owner;
-  await tx.insert(chats).values({ userId, assistantId }).onConflictDoNothing();
+  const group = await groupToTell(tx, owner);
+  if (!group) await tx.insert(chats).values({ userId, assistantId }).onConflictDoNothing();
   const [chat] = await tx
-    .select({ id: chats.id })
+    .select({ id: chats.id, assistantId: chats.assistantId, groupId: chats.groupId })
     .from(chats)
-    .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)))
+    .where(and(group ? eq(chats.groupId, group) : eq(chats.assistantId, assistantId), eq(chats.userId, userId)))
     .for('update');
   if (!chat) throw new Error('No chat for this assistant');
   const [row] = await tx
     .insert(messages)
-    .values({ chatId: chat.id, role: 'assistant', text, routine, sources, tools, createdAt: sql`clock_timestamp()` })
+    .values({
+      chatId: chat.id,
+      role: 'assistant',
+      ...(group && { assistantId }),
+      text,
+      routine,
+      sources,
+      tools,
+      createdAt: sql`clock_timestamp()`,
+    })
     .returning();
   if (!row) throw new Error('Could not deliver the message');
   await tx.update(chats).set({ routineSeq: row.seq }).where(eq(chats.id, chat.id));
-  return { type: 'message', chatId: chat.id, assistantId, message: messageView(row) };
+  return messageEvent(chat, messageView(row));
 }

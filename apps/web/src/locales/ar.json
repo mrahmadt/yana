@@ -598,6 +598,7 @@
       "row": "يقرأ الأعمال المفتوحة",
       "reminder": "لعمل مفتوح: <title>{{title}}</title>"
     },
+    "inGroup": "يكتب في المجموعة <name>{{name}}</name>",
     "ideas": {
       "title": "ابدأ بفكرة",
       "checkIn": {

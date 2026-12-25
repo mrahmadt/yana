@@ -9,13 +9,28 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { Bell, Bot, CircleX, Hand, History, MapPin, Pencil, Play, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Trans, useTranslation } from 'react-i18next';
+import { Link, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { Loading, Waiting } from '../components/loading';
 import { RowMenu } from '../components/overlay';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { type PlacesStatus, usePhone } from '../phone/bridge';
+
+export const groupPath = (spaceId: string, groupId: string) => `/s/${spaceId}/g/${groupId}`;
+
+// On a routine that was asked for in a group: the group, where it writes.
+export function WritesInGroup({ group, spaceId }: { group: { id: string; name: string }; spaceId: string }) {
+  return (
+    <p className="supporting">
+      <Trans
+        i18nKey="routines.inGroup"
+        values={{ name: group.name }}
+        components={{ name: <Link to={groupPath(spaceId, group.id)} dir="auto" /> }}
+      />
+    </p>
+  );
+}
 
 // The routines that start when the person's phone arrives at or leaves one of their saved places.
 
@@ -136,6 +151,7 @@ export function AtPlaces({
   onDelete: (routine: PlaceRoutine) => void;
 }) {
   const { t } = useTranslation();
+  const { spaceId = '' } = useParams();
   if (routines.length === 0) return null;
   return (
     <section className="stack-8" aria-labelledby="routines-places">
@@ -197,6 +213,7 @@ export function AtPlaces({
                     <span className="supporting">{lines}</span>
                   </div>
                 )}
+                {r.group && <WritesInGroup group={r.group} spaceId={spaceId} />}
                 {message(r.id)}
               </div>
               <RowMenu

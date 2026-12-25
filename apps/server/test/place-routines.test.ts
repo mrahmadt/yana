@@ -167,6 +167,7 @@ describe('arrive and leave routines', () => {
         {
           userId: rows[0].user_id,
           assistantId: assistant,
+          groupId: null,
           replyId: replies[0].id,
           workflowId: 'w',
           sentAt: new Date(),

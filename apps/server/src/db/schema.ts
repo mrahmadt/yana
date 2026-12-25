@@ -461,9 +461,12 @@ export const routines = pgTable(
     placeOnce: boolean('place_once').notNull().default(false),
     // When the phone saw the last start: another within 10 minutes is the phone wavering at the edge of the circle.
     placeFiredAt: timestamp('place_fired_at', { withTimezone: true }),
+    // The group where it was asked for: it writes there while its assistant is a member, else in the assistant's chat.
+    groupId: uuid('group_id').references((): AnyPgColumn => groups.id, { onDelete: 'set null' }),
   },
   (table) => [
     index('routines_assistant_idx').on(table.assistantId),
+    index('routines_group_idx').on(table.groupId).where(sql`${table.groupId} is not null`),
     index('routines_place_idx').on(table.placeId).where(sql`${table.placeId} is not null`),
     index('routines_check_idx').on(table.nextCheckAt).where(sql`${table.nextCheckAt} is not null`),
     index('routines_open_work_idx').on(table.openWorkId).where(sql`${table.openWorkId} is not null`),

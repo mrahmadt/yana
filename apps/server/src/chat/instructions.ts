@@ -206,9 +206,17 @@ export const answerToModel = (answer: string, name: string) =>
 export const FORMER_MEMBER = 'An assistant that left the group';
 export const saidInGroup = (name: string, text: string) =>
   `<reply from=${JSON.stringify(name)}>\n${text.replace(/<\/\s*reply\s*>/gi, '<\\/reply>')}\n</reply>`;
-// In a group's chat: the video of another member that came, as its words.
-export const videoInGroup = (person: string, name: string, description: string) =>
-  `[The video ${JSON.stringify(name)} is ready, and ${person} has it in this chat. What it shows: ${JSON.stringify(description)}]`;
+// In a group's chat: a message of another member that came by itself, as its words. Null when it is that member's or the
+// person's only.
+export const routineInGroup = (person: string, routine: RoutineMessage, text: string): string | null => {
+  const quoted = JSON.stringify(text);
+  if (routine.kind === 'video' && !routine.failed)
+    return `[The video ${JSON.stringify(routine.name)} is ready, and ${person} has it in this chat. What it shows: ${quoted}]`;
+  if (routine.kind === 'reminder') return `[A reminder that ${person} set: ${quoted}]`;
+  if (routine.kind === 'work')
+    return `[The result of its routine${routine.name ? ` ${JSON.stringify(routine.name)}` : ''}, which ran by itself: ${quoted}]`;
+  return null;
+};
 // A message of the person sent with Reply: the reply it answers, in a line before the person's words. `name`: its
 // writer, null when it is the member whose turn it is.
 export const quotedInGroup = (person: string, name: string | null, text: string) =>
@@ -446,7 +454,7 @@ export function instructionsFor(input: {
       ? ''
       : input.work
         ? computerRunGuide(Boolean(input.computerRestricted), input.computer === 'screen')
-        : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted, !input.group),
+        : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted),
     input.routines ? ROUTINE_GUIDE : '',
     input.routines && input.places ? PLACE_ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,

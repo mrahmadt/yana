@@ -4,7 +4,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import { savedOnce, waitApproval } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
-import { messageView } from '../chat/message-view';
+import { messageEvent, messageView } from '../chat/message-view';
 import { allowsAction } from '../chat/safety-check';
 import { type AskedCall, onlyPerson, type RunTool, type ToolOutcome, wholeOf } from '../chat/tools';
 import type { Config } from '../config';
@@ -72,7 +72,7 @@ export async function askingRuns(db: Pick<Db, 'select'>, runIds: string[]): Prom
 }
 
 // A routine's run asks the person before it acts, by the same rules as a reply. Its card is a message of its own in the
-// assistant's chat, and the run waits for the answer in its workflow, also across a restart.
+// assistant's chat or in the group where it was asked for, and the run waits for the answer in its workflow, also across a restart.
 @Injectable()
 export class RoutineAsks {
   private readonly logger = new Logger('Routine asks');
@@ -288,17 +288,11 @@ export class RoutineAsks {
 
   private async tell(userId: string, messageId: string) {
     const [row] = await this.db
-      .select({ message: messages, assistantId: chats.assistantId })
+      .select({ message: messages, chat: chats })
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(eq(messages.id, messageId));
-    if (row?.assistantId)
-      this.events.publish(userId, {
-        type: 'message',
-        chatId: row.message.chatId,
-        assistantId: row.assistantId,
-        message: messageView(row.message),
-      });
+    if (row) this.events.publish(userId, messageEvent(row.chat, messageView(row.message)));
   }
 
   // The run has ended or was stopped: a card of it that still waits asks no more.

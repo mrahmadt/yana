@@ -2129,6 +2129,7 @@ describe('chat reminders', () => {
       {
         userId,
         assistantId: id,
+        groupId: null,
         replyId: reply.id,
         workflowId: change.workflow_id,
         step: change.step,
