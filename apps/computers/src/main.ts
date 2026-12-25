@@ -303,7 +303,7 @@ function parseRun(body: unknown): RunSpec | null {
   };
 }
 
-const FILE_OPS = new Set(['read', 'write', 'edit', 'list', 'search']);
+const FILE_OPS = new Set(['read', 'write', 'edit', 'list', 'search', 'look']);
 
 function parseFile(body: unknown): FileRequest | null {
   const value = body as Partial<FileRequest> | null;

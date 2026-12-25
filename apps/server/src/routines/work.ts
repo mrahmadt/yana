@@ -4,7 +4,7 @@ import type { ChatMessage, ModelRef, Personality, PlaceEvent, RoutineFailure, To
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
-import { EARLIER_SCREEN, IMAGES_IN_VIEW, SCREENS_IN_VIEW } from '../chat/attachments';
+import { earlierPicture, IMAGES_IN_VIEW, keptPicture, pictureType, SCREENS_IN_VIEW } from '../chat/attachments';
 import { computerTools, REPEATS_BY_RESULT } from '../chat/computer-tools';
 import { durableReply, patched, savedOnce } from '../chat/durable';
 import { fileWriteTool } from '../chat/file-tools';
@@ -468,7 +468,7 @@ export class RoutineWork {
               save: async (png) => {
                 const id = randomUUID();
                 screens.set(id, png);
-                for (const old of [...screens.keys()].slice(0, -SCREENS_IN_VIEW)) screens.delete(old);
+                for (const old of [...screens.keys()].slice(0, -IMAGES_IN_VIEW)) screens.delete(old);
                 return id;
               },
             },
@@ -561,13 +561,13 @@ export class RoutineWork {
           pageRoom = Math.max(0, pageRoom + more);
         }),
         ...(input.screen && {
-          images: async ({ fileId }: { fileId: string }) => {
-            const png = screens.get(fileId.slice('screen:'.length));
-            return png
-              ? { data: new Uint8Array(png), mediaType: 'image/png' }
-              : { text: '[This picture of the screen is no longer kept. Use screen_look to see the screen.]' };
+          images: async (file: { fileId: string; name: string }) => {
+            const picture = screens.get(keptPicture(file.fileId) ?? '');
+            return picture
+              ? { data: new Uint8Array(picture), mediaType: pictureType(picture) }
+              : { text: `[This picture of ${file.name} is no longer kept. Look again when it is needed.]` };
           },
-          imageLimit: { max: IMAGES_IN_VIEW, screens: SCREENS_IN_VIEW, reference: () => EARLIER_SCREEN },
+          imageLimit: { max: IMAGES_IN_VIEW, screens: SCREENS_IN_VIEW, reference: earlierPicture },
         }),
         ...(own && { ownSearch: { tools: own, replaces: ['web_search'], requireExplicitRefusal: true } }),
         effort: {

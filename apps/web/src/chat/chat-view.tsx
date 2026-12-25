@@ -1983,6 +1983,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   file_edit: FilePen,
   file_from_computer: FileText,
   file_to_computer: Monitor,
+  computer_look: Eye,
   generate_image: ImageIcon,
   generate_video: Film,
   open_work_add: ListPlus,
