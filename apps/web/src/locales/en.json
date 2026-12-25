@@ -3909,6 +3909,21 @@
     "same": "Already in Files as <name>{{name}}</name>",
     "tooLarge": "Files takes up to 100 MB. Download it instead."
   },
+  "cards": {
+    "updateText": "This server has Yana {{version}}. See what is new, then install it from Settings.",
+    "seeUpdate": "See the update",
+    "support": "Help more people find Yana",
+    "supportText": "Yana is open source. A star on GitHub or a post about it helps the project grow and keep improving."
+  },
+  "share": {
+    "star": "Star on GitHub",
+    "title": "Share",
+    "on": "Share on {{site}}",
+    "copy": "Copy link",
+    "copied": "Link copied.",
+    "copyFailed": "The link could not be copied: {{url}}",
+    "words": "I use Yana, an open source AI assistant that runs on my own server."
+  },
   "desktop": {
     "connect": {
       "title": "Connect to your Yana server",

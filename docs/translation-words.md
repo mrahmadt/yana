@@ -82,6 +82,9 @@ before changing `ar.json` or `es.json`; add a word here when a new feature bring
 | backup / restore | نسخة احتياطية / استعادة | copia de seguridad / restaurar |
 | update / version | تحديث / إصدار | actualización / versión |
 | time zone | المنطقة الزمنية | zona horaria |
+| share | مشاركة | compartir |
+| star (on GitHub) | نجمة | estrella |
+| open source | مفتوح المصدر | de código abierto |
 | command | أمر، أوامر | comando |
 | delete / remove | حذف / إزالة | eliminar / quitar |
 | try again | حاول مرة أخرى | Reintentar |

@@ -3994,6 +3994,21 @@
     "same": "Ya está en Archivos como <name>{{name}}</name>",
     "tooLarge": "Archivos acepta hasta 100 MB. Descárgalo en su lugar."
   },
+  "cards": {
+    "updateText": "Este servidor tiene Yana {{version}}. Mira las novedades e instálala desde Configuración.",
+    "seeUpdate": "Ver la actualización",
+    "support": "Ayuda a que más personas conozcan Yana",
+    "supportText": "Yana es de código abierto. Una estrella en GitHub o una publicación sobre el proyecto lo ayuda a crecer y a seguir mejorando."
+  },
+  "share": {
+    "star": "Dar una estrella en GitHub",
+    "title": "Compartir",
+    "on": "Compartir en {{site}}",
+    "copy": "Copiar enlace",
+    "copied": "Enlace copiado.",
+    "copyFailed": "No se pudo copiar el enlace: {{url}}",
+    "words": "Uso Yana, un asistente de IA de código abierto que funciona en mi propio servidor."
+  },
   "desktop": {
     "connect": {
       "title": "Conéctate a tu servidor Yana",
