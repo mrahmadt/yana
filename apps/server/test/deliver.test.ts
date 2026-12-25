@@ -428,7 +428,15 @@ describe('file_from_computer', () => {
     ] as const)
       expect((await upload(name, bytes)).json).toMatchObject({ statusCode: 400, error: 'computer-off' });
     await say(chat, { text: 'Look again.' });
-    expect(lastAsked()).toContain('which is off now');
+    expect(lastAsked()).toContain('cannot use now. Say that it needs your computer');
+    // Once it was opened there, what was said of it stands.
+    await owner.patch(`/api/assistants/${assistant}`, { computer: true });
+    ai.script = [{ name: 'file_to_computer', args: { id: kept.json.id } }];
+    await say(chat, { text: 'Open it.' });
+    await owner.patch(`/api/assistants/${assistant}`, { computer: false });
+    await say(chat, { text: 'Are you sure?' });
+    expect(lastAsked()).toContain('You took it there earlier in this chat');
+    computer.copies.clear();
     await owner.patch(`/api/assistants/${assistant}`, { computer: true });
     expect(folders()).toBe(before);
 
