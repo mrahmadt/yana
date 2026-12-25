@@ -77,7 +77,7 @@ export const computerRunGuide = (restricted: boolean, screen = false) =>
     '- A command ends after 2 minutes, or after timeoutSeconds, up to 600. Nothing goes on after this run.',
     screen
       ? SCREEN_GUIDE.slice(0, SCREEN_GUIDE.indexOf(' When a step needs the person'))
-      : '- You cannot see its screen.',
+      : `- You cannot see its screen. ${NO_LOOK}`,
     '- No one is at the computer now. When a step needs the person (a CAPTCHA, a code sent to them, a choice, a login that asks each time), leave it, go on with the rest, and say in the report what is left and where: the page stays open for them.',
     '- You do not pay or place orders in this run. A press that pays is stopped before it is done, and you do not pay another way, such as through the screen: say in the report what is ready, where, and its total.',
     '- Never run what could harm the person, their data or other people, and do not change, delete or send anything that the task does not ask for.',
@@ -110,9 +110,11 @@ const SKILLS: Record<string, string> = {
   media: 'pictures and video',
 };
 const SKILLS_GUIDE =
-  '- Your computer has instructions for making, changing and reading files well, with the programs they use already installed: /opt/yana/skills/docx/SKILL.md (Word), xlsx (Excel, CSV), pptx (PowerPoint), pdf (PDFs and forms), html (web pages, small tools, prototypes) and media (pictures, charts, video, sound), each in its own folder there. Before you make or change such a file, read its SKILL.md with computer_read, once in a reply, and follow it: do not install other programs for it, and do not work from memory. Finish the file in this same reply: check it, save it in Files, and only then answer.';
-const NO_SCREEN =
-  '- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. ';
+  '- Your computer has instructions for making, changing and reading files well, with the programs they use already installed: /opt/yana/skills/docx/SKILL.md (Word), xlsx (Excel, CSV), pptx (PowerPoint), pdf (PDFs and forms), html (web pages, small tools, prototypes) and media (pictures, charts, video, sound), each in its own folder there. Before you make or change such a file, read its SKILL.md with computer_read, once in a reply, and follow it: do not install other programs for it, and do not work from memory. Finish the file in this same reply: check it, save it in Files, and only then answer; never promise it for later. Save it under a name for the person (Services agreement.docx, not a working name), and give only the files that this request asked for.';
+// For a model that sees no pictures.
+const NO_LOOK =
+  'You have no computer_look: where the instructions for files name it, check the file by its text and structure instead (pdftotext, validate.py, recalc.py, your own sums), give it to the person all the same, and say that you could not see how it looks.';
+const NO_SCREEN = `- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. ${NO_LOOK} `;
 const SCREEN_GUIDE =
   '- It has a screen (1280x800) with a desktop, Google Chrome and other programs. screen_look shows it to you; screen_act clicks, types and presses keys on it, then shows it again. Prefer commands, the file tools and the browser tools when they can do the work; use the screen for what they cannot do, as drawing or a program with windows. Start a program with windows in the background, as computer_run: mousepad ~/note.txt &. Look before you act, and check the picture after. When a step needs the person (a CAPTCHA, a code sent to their phone, a payment, their password, a choice only they can make), call computer_needs_you. The person can watch your screen and take control of it. ';
 const COMPUTER_GUIDE = [
@@ -484,7 +486,7 @@ export function computerTools(options: {
       .string()
       .regex(/^\d{1,5}(-\d{1,5})?$/)
       .optional()
-      .describe('Which pages, slides or sheets, as "3" or "7-12". The first 6 if not given.'),
+      .describe('Which pages, slides, sheets or parts of a web page, as "3" or "7-12". The first 6 if not given.'),
     width: z
       .number()
       .int()
@@ -1692,7 +1694,7 @@ export function computerTools(options: {
     ...(options.screen && {
       computer_look: {
         description:
-          'Shows you a file of your computer as pictures, as a person sees it: a picture; the pages of a PDF, Word or PowerPoint file; each sheet of an Excel file with its charts; an HTML page or SVG drawn by the browser; pictures from the length of a video. Up to 6 pages in a call. Use it to check every file you make or change before you give it to the person, and to read what has no text, as a scan.',
+          'Shows you a file of your computer as pictures, as a person sees it: a picture; the pages of a PDF, Word or PowerPoint file; each sheet of an Excel file with its charts; an HTML page or SVG drawn by the browser, from top to bottom; pictures from the length of a video. Up to 6 pages in a call. Use it to check every file you make or change before you give it to the person, and to read what has no text, as a scan.',
         input: lookInput,
         pending: (value: unknown) => `Looking at ${quoted(pathOf(value))}…`,
         run: (value: unknown, context: Parameters<RunTool['run']>[1]) => inQueue(() => lookOne(value, context)),

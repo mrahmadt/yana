@@ -176,6 +176,17 @@ async function startFakeComputers() {
           totalLines: 1,
           version: 'v1',
         });
+      if (body.op === 'look')
+        return send(200, {
+          ok: true,
+          path: body.path,
+          version: 'v1',
+          totalPages: 1,
+          pages: '1',
+          pictures: [
+            { label: 'page 1', width: 905, height: 1280, data: Buffer.from([0xff, 0xd8, 0xff]).toString('base64') },
+          ],
+        });
       return send(200, { ok: true, path: body.path, created: true, bytes: 5, version: 'v1' });
     }
     if (action === 'screen-act') {
@@ -461,6 +472,27 @@ describe('computer_run', () => {
       summary: 'Wrote `~/notes.md`',
       computerFile: { path: '/home/yana/notes.md', preview: 'hello' },
     });
+  });
+
+  it('shows the model a file as pictures, in this reply and in later ones', async () => {
+    const service = yana.app.get(AiService);
+    const sees = [
+      vi.spyOn(service, 'seesImages').mockResolvedValue(true),
+      vi.spyOn(service, 'toolImages').mockResolvedValue(true),
+    ];
+    const chat = await newChat('Dalia');
+    ai.script.push({ calls: [{ name: 'computer_look', args: { path: '~/offer.docx' } }] });
+    const reply = await chat.ended(await chat.send('Check the offer.'));
+    expect(reply.tools[0]).toMatchObject({ status: 'done', summary: 'Looked at `~/offer.docx`' });
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('image/jpeg');
+    expect(String(ai.requests.at(-1)?.messages[0]?.content)).not.toContain('You have no computer_look');
+    await chat.ended(await chat.send('And now?'));
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('image/jpeg');
+    for (const spy of sees) spy.mockRestore();
+    // A model that sees no pictures has no such tool, and is told what to do instead.
+    await chat.ended(await chat.send('And with this model?'));
+    expect(ai.requests.at(-1)?.tools?.map((tool) => tool.function.name)).not.toContain('computer_look');
+    expect(String(ai.requests.at(-1)?.messages[0]?.content)).toContain('You have no computer_look');
   });
 
   it('says in clear words that a task got too long for a small model, and answers the next message', async () => {

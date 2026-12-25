@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
       tigervnc-standalone-server tigervnc-tools openbox xterm pcmanfm mousepad xdotool scrot xclip dbus-x11 \
       fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
-      fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea fonts-urw-base35 \
+      fonts-liberation fonts-dejavu-core fonts-crosextra-carlito fonts-crosextra-caladea fonts-urw-base35 \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*
 # Node: Debian's is too old for many programs of plugins.
@@ -39,7 +39,8 @@ ENV NODE_PATH=/usr/local/lib/node_modules
 RUN pip install --break-system-packages --no-cache-dir python-pptx==1.0.2 XlsxWriter==3.3.7 pandas==3.1.2 \
       numpy==2.5.5 matplotlib==3.11.2 reportlab==5.2.0 pdfplumber==0.11.11 pypdfium2==5.16.0 pdf2image==1.17.1 \
       pytesseract==0.3.13 defusedxml==0.7.1 arabic-reshaper==3.1.0 python-bidi==0.6.12 \
-    && npm install -g docx@9.21.0 pptxgenjs@4.0.1 sharp@0.35.6 lucide-static@1.96.0 && npm cache clean --force \
+    && npm install -g docx@9.21.0 pptxgenjs@4.0.1 sharp@0.35.6 lucide-static@1.96.0 pdf-lib@1.17.1 \
+      @pdf-lib/fontkit@1.1.1 && npm cache clean --force \
     && find /usr/local/lib/node_modules/lucide-static -mindepth 1 -maxdepth 1 \
        ! -name icons ! -name LICENSE ! -name package.json -exec rm -rf {} + \
     && ln -s /usr/bin/python3 /usr/local/bin/python
@@ -51,7 +52,8 @@ RUN mkdir -p /opt/yana/skills && cd /tmp && git init -q skills && cd skills \
     && for name in docx xlsx pptx pdf; do cp -r "skills/$name" /opt/yana/skills/; done \
     && mkdir /opt/yana/skills/html && cp skills/frontend-design/LICENSE.txt /opt/yana/skills/html/ \
     && cp THIRD_PARTY_NOTICES.md /opt/yana/skills/ && rm -rf /tmp/skills \
-    && sed -i 's#python scripts/#python3 /opt/yana/skills/pdf/scripts/#g' /opt/yana/skills/pdf/*.md
+    && sed -i -e 's#python scripts/#python3 /opt/yana/skills/pdf/scripts/#g' \
+         -e '1i <!-- Changed for Yana: the paths of the scripts. -->' /opt/yana/skills/pdf/*.md
 COPY skills /opt/yana/skills/
 RUN groupadd -g 1000 yana && useradd -m -u 1000 -g 1000 -s /bin/bash yana \
     && echo 'yana ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/yana && chmod 440 /etc/sudoers.d/yana \
@@ -66,10 +68,10 @@ COPY file.py /usr/local/bin/yana-file
 COPY screen.py /usr/local/bin/yana-screen
 COPY browser-start.sh /usr/local/bin/yana-browser-start
 COPY page.py /usr/local/bin/yana-page
-COPY yana-pdf yana-page-picture /usr/local/bin/
+COPY yana-form yana-pdf yana-page-picture /usr/local/bin/
 COPY pipe.js program.js /usr/local/lib/yana/
 RUN chmod 755 /usr/local/bin/yana-start /usr/local/bin/yana-run /usr/local/bin/yana-run-stop /usr/local/bin/yana-job \
-  /usr/local/bin/yana-file /usr/local/bin/yana-pdf /usr/local/bin/yana-page-picture \
+  /usr/local/bin/yana-file /usr/local/bin/yana-form /usr/local/bin/yana-pdf /usr/local/bin/yana-page-picture \
   /usr/local/bin/yana-screen /usr/local/bin/yana-browser-start /usr/local/bin/yana-page
 WORKDIR /home/yana
 # tini signals only the start script, which closes the browser before the desktop.

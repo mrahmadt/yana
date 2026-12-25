@@ -41,13 +41,31 @@ describe.runIf(on)('making files on the computer', { timeout: 300_000 }, () => {
     );
   });
 
+  it('fills in a PDF form and keeps its values, in Arabic too', () => {
+    sh(`python3 - <<'E'
+from reportlab.pdfgen import canvas
+c = canvas.Canvas("f.pdf"); c.drawString(50, 750, "Form"); f = c.acroForm
+f.textfield(name="name", x=50, y=700, width=200, height=20); f.checkbox(name="ok", x=50, y=650)
+f.choice(name="blood", x=50, y=600, width=80, height=20, options=["A+", "O+"], value="A+"); c.save()
+E
+echo '{"name": "ليلى 12", "ok": true, "blood": "O+"}' > v.json; yana-form fill f.pdf v.json g.pdf`);
+    expect(JSON.parse(sh('yana-form list g.pdf'))).toMatchObject([
+      { name: 'name', kind: 'text', page: 1, value: 'ليلى 12' },
+      { name: 'ok', value: true },
+      { name: 'blood', options: ['A+', 'O+'], value: ['O+'] },
+    ]);
+  });
+
   it('shows Office files, PDFs, pages, pictures and video as pictures', () => {
     sh(`python3 - <<'E'
 import docx, openpyxl
 d = docx.Document(); d.add_paragraph("one"); d.add_page_break(); d.add_paragraph("اثنان"); d.save("a b.docx")
 w = openpyxl.Workbook(); w.active.append([1, 2]); w.create_sheet("Two").append([3]); w.save("w.xlsx")
+w = openpyxl.Workbook(); [w.active.append([i, "Riyadh", i * 3]) for i in range(400)]; w.save("long.xlsx")
+from PIL import Image; Image.new("RGB", (15000, 13000)).save("big.jpg")
+import pptx; p = pptx.Presentation(); p.slides.add_slide(p.slide_layouts[0]).shapes.title.text = "Hi"; p.save("s.pptx")
 E
-echo '<h1>Hello</h1>' > p.html; yana-pdf p.html p.pdf; yana-page-picture p.html p.png 800 600
+echo '<h1>Hello</h1>' > p.html; echo '<div style="height:100vh">a</div><div style="height:2000px">b</div>' > tall.html; yana-pdf p.html p.pdf; yana-page-picture p.html p.png 800 600
 ffmpeg -v error -f lavfi -i testsrc=duration=3:size=320x240 v.mp4; echo text > t.txt; echo broken > x.docx`);
     expect(look('a b.docx')).toMatchObject({
       ok: true,
@@ -56,6 +74,12 @@ ffmpeg -v error -f lavfi -i testsrc=duration=3:size=320x240 v.mp4; echo text > t
     });
     expect(look('a b.docx', { pages: '2' }).pictures).toHaveLength(1);
     expect(look('w.xlsx')).toMatchObject({ totalPages: 2 });
+    // A long sheet is shown at a size that can be read; a page from top to bottom; a photo of 195 megapixels.
+    expect(look('long.xlsx').pictures?.[0]).toMatchObject({ label: expect.stringContaining('top left') });
+    expect(look('long.xlsx').pictures?.[0]?.width).toBeGreaterThan(200);
+    expect(look('tall.html', { width: 390 })).toMatchObject({ totalPages: 3, pictures: [{ width: 390 }, {}, {}] });
+    expect(look('big.jpg').pictures?.[0]).toMatchObject({ width: 1280 });
+    expect(look('s.pptx')).toMatchObject({ totalPages: 1 });
     expect(look('p.pdf')).toMatchObject({ totalPages: 1 });
     expect(look('p.html', { width: 390 }).pictures?.[0]?.label).toBe('at 390 pixels wide');
     expect(look('p.png').pictures?.[0]).toMatchObject({ width: 800 });

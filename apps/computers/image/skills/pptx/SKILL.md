@@ -245,6 +245,13 @@ Look at every slide with `computer_look` (it takes the .pptx itself, up to 6 sli
 - A word or number broken across two lines — a word split mid-word, or a figure separated from its unit ("26" on one line, "M" on the next)
 - Leftover placeholder content
 
+## Numbers and people
+
+- Numbers you invent agree with each other: work out every total and share, and keep the revenue a believable part of the market you state. Say once, small, that they are examples; not on every slide.
+- Bars drawn as shapes have lengths in proportion on one scale from zero: 50 % fills half of the track. Prefer real charts. A chart has no title that repeats the heading beside it, uses the deck's font, and has labels that do not overlap.
+- When the person lets you invent, invent names too; no "[Name]" cards.
+- Set `pres.title` and `pres.author`.
+
 ## Arabic and other languages written from right to left
 
 `rtlMode: true`, `align: "right"` and `lang: "ar-SA"` on each text; mirror the layout too (title at the right, first column at the right), and set `pres.rtlMode = true`. Arial and Calibri hold Arabic.

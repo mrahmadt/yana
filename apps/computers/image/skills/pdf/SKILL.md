@@ -5,7 +5,7 @@
 |---|---|
 | **Make** a PDF (invoice, letter, report, flyer, certificate) | Write one HTML file with print CSS, then `yana-pdf page.html out.pdf` — see below |
 | A PDF of a Word, Excel or PowerPoint file | `yana-pdf file.docx out.pdf` keeps its look. Never set the text again yourself |
-| **Fill in** a form | Read `/opt/yana/skills/pdf/FORMS.md` and follow it |
+| **Fill in** a form | `yana-form list form.pdf` gives its fields and their choices. Write `{"name": "Layla", "agree": true, "blood": "O+"}` to a JSON file, then `yana-form fill form.pdf values.json out.pdf`: it keeps how the form looks. A form without fields: read `/opt/yana/skills/pdf/FORMS.md`, its part for non-fillable fields |
 | **Read** text | `pdftotext -layout in.pdf -`; tables: `pdfplumber` (`page.extract_tables()`) |
 | **Read a scan** or a page whose text is missing or in disorder | `computer_look` with the file and its pages; for many pages also `pytesseract` with `lang="eng+ara"` on pictures from `pdftoppm -r 300` |
 | Merge, split, rotate, remove or add a password | `qpdf` (`qpdf --empty --pages a.pdf b.pdf -- out.pdf`; `qpdf in.pdf --pages . 1-5 -- out.pdf`; `--rotate=+90:1`) |
@@ -35,8 +35,9 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 - A cover or a page with a background to its edges: `@page { margin: 0 }` and margins as padding inside.
 - One page means one page: when it runs over by a few lines, cut words or space, not the text size below 9.5 pt.
 - Arabic and other languages written from right to left: `<html lang="ar" dir="rtl">`, font "Noto Naskh Arabic" or "Noto Sans Arabic", line height 1.7, no letter spacing; numbers, codes and Latin names inside in `<bdi>`.
+- Give the page a real `<title>`: it becomes the PDF's title.
 - An invoice: the seller and the buyer, number, date and due date, lines with quantity, price and amount, subtotal, tax with its rate, and a total that stands out. Work out the sums with code. Leave out what you do not know (tax number, IBAN) or mark it, and tell the person.
 
 ## Verify (always)
 
-Look at every page with `computer_look`. Check: text cut off or running over, a last page with two lines, tables that break badly, wrong or missing content, contrast, leftover placeholders. After filling in a form check that each value is in its own box and that nothing is missing. Fix what is wrong and look again. Never give the person a file you have not looked at.
+Look at every page with `computer_look`. Check: text cut off or running over, a last page with two lines, tables that break badly, wrong or missing content, contrast, leftover placeholders. Compare a filled-in form with the empty one: its boxes, colors and size stay the same. Check that each value is in its own box and that nothing is missing. Fix what is wrong and look again. Never give the person a file you have not looked at.
