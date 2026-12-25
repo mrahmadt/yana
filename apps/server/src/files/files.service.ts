@@ -342,7 +342,10 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     }
     try {
       const read = () => this.readUploaded(name, received, computer);
-      return await this.keep(userId, owner, name, received.sha256, read, { origin });
+      const kept = await this.keep(userId, owner, name, received.sha256, read, { origin });
+      // Kept before, when the computer was on.
+      if (computer === 'off' && isUnreadable(kept.kind)) throw computerOff(NOT_TEXT);
+      return kept;
     } finally {
       await rm(received.folder, { recursive: true, force: true }).catch(() => undefined);
     }

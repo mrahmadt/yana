@@ -422,12 +422,7 @@ export function FileTile({
         )}
         {unreadable && computer && !file.description && (
           <p className="file-tile-description">
-            <Trans
-              i18nKey="files.onlyOnComputer"
-              count={1}
-              values={{ name: computer }}
-              components={{ name: <bdi /> }}
-            />
+            <Trans i18nKey="files.onlyOnComputer" values={{ name: computer }} components={{ name: <bdi /> }} />
           </p>
         )}
       </div>

@@ -6,7 +6,6 @@ import {
   type FileText as FileTextView,
   type FileView,
   isOffice,
-  isUnreadable,
   type MessageFile,
   SAVED_MAX_BYTES,
 } from '@app/contracts';
