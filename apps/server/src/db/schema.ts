@@ -8,6 +8,7 @@ import type {
   PageCheck,
   PageWatch,
   PayLimit,
+  PluginCheck,
   PluginProgram,
   Reminder,
   Repeat,
@@ -15,6 +16,7 @@ import type {
   RoutineMessage,
   ServerQuestion,
 } from '@app/contracts';
+import type { TextValues } from '@app/text';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -433,8 +435,10 @@ export const routines = pgTable(
     hookFilter: jsonb('hook_filter').$type<HookFilter>(),
     hookIgnored: integer('hook_ignored').notNull().default(0),
     hookIgnoredAt: timestamp('hook_ignored_at', { withTimezone: true }),
-    // Started when a web page changes: the page, what the last check found, the page's lines then, and the next check.
+    // Started when a web page changes, or when a plugin has something new: what to check, what the last check found, what
+    // was there then (the page's lines, or the marks of the items seen), and the next check.
     watch: jsonb('watch').$type<PageWatch>(),
+    pluginCheck: jsonb('plugin_check').$type<PluginCheck>(),
     watchState: jsonb('watch_state').$type<PageCheck & { failures: number; failingSince: string | null }>(),
     watchText: text('watch_text'),
     nextCheckAt: timestamp('next_check_at', { withTimezone: true }),
@@ -461,7 +465,7 @@ export const routines = pgTable(
   (table) => [
     index('routines_assistant_idx').on(table.assistantId),
     index('routines_place_idx').on(table.placeId).where(sql`${table.placeId} is not null`),
-    index('routines_check_idx').on(table.nextCheckAt).where(sql`${table.watch} is not null`),
+    index('routines_check_idx').on(table.nextCheckAt).where(sql`${table.nextCheckAt} is not null`),
     index('routines_open_work_idx').on(table.openWorkId).where(sql`${table.openWorkId} is not null`),
   ],
 );
@@ -638,6 +642,9 @@ export const messages = pgTable(
     attempt: integer('attempt').notNull().default(1),
     // Why a reply failed, as a sentence for the person.
     error: text('error'),
+    // The key of `error` in packages/text and its values, for a common reason: the web shows it in the person's language.
+    errorKey: text('error_key'),
+    errorValues: jsonb('error_values').$type<TextValues>(),
     // A reply's tool calls as the page shows them (`ToolCall` in the contracts), in the order they were made.
     tools: jsonb('tools').notNull().default(sql`'[]'::jsonb`),
     // The DBOS workflow that writes this try of the reply; a recovered workflow writes only while it is still this one.
@@ -674,6 +681,10 @@ export const messages = pgTable(
     index('messages_snooze_idx').on(table.snoozeAt).where(sql`${table.snoozeAt} is not null`),
   ],
 );
+
+// Whose reply a message is, in a query of `messages` with its `chats`: the chat's assistant, or in a group's chat the
+// member that wrote it.
+export const writerId = sql<string | null>`coalesce(${chats.assistantId}, ${messages.assistantId})`;
 
 // A receipt for a change made by the assistant. It outlives cancellation, but not a chat reset.
 export const routineChanges = pgTable(

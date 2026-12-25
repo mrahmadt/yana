@@ -335,6 +335,34 @@
       "addressWrong": "Escribe la dirección completa de una página web pública, como example.com/news.",
       "computerHint": "Activa esto solo si confías en todas las personas que pueden escribir en esta página, también en comentarios o reseñas. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión cuando la página cambie. Su computadora también debe estar activada."
     },
+    "plugin": {
+      "starts": "Cuando {{plugin}} tenga algo nuevo",
+      "every": "{{every}}, Yana revisa el plugin",
+      "asks": "Qué revisa Yana",
+      "asksHint": "Para revisar otra cosa, pídeselo a {{name}} en el chat.",
+      "found_one": "Hay {{count}} elemento ahora. Solo los que lleguen después inician la tarea.",
+      "found_many": "Hay {{count}} de elementos ahora. Solo los que lleguen después inician la tarea.",
+      "found_other": "Hay {{count}} elementos ahora. Solo los que lleguen después inician la tarea.",
+      "check": {
+        "same": "Última revisión: {{at}} · nada nuevo",
+        "changed": "Última revisión: {{at}} · algo nuevo",
+        "failed": "No se pudo revisar el plugin: {{at}}. Yana sigue revisándolo."
+      },
+      "ignored_one": "{{count}} elemento nuevo no coincidió con el filtro y se ignoró. Último: {{at}}.",
+      "ignored_many": "{{count}} de elementos nuevos no coincidieron con el filtro y se ignoraron. Último: {{at}}.",
+      "ignored_other": "{{count}} elementos nuevos no coincidieron con el filtro y se ignoraron. Último: {{at}}.",
+      "filter": {
+        "hint": "Un elemento nuevo que no coincide no inicia nada ni usa IA. Todo lo que completes debe coincidir.",
+        "fieldsHint": "Cada campo debe tener uno de sus valores, completo. Escribe el campo como lo llama el plugin, o como una ruta, por ejemplo author.name.",
+        "removed": "Filtro quitado. Cada elemento nuevo inicia esta tarea."
+      },
+      "failureTitle": "No se pudo revisar un plugin",
+      "failureName": "No se pudo revisar el plugin: {{name}}",
+      "paused": "En pausa: no se puede revisar el plugin",
+      "goesOn": "Yana sigue revisándolo.",
+      "pausedHint": "La rutina está en pausa. Reanúdala cuando esté resuelto.",
+      "computerHint": "Activa esto solo si confías en todas las personas cuyas palabras pueden llegar a este plugin, como cualquiera que pueda enviarte un correo. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión cuando llegue algo nuevo. Su computadora también debe estar activada."
+    },
     "failure": {
       "auth": "El servicio de IA rechazó el acceso. Pide al administrador que revise la conexión de IA.",
       "model": "El modelo de IA no está disponible. Revisa el modelo de respuestas del asistente o el que elegiste para esta tarea en «Editar rutina».",
@@ -348,7 +376,11 @@
       "place_deleted": "Su lugar se eliminó. Elige otro lugar para volver a activarla.",
       "page_down": "La página no respondió o no se pudo abrir.",
       "page_gone": "La página ya no existe.",
-      "page_unreadable": "El sitio no permitió ver la página o Yana no puede leerla."
+      "page_unreadable": "El sitio no permitió ver la página o Yana no puede leerla.",
+      "tool_down": "El plugin no respondió o no se pudo conectar con él.",
+      "tool_sign_in": "El plugin necesita que inicies sesión otra vez o que pongas una clave nueva en Plugins.",
+      "tool_gone": "La herramienta del plugin cambió, se bloqueó o ya no está disponible. Pídele a tu asistente en el chat que lo prepare de nuevo.",
+      "tool_unreadable": "La respuesta del plugin no tenía una lista que Yana pueda revisar."
     },
     "run": "Ejecutar ahora",
     "onDemand": "Tarea del asistente",
@@ -556,6 +588,8 @@
       "placeHint": "Cuando llegues a uno de tus lugares guardados o salgas de él.",
       "page": "Cuando cambie una página web",
       "pageHint": "Yana revisa la página y ejecuta la tarea solo cuando algo cambia en ella. Revisarla no usa IA.",
+      "plugin": "Cuando un plugin tenga algo nuevo",
+      "pluginHint": "Yana revisa el plugin y ejecuta la tarea solo para lo nuevo. Revisarlo no usa IA.",
       "manual": "Solo cuando yo la inicie",
       "manualHint": "Usa «Ejecutar ahora» en tu lista de rutinas.",
       "webhook": "Cuando un servicio la llame",
@@ -608,7 +642,7 @@
     },
     "pauseAll": {
       "label": "Pausar todo",
-      "on": "Nada se inicia a su hora ni desde un servicio o una página web. «Ejecutar ahora» sigue funcionando. Cuando desactives esto, se omiten las repeticiones que ya pasaron; una rutina de una sola vez que ya tocaba se ejecuta una vez, tarde."
+      "on": "Nada se inicia a su hora ni desde un servicio, una página web o un plugin. «Ejecutar ahora» sigue funcionando. Cuando desactives esto, se omiten las repeticiones que ya pasaron; una rutina de una sola vez que ya tocaba se ejecuta una vez, tarde."
     },
     "row": {
       "manualOnly": "Solo cuando tú la inicies",

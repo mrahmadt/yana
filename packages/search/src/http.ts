@@ -1,3 +1,4 @@
+import { type Said, say } from '@app/text';
 import { engineInfo, type SearchEngineId } from './settings';
 
 export type SearchResult = { title: string; url: string; snippet: string };
@@ -5,9 +6,12 @@ export type SearchResult = { title: string; url: string; snippet: string };
 // The message is short plain English that is safe to show: it never holds a key or a response body.
 export class SearchError extends Error {
   readonly engine: SearchEngineId;
+  // The message with its key, for a common failure.
+  readonly said: Said;
 
-  constructor(engine: SearchEngineId, message: string) {
-    super(message);
+  constructor(engine: SearchEngineId, said: Said | string) {
+    super(typeof said === 'string' ? said : said.message);
+    this.said = typeof said === 'string' ? { message: said } : said;
     this.name = 'SearchError';
     this.engine = engine;
   }
@@ -31,7 +35,7 @@ export const failed = (engine: SearchEngineId) =>
 export function statusError(engine: SearchEngineId, status: number, statuses: Statuses, keySent: boolean): SearchError {
   const name = label(engine);
   if (statuses.busy.includes(status)) {
-    return new SearchError(engine, `${name} is busy or over its limit. Try again later.`);
+    return new SearchError(engine, say('search.busy', { engine: name }));
   }
   if (keySent && statuses.keyRefused.includes(status)) {
     return new SearchError(engine, `${name} refused the API key.`);

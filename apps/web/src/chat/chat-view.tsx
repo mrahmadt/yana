@@ -6,6 +6,7 @@ import {
   GROUP_REPLIES_MAX,
   isCommandDraft,
   isPageFailure,
+  isToolFailure,
   isUnread,
   isUnreadable,
   MESSAGE_FILES_MAX,
@@ -120,6 +121,7 @@ import {
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { formatDate, isolate } from '../i18n/format';
+import { lineText, saidText } from '../i18n/said';
 import { PutInBox } from '../plugins/put-in-box';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
@@ -147,7 +149,10 @@ import { listenToChats } from './events';
 import { KeyAskCard } from './key-ask-card';
 import { LoginAskCard } from './login-ask-card';
 import { Markdown, PictureAddresses } from './markdown';
-import { type Mentionable, useMentionMenu } from './mention-menu';
+import { WithMentions } from './mention-chip';
+import { useMentionMenu } from './mention-menu';
+import { type Mentionable, Mentionables, mentionable, useSameTeam } from './mentions';
+import { MessageBox, type MessageBoxHandle } from './message-box';
 import { NeedsYouCard } from './needs-you-card';
 import { readPaste } from './paste';
 import { PayAskCard } from './pay-ask-card';
@@ -178,6 +183,9 @@ export type GroupChat = {
   former?: AssistantView[];
   read: ReadMark;
 };
+
+// No one to name.
+const NO_ONE: Mentionable[] = [];
 
 // How a reply began, as the message that answers it quotes it: one line.
 function quoteOf(reply: ChatMessage): MessageQuote {
@@ -227,17 +235,24 @@ export function ChatView({
   const members = useMemo(() => {
     if (!group) return undefined;
     const labels = teamLabels(group.members.map((member) => member.name));
-    return group.members.map((member, at) => ({
-      id: member.id,
-      label: labels[at] ?? member.name,
-      about: member.about.trim().split('\n')[0] ?? '',
-    }));
+    return group.members.map((member, at) => mentionable(member, labels[at] ?? member.name));
   }, [group]);
   // What "@" offers in a group: its members, then everyone.
   const askable = useMemo(
-    () => members && [...members, { id: EVERYONE, label: EVERYONE, about: t('groups.everyone') }],
+    () =>
+      members && [
+        ...members,
+        {
+          id: EVERYONE,
+          label: EVERYONE,
+          about: t('groups.everyone'),
+          pictures: members.slice(0, 3).flatMap((member) => member.pictures),
+        },
+      ],
     [members, t],
   );
+  // Whom "@" names in this chat: shown as chips in its messages and in the box.
+  const named = useSameTeam(askable ?? team ?? NO_ONE);
   const labelOf = (id: string | null | undefined) => members?.find((member) => member.id === id)?.label;
   // Under a message that named no one: the members that Yana chose to answer it, those still in the group.
   const chosenNote = (chosen: string[]) => {
@@ -324,7 +339,7 @@ export function ChatView({
     const timer = setTimeout(() => setAnnounce(''), 2000);
     return () => clearTimeout(timer);
   }, [announce]);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<MessageBoxHandle>(null);
   // A screen reader is told when a message sent during a reply waits for it or joins its task; not for the messages
   // that were there when the chat opened.
   const deliveries = useRef<{ seen: Map<string, ChatMessage['delivery']>; newest: number } | null>(null);
@@ -554,15 +569,6 @@ export function ChatView({
     return () => observer.disconnect();
   }, []);
 
-  // The box grows with what is written in it, up to the height that its style allows.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the text changes.
-  useEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    element.style.blockSize = 'auto';
-    element.style.blockSize = `${element.scrollHeight}px`;
-  }, [draft]);
-
   // A secret found in the message as it was about to be sent; it waits for the person's choice. Editing the message
   // puts it away.
   const [caught, setCaught] = useState<string | null>(null);
@@ -623,7 +629,7 @@ export function ChatView({
     },
   );
 
-  const mentionMenu = useMentionMenu(box, draft, setDraft, askable ?? team ?? [], Boolean(group));
+  const mentionMenu = useMentionMenu(box, draft, setDraft, named, Boolean(group));
   const writingId = writing?.id;
   const writingAttempt = writing?.attempt;
   const answerNow = useMemo(
@@ -713,7 +719,7 @@ export function ChatView({
     setActing(null);
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (mentionMenu.keyDown(event)) return;
     if (pickerMenu.keyDown(event)) return;
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -812,160 +818,166 @@ export function ChatView({
             </div>
           )}
           {(chat.messages.length > 0 || onItsWay) && (
-            <OpenFile.Provider value={setPreviewing}>
-              <Approvals.Provider value={approvals}>
-                <ChatAssistant.Provider value={assistant?.id ?? null}>
-                  <ReplyTo.Provider value={replyTo}>
-                    <AnswerNow.Provider value={answerNow}>
-                      <PutInBox.Provider value={putInBox}>
-                        <PictureAddresses.Provider value={pictures}>
-                          <ol ref={followList} className="chat-messages">
-                            {chat.messages.flatMap((message) => [
-                              <li
-                                key={message.id}
-                                data-id={message.id}
-                                className={`message ${message.role}${message.seq === found?.seq ? ' found' : ''}`}
-                              >
-                                {message.role === 'user' ? (
-                                  <>
-                                    {message.quote && (
-                                      <Quote
-                                        label={t('groups.quoteOf', {
-                                          name: isolate(writerName(message.quote.assistantId)),
-                                        })}
-                                        text={message.quote.text}
-                                      />
-                                    )}
-                                    {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
-                                    {message.text !== '' && (
-                                      <div className="bubble">
-                                        <p dir={dirOf(message.text)}>{message.text}</p>
-                                      </div>
-                                    )}
-                                    {message.delivery && !group && (
-                                      <p className="message-note">
-                                        {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
-                                      </p>
-                                    )}
-                                    {message.delivery === 'waiting' && group && writing && (
-                                      <p className="message-note">
-                                        {t('groups.waiting', { name: writerName(writing.assistantId) })}
-                                      </p>
-                                    )}
-                                    {message.chosen && chosenNote(message.chosen)}
-                                  </>
-                                ) : (
-                                  <>
-                                    {group && (
-                                      <p className="reply-writer">
-                                        {group.members
-                                          .filter((member) => member.id === message.assistantId)
-                                          .map((member) => (
-                                            <AssistantMark
-                                              key={member.id}
-                                              assistant={{
-                                                ...member,
-                                                newest: message.status === 'streaming' ? message : null,
-                                              }}
-                                              size="small"
-                                            />
-                                          ))}
-                                        <bdi>{writerName(message.assistantId)}</bdi>
-                                      </p>
-                                    )}
-                                    {/* In a group, a reply's lines link to the pages of the member that wrote it. */}
-                                    <ChatAssistant.Provider
-                                      value={
-                                        group
-                                          ? (group.members.find((member) => member.id === message.assistantId)?.id ??
-                                            null)
-                                          : (assistant?.id ?? null)
-                                      }
-                                    >
-                                      <Reply
-                                        message={message}
-                                        name={group ? writerName(message.assistantId) : ownerName}
-                                        current={message === newest && !onItsWay}
-                                        onRetry={
-                                          (group ? retryable(message) : message === newest) && !chat.busy
-                                            ? () => void chat.retry(message)
-                                            : undefined
-                                        }
-                                        onKeepGoing={
-                                          message === newest && message.continuable
-                                            ? () => void chat.keepGoing(message)
-                                            : undefined
-                                        }
-                                        busy={chat.busy}
-                                        onSnooze={(choice) => chat.snooze(message, choice)}
-                                      />
-                                    </ChatAssistant.Provider>
-                                    {message.id === lastReply && (
-                                      <p className="message-note">{t('groups.lastReply')}</p>
-                                    )}
-                                    {message.status !== 'streaming' &&
-                                      message.tools.some((call) => call.name === 'ask_assistant') &&
-                                      chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
-                                    {/* A background ask's end: its answer is folded in its line, which has its own links. */}
-                                    {!['answered', 'job', 'asks'].includes(message.routine?.kind ?? '') &&
-                                      !(message.routine?.kind === 'video' && message.routine.failed) && (
-                                        <ReplyActions
-                                          message={message}
-                                          scope={writerOf(message) ? { userId: me.user.id, spaceId } : null}
-                                          savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                                          timeZone={me.user.timeZone ?? undefined}
-                                          readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
-                                          voice={writerOf(message)?.voice ?? null}
-                                          announce={setAnnounce}
-                                          reply={
-                                            group && {
-                                              label: replyToLabel(message.assistantId),
-                                              start: () => {
-                                                setReplyingTo(message);
-                                                box.current?.focus();
-                                              },
-                                            }
-                                          }
+            <Mentionables.Provider value={named}>
+              <OpenFile.Provider value={setPreviewing}>
+                <Approvals.Provider value={approvals}>
+                  <ChatAssistant.Provider value={assistant?.id ?? null}>
+                    <ReplyTo.Provider value={replyTo}>
+                      <AnswerNow.Provider value={answerNow}>
+                        <PutInBox.Provider value={putInBox}>
+                          <PictureAddresses.Provider value={pictures}>
+                            <ol ref={followList} className="chat-messages">
+                              {chat.messages.flatMap((message) => [
+                                <li
+                                  key={message.id}
+                                  data-id={message.id}
+                                  className={`message ${message.role}${message.seq === found?.seq ? ' found' : ''}`}
+                                >
+                                  {message.role === 'user' ? (
+                                    <>
+                                      {message.quote && (
+                                        <Quote
+                                          label={t('groups.quoteOf', {
+                                            name: isolate(writerName(message.quote.assistantId)),
+                                          })}
+                                          text={message.quote.text}
                                         />
                                       )}
-                                  </>
-                                )}
-                              </li>,
-                              ...(chat.summary?.throughSeq === message.seq
-                                ? [
-                                    <li key="summary" className="chat-divider">
-                                      {group ? t('groups.summarized') : t('chat.summarized', { name: ownerName })}
-                                    </li>,
-                                  ]
-                                : []),
-                            ])}
-                            {onItsWay && (
-                              <li className="message user">
-                                {onItsWay.quote && (
-                                  <Quote
-                                    label={t('groups.quoteOf', {
-                                      name: isolate(writerName(onItsWay.quote.assistantId)),
-                                    })}
-                                    text={onItsWay.quote.text}
-                                  />
-                                )}
-                                <MessageFiles files={onItsWay.files} />
-                                {onItsWay.text !== '' && (
-                                  <div className="bubble">
-                                    <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
-                                  </div>
-                                )}
-                                {choosing && <p className="message-note">{t('groups.choosing')}</p>}
-                              </li>
-                            )}
-                          </ol>
-                        </PictureAddresses.Provider>
-                      </PutInBox.Provider>
-                    </AnswerNow.Provider>
-                  </ReplyTo.Provider>
-                </ChatAssistant.Provider>
-              </Approvals.Provider>
-            </OpenFile.Provider>
+                                      {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
+                                      {message.text !== '' && (
+                                        <div className="bubble">
+                                          <p dir={dirOf(message.text)}>
+                                            <WithMentions text={message.text} team={named} start={!group} />
+                                          </p>
+                                        </div>
+                                      )}
+                                      {message.delivery && !group && (
+                                        <p className="message-note">
+                                          {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
+                                        </p>
+                                      )}
+                                      {message.delivery === 'waiting' && group && writing && (
+                                        <p className="message-note">
+                                          {t('groups.waiting', { name: writerName(writing.assistantId) })}
+                                        </p>
+                                      )}
+                                      {message.chosen && chosenNote(message.chosen)}
+                                    </>
+                                  ) : (
+                                    <>
+                                      {group && (
+                                        <p className="reply-writer">
+                                          {group.members
+                                            .filter((member) => member.id === message.assistantId)
+                                            .map((member) => (
+                                              <AssistantMark
+                                                key={member.id}
+                                                assistant={{
+                                                  ...member,
+                                                  newest: message.status === 'streaming' ? message : null,
+                                                }}
+                                                size="small"
+                                              />
+                                            ))}
+                                          <bdi>{writerName(message.assistantId)}</bdi>
+                                        </p>
+                                      )}
+                                      {/* In a group, a reply's lines link to the pages of the member that wrote it. */}
+                                      <ChatAssistant.Provider
+                                        value={
+                                          group
+                                            ? (group.members.find((member) => member.id === message.assistantId)?.id ??
+                                              null)
+                                            : (assistant?.id ?? null)
+                                        }
+                                      >
+                                        <Reply
+                                          message={message}
+                                          name={group ? writerName(message.assistantId) : ownerName}
+                                          current={message === newest && !onItsWay}
+                                          onRetry={
+                                            (group ? retryable(message) : message === newest) && !chat.busy
+                                              ? () => void chat.retry(message)
+                                              : undefined
+                                          }
+                                          onKeepGoing={
+                                            message === newest && message.continuable
+                                              ? () => void chat.keepGoing(message)
+                                              : undefined
+                                          }
+                                          busy={chat.busy}
+                                          onSnooze={(choice) => chat.snooze(message, choice)}
+                                        />
+                                      </ChatAssistant.Provider>
+                                      {message.id === lastReply && (
+                                        <p className="message-note">{t('groups.lastReply')}</p>
+                                      )}
+                                      {message.status !== 'streaming' &&
+                                        message.tools.some((call) => call.name === 'ask_assistant') &&
+                                        chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
+                                      {/* A background ask's end: its answer is folded in its line, which has its own links. */}
+                                      {!['answered', 'job', 'asks'].includes(message.routine?.kind ?? '') &&
+                                        !(message.routine?.kind === 'video' && message.routine.failed) && (
+                                          <ReplyActions
+                                            message={message}
+                                            scope={writerOf(message) ? { userId: me.user.id, spaceId } : null}
+                                            savedId={saved ? (saved.get(message.id) ?? null) : undefined}
+                                            timeZone={me.user.timeZone ?? undefined}
+                                            readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                                            voice={writerOf(message)?.voice ?? null}
+                                            announce={setAnnounce}
+                                            reply={
+                                              group && {
+                                                label: replyToLabel(message.assistantId),
+                                                start: () => {
+                                                  setReplyingTo(message);
+                                                  box.current?.focus();
+                                                },
+                                              }
+                                            }
+                                          />
+                                        )}
+                                    </>
+                                  )}
+                                </li>,
+                                ...(chat.summary?.throughSeq === message.seq
+                                  ? [
+                                      <li key="summary" className="chat-divider">
+                                        {group ? t('groups.summarized') : t('chat.summarized', { name: ownerName })}
+                                      </li>,
+                                    ]
+                                  : []),
+                              ])}
+                              {onItsWay && (
+                                <li className="message user">
+                                  {onItsWay.quote && (
+                                    <Quote
+                                      label={t('groups.quoteOf', {
+                                        name: isolate(writerName(onItsWay.quote.assistantId)),
+                                      })}
+                                      text={onItsWay.quote.text}
+                                    />
+                                  )}
+                                  <MessageFiles files={onItsWay.files} />
+                                  {onItsWay.text !== '' && (
+                                    <div className="bubble">
+                                      <p dir={dirOf(onItsWay.text)}>
+                                        <WithMentions text={onItsWay.text} team={named} start={!group} />
+                                      </p>
+                                    </div>
+                                  )}
+                                  {choosing && <p className="message-note">{t('groups.choosing')}</p>}
+                                </li>
+                              )}
+                            </ol>
+                          </PictureAddresses.Provider>
+                        </PutInBox.Provider>
+                      </AnswerNow.Provider>
+                    </ReplyTo.Provider>
+                  </ChatAssistant.Provider>
+                </Approvals.Provider>
+              </OpenFile.Provider>
+            </Mentionables.Provider>
           )}
           {chat.phase === 'ready' && owner && (
             <FileNotices assistant={owner} group={Boolean(group)} onFilesChanged={chat.reload} />
@@ -1144,15 +1156,13 @@ export function ChatView({
             void attach(picked);
           }}
         />
-        <textarea
+        <MessageBox
           ref={box}
-          rows={1}
-          className={group ? 'hint-one-line' : undefined}
+          team={named}
+          start={!group}
+          oneLineHint={Boolean(group)}
           aria-label={group ? t('groups.message', { name: ownerName }) : t('chat.message', { name: ownerName })}
           placeholder={group ? t('groups.placeholder') : t('chat.messagePlaceholder', { name: ownerName })}
-          enterKeyHint="send"
-          // As the bubble will show it: by the script that most of its words are in.
-          dir={dirOf(draft)}
           value={draft}
           disabled={chat.phase !== 'ready'}
           {...(mentionMenu.visible ? mentionMenu.input : pickerMenu.input)}
@@ -1165,10 +1175,10 @@ export function ChatView({
             pickerMenu.input.onBlur();
             mentionMenu.input.onBlur();
           }}
-          onChange={(event) => {
+          onChange={(text) => {
             warmUp();
             results.clearNotice();
-            pickerMenu.change(event.target.value);
+            pickerMenu.change(text);
             mentionMenu.change();
           }}
           onKeyDown={onKeyDown}
@@ -1323,17 +1333,31 @@ export function Reply({
       <Notice tone="warning">
         <div className="stack-8">
           <strong className="reminder-text" dir="auto">
-            {isPageFailure(reason)
+            {isToolFailure(reason)
               ? taskName
-                ? t('routines.page.failureName', { name: taskName })
-                : t('routines.page.failureTitle')
-              : taskName
-                ? t('routines.failureName', { name: taskName })
-                : t('routines.failureTitle')}
+                ? t('routines.plugin.failureName', { name: taskName })
+                : t('routines.plugin.failureTitle')
+              : isPageFailure(reason)
+                ? taskName
+                  ? t('routines.page.failureName', { name: taskName })
+                  : t('routines.page.failureTitle')
+                : taskName
+                  ? t('routines.failureName', { name: taskName })
+                  : t('routines.failureTitle')}
           </strong>
           <p>{t(`routines.failure.${reason}`)}</p>
-          {isPageFailure(reason) ? (
-            <p>{t(paused ? 'routines.page.pausedHint' : 'routines.page.goesOn')}</p>
+          {isPageFailure(reason) || isToolFailure(reason) ? (
+            <p>
+              {t(
+                paused
+                  ? isToolFailure(reason)
+                    ? 'routines.plugin.pausedHint'
+                    : 'routines.page.pausedHint'
+                  : isToolFailure(reason)
+                    ? 'routines.plugin.goesOn'
+                    : 'routines.page.goesOn',
+              )}
+            </p>
           ) : (
             paused && <p>{t('routines.autoPaused')}</p>
           )}
@@ -1440,6 +1464,9 @@ export function Reply({
     message.status === 'streaming' &&
     pieces.at(-1)?.kind !== 'text' &&
     !message.tools.some((call) => call.status === 'running' || call.status === 'waiting');
+  const why = message.error
+    ? saidText({ message: message.error, textKey: message.errorKey, textValues: message.errorValues })
+    : t('chat.failed');
   return (
     <>
       {message.routine?.kind === 'ask' && (
@@ -1561,6 +1588,7 @@ export function Reply({
                   key={call.id}
                   call={call}
                   shot={shots.get(call.id)}
+                  writer={name}
                   pictures={shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none'}
                 />
               ),
@@ -1622,7 +1650,7 @@ export function Reply({
       )}
       {message.status === 'failed' && (
         <Notice tone="error">
-          <p dir={dirOf(message.error ?? '')}>{message.error ?? t('chat.failed')}</p>
+          <p dir={dirOf(why)}>{why}</p>
           {onRetry && (
             <div className="row">
               <Button onClick={onRetry}>
@@ -1983,10 +2011,11 @@ export const madeIn = (message: ChatMessage) =>
 // name does not turn the line around.
 function FileSummary({ call }: { call: ToolCall }) {
   const name = call.file?.name ?? '';
-  if (!name || !call.summary.endsWith(name)) return <>{call.summary}</>;
+  const line = lineText(call);
+  if (!name || !line.endsWith(name)) return <>{line}</>;
   return (
     <>
-      {call.summary.slice(0, -name.length)}
+      {line.slice(0, -name.length)}
       <bdi>{name}</bdi>
     </>
   );
@@ -2175,8 +2204,10 @@ function WithCode({ text }: { text: string }) {
 // what it found.
 const PAGE_TOOLS = new Set(['web_fetch', 'browser_open', 'browser_read', 'browser_act', 'browser_pay', 'browser_tabs']);
 
-export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string }) {
-  const approvals = useContext(Approvals);
+export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string; writer?: string }) {
+  const chat = useContext(Approvals);
+  // A card names the reply's writer: in a group, the member that asks.
+  const approvals = chat && { ...chat, name: props.writer ?? chat.name };
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
@@ -2440,7 +2471,7 @@ function CallLine({
         />
         <span>
           {page ? (
-            <WebLink title={call.summary} url={page.url} />
+            <WebLink title={lineText(call)} url={page.url} />
           ) : readFile && openFile ? (
             <button
               type="button"
@@ -2461,7 +2492,7 @@ function CallLine({
             // A tool's line starts with the app's words and may end with the person's (a title, a query, a reminder):
             // the first letter sets the direction, so Arabic words follow the app's instead of turning the line around.
             <span dir="auto">
-              {call.name.startsWith('computer_') ? <WithCode text={call.summary} /> : call.summary}
+              {call.name.startsWith('computer_') ? <WithCode text={lineText(call)} /> : lineText(call)}
             </span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}

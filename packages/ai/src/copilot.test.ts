@@ -268,7 +268,7 @@ describe('A Copilot token that Copilot refuses while it has time left', () => {
         ? json({ token: COPILOT_TOKEN, expires_at: Math.floor(Date.now() / 1000) + 1800 })
         : new Response('forbidden', { status: 403 }),
     );
-    expect(await testModel(refused, 'gemini-3-pro', { fetch })).toEqual({
+    expect(await testModel(refused, 'gemini-3-pro', { fetch })).toMatchObject({
       ok: false,
       message: expect.stringContaining('did not accept the credentials'),
     });
@@ -281,7 +281,7 @@ describe('A Copilot token that Copilot refuses while it has time left', () => {
 
   it('is reported as the end of the sign-in when GitHub exchanges no new one', async () => {
     const { fetch, calls } = refusingCopilot(403, hello, 401);
-    expect(await testModel(refused, 'gemini-3-pro', { fetch })).toEqual({
+    expect(await testModel(refused, 'gemini-3-pro', { fetch })).toMatchObject({
       ok: false,
       message: 'This GitHub account has no Copilot subscription.',
     });

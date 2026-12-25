@@ -102,7 +102,7 @@ describe('testModel', () => {
   it('returns a safe message when the key is rejected', async () => {
     const { fetch } = stubFetch(() => json({ error: { message: 'Invalid key sk-secret' } }, 401));
     const result = await testModel({ provider: 'xai', apiKey: 'sk-secret' }, 'grok', { fetch });
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: false,
       message: 'xAI did not accept the credentials. Check the API key, or sign in again.',
     });
@@ -138,7 +138,7 @@ describe('testModel', () => {
   it('asks OpenAI not to store the request', async () => {
     const { fetch, calls } = stubFetch(() => json({ error: { message: 'stop here' } }, 500));
     const result = await testModel({ provider: 'openai', apiKey: 'k' }, 'gpt-5.1', { fetch });
-    expect(result).toEqual({ ok: false, message: 'OpenAI returned an error (HTTP 500).' });
+    expect(result).toMatchObject({ ok: false, message: 'OpenAI returned an error (HTTP 500).' });
     expect(calls[0]?.url).toBe('https://api.openai.com/v1/responses');
     expect(bodyOf(calls[0]).store).toBe(false);
   });
@@ -184,7 +184,7 @@ describe('testEmbedding', () => {
 
   it('says when a provider has no embeddings', async () => {
     const result = await testEmbedding({ provider: 'anthropic', apiKey: 'k' }, 'claude');
-    expect(result).toEqual({ ok: false, message: 'Anthropic has no embedding models that Yana can use.' });
+    expect(result).toMatchObject({ ok: false, message: 'Anthropic has no embedding models that Yana can use.' });
   });
 });
 

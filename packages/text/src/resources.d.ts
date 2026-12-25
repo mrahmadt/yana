@@ -87,6 +87,7 @@ export default interface Resources {
       "giveKey": "Give the key on the card, or choose a saved one.",
       "giveLogin": "Give the login on the card.",
       "gone": "This chat no longer exists",
+      "interrupted": "Yana restarted while this reply was being written.",
       "jobEnded": "This job has already ended.",
       "memoryChanged": "Memory was changed while this reply was being written. Try again.",
       "messageGone": "This message is no longer in the chat.",
@@ -106,16 +107,23 @@ export default interface Resources {
       "stillReplying": "The assistant is still replying. Stop it, or wait until it has finished.",
       "stillUpdating": "This chat is still being updated. Wait a moment and try again.",
       "stillWritten": "This reply is still being written",
+      "tooLong": "This chat is too long for {{model}}. Try again, or choose a model with a larger context window.",
       "tooManyPictures_one": "At most {{count}} picture on one message.",
       "tooManyPictures_other": "At most {{count}} pictures on one message.",
       "typeCode": "Type the code on its card.",
+      "unexpected": "Something went wrong while this reply was being written.",
+      "updated": "Yana was updated while this reply was being written.",
       "videoEnded": "This video has already ended."
     },
     "computers": {
       "fileGone": "This file is no longer there. Refresh the list.",
+      "noRoom": "There is no room on the server for another computer now",
+      "notRunning": "The computer is not running",
       "off": "Computers are off on this server",
       "problem": "The computer has a problem",
-      "turnOnFirst": "Turn on the computer first"
+      "slowStart": "The computer did not finish starting within a minute",
+      "turnOnFirst": "Turn on the computer first",
+      "unreachable": "The computer service does not answer"
     },
     "files": {
       "brokeOff": "The file did not all arrive. Try again.",
@@ -217,9 +225,11 @@ export default interface Resources {
       "giveHeader": "Give the header and the key.",
       "gone": "This plugin no longer exists",
       "goneOrAssistant": "This plugin or assistant no longer exists",
+      "keyRefused": "{{server}} refused the key: it may need a new one.",
       "labelTaken": "Each account of a server needs its own label.",
       "lastAccount": "A server keeps at least one account. Remove the server instead.",
       "needsComputer": "This assistant has no computer. Turn it on in the assistant’s settings.",
+      "needsSignIn": "{{server}} needs you to sign in again in Plugins.",
       "noPackage": "{{where}} has no {{name}}.",
       "noPackageVersion": "{{where}} has no {{name}} at {{version}}.",
       "oneVersion": "Give one version of {{name}}, or none for the newest.",
@@ -229,10 +239,26 @@ export default interface Resources {
       "signInEnded": "This sign-in has ended. Sign in again.",
       "signedInNoKey": "This account signs in and has no key. Sign in again instead.",
       "skillClash": "The skill {{skill}} is also in {{plugin}}, which this assistant uses. Rename one of them, or take {{plugin}} away from the assistant first.",
+      "slow": "{{server}} took too long to answer.",
       "toolBlocked": "You blocked this tool",
+      "unreachable": "{{server}} could not be reached.",
       "viewGone": "This view is no longer kept",
       "viewNoTool": "This view cannot use that tool",
       "viewTooLarge": "The answer is too large for a view"
+    },
+    "providers": {
+      "brokeOff": "{{provider}} stopped before the reply was finished.",
+      "chatTooLong": "{{provider}} says the chat is too long for the model.",
+      "failed": "{{provider}} failed unexpectedly.",
+      "httpError": "{{provider}} returned an error (HTTP {{status}}).",
+      "limited": "{{provider}} is limiting requests. Try again in a moment.",
+      "noCredit": "{{provider}} says the account is out of credit or quota.",
+      "noModel": "{{provider}} did not find the model.",
+      "refusedKey": "{{provider}} did not accept the credentials. Check the API key, or sign in again.",
+      "slow": "{{provider}} did not answer in time.",
+      "theProvider": "The provider",
+      "theServer": "The server",
+      "unreachable": "{{provider}} could not be reached."
     },
     "remote": {
       "approvalExpired": "This approval has expired. Start again.",
@@ -281,6 +307,10 @@ export default interface Resources {
       "gone": "This saved reply no longer exists",
       "originalGone": "The original reply is no longer in the chat. Confirm removing the saved reply."
     },
+    "search": {
+      "busy": "{{engine}} is busy or over its limit. Try again later.",
+      "unreachable": "Could not reach {{engine}}."
+    },
     "settings": {
       "checkSearch": "Check the search settings",
       "chooseCpus": "Choose the CPUs and memory",
@@ -303,6 +333,32 @@ export default interface Resources {
     "spaces": {
       "gone": "This space no longer exists",
       "lastOne": "Your last space cannot be deleted"
+    },
+    "toolLines": {
+      "askFailed": "{{name}} couldn’t answer: {{reason}}",
+      "asked": "Asked {{name}}: {{task}}",
+      "changedInMemory": "Changed in memory: {{note}}",
+      "commandFailed": "`{{command}}` failed (exit {{code}})",
+      "commandNotRun": "`{{command}}` did not run: {{reason}}",
+      "cutShort": "Stopped before it finished.",
+      "edited": "Edited {{name}}",
+      "inBackground": "In the background: `{{command}}`",
+      "memoryFull": "Memory is full, so nothing was saved.",
+      "ran": "Ran `{{command}}`",
+      "read": "Read {{name}}",
+      "readFailed": "Couldn’t read {{name}}",
+      "remembered": "Remembered: {{note}}",
+      "reminderFailed": "Couldn’t change routines.",
+      "reminderSet": "Reminder set for {{when}}",
+      "removedFromMemory": "Removed from memory: {{note}}",
+      "rewrote": "Rewrote {{name}}",
+      "savedToMemory": "Saved to memory: {{note}}",
+      "searchFailed": "Couldn’t search the web: {{query}}",
+      "searched": "Searched the web: {{query}}",
+      "updatedInMemory": "Updated in memory: {{note}}",
+      "writeFailed": "Couldn’t write a file",
+      "wrote": "Wrote {{name}}",
+      "youAsked": "You asked {{name}}: {{task}}"
     },
     "updates": {
       "backup": "A backup or a restore is running. Install the update when it has finished.",
