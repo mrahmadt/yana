@@ -11,8 +11,8 @@ export function formatLocale(): string | undefined {
   return lng === 'ar' ? new Intl.Locale(tag, { numberingSystem: 'latn', calendar: 'gregory' }).toString() : tag;
 }
 
-export function formatNumber(value: number): string {
-  return new Intl.NumberFormat(formatLocale()).format(value);
+export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
+  return new Intl.NumberFormat(formatLocale(), options).format(value);
 }
 
 export function formatDate(iso: string | Date, options: Intl.DateTimeFormatOptions): string {

@@ -1250,7 +1250,9 @@ function ModelTest({ connections }: { connections: Connection[] }) {
       {result?.ok && (
         <Notice tone={result.toolUse ? 'success' : 'warning'}>
           <p>
-            {t('setup.ai.test.answered', { seconds: formatNumber(Math.round(result.ms / 100) / 10) })}{' '}
+            {t('setup.ai.test.answered', {
+              seconds: formatNumber(result.ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+            })}{' '}
             {result.toolUse ? t('setup.ai.test.toolUse') : t('setup.ai.test.noToolUse')}
           </p>
         </Notice>
