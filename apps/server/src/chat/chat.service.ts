@@ -4128,8 +4128,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.chatId,
       run.assistantId,
     );
-    // In a group's chat, a turn has the assistant's own instructions, memory, open work and skills, and the web. Its
-    // routines, files, vault, computer, places, cards and asks of its team are not there.
+    // In a group's chat, a turn has what the assistant has in its own chat, with the group's files in place of its own and
+    // the other members to ask in place of its team. About you suggestions, chat search and plugin views are not there.
     const group = run.groupId ? await this.groupOf(run.groupId) : null;
     const multiplier = hopeful ? HOPEFUL : await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
@@ -4343,7 +4343,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       vaultAllows: await this.vault.allows(assistant.id),
       computer,
       ...(noComputer && { noComputer }),
-      places: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
+      places: run.model.window >= OPEN_WORK_MIN_WINDOW,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
