@@ -70,6 +70,13 @@ describe('instructionsFor', () => {
     expect(pagesOnly).toContain('You cannot search the web, open files,');
     expect(pagesOnly).toContain('ask the person to paste the full link');
     // Without the web address rule too.
+    // An asked assistant and a routine's run, the same.
+    for (const other of [{ asked: { by: 'Nora' } }, { work: true }]) {
+      expect(instructionsFor({ ...input, ...other, web: true })).not.toContain('You cannot search the web');
+      const text = instructionsFor({ ...input, ...other, web: true, search: false });
+      expect(text).not.toContain('web_search');
+      expect(text).toContain('You cannot search the web, save notes, set reminders');
+    }
     const open = instructionsFor({ ...input, web: true, search: false, addressRule: false });
     expect(open).not.toContain('web_search');
     expect(open).not.toContain('search result');
