@@ -1703,7 +1703,12 @@ function Editor({
           {previewState()}
           {work && <p className="supporting">{t('routines.workHint', { name: assistantName })}</p>}
           {leavesAddress && <Notice tone="warning">{t('routines.summary.leavesAddress')}</Notice>}
-          {error && <Notice tone="error">{error}</Notice>}
+          {error && (
+            // The summary can be longer than the dialog: a save that failed shows why.
+            <div ref={(shown) => shown?.scrollIntoView({ block: 'nearest' })}>
+              <Notice tone="error">{error}</Notice>
+            </div>
+          )}
         </>
       )}
       <div className="row spread vault-foot">
