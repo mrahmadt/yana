@@ -580,6 +580,7 @@ export default interface Resources {
       "hidePassword": "Hide password",
       "loading": "Loading…",
       "moreOptions": "More options",
+      "quoted": "“{{text}}”",
       "save": "Save",
       "showPassword": "Show password"
     },

@@ -13,7 +13,10 @@ the same change.
 - When the meaning of an English text changes, change its translations too. The check compares keys, values and plural
   forms; it cannot see that a translation still says the old thing.
 - Look at a new or changed screen in Arabic (right to left) as well as in English.
-- The rule holds for web, desktop, mobile and the text that the server writes.
+- The rule holds for the web now, and for desktop, mobile and the text that the server writes as soon as that text can
+  be translated (see "What is still in English").
+- In `ar.json`, a command or path that starts or ends with a sign (`/help`, `./install.sh`) has the invisible mark
+  U+200E before or after it. Keep it: without it the sign shows on the wrong side.
 
 ## Where things are
 
