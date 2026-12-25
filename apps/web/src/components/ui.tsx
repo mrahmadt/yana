@@ -3,6 +3,7 @@ import { type ComponentProps, type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import logoDark from '../../../../brand/logo/svg/yana-horizontal-color-dark.svg';
 import logoLight from '../../../../brand/logo/svg/yana-horizontal-color-light.svg';
+import { dirOf } from '../chat/direction';
 
 type Variant = 'primary' | 'secondary' | 'tonal' | 'quiet' | 'danger-outline' | 'danger';
 
@@ -95,7 +96,10 @@ export function Notice({
   return (
     <div className={`notice ${tone}`} role={tone === 'error' ? 'alert' : 'status'}>
       <Icon size={18} aria-hidden="true" />
-      <div className="stack-8">{children}</div>
+      {/* A sentence alone may come from the server, in another language than the page. */}
+      <div className="stack-8" dir={typeof children === 'string' ? dirOf(children) : undefined}>
+        {children}
+      </div>
     </div>
   );
 }

@@ -114,7 +114,7 @@ import {
   uploadFile,
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
-import { formatDate } from '../i18n/format';
+import { formatDate, isolate } from '../i18n/format';
 import { PutInBox } from '../plugins/put-in-box';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
@@ -188,7 +188,7 @@ function quoteOf(reply: ChatMessage): MessageQuote {
 function Quote({ label, text }: { label: string; text: string }) {
   return (
     <p className="message-quote">
-      <bdi className="message-quote-name">{label}</bdi>
+      <span className="message-quote-name">{label}</span>
       <span dir={dirOf(text)}>{text}</span>
     </p>
   );
@@ -239,7 +239,9 @@ export function ChatView({
     const names = chosen.flatMap((id) => labelOf(id) ?? []);
     return names.length > 0 ? (
       <p className="message-note">
-        {t('groups.chose', { names: new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(names) })}
+        {t('groups.chose', {
+          names: new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(names.map(isolate)),
+        })}
       </p>
     ) : null;
   };
@@ -812,7 +814,9 @@ export function ChatView({
                                   <>
                                     {message.quote && (
                                       <Quote
-                                        label={t('groups.quoteOf', { name: writerName(message.quote.assistantId) })}
+                                        label={t('groups.quoteOf', {
+                                          name: isolate(writerName(message.quote.assistantId)),
+                                        })}
                                         text={message.quote.text}
                                       />
                                     )}
@@ -922,7 +926,9 @@ export function ChatView({
                               <li className="message user">
                                 {onItsWay.quote && (
                                   <Quote
-                                    label={t('groups.quoteOf', { name: writerName(onItsWay.quote.assistantId) })}
+                                    label={t('groups.quoteOf', {
+                                      name: isolate(writerName(onItsWay.quote.assistantId)),
+                                    })}
                                     text={onItsWay.quote.text}
                                   />
                                 )}
@@ -1554,7 +1560,7 @@ export function Reply({
       )}
       {message.status === 'failed' && (
         <Notice tone="error">
-          <p>{message.error ?? t('chat.failed')}</p>
+          <p dir={dirOf(message.error ?? '')}>{message.error ?? t('chat.failed')}</p>
           {onRetry && (
             <div className="row">
               <Button onClick={onRetry}>
@@ -2373,6 +2379,7 @@ function CallLine({
             <button
               type="button"
               className="link-button"
+              dir="auto"
               onClick={() => {
                 const ref = refOf(readFile);
                 if (ref) openFile(ref);
@@ -2381,7 +2388,7 @@ function CallLine({
               <FileSummary call={call} />
             </button>
           ) : call.file ? (
-            <span>
+            <span dir="auto">
               <FileSummary call={call} />
             </span>
           ) : (

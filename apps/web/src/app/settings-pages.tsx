@@ -672,6 +672,7 @@ function AboutYouEditor({
                 {...props}
                 className="textarea"
                 rows={12}
+                dir="auto"
                 maxLength={8000}
                 readOnly={helping}
                 placeholder={placeholder}
@@ -882,7 +883,7 @@ export function PeoplePage() {
         />
       )}
       {error && <Notice tone="error">{error}</Notice>}
-      <ul className="list">
+      <ul className="list people-list">
         {people.data?.map((person) => (
           <li key={person.id}>
             <div className="row grow">

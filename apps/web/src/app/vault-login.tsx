@@ -91,6 +91,7 @@ export function LoginDetails({ item, path }: { item: LoginItem; path: string }) 
           label={t('vault.login.backup')}
           what={t('vault.login.theBackup')}
           mask={t('vault.login.backupCount', { count: item.backup })}
+          maskInWords
           item={item}
           path={path}
           field="backup"
@@ -423,7 +424,7 @@ export function LoginForm({
                   id={id('totp')}
                   className="input vault-mono"
                   type={peekTotp ? 'text' : 'password'}
-                  dir="ltr"
+                  dir={item?.totp && !draft.totp ? 'auto' : 'ltr'}
                   {...NO_FILL}
                   spellCheck={false}
                   placeholder={item?.totp ? t('vault.login.keepValue') : t('vault.login.totpPlaceholder')}
@@ -479,7 +480,7 @@ export function LoginForm({
                 id={id('backup')}
                 className="textarea vault-mono"
                 rows={3}
-                dir="ltr"
+                dir={item?.backup && !draft.backup ? 'auto' : 'ltr'}
                 {...NO_FILL}
                 spellCheck={false}
                 placeholder={item?.backup ? t('vault.login.backupKeep', { count: item.backup }) : undefined}
