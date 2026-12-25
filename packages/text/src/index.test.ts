@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { problem, saidOf, say, text } from '.';
+import { changed, problem, saidOf, say, text } from '.';
 
 describe('the texts that the server writes', () => {
   it('writes the English and keeps the key and the values beside it', () => {
@@ -9,6 +9,24 @@ describe('the texts that the server writes', () => {
       textKey: 'places.nameTaken',
       textValues: { name: 'Home' },
     });
+  });
+
+  it('takes a sentence as a value of another one', () => {
+    const main = say('search.slow', { engine: 'Brave' });
+    const both = say('search.bothFailed', { main, backup: say('search.noAddress') });
+    expect(both.message).toBe('Brave did not answer in time. Backup: SearXNG has no valid URL.');
+    expect(both.textValues?.main).toEqual(main);
+  });
+
+  it('changes the words of a sentence and of its values', () => {
+    const hide = (words: string) => words.replace('key-1', '…');
+    const inner = say('plugins.failed', { server: 'npx', detail: 'bad key-1' });
+    expect(changed(say('plugins.couldNotStart', { server: 'Files', reason: inner }), hide)).toEqual(
+      say('plugins.couldNotStart', {
+        server: 'Files',
+        reason: say('plugins.failed', { server: 'npx', detail: 'bad …' }),
+      }),
+    );
   });
 
   it('picks the plural form by count', () => {

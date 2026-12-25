@@ -3908,7 +3908,9 @@ export default interface Resources {
     },
     "voice": {
       "couldNotPlay": "Couldn’t play a sample.",
+      "female": "Female",
       "loading": "Loading voices…",
+      "male": "Male",
       "notPlayed": "The sample could not be played.",
       "play": "Play a sample",
       "stop": "Stop the sample"
