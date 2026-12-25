@@ -33,6 +33,11 @@ const CURRENCIES: [RegExp, string][] = [
   [/^(?:JOD|JD|د\.?\s?أ\.?)$/i, 'JOD'],
   [/^(?:CA\$|C\$|CAD)$/i, 'CAD'],
   [/^(?:A\$|AU\$|AUD)$/i, 'AUD'],
+  [/^HK\$$/i, 'HKD'],
+  [/^S\$$/i, 'SGD'],
+  [/^NZ\$$/i, 'NZD'],
+  [/^R\$$/i, 'BRL'],
+  [/^MX\$$/i, 'MXN'],
   [/^(?:\$|US\$|USD|دولار(?: أمريكي)?)$/i, 'USD'],
   [/^(?:€|EUR|يورو)$/i, 'EUR'],
   [/^(?:£|GBP)$/i, 'GBP'],
@@ -44,7 +49,7 @@ const CURRENCIES: [RegExp, string][] = [
   [/^(?:SEK|NOK|DKK|PLN|SGD|HKD|NZD|MYR|IDR|THB|PKR|MAD|TND|DZD|ZAR|BRL|MXN|KRW|ILS)$/i, ''],
 ];
 const SIGN =
-  '(?:US\\$|CA\\$|AU\\$|C\\$|A\\$|E£|JP¥|CN¥|[$€£¥₹₺₪₩₽﷼\\u20c1]|(?<![A-Za-z])(?:SAR|SR|S\\.R\\.?|AED|Dhs?|KWD|KD|BHD|BD|QAR|QR|OMR|EGP|JOD|JD|USD|EUR|GBP|CAD|AUD|INR|Rs\\.?|TRY|TL|JPY|CNY|RMB|CHF|SEK|NOK|DKK|PLN|SGD|HKD|NZD|MYR|IDR|THB|PKR|MAD|TND|DZD|ZAR|BRL|MXN|KRW|ILS)(?![A-Za-z])|(?:ر|د|ج)\\.\\s?(?:س|إ|ك|ب|ق|ع|م|أ)\\.?|ريال(?: سعودي| قطري| عماني)?|درهم(?: إماراتي)?|دينار (?:كويتي|بحريني)|جنيه(?: مصري)?|دولار(?: أمريكي)?|يورو)';
+  '(?:US\\$|CA\\$|AU\\$|C\\$|A\\$|E£|JP¥|CN¥|[$€£¥₹₺₪₩₽﷼\\u20c1]|(?<![A-Za-z])(?:HK\\$|S\\$|NZ\\$|R\\$|MX\\$|SAR|SR|S\\.R\\.?|AED|Dhs?|KWD|KD|BHD|BD|QAR|QR|OMR|EGP|JOD|JD|USD|EUR|GBP|CAD|AUD|INR|Rs\\.?|TRY|TL|JPY|CNY|RMB|CHF|SEK|NOK|DKK|PLN|SGD|HKD|NZD|MYR|IDR|THB|PKR|MAD|TND|DZD|ZAR|BRL|MXN|KRW|ILS)(?![A-Za-z])|(?:ر|د|ج)\\.\\s?(?:س|إ|ك|ب|ق|ع|م|أ)\\.?|ريال(?: سعودي| قطري| عماني)?|درهم(?: إماراتي)?|دينار (?:كويتي|بحريني)|جنيه(?: مصري)?|دولار(?: أمريكي)?|يورو)';
 const NUMBER = "\\d[\\d.,'٫٬\\u00a0\\u202f]*(?: \\d{3})*(?:[.,٫]\\d{1,3})?";
 const MONEY = new RegExp(`(${SIGN})\\s?(${NUMBER})|(${NUMBER})\\s?(${SIGN})`, 'gi');
 
@@ -149,7 +154,7 @@ export function totalOf(facts: Pick<PressFacts, 'name' | 'text'>): Money | null 
 
 // Words of a press that pays by itself.
 const PAYS = folded(
-  /^pay$|\bpay(?: now| with| by| using| securely| and\b| &|\s?[^a-z\s]*\d|\s+(?:US|CA|AU)?[$€£])|\b(?:and|&) pay\b|\bpay\s*(?:SAR|AED|USD|EUR|GBP)|\bplace (?:your |my |the )?order|\b(?:complete|submit|confirm|finish|finalize) (?:your |my |the )?(?:order|purchase|payment|checkout)|\bbuy (?:it )?now|\b(?:make|send|authori[sz]e) (?:a |the )?payment|^(?:purchase|checkout and pay)$|\bone[- ]?click (?:buy|order)|ادفع|(?:تأكيد|أكد|إتمام|أتم|تنفيذ|أكمل|إكمال|إنهاء) (?:عملية )?(?:الدفع|الطلب|الشراء)|إرسال الطلب|اشتري? الآن|اطلب الآن|شراء الآن|دفع الآن|^دفع$/i,
+  /^pay$|\bpay(?: now| with| by| using| securely| and\b| &|\s?[^a-z\s]*\d|\s+(?:US|CA|AU|HK|S|NZ|R|MX)?[$€£])|\b(?:and|&) pay\b|\bpay\s*(?:SAR|AED|USD|EUR|GBP)|\bplace (?:your |my |the )?order|\b(?:complete|submit|confirm|finish|finalize) (?:your |my |the )?(?:order|purchase|payment|checkout)|\bbuy (?:it )?now|\b(?:make|send|authori[sz]e) (?:a |the )?payment|^(?:purchase|checkout and pay)$|\bone[- ]?click (?:buy|order)|ادفع|(?:تأكيد|أكد|إتمام|أتم|تنفيذ|أكمل|إكمال|إنهاء) (?:عملية )?(?:الدفع|الطلب|الشراء)|إرسال الطلب|اشتري? الآن|اطلب الآن|شراء الآن|دفع الآن|^دفع$/i,
 );
 // Words that pay only when an amount is shown.
 const MAY_PAY = folded(

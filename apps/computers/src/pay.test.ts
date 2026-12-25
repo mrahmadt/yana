@@ -19,6 +19,13 @@ describe('amounts', () => {
     ['‏110.00 ر.س‏', 110_000, 'SAR'],
     ['12.500 KWD', 12_500, 'KWD'],
     ['$1,000', 1_000_000, 'USD'],
+    ['US$20', 20_000, 'USD'],
+    ['HK$500', 500_000, 'HKD'],
+    ['S$20.50', 20_500, 'SGD'],
+    ['NZ$20', 20_000, 'NZD'],
+    ['R$ 1.299,50', 1_299_500, 'BRL'],
+    ['MX$350', 350_000, 'MXN'],
+    ['Your order$20', 20_000, 'USD'],
   ])('reads %s', (text, thousandths, currency) => {
     expect(moneyIn(text)).toMatchObject([{ thousandths, currency }]);
   });
@@ -47,12 +54,19 @@ describe('the total', () => {
 describe('a press that pays', () => {
   const pays = (extra: Partial<PressFacts>) => paymentOf(facts(extra)) !== null;
 
-  it.each(['Pay', 'Pay now', 'Pay $20.00', 'Place order', 'Place your order', 'Confirm purchase', 'Buy now'])(
-    '%s',
-    (name) => {
-      expect(pays({ name })).toBe(true);
-    },
-  );
+  it.each([
+    'Pay',
+    'Pay now',
+    'Pay $20.00',
+    'Pay HK$500',
+    'Pay R$ 50,00',
+    'Place order',
+    'Place your order',
+    'Confirm purchase',
+    'Buy now',
+  ])('%s', (name) => {
+    expect(pays({ name })).toBe(true);
+  });
   it.each(['ادفع الآن', 'إدفع 65 ر.س', 'تأكيد الطلب', 'إتمام الشراء', 'اشترِ الآن'])('%s', (name) => {
     expect(pays({ name })).toBe(true);
   });
