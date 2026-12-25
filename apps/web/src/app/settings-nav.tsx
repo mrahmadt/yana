@@ -9,6 +9,7 @@ import {
   Blocks,
   Brain,
   ChartColumn,
+  ChartPie,
   Check,
   ChevronDown,
   ChevronRight,
@@ -84,6 +85,7 @@ export const SERVER_PAGES: Page[] = [
   { path: 'backups', label: 'settings.pages.server.backups', icon: DatabaseBackup },
   { path: 'updates', label: 'settings.pages.server.updates', icon: RefreshCw },
   { path: 'usage', label: 'settings.pages.server.usage', icon: ChartColumn },
+  { path: 'analytics', label: 'settings.pages.server.analytics', icon: ChartPie },
 ];
 
 // What a group's settings apply to, in the interface's language.
