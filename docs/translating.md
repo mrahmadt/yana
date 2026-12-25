@@ -13,9 +13,8 @@ the same change.
 - When the meaning of an English text changes, change its translations too. The check compares keys, values and plural
   forms; it cannot see that a translation still says the old thing.
 - Look at a new or changed screen in Arabic (right to left) as well as in English.
-- The rule holds for the web, desktop and mobile, and for the errors that the server answers with, whose texts are in
-  `packages/text` (see "Texts that the server writes"). What the server still writes in English only is under "What is
-  still in English".
+- The rule holds for the web, desktop and mobile, and for the texts that the server writes in `packages/text`: see
+  "Texts that the server writes" for which ones have a key, and "What stays in English" for the rest.
 - In `ar.json`, a command or path that starts or ends with a sign (`/help`, `./install.sh`) has the invisible mark
   U+200E before or after it. Keep it: without it the sign shows on the wrong side. So has a fixed amount with a Latin
   unit (`64 KB`), before the number. A value that comes in with `{{…}}` needs none when it is made in
@@ -73,7 +72,12 @@ plural forms of its own language: Arabic `_zero`, `_one`, `_two`, `_few`, `_many
 
 ## Texts that the server writes
 
-The server writes every text in English and sends its key and values beside it. It never needs to know a person's
+These texts of the server have a key: the errors of its API and its validation messages, all of them, and the few lines
+that many people meet: the common failures of an AI provider, a computer, a plugin and a search, the usual lines of tools
+in a chat ("Read example.com"), and the usual reasons why a reply failed. Rare technical ones stay English on purpose: add
+no key for them.
+
+The server writes such a text in English and sends its key and values beside it. It never needs to know a person's
 language; the page shows the key's text in that language. An older page or app, and a key that a page does not know,
 show the English.
 
@@ -95,6 +99,12 @@ throw new ConflictException('places.full', { count: PLACES_MAX });
 - `sayOf('title', 'vaultProblems.titleMissing')` (`apps/server/src/http.ts`) is a text about one field outside a schema.
 - `say(key, values)` gives the English, the key and the values together, to pass on or to save; `text(key, values)` gives
   the English only.
+- An error that a page and an AI model can both get (`AiError`, `SearchError`, `ServerProblem`, `ComputerServiceError`) has
+  the English in `message`, for the model, and the same with its key in `said`, for the page.
+- `toolLine('toolLines.read', { name })` (`apps/server/src/chat/tools.ts`) is the line of a tool call, saved with its key as
+  `summaryKey` and `summaryValues`. Why a reply failed is saved in `error`, `error_key` and `error_values` of its message.
+- A value can be a sentence itself: `say('settings.embeddingFailed', { reason: error.said })`. `saidText` shows it in the
+  same language without its full stop, which the outer text writes.
 - Words that no screen shows, for a program that calls the API wrongly or for an AI model, are
   `untranslated('No such ask')`. What a model reads stays English.
 - Better Auth's errors have their code as the key, under `auth`. A test compares their English with Better Auth's.
@@ -107,7 +117,8 @@ throw new ConflictException('places.full', { count: PLACES_MAX });
   props of our own components whose names end in `Label`, `Text`, `Title` or `Message`), and a stale
   `resources.d.ts` fails `i18next-cli types --ci`.
 - `pnpm lint` also runs `scripts/check-server-text.ts`: a sentence without a key in an error, in a schema or as the
-  `message` of an answer fails. `STILL_ENGLISH` in it names the files whose texts are still to come; add none.
+  `message` of an answer fails. `ENGLISH_ALLOWED` in it names the files of providers, search, plugins, computers and videos,
+  where a rare sentence may stay English.
 - `pnpm lint` also runs `scripts/check-translations.ts`. It fails when a file in `src/locales` or in `packages/text`
   lacks a key or a plural form, has a key that `en.json` lacks, or has other `{{values}}` or tags than the English
   text, and it names the language and the key. It reads every file there, also of a language that is not turned on.
@@ -165,10 +176,11 @@ connection screens, notifications, approving a sign-in.
   English screen around. An address keeps `direction: 'ltr'`.
 - `fill()` in `apps/mobile/src/news-words.ts` puts the `{{values}}` into a text of the phone app.
 
-## What is still in English
+## What stays in English
 
-- **Text that the server writes, for now:** the errors of AI providers, search engines, plugins and computers, the checks
-  on the System page, the "Searched the web: …" lines of a reply, and why a reply, a routine or a job failed.
+- **Rare technical texts of the server, on purpose:** what providers, search engines, plugins and computers say when
+  something unusual happens, the checks of the system, and the rare lines of tools. "Texts that the server writes" says
+  which ones have a key. A new language needs only those.
 - **Rare validation messages:** Zod's own words for a request that no form of Yana sends ("Invalid input: expected
   string…").
-- **What is not for a screen:** the log, `./install.sh` and what an AI model reads. These stay English.
+- **What is not for a screen:** the log, `./install.sh` and what an AI model reads.

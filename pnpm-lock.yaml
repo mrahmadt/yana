@@ -507,6 +507,9 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.84
         version: 3.0.84(zod@4.6.7)
+      '@app/text':
+        specifier: workspace:*
+        version: link:../text
       ai:
         specifier: 7.0.162
         version: 7.0.162(zod@4.6.7)
@@ -543,6 +546,9 @@ importers:
 
   packages/search:
     dependencies:
+      '@app/text':
+        specifier: workspace:*
+        version: link:../text
       '@mozilla/readability':
         specifier: 0.6.0
         version: 0.6.0

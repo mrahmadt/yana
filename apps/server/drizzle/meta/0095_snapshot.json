@@ -1,5 +1,5 @@
 {
-  "id": "99a24516-dba3-429a-be2a-3d888b627823",
+  "id": "89982707-31c2-4dad-8362-82789c73398b",
   "prevId": "449e6041-b2d7-4d80-b8f8-8882d15ffe23",
   "version": "7",
   "dialect": "postgresql",
@@ -3407,6 +3407,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "error_key": {
+          "name": "error_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_values": {
+          "name": "error_values",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "tools": {
           "name": "tools",
           "type": "jsonb",
@@ -5507,12 +5519,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "plugin_check": {
-          "name": "plugin_check",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "watch_state": {
           "name": "watch_state",
           "type": "jsonb",
@@ -5651,7 +5657,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"routines\".\"next_check_at\" is not null",
+          "where": "\"routines\".\"watch\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}

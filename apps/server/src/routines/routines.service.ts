@@ -34,7 +34,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import { messageView } from '../chat/message-view';
-import type { ToolOutcome } from '../chat/tools';
+import { type ToolOutcome, toolLine } from '../chat/tools';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import {
@@ -346,11 +346,15 @@ function whenSaved(row: Reminder, clock: Clock) {
 }
 
 // Keep a small, non-sensitive receipt, not the model's input. The receipt id never goes to the model.
-function reported(change: typeof routineChanges.$inferSelect, assistantId: string): ToolOutcome {
+function reported(
+  change: typeof routineChanges.$inferSelect,
+  assistantId: string,
+  line: Pick<ToolOutcome, 'summary'> = { summary: change.summary },
+): ToolOutcome {
   const summary = change.undone ? 'Reminder change undone.' : change.summary;
   return {
     status: 'done',
-    summary,
+    ...(change.undone ? { summary } : line),
     output: { id: change.routineId, result: summary },
     reminder: {
       id: change.routineId,
@@ -1181,6 +1185,8 @@ export class RoutinesService {
       let before: Reminder | null = input.id ? await this.find(tx, call, input.id) : null;
       const occurrenceId = randomUUID();
       let summary: string;
+      // The usual receipt: a new reminder at one time.
+      let line: Pick<ToolOutcome, 'summary'> | undefined;
       let saved: Reminder;
       call.signal.throwIfAborted();
       // The open item that the reminder is for: under the assistant's lock, as open work changes its items.
@@ -1220,6 +1226,8 @@ export class RoutinesService {
           ? `Reminder for this item changed${saved.enabled ? '' : ' (paused)'}: ${whenSaved(saved, clock)}`
           : `Reminder ${same ? 'already ' : ''}${saved.enabled ? 'set' : 'paused'}${saved.repeat ? ' · ' : ' for '}${whenSaved(saved, clock)}`;
         if (item) summary += ` · for open work: ${JSON.stringify(item.title)}`;
+        if (!item && !same && saved.enabled && !saved.repeat)
+          line = toolLine('toolLines.reminderSet', { when: whenSaved(saved, clock) });
         if (same) {
           return { status: 'done' as const, summary, output: { id: saved.id, result: summary } };
         }
@@ -1255,7 +1263,7 @@ export class RoutinesService {
         })
         .returning();
       if (!receipt) throw missing();
-      return reported(receipt, call.assistantId);
+      return reported(receipt, call.assistantId, line);
     });
   }
 

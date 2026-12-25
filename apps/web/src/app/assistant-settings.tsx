@@ -30,6 +30,7 @@ import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
+import { saidText } from '../i18n/said';
 import { EffortField, ModelSelect } from '../setup/step-ai';
 import { WritingHelp } from '../setup/step-assistant';
 import { useAssistantDetail } from './settings-nav';
@@ -663,6 +664,9 @@ export function DescribeFiles({ assistant }: { assistant: AssistantDetail }) {
 
 const STATE_TONE = { ready: 'passed', starting: 'muted', asleep: 'muted', none: 'muted', problem: 'failed' } as const;
 
+const problemOf = ({ problem, problemKey }: ComputerView) =>
+  problem ? saidText({ message: problem, textKey: problemKey }) : '';
+
 // Computer: whether the assistant has a computer of its own, Always on, its size, its state with Start, Stop and
 // Restart, and Rebuild computer.
 export const AssistantComputerPage = withAssistant(function ComputerPage({ assistant }) {
@@ -692,7 +696,8 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
     await queryClient.invalidateQueries({ queryKey: ['assistant', assistant.id] });
     await queryClient.invalidateQueries({ queryKey: ['computer', assistant.id] });
     // A problem that the state already shows is not shown again below it.
-    if (queryClient.getQueryData<ComputerView>(['computer', assistant.id])?.problem !== failure) setError(failure);
+    const now = queryClient.getQueryData<ComputerView>(['computer', assistant.id]);
+    if (!now || problemOf(now) !== failure) setError(failure);
     setBusy(null);
   };
   const change = (kind: Action, update: AssistantUpdate) =>
@@ -775,7 +780,7 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
             <p className="supporting">
               {state === 'problem'
                 ? t('assistantSettings.computer.problemText', {
-                    problem: (view.problem ?? '').replace(/\.$/, ''),
+                    problem: problemOf(view).replace(/\.$/, ''),
                     name: assistant.name,
                   })
                 : !assistant.computer && state !== 'ready'

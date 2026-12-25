@@ -2,7 +2,7 @@ import type { MemorySettings } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import type { RunTool, ToolOutcome } from '../chat/tools';
+import { type RunTool, type ToolOutcome, toolLine } from '../chat/tools';
 import type { Db } from '../db';
 import { memoryNotes } from '../db/schema';
 import { ConflictException } from '../errors';
@@ -32,18 +32,21 @@ const RememberInput = z.object({
 });
 
 // What the model is told when an edit is refused.
-const REFUSED: Record<'no_match' | 'many_matches' | 'notes_full', { model: string; page: string }> = {
+const REFUSED: Record<
+  'no_match' | 'many_matches' | 'notes_full',
+  { model: string; page: Pick<ToolOutcome, 'summary'> }
+> = {
   no_match: {
     model: 'old_text matches none of your notes, so nothing changed. Copy old_text exactly from one of these notes.',
-    page: 'Couldn’t find that note in memory.',
+    page: { summary: 'Couldn’t find that note in memory.' },
   },
   many_matches: {
     model: 'old_text matches more than one note, so nothing changed. Copy more of the one note you mean.',
-    page: 'Couldn’t tell which note to change.',
+    page: { summary: 'Couldn’t tell which note to change.' },
   },
   notes_full: {
     model: `your notes would grow past ${NOTES_MAX_CHARS} characters, so nothing was saved. Shorten or remove notes that matter less, then save again.`,
-    page: 'Memory is full, so nothing was saved.',
+    page: toolLine('toolLines.memoryFull'),
   },
 };
 
@@ -215,24 +218,24 @@ function applyRemember(current: string, raw: unknown): { content: string | null;
     const refused = REFUSED[edit.code];
     return {
       content: null,
-      outcome: { output: { error: refused.model, notes: edit.entries }, status: 'failed', summary: refused.page },
+      outcome: { output: { error: refused.model, notes: edit.entries }, status: 'failed', ...refused.page },
     };
   }
   const { change, note, before, content } = edit;
-  const summary =
+  const line =
     change === 'added'
-      ? `Saved to memory: ${shown(note ?? '')}`
+      ? toolLine('toolLines.savedToMemory', { note: shown(note ?? '') })
       : change === 'changed'
-        ? `Changed in memory: ${shown(note ?? '')}`
+        ? toolLine('toolLines.changedInMemory', { note: shown(note ?? '') })
         : change === 'removed'
           ? // A note that the person wrote on the Memory page may hold a secret: it is not repeated.
             looksLikeSecret(before ?? '')
-            ? 'Removed a note from memory.'
-            : `Removed from memory: ${shown(before ?? '')}`
+            ? { summary: 'Removed a note from memory.' }
+            : toolLine('toolLines.removedFromMemory', { note: shown(before ?? '') })
           : note
-            ? `Already in memory: ${shown(note)}`
-            : 'Nothing to save.';
-  return { content, outcome: { output: { change, note, before, used: notesUsed(content) }, status: 'done', summary } };
+            ? { summary: `Already in memory: ${shown(note)}` }
+            : { summary: 'Nothing to save.' };
+  return { content, outcome: { output: { change, note, before, used: notesUsed(content) }, status: 'done', ...line } };
 }
 
 export { charsOf, NOTES_MAX_CHARS };
