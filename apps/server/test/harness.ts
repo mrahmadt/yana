@@ -16,6 +16,8 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 // `options`: settings that a test changes, as the practice action or a short wait for approval.
 export async function startYana(options: Partial<Config> = {}) {
   const container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18-trixie')
+    // Each commit waits for the disk otherwise, for seconds on a busy machine, and this data is thrown away.
+    .withCommand(['postgres', '-c', 'fsync=off'])
     // The usual check has 1 second. On a busy machine Docker cuts it off, and PostgreSQL, which takes what is left of it
     // for a crash of its own, then ends every connection.
     .withHealthCheck({
