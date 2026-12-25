@@ -2127,8 +2127,9 @@ p.vault-mono[dir],
 
 .nav-tile {
   display: grid;
-  flex: 1 0 auto;
+  flex: 1 0 0;
   justify-items: center;
+  min-inline-size: max-content;
   gap: var(--space-4);
   padding-block: var(--space-8);
   border-radius: var(--radius-control);
