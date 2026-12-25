@@ -72,7 +72,8 @@ space) fail "Nothing was changed: there is not enough free disk space, or the Ya
 busy) fail "Nothing was changed. Wait until the backup has finished, then try again." ;;
 restore) fail "Nothing was changed. A restore did not finish. Run it again:  ./install.sh restore <backup folder>" ;;
 download) fail "Nothing was changed: the download failed. Try again later." ;;
-*) fail "Nothing was changed." ;;
+source | version) fail "Nothing was changed." ;;
+*) fail "The updater was stopped before it finished. To go on with the update, run ./install.sh update again." ;;
 esac
 
 restrict=./scripts/restrict-computers.sh
