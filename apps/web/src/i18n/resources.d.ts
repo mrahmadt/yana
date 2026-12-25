@@ -1619,6 +1619,9 @@ export default interface Resources {
         "limit": "The AI service reported a usage limit. Ask the admin to check the account.",
         "model": "The AI model is unavailable. Check the assistant’s reply model, or the model chosen for this task in Edit routine.",
         "offline": "The AI service was unavailable. Check the connection and try again.",
+        "page_down": "The page didn’t answer or couldn’t be reached.",
+        "page_gone": "The page no longer exists.",
+        "page_unreadable": "The site refused to show the page, or Yana can’t read it.",
         "place_deleted": "Its place was deleted. Choose another place to turn it back on.",
         "provider": "The AI service couldn’t finish the task. Check the reply model and try again.",
         "sensitive": "Remove passwords and codes from the task before running it again.",
@@ -1752,6 +1755,36 @@ export default interface Resources {
         "reminder": "For open work: <title>{{title}}</title>",
         "row": "Reads open work"
       },
+      "page": {
+        "address": "Address of the page",
+        "addressHint": "A public page that opens without signing in.",
+        "addressWrong": "Enter the full address of a public web page, such as example.com/news.",
+        "changes": "When {{site}} changes",
+        "check": {
+          "changed": "Last check: {{at}} · changed",
+          "failed": "Couldn’t read the page: {{at}}. Yana keeps checking.",
+          "first": "First look: {{at}}",
+          "none": "Not checked yet",
+          "same": "Last check: {{at}} · no change",
+          "says": "Last check: {{at}} · the page says it now, and must stop saying it before the task can start again",
+          "waits": "Last check: {{at}} · not there yet"
+        },
+        "computerHint": "Turn this on only if you trust everyone who can write on this page, also in comments or reviews. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when the page changes. Its Computer must be on too.",
+        "endAfterReport": "Stop checking after the first match",
+        "every": "{{every}}, Yana checks the page",
+        "failureName": "Couldn’t check the page: {{name}}",
+        "failureTitle": "Couldn’t check a web page",
+        "goesOn": "Yana keeps checking it.",
+        "often": "Check",
+        "page": "Page",
+        "paused": "Paused: the page can’t be checked",
+        "pausedHint": "The routine is paused. Resume it when the page works again, or choose another page in Edit routine.",
+        "says": "When {{site}} says “{{words}}”",
+        "saysNow": "The page already says this. The task runs when the words go away and come back.",
+        "untilMatch": "Only when there’s something to report, and stop checking after the first match",
+        "words": "Only when the page says (optional)",
+        "wordsHint": "Exact words, such as “on sale now”. The task runs when they appear on the page."
+      },
       "partialEstimate": "Partial estimate: {{amount}}",
       "patterns": {
         "daily": "Every day",
@@ -1763,7 +1796,7 @@ export default interface Resources {
       },
       "pauseAll": {
         "label": "Pause all",
-        "on": "Nothing starts on its schedule or from a service. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
+        "on": "Nothing starts on its schedule or from a service or a web page. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
       },
       "paused": "{{date}} · {{time}} · Paused",
       "pickDays": "Choose at least one day.",
@@ -1896,6 +1929,8 @@ export default interface Resources {
         "modelTitle": "Which model does it use?",
         "nameTitle": "What do you call it?",
         "openWorkTitle": "Can it read open work?",
+        "page": "When a web page changes",
+        "pageHint": "Yana checks the page and runs the task only when something on it changed. Checking uses no AI.",
         "place": "At a place",
         "placeHint": "When you arrive at or leave one of your saved places.",
         "reminder": "Reminder",

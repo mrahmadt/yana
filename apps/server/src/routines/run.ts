@@ -151,7 +151,7 @@ export class ManualRuns implements OnModuleDestroy {
       if (!current || controller.signal.aborted) return;
       const { task } = current;
       const startedAt = run.startedAt;
-      const dueAt = run.manual || task.webhook || task.placeEvent ? undefined : run.dueAt;
+      const dueAt = run.manual || task.webhook || task.watch || task.placeEvent ? undefined : run.dueAt;
       const result = await this.work.perform(
         task,
         runId,
@@ -179,7 +179,8 @@ export class ManualRuns implements OnModuleDestroy {
             .set({
               failures: 0,
               causes: [],
-              ...(result.end && { done: true, enabled: false, occurrenceId: randomUUID() }),
+              // One that watches a page only stops: switching it on starts it again.
+              ...(result.end && { done: !task.watch, enabled: false, occurrenceId: randomUUID() }),
             })
             .where(and(mine(task), eq(routines.id, task.id)));
         if (result.quiet) return;

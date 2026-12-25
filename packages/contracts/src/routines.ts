@@ -41,6 +41,37 @@ const validWindow = ({ time, repeat }: { time: string; repeat?: Repeat | null })
   repeat?.kind !== 'interval' || !repeat.until || repeat.until > time;
 const windowError = problem('validation.laterEnd');
 export const RoutinePreviewSchema = z.object(schedule).refine(validWindow, windowError);
+// A task that starts when a web page changes, instead of on a schedule: the page, the words it must start to say (null
+// for any change) and the minutes between two checks.
+export const PAGE_CHECK = { least: 5, most: 1440, usual: 15 };
+const pageAddress = (value: string) => {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  return !!url && /^https?:$/.test(url.protocol) && url.hostname.includes('.') && !url.username && !url.password;
+};
+export const PageWatchSchema = z.strictObject({
+  url: z
+    .string()
+    .trim()
+    .max(2000)
+    .transform((value) => (/^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`))
+    .refine(pageAddress, problem('validation.publicPage'))
+    // As a browser writes it, so that one page has one spelling. What follows # stays in the browser.
+    .transform((value) => {
+      const url = new URL(value);
+      url.hash = '';
+      return url.href;
+    }),
+  phrase: z
+    .string()
+    .trim()
+    .max(200)
+    .nullish()
+    .transform((value) => value || null),
+  every: z.number().int().min(PAGE_CHECK.least).max(PAGE_CHECK.most).default(PAGE_CHECK.usual),
+});
+export type PageWatch = z.output<typeof PageWatchSchema>;
+// What the last check found: the first look only records how the page is. `says`: whether the page had the words.
+export type PageCheck = { at: string; found: 'first' | 'same' | 'changed' | 'failed'; says: boolean };
 const name = z
   .string()
   .trim()
@@ -73,15 +104,18 @@ export const WorkInputSchema = z
     endAfterReport: z.boolean().optional(),
     // Started by requests to its own address instead of a schedule.
     webhook: z.boolean().optional(),
+    // Started when a web page changes; left out keeps the task's.
+    watch: PageWatchSchema.nullish(),
     // The model for the whole run; null is the assistant's model, left out keeps the task's. Set in the form only.
     model: ModelRefSchema.nullable().optional(),
     // Each run gets a read-only copy of the assistant's open work; left out keeps the task's. Set in the form only.
     openWork: z.boolean().optional(),
-    // With `webhook`: its runs may use the assistant's computer; left out keeps the task's. Set in the form only.
+    // With `webhook` or `watch`: its runs may use the assistant's computer; left out keeps the task's. Set in the form only.
     computer: z.boolean().optional(),
     version: z.uuid().optional(),
   })
-  .refine((work) => !work.webhook || !work.schedule, problem('validation.scheduleOrAddress'));
+  .refine((work) => !work.webhook || !work.schedule, problem('validation.scheduleOrAddress'))
+  .refine((work) => !work.watch || (!work.webhook && !work.schedule), problem('validation.pageOrOther'));
 export const RoutineInputSchema = z.discriminatedUnion('kind', [ReminderInputSchema, WorkInputSchema]);
 export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });
 export const RoutineDecisionSchema = z.strictObject({ decision: z.enum(['save', 'dismiss']) });
@@ -99,7 +133,12 @@ export type RoutineFailure =
   | 'provider'
   | 'interrupted'
   // The saved place of an arrive or leave routine was deleted.
-  | 'place_deleted';
+  | 'place_deleted'
+  // The checks of a watched page: it did not answer, it no longer exists, or it cannot be read.
+  | 'page_down'
+  | 'page_gone'
+  | 'page_unreadable';
+export const isPageFailure = (reason: RoutineFailure) => reason.startsWith('page_');
 export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   id: string;
   occurrenceId: string;
@@ -123,10 +162,13 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   modelMissing: boolean;
   // Its runs read the assistant's open work.
   openWork: boolean;
-  // Whether runs that a request starts may use the assistant's computer.
+  // Whether runs that a request or a page starts may use the assistant's computer.
   computer: boolean;
   // Started by requests to its address; `enabled` says whether it accepts them.
   webhook: boolean;
+  // Started when this page changes; `enabled` says whether Yana checks it.
+  watch: PageWatch | null;
+  lastCheck: PageCheck | null;
   enabled: boolean;
   hasKey: boolean;
   // Signing secrets: one Yana made for GitHub, one pasted from a Standard Webhooks sender.
@@ -251,6 +293,8 @@ export const HOOK_RUNS_PER_HOUR = 12;
 export type WorkPlan = Pick<AssistantWork, 'name' | 'message' | 'onlyWhenNeeded' | 'endAfterReport'> & {
   // Missing on cards saved before Step 11.
   webhook?: boolean;
+  // Starts when a page changes. `title` and `says`: what the look before saving found.
+  watch?: PageWatch & { title?: string; says?: boolean };
   schedule: (LocalMinute & { repeat: Repeat | null; next: string[] }) | null;
   // Starts at a saved place instead.
   place?: { id: string; name: string; event: PlaceEvent; once: boolean };
