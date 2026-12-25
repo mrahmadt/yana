@@ -1,9 +1,11 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { LANGUAGES, pickLanguage } from '@app/contracts/languages';
 import {
   app,
   BrowserWindow,
   dialog,
+  type IpcMainEvent,
   type IpcMainInvokeEvent,
   ipcMain,
   net,
@@ -11,7 +13,6 @@ import {
   screen,
   session,
   shell,
-  type Tray,
   type WebPreferences,
 } from 'electron';
 import { type ConnectStart, checkServer } from './connect';
@@ -22,7 +23,7 @@ import { closeNotes, showNote } from './notes';
 import { MIN_HEIGHT, MIN_WIDTH, placeWindow } from './place';
 import { allowPermission, linkTarget, noteOf, pageFile, serverOrigin } from './rules';
 import { readSettings, writeSettings } from './settings';
-import { text } from './text';
+import { setLanguage, shownLanguage, text } from './text';
 import { createTray } from './tray';
 
 // Yana Desktop: the web screens of the person's own Yana server in a window of their own. The app's own pages (which
@@ -49,7 +50,7 @@ let mainWindow: BrowserWindow | null = null;
 // desktops show no tray, closing the window quits.
 const KEEP_RUNNING = process.platform !== 'linux';
 let quitting = false;
-let tray: Tray | null = null;
+let tray: ReturnType<typeof createTray> | null = null;
 
 // Every page is a web page: no Node.js, no Electron, Chromium's sandbox on. The preload gives the app's own page its
 // bridge and nothing to any other page.
@@ -247,16 +248,39 @@ function fromConnectPage(event: IpcMainInvokeEvent): boolean {
   return event.senderFrame?.url.startsWith(`${SCHEME}://connect/`) === true;
 }
 
-// A notification for the server's page (a reply finished while the person was elsewhere). Only from the main
-// window's own page; a click brings the window forward.
-ipcMain.handle('shell:notify', (event, value: unknown) => {
+// Only the main window's own page of the server.
+function fromServerPage(event: IpcMainInvokeEvent | IpcMainEvent): boolean {
   const from = event.senderFrame;
   if (!mainWindow || event.sender !== mainWindow.webContents || !from || from !== event.sender.mainFrame) return false;
-  if (!server || serverOrigin(from.url) !== server) return false;
+  return server !== null && serverOrigin(from.url) === server;
+}
+
+// A notification for the server's page (a reply finished while the person was elsewhere); a click brings the window
+// forward.
+ipcMain.handle('shell:notify', (event, value: unknown) => {
+  if (!fromServerPage(event)) return false;
   const note = noteOf(value);
   return note ? showNote(note, () => showWindow()) : false;
 });
 
+// The app's own texts: in the language of the server's page, remembered for the next start; before the first one, in
+// the device's.
+function showLanguage(): void {
+  setLanguage(pickLanguage(LANGUAGES, [settings.language ?? '', ...app.getPreferredSystemLanguages()]));
+  setMenu(changeServer);
+  tray?.renew();
+}
+
+// One that this version of the app does not have changes nothing.
+ipcMain.on('shell:language', (event, value: unknown) => {
+  const language = LANGUAGES.find((each) => each === value);
+  if (!language || language === settings.language || !fromServerPage(event)) return;
+  settings.language = language;
+  remember();
+  showLanguage();
+});
+
+ipcMain.handle('connect:language', (event) => (fromConnectPage(event) ? shownLanguage() : null));
 ipcMain.handle('connect:start', (event) => (fromConnectPage(event) ? connectStart : null));
 ipcMain.handle('connect:connect', async (event, address: unknown) => {
   if (!fromConnectPage(event) || typeof address !== 'string') return { ok: false, problem: 'invalid' };
@@ -287,11 +311,11 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_contents, permission, requesting) =>
     answer(permission, requesting),
   );
-  setMenu(changeServer);
+  showLanguage();
   // Kept, or the icon would go when the tray is garbage-collected.
   tray = createTray({ open: () => showWindow(), changeServer });
   // For checks by hand through the inspector of a development copy.
-  if (!app.isPackaged) Object.assign(globalThis, { yanaDesktop: { tray } });
+  if (!app.isPackaged) Object.assign(globalThis, { yanaDesktop: { tray: tray.tray } });
   // Hidden at login only when there is a server to open; else the person is asked for one.
   openWindow(undefined, startedAtLogin() && server !== null);
   app.on('second-instance', () => showWindow());

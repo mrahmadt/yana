@@ -71,21 +71,21 @@ describe('settings', () => {
   let folder = '';
   afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
-  it('remembers the server, and starts empty without a file or with a broken one', () => {
+  it('remembers the server and the language, and starts empty without a file or with a broken one', () => {
     folder = mkdtempSync(join(tmpdir(), 'yana-desktop-'));
     const file = join(folder, 'Yana', 'settings.json');
-    expect(readSettings(file)).toEqual({ server: null, window: null });
+    expect(readSettings(file)).toEqual({ server: null, language: null, window: null });
     const place = { x: 10, y: 20, width: 1200, height: 800, maximized: true };
-    writeSettings(file, { server: 'http://192.168.1.10:3000', window: place });
-    expect(readSettings(file)).toEqual({ server: 'http://192.168.1.10:3000', window: place });
+    writeSettings(file, { server: 'http://192.168.1.10:3000', language: 'ar', window: place });
+    expect(readSettings(file)).toEqual({ server: 'http://192.168.1.10:3000', language: 'ar', window: place });
     writeFileSync(file, '{ broken');
-    expect(readSettings(file)).toEqual({ server: null, window: null });
-    writeFileSync(file, JSON.stringify({ server: 'file:///etc', window: { x: 'a' } }));
-    expect(readSettings(file)).toEqual({ server: null, window: null });
+    expect(readSettings(file)).toEqual({ server: null, language: null, window: null });
+    writeFileSync(file, JSON.stringify({ server: 'file:///etc', language: 'fr', window: { x: 'a' } }));
+    expect(readSettings(file)).toEqual({ server: null, language: null, window: null });
     // A file of before the window was remembered, and a bad window beside a good server.
     writeFileSync(file, JSON.stringify({ server: 'http://192.168.1.10:3000' }));
-    expect(readSettings(file)).toEqual({ server: 'http://192.168.1.10:3000', window: null });
+    expect(readSettings(file)).toEqual({ server: 'http://192.168.1.10:3000', language: null, window: null });
     writeFileSync(file, JSON.stringify({ server: 'http://192.168.1.10:3000', window: { x: 1 } }));
-    expect(readSettings(file)).toEqual({ server: 'http://192.168.1.10:3000', window: null });
+    expect(readSettings(file)).toEqual({ server: 'http://192.168.1.10:3000', language: null, window: null });
   });
 });

@@ -58,12 +58,26 @@ const WORD_KEYS = {
   reminder: 'reminder',
 } as const satisfies Record<PhoneNews['kind'], string>;
 
+// Puts values into a text. In an Arabic one each keeps its own order, between two invisible marks, as `isolate` does
+// in apps/web/src/i18n/format.ts.
+export function fill(text: string, values: Record<string, string>): string {
+  const arabic = /[\u0600-\u06ff]/.test(text);
+  return text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => {
+    const value = values[name] ?? '';
+    return arabic ? `\u2068${value}\u2069` : value;
+  });
+}
+
+// The digits of what a person typed, as 0 to 9: an Arabic keyboard types ٠ to ٩.
+export const digits = (typed: string): string =>
+  typed.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660)).replace(/\D/g, '');
+
 // As NotificationService.swift does on iOS.
 export function newsWords(words: ReturnType<typeof pushWords>, news: PhoneNews): { title: string; body: string } {
   const key = WORD_KEYS[news.kind];
   const title = words[news.group === null ? (`${key}_by` as const) : (`${key}_in_group` as const)];
   return {
-    title: title.replace('{{name}}', news.name ?? words.someone).replace('{{group}}', news.group ?? ''),
+    title: fill(title, { name: news.name ?? words.someone, group: news.group ?? '' }),
     body: news.text || words[`${key}_text` as const],
   };
 }

@@ -2,7 +2,7 @@ import type { Platform } from 'react-native';
 
 // Runs in the server's page before the page itself. It gives the page `window.yanaPhone` (typed in
 // apps/web/src/phone/bridge.ts) and does what a browser does and a web view does not: downloads, new windows, telling
-// the app which look the page has. Written as text because the app is compiled and has no source to send. It can run
+// the app which look and language the page has. Written as text because the app is compiled and has no source to send. It can run
 // more than once in a page (react-native-webview does not promise the early run on Android): only the first counts.
 export function pageScript({ key, platform, version }: { key: string; platform: typeof Platform.OS; version: string }) {
   return `(function () {
@@ -111,9 +111,17 @@ export function pageScript({ key, platform, version }: { key: string; platform: 
     var theme = document.documentElement.getAttribute('data-theme');
     send('theme', theme === 'light' || theme === 'dark' ? theme : null);
   };
+  // Written by the page once its texts are there (showLanguage in apps/web/src/i18n/index.ts); an older server's page
+  // does not.
+  var tellLanguage = function () {
+    var language = document.documentElement.getAttribute('data-language');
+    if (language) send('language', language);
+  };
   var watch = function () {
     new MutationObserver(tellTheme).observe(document.documentElement, { attributeFilter: ['data-theme'] });
+    new MutationObserver(tellLanguage).observe(document.documentElement, { attributeFilter: ['data-language'] });
     tellTheme();
+    tellLanguage();
   };
   if (document.documentElement) watch();
   else document.addEventListener('DOMContentLoaded', watch);

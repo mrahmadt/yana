@@ -100,7 +100,7 @@ Accessibility:
 Use Rethink Sans (`--font-sans`) for reading, controls and page titles. Gabarito (`--font-display`) is only for brand and
 display uses set by the brand kit. IBM Plex Sans Arabic is the Arabic font: it follows both in their variables, so Arabic
 letters use it while Latin letters and digits stay as they are, and it loads only when a page shows Arabic letters. Keep
-its files unmodified: a changed file may not carry its name. Serve the font files from `packages/design/fonts` with the app; sign-in and other
+its files unmodified: a changed file may not carry its name. On mobile, `Words` in `apps/mobile/src/ui.tsx` does the same. Serve the font files from `packages/design/fonts` with the app; sign-in and other
 sensitive pages make no third-party font, image or analytics requests.
 
 | Text style | Use |
@@ -263,8 +263,9 @@ translation in `ar.json` and `es.json` beside it (details in [docs/translating.m
 9. A change that adds, changes or removes a text updates `en.json` and the file of every other language in the same
    change, with the words of [docs/translation-words.md](../translation-words.md). When the English meaning changes,
    change the translations too: the check cannot see that.
-10. These rules hold for the web now, and for desktop, mobile and the text that the server writes as soon as that text
-    can be translated ("What is still in English" in [docs/translating.md](../translating.md)).
+10. These rules hold for the web, desktop and mobile, and for the text that the server writes as soon as that text can be
+    translated ("What is still in English" in [docs/translating.md](../translating.md)). The desktop and phone apps' own
+    texts are in the same files, under `desktop` and `mobile` ("The desktop and phone apps" there).
 
 `pnpm lint` fails on new text written in a screen and on a translation that lacks a key, a value or a plural form;
 `pnpm check` fails on a wrong key or a missing value.

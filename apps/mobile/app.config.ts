@@ -1,18 +1,53 @@
 import type { ExpoConfig } from 'expo/config';
+import { LANGUAGES } from '../../packages/contracts/src/languages.ts';
 import { clarity } from '../../packages/design/generated/clarity.native.ts';
+import ar from '../web/src/locales/ar.json';
 import en from '../web/src/locales/en.json';
+import es from '../web/src/locales/es.json';
 import { withNotificationService } from './plugins/notification-service.ts';
 import { pushWords } from './src/news-words.ts';
 
 // The one ID of the app in both stores; it is also the topic of the push relay in Yana Cloud.
 const APP_ID = 'app.yana';
 const reasons = en.mobile.permissions;
-const FONT = '../../packages/design/fonts/RethinkSans-VF.ttf';
+const FONTS = '../../packages/design/fonts';
+const FONT = `${FONTS}/RethinkSans-VF.ttf`;
+// The weights of the text styles (`text` in packages/design/src/tokens.ts).
+const ARABIC = { 400: 'Regular', 500: 'Medium', 600: 'SemiBold' };
+const arabicFonts = Object.entries(ARABIC).map(([weight, name]) => ({
+  weight: Number(weight),
+  path: `${FONTS}/IBMPlexSansArabic-${name}.ttf`,
+}));
 const LOGO = '../../brand/logo/png';
 // `store`: a build for TestFlight and the App Store, whose pushes come through Apple's production service.
 const apns = process.env.YANA_BUILD === 'store' ? 'production' : 'development';
 // Firebase's file for the Android app, which its pushes need. It is not in the repository.
 const googleServicesFile = process.env.GOOGLE_SERVICES_FILE;
+
+// What the system shows by itself, in the phone's language: the reasons beside its permission questions, and on iOS the
+// words of a push that the notification extension did not get to.
+const texts = { en, ar, es };
+const pushTexts = Object.fromEntries(
+  LANGUAGES.map((language) => [language, pushWords(texts[language].desktop.news, texts[language].mobile.news)]),
+);
+const locales = Object.fromEntries(
+  LANGUAGES.map((language) => {
+    const { localNetwork, photos, camera, microphone, speech, location, locationAlways, faceId } =
+      texts[language].mobile.permissions;
+    const ios = {
+      NSLocalNetworkUsageDescription: localNetwork,
+      NSPhotoLibraryAddUsageDescription: photos,
+      NSCameraUsageDescription: camera,
+      NSMicrophoneUsageDescription: microphone,
+      NSSpeechRecognitionUsageDescription: speech,
+      NSLocationWhenInUseUsageDescription: location,
+      NSLocationAlwaysAndWhenInUseUsageDescription: locationAlways,
+      NSFaceIDUsageDescription: faceId,
+      'Localizable.strings': pushTexts[language],
+    };
+    return [language, { ios }];
+  }),
+);
 
 const config: ExpoConfig = {
   name: 'Yana',
@@ -21,6 +56,7 @@ const config: ExpoConfig = {
   version: '0.1.0',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
+  locales,
   icon: '../../brand/app-icons/ios/AppIcon-1024.png',
   ios: {
     bundleIdentifier: APP_ID,
@@ -55,7 +91,7 @@ const config: ExpoConfig = {
     [
       'expo-font',
       {
-        ios: { fonts: [FONT] },
+        ios: { fonts: [FONT, ...arabicFonts.map(({ path }) => path)] },
         // Android takes a weight from a variable font only when it is told where each one is.
         android: {
           fonts: [
@@ -64,6 +100,7 @@ const config: ExpoConfig = {
               path: FONT,
               fontDefinitions: [400, 500, 600].map((weight) => ({ weight, axes: { wght: weight } })),
             },
+            { fontFamily: 'IBM Plex Sans Arabic', fontDefinitions: arabicFonts },
           ],
         },
       },
@@ -108,4 +145,4 @@ const config: ExpoConfig = {
   ],
 };
 
-export default withNotificationService(config, { words: pushWords(en.desktop.news, en.mobile.news) });
+export default withNotificationService(config, { words: pushTexts });
