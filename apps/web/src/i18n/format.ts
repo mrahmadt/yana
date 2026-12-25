@@ -15,6 +15,9 @@ export function formatLocale(): string | undefined {
 // "KB · 25 4.2". The two marks around it (U+2068, U+2069) are invisible. In the left-to-right languages, the value alone.
 export const isolate = (value: string): string => (i18n.language === 'ar' ? `\u2068${value}\u2069` : value);
 
+// The same text without the invisible marks, for where it leaves the screen: a file's name, the clipboard.
+export const withoutMarks = (text: string): string => text.replace(/[\u200E\u200F\u2068\u2069]/g, '');
+
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
   return isolate(new Intl.NumberFormat(formatLocale(), options).format(value));
 }

@@ -23,6 +23,7 @@ import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
 import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
+import { withoutMarks } from '../i18n/format';
 
 // The parts of the vault's item pages and forms that every kind uses.
 
@@ -262,7 +263,7 @@ export function SecretDetail({
       if (purpose === 'show') setShown(words(value));
       else
         setSaid(
-          (await copyText(words(value)))
+          (await copyText(withoutMarks(words(value))))
             ? { tone: 'success', text: t('vault.copied', { label }) }
             : { tone: 'error', text: t('vault.copyFailed') },
         );

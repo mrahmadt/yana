@@ -155,7 +155,7 @@ export function AssistantStack({
         )}
       {more > 0 && (
         <span className="supporting" aria-hidden="true">
-          +{formatNumber(more)}
+          {formatNumber(more, { signDisplay: 'always' })}
         </span>
       )}
       <span className="visually-hidden">{names}</span>
