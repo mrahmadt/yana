@@ -2,7 +2,7 @@ import { type ReadAloudView, type ReplySpeech, speakable, type VoiceChoice } fro
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { i18n } from '../i18n';
-import { findDeviceVoice, speakOnDevice, stopDevice, useDeviceVoices } from './device-voice';
+import { findDeviceVoice, speakOnDevice, stopDevice, useDeviceVoices, voiceFor } from './device-voice';
 
 // A silent sound. Played during the tap, it lets the page play the reply's sound later: Safari on the iPhone plays
 // sound only when a tap starts it, and the reply's sound arrives after the server has made it.
@@ -19,7 +19,8 @@ export type ReadAloud = {
 };
 
 // Reads one reply of a chat aloud at a time, piece after piece. With the server's voice, the next piece is asked for
-// while one plays; with the device's, the browser reads it, in the assistant's voice when this device has it.
+// while one plays; with the device's, the browser reads it, in the assistant's voice when this device has it and it
+// speaks the reply's language.
 export function useReadAloud(chatId: string | null, mode: ReadAloudView): ReadAloud {
   const [reading, setReading] = useState<ReadAloud['reading']>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -43,7 +44,9 @@ export function useReadAloud(chatId: string | null, mode: ReadAloudView): ReadAl
       setFailed(null);
       if (device) {
         setReading({ id: messageId, phase: 'reading' });
-        speakOnDevice(speakable(text), findDeviceVoice(deviceVoices, voice, mode.voice), (ok) => {
+        const words = speakable(text);
+        const chosen = findDeviceVoice(deviceVoices, voice, mode.voice);
+        speakOnDevice(words, voiceFor(words, deviceVoices, chosen), (ok) => {
           if (run.current !== mine) return;
           setReading(null);
           if (!ok) setFailed(messageId);
