@@ -105,10 +105,19 @@ export class PluginCatalogService implements OnApplicationShutdown {
     return this.file ? [...this.file.plugins, ...this.file.hidden] : [];
   }
 
+  private server(address: string) {
+    const found = this.all().find((plugin) => 'server' in plugin && plugin.server.address === address);
+    return found && 'server' in found ? found : undefined;
+  }
+
   // How the catalog says that people sign in to the server at an address; undefined for one it does not have.
   signIn(address: string) {
-    const found = this.all().find((plugin) => 'server' in plugin && plugin.server.address === address);
-    return found && 'server' in found ? found.signIn : undefined;
+    return this.server(address)?.signIn;
+  }
+
+  // What the catalog calls the server at an address: Google's own server for Maps calls itself "StatelessServer".
+  serverName(address: string): string | undefined {
+    return this.server(address)?.name;
   }
 
   // The commit and folder the catalog gives for a package's address, while the catalog is on.

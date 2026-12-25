@@ -213,6 +213,8 @@ export class PluginsService {
     userId: string,
     input: {
       name: string;
+      // What the server calls itself, when that is another name.
+      serverName?: string;
       address: string;
       headers: Headers | null;
       signIn?: SignedIn;
@@ -238,7 +240,7 @@ export class PluginsService {
       await tx.insert(pluginServers).values({
         pluginId: row.id,
         address: input.address,
-        serverName: input.name,
+        serverName: input.serverName ?? input.name,
         ...(input.program && { program: input.program }),
       });
       if (input.assistantId)
