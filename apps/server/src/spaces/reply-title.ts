@@ -1,4 +1,4 @@
-import { speakable } from '@app/contracts';
+import { EVERYONE, mentionsIn, speakable } from '@app/contracts';
 
 const generic =
   /^(?:overview|summary|introduction|answer|yes|no|ok|okay|continue|go on|tell me more|sure|of course)[.!?:]*$/i;
@@ -9,6 +9,17 @@ function firstSentence(value: string) {
     .replace(/^here(?:'s|’s| is| are) [^\n:]+:\s*/i, '')
     .split(/\n|(?<=[.!?؟。])\s/u)
     .find((line) => line && !generic.test(line));
+}
+
+// A message to a group without the names it begins with, as in "@Travel @Money how much is it?".
+export function withoutNames(question: string, labels: string[]): string {
+  const names = [...labels, EVERYONE];
+  let rest = question.trim();
+  for (;;) {
+    const name = names[mentionsIn(rest, names)[0] ?? -1];
+    if (!name || !rest.toLowerCase().startsWith(`@${name.toLowerCase()}`)) return rest;
+    rest = rest.slice(name.length + 1).replace(/^[\s,،:]+/, '');
+  }
 }
 
 // Use words already in the exchange. Headings inside an example aren't headings of the answer.

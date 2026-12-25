@@ -444,6 +444,8 @@ export function askedIn(text: string, labels: string[]): number[] {
 export type SavedReplyMark = { id: string; messageId: string | null; assistantId: string };
 export type SavedReply = SavedReplyMark & {
   assistantName: string;
+  // The group whose chat it was written in, by its name then; null for a reply of a private chat.
+  groupName: string | null;
   kite: string;
   title: string;
   text: string;
