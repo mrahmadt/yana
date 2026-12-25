@@ -67,6 +67,8 @@ type FileRow = typeof files.$inferSelect;
 type KeptRow = typeof fileVersions.$inferSelect;
 // A file as one of its versions has it: `kept`, its text, when that is not the present one.
 type VersionRow = FileRow & { kept?: { text: string | null; pages: number[] | null } };
+// Kinds that Yana keeps without reading them: they get no description of their own.
+const UNREAD: string[] = ['other', 'video'];
 // The assistant that writes a file, and the reply it writes it in: all that one reply writes counts as one change.
 // `replyId`: a reply, or a routine's run.
 export type Writer = { assistantId: string; replyId: string };
@@ -357,7 +359,11 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
             changedIn: writer?.replyId,
             // One that an assistant wrote comes with its description.
             descriptionState:
-              assistant.describeFiles && origin !== 'assistant' ? (origin === 'chat' ? 'draft' : 'waiting') : 'done',
+              assistant.describeFiles && origin !== 'assistant' && !UNREAD.includes(content.columns.kind)
+                ? origin === 'chat'
+                  ? 'draft'
+                  : 'waiting'
+                : 'done',
           })
           .onConflictDoNothing()
           .returning();
@@ -760,6 +766,34 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   ): Promise<{ file: FileView; result: 'saved' | 'same' | 'replaced' }> {
     try {
       return await this.deliverReceived(userId, owner, rawName, received, description, writer, replaces);
+    } finally {
+      await rm(received.folder, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  // A file of the assistant's computer that the person saves: kept as one that the person added, under a name that is free.
+  // One that is there already, also under a number, is not kept twice.
+  async saveReceived(
+    userId: string,
+    owner: FileOwner,
+    rawName: string,
+    received: Received,
+  ): Promise<{ name: string; result: 'saved' | 'same' }> {
+    try {
+      const { sha256 } = received;
+      const wanted = cleanName(rawName);
+      const plain = (name: string) => name.replace(/ \(\d+\)(\.[^.]*)?$/, '$1').toLowerCase();
+      const alike = await this.db
+        .select()
+        .from(files)
+        .where(and(eq(files.userId, userId), ownedBy(owner), eq(files.sha256, sha256)));
+      const same = alike.find((row) => plain(shownName(row)) === plain(wanted));
+      if (same) return { name: shownName(same), result: 'same' };
+      const name = await this.freeName(userId, owner, wanted);
+      const saved = await this.keep(userId, owner, name, sha256, () => this.readReceived(name, received), {
+        origin: 'files',
+      });
+      return { name: saved.name, result: 'saved' };
     } finally {
       await rm(received.folder, { recursive: true, force: true }).catch(() => undefined);
     }

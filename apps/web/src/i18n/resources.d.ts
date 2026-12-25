@@ -583,6 +583,22 @@ export default interface Resources {
       "save": "Save",
       "showPassword": "Show password"
     },
+    "computerFiles": {
+      "empty": "No files yet",
+      "emptyText": "What {{name}} makes or downloads shows here.",
+      "failed": "The files could not be read",
+      "intro": "The newest files on the computer. Download one, or keep a copy in Files.",
+      "loading": "Looking for files…",
+      "metaHome": "<folder>Home{{folder}}</folder> · {{size}} · {{date}}",
+      "metaShared": "<folder>Shared folder{{folder}}</folder> · {{size}} · {{date}}",
+      "partial": "The newest files found. There are too many folders on the computer to look in all of them.",
+      "refresh": "Refresh",
+      "same": "Already in Files as <name>{{name}}</name>",
+      "save": "Save to Files",
+      "saved": "Saved to Files as <name>{{name}}</name>",
+      "saving": "Saving…",
+      "tooLarge": "Files takes up to 100 MB. Download it instead."
+    },
     "desktop": {
       "connect": {
         "address": "Server address",
@@ -700,6 +716,7 @@ export default interface Resources {
         "withSize": "<what/> · {{size}}"
       },
       "officeText": "This is the text that Yana reads from this file. Download it to see it as it looks. Page headers, comments and text inside pictures are not in it.",
+      "onComputer": "Files on {{name}}’s computer",
       "openPdf": "Open {{name}} in a new tab",
       "opening": "Opening {{name}}…",
       "pastedName": "Pasted image {{date}} {{time}}.{{ext}}",
@@ -916,6 +933,7 @@ export default interface Resources {
         "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this phone can reach it."
       },
       "downloadFailed": "The file could not be downloaded. Try again.",
+      "downloading": "Downloading…",
       "here": {
         "denied": "This phone does not allow Yana to use your location. Allow it in the phone’s settings.",
         "failed": "Your location could not be found. Try again.",
@@ -2043,6 +2061,7 @@ export default interface Resources {
       "copiedLabel": "Copied in the computer",
       "copy": "Copy",
       "failed": "The screen did not open.",
+      "files": "Files",
       "handBack": "Hand back",
       "lost": "The screen closed.",
       "needsYouText": "{{name}} needs you: {{reason}} Press I’m done when you finish; {{name}} waits until then.",
@@ -2050,11 +2069,13 @@ export default interface Resources {
       "pasteHint": "Send it, then press Ctrl+V in the computer.",
       "pasteLabel": "Paste into the computer",
       "pasteSent": "Sent. Press Ctrl+V in the computer.",
+      "screen": "Screen",
       "send": "Send to the computer",
       "settings": "Computer settings",
       "starting": "Starting the computer…",
       "takeControl": "Take control",
       "title": "{{name}}’s computer",
+      "views": "Views of the computer",
       "watchText": "You see what {{name}} does. Take control to use the mouse and keyboard yourself.",
       "watching": "Watching"
     },
