@@ -56,7 +56,13 @@ export const PageWatchSchema = z.strictObject({
     .trim()
     .max(2000)
     .transform((value) => (/^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`))
-    .refine(pageAddress, 'Enter the address of a public web page.'),
+    .refine(pageAddress, 'Enter the address of a public web page.')
+    // As a browser writes it, so that one page has one spelling. What follows # stays in the browser.
+    .transform((value) => {
+      const url = new URL(value);
+      url.hash = '';
+      return url.href;
+    }),
   phrase: z
     .string()
     .trim()
@@ -106,7 +112,7 @@ export const WorkInputSchema = z
     model: ModelRefSchema.nullable().optional(),
     // Each run gets a read-only copy of the assistant's open work; left out keeps the task's. Set in the form only.
     openWork: z.boolean().optional(),
-    // With `webhook`: its runs may use the assistant's computer; left out keeps the task's. Set in the form only.
+    // With `webhook` or `watch`: its runs may use the assistant's computer; left out keeps the task's. Set in the form only.
     computer: z.boolean().optional(),
     version: z.uuid().optional(),
   })
@@ -158,7 +164,7 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   modelMissing: boolean;
   // Its runs read the assistant's open work.
   openWork: boolean;
-  // Whether runs that a request starts may use the assistant's computer.
+  // Whether runs that a request or a page starts may use the assistant's computer.
   computer: boolean;
   // Started by requests to its address; `enabled` says whether it accepts them.
   webhook: boolean;

@@ -1,5 +1,6 @@
 import type { PageWatch, RoutineFailure } from '@app/contracts';
 import { markdownPicture, type Page, PageError, readPage } from '@app/search';
+import { clean } from '../chat/cut-output';
 
 // How much of a page is kept to compare the next check with, and how much of a change a run is given.
 const KEPT_CHARS = 50_000;
@@ -12,7 +13,7 @@ export type Look = { title: string; text: string; says: boolean };
 const plain = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
 export function lookOf(page: Page, phrase: string | null): Look {
-  let text = page.text;
+  let text = clean(page.text);
   for (const picture of page.pictures) text = text.replaceAll(markdownPicture(picture), '');
   const lines = text.split('\n').flatMap((line) => line.replace(/\s+/g, ' ').trim() || []);
   const says = !!phrase && plain(`${page.title} ${lines.join(' ')}`).includes(plain(phrase));
@@ -20,7 +21,14 @@ export function lookOf(page: Page, phrase: string | null): Look {
   // Whole lines, unless the page is one very long line.
   if (kept.length > KEPT_CHARS)
     kept = kept.slice(0, kept.lastIndexOf('\n', KEPT_CHARS) > 0 ? kept.lastIndexOf('\n', KEPT_CHARS) : KEPT_CHARS);
-  return { title: page.title.replace(/\s+/g, ' ').trim().slice(0, 200), text: kept, says };
+  return { title: clean(page.title).replace(/\s+/g, ' ').trim().slice(0, 200), text: clean(kept), says };
+}
+
+// A page that a script fills in, or an empty error page: nothing to compare.
+export class EmptyPage extends PageError {
+  constructor() {
+    super('type', 'This page has no text that Yana can read.');
+  }
 }
 
 // Reads the page as the chat's web tools do: public addresses only.
@@ -30,20 +38,23 @@ export async function lookAt(watch: Pick<PageWatch, 'url' | 'phrase'>, loopback:
     allowAddress: loopback ? (address) => address === '127.0.0.1' : undefined,
   });
   const look = lookOf(page, watch.phrase);
-  // A page that a script fills in, or an empty error page: nothing to compare.
-  if (!look.text) throw new PageError('type', 'This page has no text that Yana can read.');
+  if (!look.text) throw new EmptyPage();
   return look;
 }
 
-// Why a check failed. `passing`: likely to go away, so the checks go on.
-export function pageProblem(error: unknown): { reason: RoutineFailure; passing: boolean } {
+// Why a check failed. `passing`: likely to go away, so the checks go on. `known`: the page was read before, so a
+// refusal or an empty answer can be a site's protection or maintenance.
+export function pageProblem(error: unknown, known: boolean): { reason: RoutineFailure; passing: boolean } {
   const status = error instanceof PageError ? error.status : undefined;
   if (!(error instanceof PageError) || error.kind === 'timeout' || error.kind === 'network')
     return { reason: 'page_down', passing: true };
   if (status === 408 || status === 429 || (status !== undefined && status >= 500))
     return { reason: 'page_down', passing: true };
   if (status === 404 || status === 410) return { reason: 'page_gone', passing: false };
-  return { reason: 'page_unreadable', passing: false };
+  return {
+    reason: 'page_unreadable',
+    passing: known && (error instanceof EmptyPage || status === 401 || status === 403),
+  };
 }
 
 // The lines that `text` has more often than `other`. A line that only moved counts as unchanged.

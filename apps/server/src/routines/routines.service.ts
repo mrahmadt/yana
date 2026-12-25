@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   type AssistantWork,
+  isPageFailure,
   type LocalMinute,
   type ModelRef,
   type PageWatch,
@@ -224,8 +225,8 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
     model: draft.model === undefined ? row?.model : draft.model,
     // Left out keeps the setting: the chat never sets it.
     openWork: draft.openWork ?? row?.openWork ?? false,
-    // Leaving the address forgets it, as the key.
-    computer: webhook && (draft.computer ?? row?.computer ?? false),
+    // Leaving the address or the page forgets it, as the key.
+    computer: (webhook || !!watch) && (draft.computer ?? row?.computer ?? false),
   };
 }
 
@@ -612,7 +613,10 @@ export class RoutinesService {
           nextCheckAt: clock.now,
           ...(state && { watchState: { ...state, failures: 0, failingSince: null } }),
         };
-    } else if (values.date === null && !values.webhook && !values.watch) values.autoPaused = false;
+    } else if (values.date === null && !values.webhook && !values.watch) {
+      values.autoPaused = false;
+      if (row?.watch) values.causes = row.causes.filter((cause) => !isPageFailure(cause));
+    }
     // Requests that wait were sent for the routine as it was.
     if (row?.webhook && Object.keys(values).length) await dropWaiting(tx, row.id);
     let id = row?.id;
@@ -789,7 +793,7 @@ export class RoutinesService {
   private async listWork(call: ChatWrite, offset: number): Promise<ToolOutcome> {
     const clock = await this.clock(this.db, call);
     const rows = await this.db
-      .select()
+      .select(listed)
       .from(routines)
       .where(and(mine(call), eq(routines.kind, 'work')))
       .orderBy(routines.id);
@@ -879,7 +883,7 @@ export class RoutinesService {
     const previous = row ? timing(row) : null;
     const watch = start ? undefined : await this.pageOf(call, row?.watch ?? null, input);
     // Shown on the card. What is there when the person saves is the starting point.
-    const look = watch && (await this.look(watch));
+    const look = watch && watch.url !== row?.watch?.url ? await this.look(watch) : null;
     const manual =
       start ||
       watch ||

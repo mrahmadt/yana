@@ -1084,6 +1084,8 @@ function Editor({
     ? t('routines.model.assistant', { name: modelName(choices.data, effective) })
     : t('routines.model.assistantPlain');
   const watching = trigger === 'page' && work;
+  // One that its checks paused starts again when it gets another page or other words.
+  const otherPage = !!watch && (watch.url !== task?.watch?.url || watch.phrase !== task.watch.phrase);
   const scheduled = trigger === 'schedule' || (!work && !atPlace);
   const when = reminder === 'new' ? null : scheduleOf(reminder);
   const [original] = useState<ReminderInput>(() =>
@@ -1207,7 +1209,7 @@ function Editor({
         watch,
         schedule: scheduled ? { ...schedule, expectedNext } : null,
         ...(openWork !== !!task?.openWork && { openWork }),
-        ...(trigger === 'webhook' && computer !== !!task?.computer && { computer }),
+        ...((trigger === 'webhook' || watching) && computer !== !!task?.computer && { computer }),
         // Sent only when changed: an edit never re-sends a model that may have gone meanwhile.
         ...(!sameModel(model, task?.model ?? null) && { model }),
       });
@@ -1355,7 +1357,9 @@ function Editor({
         <bdi className="supporting reminder-text" dir="ltr">
           {watch.url}
         </bdi>
-        {task?.watch && !task.enabled && <span className="supporting">{t('routines.proposal.paused')}</span>}
+        {task?.watch && !task.enabled && !(task.autoPaused && otherPage) && (
+          <span className="supporting">{t('routines.proposal.paused')}</span>
+        )}
       </span>
     )
   ) : !scheduled ? (
@@ -1451,7 +1455,7 @@ function Editor({
                   t('routines.summary.openWorkOff')
                 ),
               },
-              ...(trigger === 'webhook'
+              ...(trigger === 'webhook' || watching
                 ? [
                     {
                       line: 'computer' as const,
@@ -1657,7 +1661,7 @@ function Editor({
             {t('routines.computer.label')}
           </label>
           <p className="supporting" id={computerHint}>
-            {t('routines.computer.hint', { name: assistantName })}
+            {t(watching ? 'routines.page.computerHint' : 'routines.computer.hint', { name: assistantName })}
           </p>
         </div>
       )}

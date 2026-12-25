@@ -15,6 +15,7 @@ import { SummaryService } from '../src/chat/summary';
 import { DescribeService } from '../src/files/describe';
 import { FactsService } from '../src/memory/facts';
 import { OpenWorkService } from '../src/open-work/open-work.service';
+import { RoutineHooks } from '../src/routines/hooks';
 import { PageWatches } from '../src/routines/page-watches';
 import { RoutineScheduler } from '../src/routines/scheduler';
 import { createSetupLink } from '../src/setup/links';
@@ -4339,6 +4340,8 @@ describe('routine work that watches a page', () => {
     await yana.app.get(PageWatches).sweep();
     await first();
     const { watch } = await row();
+    // Another way to write the same address.
+    watch.url = watch.url.replace('http:', 'HTTP:') + '#tickets';
     const edit = (over: Record<string, unknown>) =>
       admin.put(item, { kind: 'work', message: 'Tell me about the tickets.', watch: { ...watch, ...over } });
     const reads = asked;
@@ -4346,14 +4349,41 @@ describe('routine work that watches a page', () => {
     expect(asked).toBe(reads);
     // An edit that says nothing of the page keeps it.
     const kept = await admin.put(item, { kind: 'work', message: 'Tell me about the tickets, briefly.' });
-    expect(kept.json).toMatchObject({ watch: { every: 60 }, enabled: true });
+    expect(kept.json).toMatchObject({ watch: { every: 60 }, enabled: true, computer: false });
+    // What others write on a page reaches the computer only when the person allows it.
+    const allowed = { kind: 'work', message: 'Tell me about the tickets.', computer: true };
+    expect((await admin.put(item, allowed)).json).toMatchObject({ computer: true });
     expect((await edit({ url: `${base}/other` })).json).toMatchObject({ enabled: true, lastCheck: null });
     shown.body = article('Another page.');
     expect(await check()).toMatchObject({ found: 'first' });
     expect(await history()).toEqual([]);
     expect(
       (await admin.put(item, { kind: 'work', message: 'Tell me.', watch: null, schedule: null })).json,
-    ).toMatchObject({ watch: null, enabled: false, lastCheck: null });
+    ).toMatchObject({ watch: null, enabled: false, lastCheck: null, computer: false });
+  });
+
+  it('puts off a check that could not be saved, and drops the page’s problem with the page', async () => {
+    const { item, routineId, row, check, first } = await watched();
+    await yana.app.get(PageWatches).sweep();
+    await first();
+    const hooks = yana.app.get(RoutineHooks);
+    const broken = vi.spyOn(hooks, 'startNext').mockRejectedValue(new Error('down'));
+    const next = async () =>
+      (await yana.db.pool.query('select next_check_at from routines where id = $1', [routineId])).rows[0].next_check_at;
+    try {
+      shown.body = article('Tickets cost $40.');
+      await yana.db.pool.query('update routines set next_check_at = now() where id = $1', [routineId]);
+      await yana.app.get(PageWatches).sweep();
+      await vi.waitFor(async () => expect((await next()).getTime()).toBeGreaterThan(Date.now() + 60_000));
+      expect((await row()).lastCheck).toMatchObject({ found: 'first' });
+    } finally {
+      broken.mockRestore();
+    }
+    shown.status = 404;
+    await check();
+    expect(await row()).toMatchObject({ autoPaused: true, failure: 'page_gone' });
+    const manual = await admin.put(item, { kind: 'work', message: 'Tell me.', watch: null, schedule: null });
+    expect(manual.json).toMatchObject({ watch: null, autoPaused: false, failure: null });
   });
 
   it('ends after the first match when asked to, by switching itself off', async () => {
