@@ -673,6 +673,7 @@ export default interface Resources {
       "name": "Name",
       "newFolder": "New folder",
       "noFolder": "No folder",
+      "notShown": "Yana can’t show this file. Download it to open it.",
       "notUploaded": "<name>{{name}}</name> was not uploaded: {{reason}}",
       "notices": {
         "andMore_one": "<names/> and 1 more",
@@ -690,7 +691,7 @@ export default interface Resources {
         "look_other": "Look at them",
         "notNow": "Not now",
         "review": "Review files",
-        "storage": "{{name}}’s files reached 100 MB",
+        "storage": "{{name}}’s files reached 1 GB",
         "storageText": "Look through them and delete what you don’t need.",
         "unusedHelp": "{{name}} does not ask again about a file you keep. A file is deleted only after you confirm.",
         "unused_one": "<name>{{name}}</name> hasn’t used it for 3 months",

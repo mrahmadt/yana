@@ -204,9 +204,19 @@ export function handler(service: Computers, secret: string, folders?: Volumes, r
         const path = new URL(request.url ?? '/', 'http://x').searchParams.get('path') ?? '';
         if (!path.startsWith('/') || path.length > 4096 || path.includes('\0')) return send({ status: 400 });
         const { size, content } = await service.take(kind, path);
-        // With its length, so that one that breaks off, or changes meanwhile, never looks whole.
+        // With its length, and an end of the connection for another one, so that a file that breaks off, or changes
+        // meanwhile, never looks whole.
         response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size });
-        return await pipeline(content, response);
+        const exact = async function* (parts: AsyncIterable<Buffer>) {
+          let left = size;
+          for await (const part of parts) {
+            left -= part.length;
+            if (left < 0) break;
+            yield part;
+          }
+          if (left !== 0) throw new Error('The file changed while it was read');
+        };
+        return await pipeline(content, exact, response);
       }
       let text = '';
       for await (const part of request) {

@@ -4428,8 +4428,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           computers: this.computers,
           assistantId: assistant.id,
           ...(run.choices.writeFiles && {
-            deliver: (name, bytes, description, replaces) =>
-              this.files.deliver(person.id, filesOf(run), name, bytes, description, writer, replaces),
+            files: {
+              receive: (content) => this.files.receive(content),
+              deliver: (name, received, description, replaces) =>
+                this.files.deliver(person.id, filesOf(run), name, received, description, writer, replaces),
+            },
           }),
           payments: this.payments.book(space.id, assistant.id),
           jobs: {

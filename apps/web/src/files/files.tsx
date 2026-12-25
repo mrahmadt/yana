@@ -11,6 +11,7 @@ import {
   CircleAlert,
   Code,
   Download,
+  File as FileOther,
   FileText,
   FileType,
   FileX,
@@ -135,7 +136,9 @@ export function FileIcon({ kind, size = 18 }: { kind: FileKind; size?: number })
               ? FileType
               : kind === 'video'
                 ? Film
-                : FileText;
+                : kind === 'other'
+                  ? FileOther
+                  : FileText;
   return <Icon size={size} className="file-icon" aria-hidden="true" />;
 }
 
@@ -423,9 +426,10 @@ export function FileBody({ file }: { file: FileTextView }) {
   );
 }
 
-// How a preview reads a file's text: never for a picture or a video, which have none (their /text answers 400).
+// How a preview reads a file's text: never for a picture, a video or a file that Yana does not read (their /text
+// answers 400).
 export const previewText = (file: FileRef | null) => ({
-  enabled: file !== null && file.kind !== 'image' && file.kind !== 'video',
+  enabled: file !== null && !['image', 'video', 'other'].includes(file.kind),
   queryKey: ['file-text', file?.id, file?.version],
   queryFn: () => api<FileTextView>('GET', at(file?.id ?? '', 'text', file?.version)),
 });
@@ -456,6 +460,7 @@ export function FilePreview({
   const image = file?.kind === 'image';
   const shownAs = file && sizedAddress(file.id, file.version);
   const video = file?.kind === 'video';
+  const unread = file?.kind === 'other';
   const [broken, setBroken] = useState<string | null>(null);
   const text = useQuery(previewText(file));
   const name = file?.name ?? '';
@@ -475,7 +480,7 @@ export function FilePreview({
         file &&
         !gone && (
           <>
-            {onUse && !other && !video && (
+            {onUse && !other && !video && !unread && (
               <>
                 <Button variant="tonal" className="wide-only" onClick={() => onUse(file)}>
                   <MessageCircle size={16} aria-hidden="true" />
@@ -527,7 +532,8 @@ export function FilePreview({
             <Player key={shownAs} id={file.id} version={file.version} name={name} onError={() => setBroken(shownAs)} />
           )
         ) : null}
-        {!image && !video && text.isPending && <Loading label={t('files.opening', { name })} />}
+        {unread && <Notice>{t('files.notShown')}</Notice>}
+        {!image && !video && !unread && text.isPending && <Loading label={t('files.opening', { name })} />}
         {gone && <Notice>{t('files.deleted')}</Notice>}
         {text.isError && !gone && <Notice tone="error">{text.error.message}</Notice>}
         {text.data && !text.isError && <FileBody file={text.data} />}

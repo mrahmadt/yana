@@ -241,9 +241,9 @@ describe('notices of Files', () => {
       }),
     );
 
-  it('says that the files reached 100 MB, with Review files and Not now', () => {
+  it('says that the files reached 1 GB, with Review files and Not now', () => {
     const html = card(storage);
-    expect(html).toContain('Nora’s files reached 100 MB');
+    expect(html).toContain('Nora’s files reached 1 GB');
     expect(html).toContain('>Review files</button>');
     expect(html).toContain('>Not now</button>');
   });
@@ -289,7 +289,7 @@ describe('notices of Files', () => {
     const assistant = { id: 'a1', spaceId: 's1', name: 'Nora' } as AssistantView;
     const html = withApp(createElement(FileNotices, { assistant }), client);
     expect(html).toContain('class="chat-notices"');
-    expect(html).toContain('reached 100 MB');
+    expect(html).toContain('reached 1 GB');
     expect(html).toContain('3 months');
   });
 

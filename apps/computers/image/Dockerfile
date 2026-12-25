@@ -30,7 +30,8 @@ RUN if [ "$TARGETARCH" = "amd64" ] || [ "$(dpkg --print-architecture)" = "amd64"
       apt-get update && apt-get install -y --no-install-recommends chromium \
       && ln -s /usr/bin/chromium /usr/local/bin/yana-browser; \
     fi && rm -rf /var/lib/apt/lists/*
-RUN pip install --break-system-packages --no-cache-dir uv==0.14.0 \
+# python-pptx makes PowerPoint files; Debian has no package of it.
+RUN pip install --break-system-packages --no-cache-dir uv==0.14.0 python-pptx==1.0.2 \
     && npm install -g agent-browser@0.45.1 && npm cache clean --force
 RUN groupadd -g 1000 yana && useradd -m -u 1000 -g 1000 -s /bin/bash yana \
     && echo 'yana ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/yana && chmod 440 /etc/sudoers.d/yana \

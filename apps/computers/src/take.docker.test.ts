@@ -59,7 +59,7 @@ describe.runIf(on)('taking a file of a computer', { timeout: 180_000 }, () => {
     expect(await refused('/dev/zero')).toContain('not an ordinary file');
     for (const path of ['/etc/passwd', '/home/yana/link', '/home/yana/../../etc/passwd'])
       expect(await refused(path)).toContain('outside your home');
-    expect(await refused('/home/yana/large')).toContain('at most 10 MB');
+    expect(await refused('/home/yana/large')).toContain('at most 100 MB');
     expect(await refused('/home/yana/closed')).toContain('Permission denied');
     expect((await fetch(url('relative'), { headers })).status).toBe(400);
     expect((await fetch(url('/home/yana/big'))).status).toBe(401);
