@@ -1631,7 +1631,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     } finally {
       client.release();
     }
-    for (const each of rows) if (chat) this.publish(chat, each);
+    // The line's reply is in another chat when the assistant left the group where it started the job.
+    for (const each of rows)
+      if (chat?.id === each.chatId) this.publish(chat, each);
+      else await this.tell({ chatId: each.chatId, messageId: each.id });
     return true;
   }
 
@@ -4246,6 +4249,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ? read.findLast((row) => row.role === 'assistant' && !row.routine && row.seq < (asked?.seq ?? 0))
         : before.findLast((row) => row.role === 'assistant' && !row.routine && !task.has(row.id))
       )?.seq ?? 0;
+    // A job's end counts from there; in a group, from the member's own last reply, as another may have answered since.
+    const jobsSince = group
+      ? (before.findLast((row) => row.role === 'assistant' && !row.routine && row.assistantId === run.assistantId)
+          ?.seq ?? 0)
+      : answered;
     const outside = (call: { name: string }) => outsideCall(call.name);
     // In a group: the message that began the request being answered; those that joined it since are part of it.
     const requestSeq = group
@@ -4255,7 +4263,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const earlierRead = read.some(
       (row) =>
         (task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0)) ||
-        (row.routine?.kind === 'job' && row.seq > answered) ||
+        (row.routine?.kind === 'job' && row.seq > jobsSince) ||
         // In a group, also what any member read while answering the same request: its words may carry what it read.
         (row.role === 'assistant' &&
           row.seq > requestSeq &&

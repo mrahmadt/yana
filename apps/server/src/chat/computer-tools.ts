@@ -88,12 +88,15 @@ export const computerRunGuide = (restricted: boolean, screen = false) =>
     '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.',
     '- To sign in to a site, find its login with vault_list and fill its fields with fill_login steps of browser_act: Yana types the saved user name and password, which you never see. Type a one-time code with a fill_code step: from authenticator for a login that has one, or from email when one of your tools reads that mailbox. If a fill is refused, or there is no saved login, do not sign in another way: say it in the report.',
   ].join('\n');
-export const computerGuide = (screen: boolean, vault = false, restricted = false) =>
+// `routines`: it has reminders and routines in this chat.
+export const computerGuide = (screen: boolean, vault = false, restricted = false, routines = true) =>
   (screen
     ? COMPUTER_GUIDE.replace(NO_SCREEN, vault ? SCREEN_GUIDE.replace(' a code sent to their phone,', '') : SCREEN_GUIDE)
-    : `${COMPUTER_GUIDE}\n- ${NO_LOOK}`) +
+    : `${COMPUTER_GUIDE}\n- ${NO_LOOK}`
+  ).replace(USE_ROUTINE, (text) => (routines ? text : '')) +
   (restricted ? `\n${RESTRICTED_GUIDE}` : '') +
   (vault ? `\n${VARIABLES_GUIDE}` : '');
+const USE_ROUTINE = ': use a reminder or a routine for that';
 const RESTRICTED_GUIDE =
   '- Your computer reaches the internet only. The home or office network of this server, such as its router, printers, file servers and smart home devices, is blocked by the server’s admin: when a task needs one of these, say so and do not look for a way around it.';
 // Said where the vault's tools are offered: there the commands get its variables.

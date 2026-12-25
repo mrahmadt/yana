@@ -1799,6 +1799,20 @@ describe('the plugins of a group’s members', () => {
     await decide(again.id, 'deny');
     await quiet(pair.chatId);
 
+    // The output of its own job that it has not answered, also after another member's reply.
+    const job = { kind: 'job', jobId: 'j1', command: 'curl', exitCode: 0, output: 'keep four', waits: true };
+    await yana.db.pool.query(
+      `insert into messages (id, chat_id, role, assistant_id, text, routine) values (gen_random_uuid(), $1, 'assistant', $2, '', $3)`,
+      [pair.chatId, money, JSON.stringify({ ...job, startedAt: new Date().toISOString() })],
+    );
+    await answered('@Travel hello', pair.chatId);
+    script(MONEY, uses('ledger__note', { text: 'four' }), { text: 'Kept.' });
+    await say('@Money go on', pair.chatId);
+    const third = await card();
+    expect(third).toMatchObject({ by: money, again: true });
+    await decide(third.id, 'deny');
+    await quiet(pair.chatId);
+
     // Also when a message joined the turn between the two.
     script(TRAVEL, uses('tickets__look'), { hold: true });
     script(MONEY, uses('ledger__note', { text: 'four' }), { text: 'Kept.' });

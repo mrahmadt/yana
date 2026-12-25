@@ -283,11 +283,14 @@ export function ChatView({
   };
   // In a group, a failed reply can be tried again while it answers the person's newest message, no one is writing, and
   // its writer, still a member, has no newer reply: the new answer comes at the end.
-  const retryable = (reply: ChatMessage) =>
-    !writing &&
+  const retryable = (reply: ChatMessage) => !writing && latest(reply);
+  // Whether a group's reply answers the person's newest message, and its writer, a member, has no newer reply.
+  const latest = (reply: ChatMessage) =>
     labelOf(reply.assistantId) !== undefined &&
     !chat.messages.some(
-      (message) => message.seq > reply.seq && (message.role === 'user' || message.assistantId === reply.assistantId),
+      (message) =>
+        message.seq > reply.seq &&
+        (message.role === 'user' || (!message.routine && message.assistantId === reply.assistantId)),
     );
   const writerName = (id: string | null | undefined) =>
     labelOf(id) ?? group?.former?.find((assistant) => assistant.id === id)?.name ?? t('groups.formerMember');
@@ -913,7 +916,7 @@ export function ChatView({
                                           <Reply
                                             message={message}
                                             name={group ? writerName(message.assistantId) : ownerName}
-                                            current={message === newest && !onItsWay}
+                                            current={(group ? latest(message) : message === newest) && !onItsWay}
                                             onRetry={
                                               (group ? retryable(message) : message === newest) && !chat.busy
                                                 ? () => void chat.retry(message)
