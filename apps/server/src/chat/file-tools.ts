@@ -421,7 +421,9 @@ export function fileTools(options: {
         }
         if (row.kind === 'video' || row.kind === 'other')
           return {
-            output: { error: row.kind === 'video' ? 'This file is a video: you cannot watch it.' : NO_OTHER_TEXT },
+            output: {
+              error: row.kind === 'video' ? 'This file is a video: you cannot watch it from Files.' : NO_OTHER_TEXT,
+            },
             status: 'failed',
             summary: `Couldn’t open ${shownName(row)}`,
           };
