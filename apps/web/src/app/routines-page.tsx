@@ -1588,7 +1588,17 @@ function Editor({
             </fieldset>
           )}
           {atPlace && <PlaceFields value={there} busy={busy} onChange={setThere} />}
-          {watching && <PageFields value={page} busy={busy} onChange={setPage} />}
+          {watching && (
+            <PageFields
+              value={page}
+              busy={busy}
+              onChange={(next) => {
+                setPage(next);
+                // Others write on another page: the computer is allowed again for it.
+                if (next.url !== page.url) setComputer(!!task?.computer && pageOf(next)?.url === task.watch?.url);
+              }}
+            />
+          )}
           {scheduled && scheduleFields}
           {leavesAddress && <Notice tone="warning">{t('routines.summary.leavesAddress')}</Notice>}
         </>

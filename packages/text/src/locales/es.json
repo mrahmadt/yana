@@ -260,7 +260,7 @@
     "onlyMatching": "Elige una tarea repetida que solo informe cuando haya una coincidencia.",
     "pageDown": "Yana no puede seguir esta página ahora: no respondió o no se pudo abrir. Inténtalo más tarde.",
     "pageGone": "Esta página no existe. Revisa su dirección.",
-    "pageUnreadable": "Yana no puede seguir esta página: el sitio no permitió verla o no tiene texto que Yana pueda leer. Elige otra página.",
+    "pageUnreadable": "Yana no puede seguir esta página: el sitio no permitió verla o no es una página que Yana pueda leer. Elige otra página.",
     "placeAgain": "Edita esta rutina y elige su lugar para volver a activarla.",
     "placeGone": "Este lugar ya no existe.",
     "proposalAnswered": "Esta propuesta ya se respondió.",
