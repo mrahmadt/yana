@@ -99,9 +99,6 @@ and addresses stay left to right ("Visual identity" in [design/clarity.md](desig
 - Dates, numbers and lists follow the chosen language, in the browser's regional form of it if it has one (`es-MX`).
   Arabic always has the digits 1 2 3 and the Gregorian calendar.
 
-While `LANGUAGES` holds only English, nothing is saved, Profile has no Language field, and dates and numbers follow
-the browser.
-
 ## What is still in English
 
 - **Text that the server writes:** errors, validation messages, the "Searched the web: …" lines of a reply and why a
