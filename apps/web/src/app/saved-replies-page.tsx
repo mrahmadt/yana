@@ -216,12 +216,21 @@ function SavedMeta({ reply, full = false }: { reply: SavedReply; full?: boolean 
         ? t('savedReplies.yesterday')
         : formatDate(reply.savedAt, { timeZone, month: 'short', day: 'numeric', year: 'numeric' });
   return (
-    <span className="supporting">
+    <span className={full ? 'supporting grow' : 'supporting'}>
       <Trans
-        i18nKey={full ? 'savedReplies.savedAt' : 'savedReplies.meta'}
-        values={{ name: reply.assistantName, date }}
+        i18nKey={
+          reply.groupName
+            ? full
+              ? 'savedReplies.savedAtGroup'
+              : 'savedReplies.metaGroup'
+            : full
+              ? 'savedReplies.savedAt'
+              : 'savedReplies.meta'
+        }
+        values={{ name: reply.assistantName, group: reply.groupName ?? '', date }}
         components={{
           assistant: <bdi className={full ? 'label' : undefined} />,
+          group: <bdi />,
           date: <time dateTime={reply.savedAt} />,
         }}
       />

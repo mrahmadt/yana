@@ -794,7 +794,7 @@ export default interface Resources {
       "chose": "Yana chose {{names}}.",
       "delete": {
         "action": "Delete group",
-        "body": "The group’s messages and files are deleted. Its assistants stay, with their memory and their own chats.",
+        "body": "The group’s messages and files are deleted. Its assistants stay, with their memory and their own chats. Saved replies stay in the space.",
         "title": "Delete {{name}}?"
       },
       "edit": {
@@ -2091,6 +2091,7 @@ export default interface Resources {
       "loadFailed": "Couldn’t load saved replies",
       "loading": "Loading saved replies…",
       "meta": "<assistant>{{name}}</assistant> · <date>{{date}}</date>",
+      "metaGroup": "<assistant>{{name}}</assistant> in <group>{{group}}</group> · <date>{{date}}</date>",
       "missing": "This reply is no longer saved.",
       "noMatches": "No matching replies",
       "noMatchesHint": "Try different words or clear the search.",
@@ -2103,6 +2104,7 @@ export default interface Resources {
       "saveFailed": "Couldn’t save this reply. Tap the bookmark to try again.",
       "saved": "Reply saved",
       "savedAt": "<assistant>{{name}}</assistant> · Saved <date>{{date}}</date>",
+      "savedAtGroup": "<assistant>{{name}}</assistant> in <group>{{group}}</group> · Saved <date>{{date}}</date>",
       "search": "Search",
       "searchHint": "Title, reply text or assistant",
       "title": "Saved replies",
