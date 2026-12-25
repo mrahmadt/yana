@@ -1,0 +1,24 @@
+#!/bin/bash
+# yana-pdf <file> <out.pdf>: a PDF of an HTML page (by the browser, with its print CSS) or of an Office file (by
+# LibreOffice, with its look).
+# Incognito: Chrome’s policy here restores the last session, and with that a headless Chrome waits forever.
+set -euo pipefail
+[ $# -eq 2 ] && [ -f "$1" ] || { echo "Usage: yana-pdf <file.html|docx|xlsx|pptx…> <out.pdf>" >&2; exit 2; }
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+case "${1,,}" in
+  *.html | *.htm | *.svg)
+    timeout 60 yana-browser --headless=new --incognito --no-sandbox --disable-gpu --user-data-dir="$work/chrome" --no-first-run \
+      --no-pdf-header-footer --print-to-pdf="$work/out.pdf" "file://$(realpath -- "$1" | sed 's/%/%25/g; s/#/%23/g; s/?/%3F/g')" >"$work/log" 2>&1 || true
+    ;;
+  *)
+    cp -- "$1" "$work/in.${1##*.}"
+    # Each sheet of a workbook on a page of its own only when asked (yana-file's look).
+    filter=pdf; [ -n "${YANA_SHEETS:-}" ] && filter='pdf:calc_pdf_Export:{"SinglePageSheets":{"type":"boolean","value":"true"}}'
+    timeout "${YANA_PDF_SECONDS:-110}" soffice "-env:UserInstallation=file://$work/office" --headless --convert-to "$filter" \
+      --outdir "$work/out" "$work/in.${1##*.}" >"$work/log" 2>&1 || late=$?
+    [ "${late:-0}" -eq 124 ] && { echo "It took too long" >&2; exit 3; }
+    mv "$work/out/in.pdf" "$work/out.pdf" 2>/dev/null || true
+    ;;
+esac
+[ -s "$work/out.pdf" ] || { echo "No PDF was made: $(tail -c 500 "$work/log")" >&2; exit 1; }
+mv -- "$work/out.pdf" "$2"

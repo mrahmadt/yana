@@ -180,6 +180,17 @@ export const IMAGES_IN_VIEW = 8;
 // Of these, the pictures of the assistant's screen: the newest.
 export const SCREENS_IN_VIEW = 3;
 export const EARLIER_SCREEN = 'An earlier picture of the screen.';
+// A picture kept with the reply that took it, by the start of its file id: of the screen, or of a file on the computer.
+export const SCREEN_ID = 'screen:';
+export const LOOK_ID = 'look:';
+export const keptPicture = (fileId: string): string | null =>
+  [SCREEN_ID, LOOK_ID].some((start) => fileId.startsWith(start)) ? fileId.slice(fileId.indexOf(':') + 1) : null;
+// What stands for one that a request no longer carries.
+export const earlierPicture = (file: { fileId: string; name: string }) =>
+  file.fileId.startsWith(LOOK_ID)
+    ? `[An earlier picture of ${file.name}. Look again with computer_look when it is needed.]`
+    : EARLIER_SCREEN;
+export const pictureType = (data: Uint8Array) => (data[0] === 0xff ? 'image/jpeg' : 'image/png');
 
 // The person's message as the model gets it: the file first, then their words.
 export const withFile = (file: string, text: string) => (text ? `${file}\n${text}` : file);

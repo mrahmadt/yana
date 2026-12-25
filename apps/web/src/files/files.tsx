@@ -361,13 +361,14 @@ export function AttachChip({
   );
 }
 
-// An HTML file as a page, in a frame of its own: no script runs in it, it loads nothing from the network, and it
+// An HTML file as a page that works: its own scripts run in a closed frame, which loads nothing from the network and
 // reaches nothing of Yana. A page without colors of its own reads as dark on light. Its links open in a new tab.
-const PAGE_HEAD =
-  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">' +
-  '<base href="about:srcdoc" target="_blank"><style>html{background:#fff;color:#1a1a1a;font-family:system-ui,sans-serif}</style>';
-// A link to a place in the page itself stays in the frame.
-const pageOf = (text: string) => PAGE_HEAD + text.replace(/<a\b(?=[^>]*\bhref\s*=\s*["']?#)/gi, '<a target="_self"');
+// The frame has no storage: the page gets one that lasts while it is open, so that a page that saves things still runs.
+const PAGE_STORAGE =
+  "<script>for(const name of['localStorage','sessionStorage']){const kept=new Map();Object.defineProperty(window,name,{value:{getItem:k=>kept.get(String(k))??null,setItem:(k,v)=>void kept.set(String(k),String(v)),removeItem:k=>void kept.delete(String(k)),clear:()=>kept.clear(),key:i=>[...kept.keys()][i]??null,get length(){return kept.size}}})}</script>";
+const PAGE_HEAD = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'"><base href="about:srcdoc" target="_blank"><style>html{color:#1a1a1a;font-family:system-ui,sans-serif}</style>${PAGE_STORAGE}`;
+// A link to a place in the page itself stays in the frame. No quotes: the link may be in a string of a script.
+const pageOf = (text: string) => PAGE_HEAD + text.replace(/<a\b(?=[^>]*\bhref\s*=\s*["']?#)/gi, '<a target=_self');
 const isPage = (file: FileTextView) => file.kind === 'code' && /\.html?$/i.test(file.name) && !file.truncated;
 
 // A file's text, shown as its kind reads best: Markdown formatted, CSV as a table, an HTML page as the page, the rest
@@ -381,7 +382,8 @@ export function FileBody({ file }: { file: FileTextView }) {
       <iframe
         className="file-page"
         title={file.name}
-        sandbox="allow-popups allow-popups-to-escape-sandbox"
+        allow="clipboard-write *"
+        sandbox="allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"
         srcDoc={pageOf(file.text)}
       />
