@@ -628,6 +628,8 @@ export class RoutineWork {
       await servers.close();
     }
     if (!text.trim()) throw new WorkFailure(cut ? 'size' : 'check');
+    // Cut after the marker: not a report, and not surely quiet.
+    if (cut && task.onlyWhenNeeded && text.trim().startsWith(QUIET)) throw new WorkFailure('check');
     const quiet = task.onlyWhenNeeded && text.trim() === QUIET;
     const answer = text.trimStart().replaceAll('\r\n', '\n');
     const matched = task.endAfterReport && answer.startsWith(MATCH);
