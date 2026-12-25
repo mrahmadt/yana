@@ -1,4 +1,4 @@
-import type { BackupsAttention, Me } from '@app/contracts';
+import type { BackupsAttention, Me, UpdatesAttention } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
@@ -90,6 +90,19 @@ export function useBackupsAttention(admin: boolean): boolean {
       enabled: admin,
       refetchInterval: 600_000,
       refetchOnWindowFocus: true,
+    }).data?.attention ?? false
+  );
+}
+
+// Whether a new version of Yana is ready and the admin did not ask to be reminded later.
+export const UPDATES_ATTENTION = ['updates-attention'];
+export function useUpdatesAttention(admin: boolean): boolean {
+  return (
+    useQuery({
+      queryKey: UPDATES_ATTENTION,
+      queryFn: () => api<UpdatesAttention>('GET', '/api/settings/updates/attention'),
+      enabled: admin,
+      refetchInterval: 3_600_000,
     }).data?.attention ?? false
   );
 }
