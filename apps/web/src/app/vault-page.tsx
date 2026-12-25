@@ -286,7 +286,7 @@ function VaultPage({
                             setEditing(kind);
                           }}
                         >
-                          <Icon size={16} aria-hidden="true" />
+                          <Icon size={16} className={kind === 'login' ? 'flip-rtl' : undefined} aria-hidden="true" />
                           {t(`vault.kinds.${kind}.one`)}
                         </button>
                       );
@@ -363,7 +363,7 @@ function Empty({ onAdd, onImport }: { onAdd: (kind: AddableKind) => void; onImpo
           return (
             <li key={kind}>
               <button type="button" className="vault-kind" onClick={() => onAdd(kind)}>
-                <Icon size={20} aria-hidden="true" />
+                <Icon size={20} className={kind === 'login' ? 'flip-rtl' : undefined} aria-hidden="true" />
                 <span className="tight">
                   <span className="label">{t(`vault.kinds.${kind}.one`)}</span>
                   <span className="supporting">{t(`vault.kinds.${kind}.hint`)}</span>

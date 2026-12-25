@@ -54,8 +54,11 @@ export function PayAskCard({
       >
         <AskFacts
           facts={[
-            { name: t('chat.cardAsk.reason', { name }), value: <span dir="auto">“{reason}”</span> },
-            { name: t('chat.payAsk.button'), value: <bdi>“{button}”</bdi> },
+            {
+              name: t('chat.cardAsk.reason', { name }),
+              value: <span dir="auto">{t('common.quoted', { text: reason })}</span>,
+            },
+            { name: t('chat.payAsk.button'), value: <bdi>{t('common.quoted', { text: button })}</bdi> },
           ]}
         />
         {!total && <Notice tone="warning">{t('chat.payAsk.noTotal')}</Notice>}

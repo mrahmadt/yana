@@ -27,6 +27,7 @@ import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { i18n } from '../i18n';
+import { formatNumber } from '../i18n/format';
 import { OutLink } from '../i18n/links';
 import { StepFooter, type StepProps } from './footer';
 
@@ -1249,7 +1250,7 @@ function ModelTest({ connections }: { connections: Connection[] }) {
       {result?.ok && (
         <Notice tone={result.toolUse ? 'success' : 'warning'}>
           <p>
-            {t('setup.ai.test.answered', { seconds: (result.ms / 1000).toFixed(1) })}{' '}
+            {t('setup.ai.test.answered', { seconds: formatNumber(Math.round(result.ms / 100) / 10) })}{' '}
             {result.toolUse ? t('setup.ai.test.toolUse') : t('setup.ai.test.noToolUse')}
           </p>
         </Notice>

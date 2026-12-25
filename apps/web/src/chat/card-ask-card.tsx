@@ -73,7 +73,14 @@ export function CardAskCard({
         from={<Trans i18nKey="chat.approval.from" values={{ name }} components={{ name: <bdi /> }} />}
         onSubmit={submit}
       >
-        <AskFacts facts={[{ name: t('chat.cardAsk.reason', { name }), value: <span dir="auto">“{reason}”</span> }]} />
+        <AskFacts
+          facts={[
+            {
+              name: t('chat.cardAsk.reason', { name }),
+              value: <span dir="auto">{t('common.quoted', { text: reason })}</span>,
+            },
+          ]}
+        />
         {call.approval.detail && <p>{call.approval.detail}</p>}
         {call.approval.unsure && <p className="supporting">{t('chat.approval.unsure')}</p>}
         {cvc && (

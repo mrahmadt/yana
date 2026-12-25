@@ -10,7 +10,8 @@
     "showPassword": "Mostrar contraseña",
     "hidePassword": "Ocultar contraseña",
     "moreOptions": "Más opciones",
-    "failedTitle": "Algo salió mal"
+    "failedTitle": "Algo salió mal",
+    "quoted": "«{{text}}»"
   },
   "saveBar": {
     "unsaved": "Cambios sin guardar",
@@ -73,10 +74,10 @@
     "phoneText": "Abre Yana en tu teléfono e ingresa allí este número.",
     "phoneNumber": "Número que debes ingresar en tu teléfono",
     "phoneWaiting": "Esperando tu respuesta…",
-    "phoneUse": "Preguntar en mi teléfono",
+    "phoneUse": "Aprobar en mi teléfono",
     "phoneRefused": "El inicio de sesión se rechazó en tu teléfono.",
-    "phoneEnded": "Tu teléfono no respondió a tiempo. Ingresa un código o vuelve a preguntar en tu teléfono.",
-    "phoneNone": "Ahora no se puede preguntar en tu teléfono. Ingresa un código.",
+    "phoneEnded": "Tu teléfono no respondió a tiempo. Ingresa un código o vuelve a intentarlo con tu teléfono.",
+    "phoneNone": "Ahora no se puede aprobar en tu teléfono. Ingresa un código.",
     "useCode": "Usar un código",
     "trust": "No volver a preguntar en esta computadora durante 30 días",
     "trustHere": "No volver a preguntar en este teléfono durante 30 días",
@@ -84,7 +85,7 @@
     "linkText": "Yana pregunta en tu computadora si quieres permitir la entrada de este teléfono. Elige «Permitir» allí si muestra este número.",
     "linkNumber": "Número que muestra tu computadora",
     "linkRefused": "El inicio de sesión se rechazó en tu computadora.",
-    "linkEnded": "Este código QR caducó o ya se usó. Escanea el nuevo que muestra tu computadora o inicia sesión con tu contraseña.",
+    "linkEnded": "Este código QR venció o ya se usó. Escanea el nuevo que muestra tu computadora o inicia sesión con tu contraseña.",
     "linkEndedTitle": "Escanea el código de nuevo",
     "linkScan": "Escanear de nuevo",
     "linkPassword": "Iniciar sesión con tu contraseña",
@@ -94,7 +95,7 @@
   "kite": {
     "intro": "La cometa cambia el aspecto del asistente, no su personalidad.",
     "shape": "Forma",
-    "kitesIn": "Cometas de forma {{shape}}",
+    "kitesIn": "Cometas: {{shape}}",
     "useAutomatic": "Usar cometa automática",
     "name": "{{shape}}, {{colour}}",
     "shapes": {
@@ -166,35 +167,35 @@
     "open_one": "Pendientes · {{count}}",
     "open_many": "Pendientes · {{count}}",
     "open_other": "Pendientes · {{count}}",
-    "done_one": "Hechos · {{count}}",
-    "done_many": "Hechos · {{count}}",
-    "done_other": "Hechos · {{count}}",
+    "done_one": "Terminados · {{count}}",
+    "done_many": "Terminados · {{count}}",
+    "done_other": "Terminados · {{count}}",
     "addedOn": "Agregado: {{date}}",
-    "doneOn": "Hecho: {{date}}",
+    "doneOn": "Terminado: {{date}}",
     "reminder": "Recordatorio: <when></when>",
     "empty": "Nada pendiente",
     "emptyText": "Cuando <name>{{name}}</name> promete hacer algo más adelante, aparece aquí.",
     "moreActions": "Más acciones para {{title}}",
-    "clearDone": "Borrar hechos",
-    "doneLeave": "Los pendientes hechos salen de esta lista a los 30 días.",
+    "clearDone": "Borrar terminados",
+    "doneLeave": "Los terminados salen de esta lista a los 30 días.",
     "changeFailed": "No se pudo cambiar el trabajo pendiente. Inténtalo de nuevo.",
     "readFailed": "No se pudo leer el trabajo pendiente.",
     "announce": {
-      "done": "Marcado como hecho: {{title}}",
+      "done": "Marcado como terminado: {{title}}",
       "opened": "Pendiente de nuevo: {{title}}",
       "deleted": "Eliminado: {{title}}",
-      "cleared": "Se borraron los pendientes hechos"
+      "cleared": "Se borraron los terminados"
     },
     "link": "Trabajo pendiente"
   },
   "memory": {
     "loading": "Cargando la memoria…",
     "title": "Lo que {{name}} recuerda",
-    "basicIntro": "{{name}} agrega cosas aquí mientras chatean. Solo tú puedes verlas. No guardes contraseñas ni códigos.",
+    "basicIntro": "{{name}} agrega cosas aquí mientras chateas. Solo tú puedes verlas. No guardes contraseñas ni códigos.",
     "advancedIntro": "{{name}} recuerda cosas sobre ti. Solo tú puedes verlas. No guardes contraseñas ni códigos.",
     "notes": "Notas, una por línea",
     "characters": "{{used}} de {{max}} caracteres",
-    "notesPlaceholder": "Aún no hay nada. {{name}} agrega cosas aquí mientras chatean.",
+    "notesPlaceholder": "Aún no hay nada. {{name}} agrega cosas aquí mientras chateas.",
     "addFact": "Agregar a la memoria",
     "addFactPlaceholder": "Dile a {{name}} algo que deba recordar…",
     "kind": "Tipo",
@@ -210,7 +211,7 @@
     "facts_many": "{{count}} datos",
     "facts_other": "{{count}} datos",
     "factsHint": "Se recuerdan cuando tienen que ver con lo que escribes.",
-    "noFacts": "Aún no hay datos. {{name}} los agrega mientras chatean.",
+    "noFacts": "Aún no hay datos. {{name}} los agrega mientras chateas.",
     "factDetails": "{{source}} · {{date}}",
     "source": {
       "chat": "Guardado en el chat",
@@ -229,7 +230,7 @@
     "editAll": "Editar como texto",
     "backToList": "Volver a la lista",
     "room": "Memoria usada",
-    "roomLeft": "Queda mucho sitio",
+    "roomLeft": "Queda mucho espacio libre",
     "nearlyFull": "Casi llena: {{used}} de {{max}} caracteres",
     "full": "La memoria está llena. Primero acorta o elimina algo.",
     "noteGone": "Esta nota se cambió o se eliminó mientras tanto, así que no se guardó nada. La lista la muestra como está ahora.",
@@ -254,7 +255,7 @@
     "instructions": "Instrucciones",
     "reminderHint": "{{name}} publicará estas mismas palabras en tu chat. No se usa IA.",
     "workHint": "{{name}} usará IA en cada ejecución y enviará el resultado a tu chat. Puede generar cargos por uso.",
-    "onlyWhenNeeded": "Escribirme solo cuando haya algo que contar",
+    "onlyWhenNeeded": "Escribirme solo cuando haya algo que informar",
     "endAfterReport": "Terminar esta rutina cuando una ejecución programada encuentre algo",
     "ended": "Terminada",
     "endedHint": "Esta tarea terminó. Cambia la programación para iniciarla de nuevo.",
@@ -271,7 +272,7 @@
       "nextIfResumed": "Próxima si se reanuda: {{when}}",
       "manual": "Solo se ejecuta a mano",
       "every": "Enviar un mensaje después de cada ejecución.",
-      "conditional": "No decir nada si no hay nada que contar.",
+      "conditional": "No decir nada si no hay nada que informar.",
       "end": "No decir nada hasta que haya algo; entonces, enviar un mensaje y parar.",
       "hint": "{{name}} usará IA en cada ejecución. Puede generar cargos por uso.",
       "expires": "Si envías otro mensaje, esta propuesta se descarta.",
@@ -296,7 +297,7 @@
       "arriveAt": "Al llegar a {{place}}",
       "leaveAt": "Al salir de {{place}}",
       "once": "Una vez",
-      "every": "Siempre",
+      "every": "Cada vez",
       "onlyOnce": "Solo la próxima vez",
       "place": "Lugar",
       "choose": "Elige un lugar",
@@ -400,7 +401,7 @@
     "until": "Hasta",
     "laterEnd": "Elige una hora de fin posterior a la de inicio.",
     "done": "{{date}} · {{time}} · Hecho",
-    "zone": "Horas en {{zone}}",
+    "zone": "Zona horaria: {{zone}}",
     "empty": "Aún no hay rutinas",
     "example": "Crea un recordatorio o guarda una tarea para que tu asistente la ejecute.",
     "add": "Agregar rutina",
@@ -422,8 +423,8 @@
       "paused": "En pausa · Se rechazan las solicitudes a su dirección",
       "address": "Conectar un servicio",
       "addressLabel": "Dirección",
-      "local": "Solo los dispositivos de esta red pueden llegar a esta dirección. Activa «Acceso desde cualquier lugar» para que otros servicios puedan llamarla.",
-      "localMember": "Solo los dispositivos de esta red pueden llegar a esta dirección. Pide a tu administrador que active «Acceso desde cualquier lugar» para que otros servicios puedan llamarla.",
+      "local": "Solo los dispositivos de esta red pueden conectarse a esta dirección. Activa «Acceso desde cualquier lugar» para que otros servicios puedan llamarla.",
+      "localMember": "Solo los dispositivos de esta red pueden conectarse a esta dirección. Pide a tu administrador que active «Acceso desde cualquier lugar» para que otros servicios puedan llamarla.",
       "openRemote": "Acceso desde cualquier lugar",
       "keyLabel": "Clave",
       "noKey": "Conecta un servicio para que pueda iniciar esta tarea.",
@@ -492,7 +493,7 @@
       "checkIn": {
         "name": "Repaso de pendientes",
         "description": "Cada mañana, un breve resumen de lo que sigue pendiente. Solo cuando hay algo.",
-        "message": "Repasa conmigo tu trabajo pendiente. Enumera brevemente cada pendiente, aunque no haya cambiado, del más antiguo al más nuevo, con el tiempo que lleva esperando (desde el día en que se agregó). Señala lo que lleva más de una semana y lo que parece atascado o depende de mí. Si tus informes anteriores muestran que algo se terminó o se agregó desde entonces, dilo. No cambies nada. Si no hay nada pendiente, no hay nada que contar."
+        "message": "Repasa conmigo tu trabajo pendiente. Enumera brevemente cada pendiente, aunque no haya cambiado, del más antiguo al más nuevo, con el tiempo que lleva esperando (desde el día en que se agregó). Señala lo que lleva más de una semana y lo que parece atascado o depende de mí. Si tus informes anteriores muestran que algo se terminó o se agregó desde entonces, dilo. No cambies nada. Si no hay nada pendiente, no hay nada que informar."
       },
       "planWeek": {
         "name": "Planear la semana",
@@ -543,8 +544,8 @@
       "messages": "Te escribe",
       "openWork": "Lee el trabajo pendiente",
       "everyRun": "Después de cada ejecución",
-      "whenNeeded": "Solo cuando hay algo que contar",
-      "untilMatch": "Solo cuando hay algo que contar, y termina la primera vez que una ejecución programada encuentra algo",
+      "whenNeeded": "Solo cuando hay algo que informar",
+      "untilMatch": "Solo cuando hay algo que informar, y termina la primera vez que una ejecución programada encuentra algo",
       "modelEffort": "{{name}} · Esfuerzo: {{effort}}",
       "openWorkOn": "Sí",
       "openWorkOff": "No",
@@ -596,7 +597,7 @@
       "other": "{{date}} · {{time}}"
     },
     "runs": {
-      "subtitle": "Historial · horas en {{zone}}",
+      "subtitle": "Historial · zona horaria: {{zone}}",
       "reported": "Con informe",
       "sent": "Enviado",
       "quiet": "Nada que informar",
@@ -610,9 +611,9 @@
         "sent_one": "{{count}} enviado",
         "sent_many": "{{count}} enviados",
         "sent_other": "{{count}} enviados",
-        "quiet_one": "{{count}} sin nada que contar",
-        "quiet_many": "{{count}} sin nada que contar",
-        "quiet_other": "{{count}} sin nada que contar",
+        "quiet_one": "{{count}} sin nada que informar",
+        "quiet_many": "{{count}} sin nada que informar",
+        "quiet_other": "{{count}} sin nada que informar",
         "failed_one": "{{count}} fallida",
         "failed_many": "{{count}} fallidas",
         "failed_other": "{{count}} fallidas",
@@ -641,7 +642,7 @@
       "listHint": "Iniciar solo con algunas solicitudes: según palabras, campos o eventos de GitHub.",
       "off": "Todas las solicitudes",
       "on": "Filtro activado",
-      "hint": "Una solicitud que no pasa el filtro se responde y se descarta: no inicia nada ni usa IA. Deben cumplirse todas las partes que rellenes.",
+      "hint": "Una solicitud que no pasa el filtro se responde y se descarta: no inicia nada ni usa IA. Deben cumplirse todas las partes que completes.",
       "words": "Contiene una de estas palabras",
       "wordsHint": "Separa las palabras o frases con comas. Da igual usar mayúsculas o minúsculas. Déjalo vacío para no usarlo.",
       "fields": "Campos",
@@ -668,8 +669,8 @@
         "issue_comment": "Comentario en un issue",
         "release": "Versión publicada",
         "workflow_run": "Ejecución de workflow",
-        "check_run": "Comprobación (check run)",
-        "check_suite": "Grupo de comprobaciones (check suite)",
+        "check_run": "Check run",
+        "check_suite": "Check suite",
         "deployment": "Despliegue",
         "deployment_status": "Estado de despliegue",
         "create": "Rama o etiqueta creada",
@@ -717,7 +718,7 @@
       },
       "auto": {
         "name": "Automático",
-        "text": "Un control de seguridad compara cada acción con lo que escribiste en el chat o en la rutina. Si lo pediste con claridad, se hace; si no, una tarjeta te pregunta. Los pagos y los códigos de respaldo siempre se preguntan."
+        "text": "Un control de seguridad compara cada acción con lo que escribiste en el chat o en la rutina. Si lo pediste con claridad, se hace; si no, una tarjeta te pregunta. Para los pagos y los códigos de respaldo, siempre te pregunta."
       },
       "never": {
         "name": "No preguntar nunca",
@@ -731,12 +732,12 @@
       "title": "Con cualquier opción",
       "person": "Aparece una tarjeta de todos modos cuando un asistente necesita algo que solo tú puedes dar, como un código, una contraseña o ayuda en su computadora.",
       "blocked": "Las herramientas de plugins que bloqueaste siguen bloqueadas. La vista propia de un plugin en el chat sigue preguntando.",
-      "routines": "Una rutina espera tu respuesta hasta su próxima vez, 24 horas como máximo, y luego sigue sin hacer la acción. Las rutinas nunca pagan."
+      "routines": "Una rutina espera tu respuesta hasta su próxima ejecución, 24 horas como máximo, y luego sigue sin hacer la acción. Las rutinas nunca pagan."
     },
     "confirm": {
       "title": "¿Activar «No preguntar nunca»?",
       "what": "Tus asistentes usarán plugins, iniciarán sesión, ejecutarán comandos en tus servidores, harán cambios y eliminarán cosas sin preguntarte antes.",
-      "risk": "Una página web, un correo o un archivo pueden intentar engañar a un asistente. Con «No preguntar nunca», ninguna tarjeta lo detiene.",
+      "risk": "Una página web, un correo o un archivo pueden intentar engañar a un asistente. Con «No preguntar nunca», ningún aviso del chat lo detiene.",
       "paying": "En un espacio con límite de gasto, también pueden pagar con tus tarjetas guardadas, hasta ese límite.",
       "yes": "No preguntar nunca",
       "no": "Seguir preguntándome",
@@ -745,7 +746,7 @@
     "always": {
       "title": "Siempre permitido",
       "text": "Aquello para lo que elegiste «Permitir siempre». Elige «Volver a preguntar» para que la tarjeta aparezca de nuevo.",
-      "waiting": "Mientras «No preguntar nunca» está activado, los asistentes tampoco preguntan por nada más. Esta lista vuelve a contar cuando regreses a «Preguntar».",
+      "waiting": "Mientras «No preguntar nunca» está activado, los asistentes tampoco preguntan por nada más. Esta lista vuelve a aplicarse cuando vuelvas a «Preguntar».",
       "none": "Aún no hay nada. «Permitir siempre», en una tarjeta del chat, agrega cosas a esta lista.",
       "tool": "Herramienta de plugin · {{plugin}}",
       "toolOn": "Herramienta de plugin · {{plugin}} · {{account}}",
@@ -762,7 +763,7 @@
     "note": "«No preguntar nunca» está activado, así que ahora tus asistentes no preguntan.",
     "noteAuto": "«Automático» está activado, así que un control de seguridad decide cuándo preguntan tus asistentes.",
     "noteLink": "Aprobaciones",
-    "noteCard": "«No preguntar nunca» está activado: si este espacio tiene límite de gasto, tus asistentes la rellenan sin preguntar."
+    "noteCard": "«No preguntar nunca» está activado: si este espacio tiene límite de gasto, tus asistentes escriben sus datos sin preguntar."
   },
   "later": {
     "updates": {
@@ -786,7 +787,7 @@
         "start": "Empezar"
       },
       "checks": {
-        "intro": "Las comprobaciones obligatorias deben pasar antes de continuar. Las demás importan para las computadoras de los asistentes, que puedes configurar después.",
+        "intro": "Las comprobaciones obligatorias deben salir bien antes de continuar. Las demás importan para las computadoras de los asistentes, que puedes configurar después.",
         "loading": "Revisando este servidor…",
         "required": "Obligatoria",
         "optional": "Opcional",
@@ -810,7 +811,7 @@
       "twoStep": {
         "offer": "La verificación en dos pasos pide un código de una app de autenticación cada vez que inicias sesión, así que no basta con robar la contraseña.",
         "offerLater": "La verificación en dos pasos pide un código de una app de autenticación cada vez que inicias sesión, así que no basta con robar la contraseña. También puedes configurarla más tarde.",
-        "start": "Configurar la verificación en dos pasos",
+        "start": "Configurar verificación en dos pasos",
         "skip": "Omitir por ahora",
         "confirm": "Para confirmar que eres tú, ingresa tu contraseña.",
         "password": "Contraseña",
@@ -823,7 +824,7 @@
         "recoveryText": "Si pierdes el teléfono, cada uno de estos códigos te permite iniciar sesión una vez. Guárdalos en un lugar seguro.",
         "codeTitle": "3. Ingresa el código de la app",
         "codeLabel": "Código de 6 dígitos",
-        "turnOn": "Activar la verificación en dos pasos",
+        "turnOn": "Activar verificación en dos pasos",
         "done": "La verificación en dos pasos está activada. Ingresarás un código de tu app al iniciar sesión.",
         "next": "Configurar tu servidor"
       },
@@ -893,7 +894,7 @@
         "title": "¿Quitar {{name}}?",
         "default": "El modelo predeterminado usa esta conexión. Los asistentes que lo usan dejarán de responder hasta que elijas otro. Las demás opciones de esta página volverán a sus valores predeterminados.",
         "memory": "La memoria avanzada también usa esta conexión. No funcionará del todo hasta que vuelvas a elegir sus modelos en Memoria.",
-        "other": "Los asistentes y ajustes que usan sus modelos volverán a sus valores predeterminados.",
+        "other": "Los asistentes y la configuración que usan sus modelos volverán a sus valores predeterminados.",
         "again": "Para usarla de nuevo, vuelve a conectarla.",
         "confirm": "Quitar conexión"
       },
@@ -994,7 +995,7 @@
       "customNow": "Mi propia dirección: {{address}}",
       "localTitle": "Solo en esta red",
       "intro": "Usa este servidor desde tu teléfono y otras computadoras, estés donde estés.",
-      "legend": "Cómo llegar a este servidor",
+      "legend": "Cómo conectarse a este servidor",
       "recommended": "· Recomendado",
       "cloudText": "Un enlace gratis y seguro a este servidor. Recomendado para la mayoría.",
       "linked": "Este servidor está vinculado a Yana Cloud en <address>{{address}}</address>. Vuelve a elegirlo para usar esa dirección de nuevo.",
@@ -1007,15 +1008,15 @@
       "otherWays": "Otras formas",
       "localText": "Úsalo en casa o en el trabajo, en la misma red que este servidor.",
       "customTitle": "Mi propia dirección HTTPS",
-      "customText": "Avanzado: una dirección que ya diriges a este servidor.",
+      "customText": "Avanzado: una dirección que ya apunta a este servidor.",
       "customLabel": "Tu dirección HTTPS",
-      "customHint": "Usa una dirección HTTPS que ya diriges a este servidor. Esto no compra un dominio ni configura DNS, certificados o un proxy inverso.",
+      "customHint": "Usa una dirección HTTPS que ya apunta a este servidor. Esto no compra un dominio ni configura DNS, certificados o un proxy inverso.",
       "customPlaceholder": "https://yana.example.com",
       "linkStops": "El enlace de Yana Cloud deja de funcionar hasta que vuelvas a elegir Yana Cloud. Tu cuenta conserva este servidor.",
       "disconnected": "Este servidor se desconectó de Yana Cloud. Usa la dirección local para continuar.",
       "localSaved": "El acceso remoto está desactivado. Usa la dirección local en la red del servidor para continuar.",
       "customSaved": "Esta dirección de Yana Cloud ya no se usa. Abre tu propia dirección HTTPS para continuar.",
-      "unconfirmed": "La conexión se cerró antes de que Yana pudiera confirmar el cambio. Revisa el ajuste en la dirección local.",
+      "unconfirmed": "La conexión se cerró antes de que Yana pudiera confirmar el cambio. Revisa la configuración en la dirección local.",
       "localAddress": "Dirección local",
       "localAlways": "Siempre funciona en la misma red que este servidor.",
       "saveContinue": "Guardar y continuar",
@@ -1024,7 +1025,7 @@
         "opened": "Yana Cloud se abrió en una pestaña nueva. Deja esta página abierta.",
         "open": "Abre Yana Cloud para aprobar este servidor. Deja esta página abierta.",
         "code": "Código de aprobación",
-        "expires": "Caduca: {{time}}",
+        "expires": "Vence: {{time}}",
         "signIn": "Inicia sesión o crea una cuenta gratis",
         "newAccount": "Una cuenta nueva primero confirma su correo y después vuelve a esta aprobación.",
         "checkCode": "Comprueba que Yana Cloud muestra el código de arriba",
@@ -1036,10 +1037,10 @@
       },
       "connected": {
         "title": "Conectado mediante Yana Cloud",
-        "text": "Tus teléfonos y computadoras pueden llegar a este servidor desde cualquier lugar.",
+        "text": "Tus teléfonos y computadoras pueden conectarse a este servidor desde cualquier lugar.",
         "change": "Cambiar",
         "connecting": "Conectando con Yana Cloud…",
-        "off": "El acceso remoto está desactivado. Los teléfonos y computadoras solo pueden llegar a este servidor en esta red.",
+        "off": "El acceso remoto está desactivado. Los teléfonos y computadoras solo pueden conectarse a este servidor en esta red.",
         "suspended": "Tu cuenta de Yana Cloud está desactivada. Este servidor conserva su dirección. Usa la dirección local hasta que la cuenta se vuelva a activar.",
         "paused": "El acceso remoto está en pausa hasta que se renueve la cuota mensual. Aún puedes usar la dirección local.",
         "noAllowance": "La cuota de acceso remoto es de 0 GB. Usa la dirección local hasta que un administrador de Yana Cloud la aumente.",
@@ -1097,7 +1098,7 @@
       "review": "Revisar",
       "setUp": "Configurar",
       "mobileTitle": "Yana en tu teléfono",
-      "mobileText": "Escanea un código para obtener la app para iPhone o Android",
+      "mobileText": "Escanea un código para descargar la app para iPhone o Android",
       "qrTitle": "Página de descarga de la app móvil",
       "openDownload": "Abrir la página de descarga ↗",
       "ready": "Ya puedes usar {{name}}",
@@ -1275,7 +1276,7 @@
       "finish": "Pasar a texto",
       "writing": "Pasando a texto…",
       "nothing": "Yana no oyó ninguna palabra. Inténtalo de nuevo.",
-      "denied": "Yana no puede usar el micrófono o el reconocimiento de voz. Permite ambos en la configuración del teléfono.",
+      "denied": "Yana no tiene permiso para usar el micrófono ni el reconocimiento de voz. Permite ambos en la configuración del teléfono.",
       "settings": "Abrir configuración",
       "unavailable": "El servicio de voz de este teléfono está desactivado. Activa el dictado en la configuración del teléfono, o pide a tu administrador que elija un modelo de voz a texto.",
       "failed": "El teléfono no pudo pasarlo a texto. Inténtalo de nuevo.",
@@ -1361,7 +1362,7 @@
         "failed": "Yana no pudo hacer un resumen más corto. Tus mensajes siguen aquí."
       },
       "reset": {
-        "title": "¿Eliminar los mensajes anteriores con {{name}}?",
+        "title": "¿Eliminar los mensajes antiguos con {{name}}?",
         "allTitle": "¿Eliminar todos los mensajes con {{name}}?",
         "remove_one": "Esto elimina para siempre {{amount}} mensaje de hace más de 24 horas y los resúmenes del chat.",
         "remove_many": "Esto elimina para siempre {{amount}} mensajes de hace más de 24 horas y los resúmenes del chat.",
@@ -1507,7 +1508,7 @@
     "dateAndTime": "{{date}}, {{time}}",
     "approval": {
       "title": "¿<action>{{action}}</action>?",
-      "from": "<name>{{name}}</name> pregunta",
+      "from": "<name>{{name}}</name> lo pide",
       "sends": "Lo que enviaría",
       "allow": "Permitir una vez",
       "always": "Permitir siempre",
@@ -1521,9 +1522,9 @@
       "vault": {
         "login": "«Permitir siempre» deja que {{name}} inicie sesión con estos datos de acceso sin preguntar. Puedes cambiarlo en la página del elemento en la caja fuerte.",
         "contact": "«Permitir siempre» deja que {{name}} lea este contacto sin preguntar. Puedes cambiarlo en la página del elemento en la caja fuerte.",
-        "read": "«Permitir siempre» deja que {{name}} lea con esta clave sin preguntar. Los cambios se siguen preguntando. Puedes cambiarlo en la página del elemento en la caja fuerte.",
-        "change": "«Permitir siempre» deja que {{name}} haga cualquier cambio con esta clave sin preguntar, incluso eliminar, salvo si ya leyó material externo en una respuesta. Puedes cambiarlo en la página del elemento en la caja fuerte.",
-        "run": "«Permitir siempre» deja que {{name}} ejecute cualquier comando en este servidor sin preguntar, incluso eliminar, salvo si ya leyó material externo o la salida de un comando en una respuesta. Puedes cambiarlo en la página del elemento en la caja fuerte."
+        "read": "«Permitir siempre» deja que {{name}} lea con esta clave sin preguntar. Para los cambios sigue preguntando. Puedes cambiarlo en la página del elemento en la caja fuerte.",
+        "change": "«Permitir siempre» deja que {{name}} haga cualquier cambio con esta clave sin preguntar, incluso eliminar cosas, salvo si ya leyó material externo en una respuesta. Puedes cambiarlo en la página del elemento en la caja fuerte.",
+        "run": "«Permitir siempre» deja que {{name}} ejecute cualquier comando en este servidor sin preguntar, incluidos los que eliminan cosas, salvo si ya leyó material externo o la salida de un comando en una respuesta. Puedes cambiarlo en la página del elemento en la caja fuerte."
       },
       "runAgain": "Permitiste comandos en este servidor. Vuelve a preguntar porque esta respuesta leyó material externo, como una página web o la salida de un comando, que podría intentar manipular al asistente."
     },
@@ -1566,8 +1567,8 @@
     "loginAsk": {
       "title": "¿Dar tus datos de acceso de <host>{{host}}</host>?",
       "hint": "Van directo a tu caja fuerte. {{name}} los usa para iniciar sesión y nunca los ve.",
-      "kept": "Tu caja fuerte tiene {{title}} para este sitio, pero {{name}} no puede usarlo.",
-      "expired": "Tu caja fuerte tiene {{title}} para este sitio, pero caducó.",
+      "kept": "Tu caja fuerte tiene {{title}} para este sitio, pero {{name}} no tiene permiso para usarlo.",
+      "expired": "Tu caja fuerte tiene {{title}} para este sitio, pero venció.",
       "open": "Cambiarlo en la caja fuerte",
       "use": "Usar {{title}}"
     },
@@ -1596,10 +1597,10 @@
     },
     "computerOffer": {
       "title": "¿Activar la computadora de <name>{{name}}</name>?",
-      "off": "<name>{{name}}</name> la necesita para esto. Actívala y pide de nuevo.",
+      "off": "<name>{{name}}</name> la necesita para esto. Actívala y vuelve a pedírselo.",
       "turnOn": "Activar",
       "onTitle": "La computadora de <name>{{name}}</name> está activada",
-      "on": "Pide de nuevo y <name>{{name}}</name> podrá usarla."
+      "on": "Vuelve a pedírselo y <name>{{name}}</name> podrá usarla."
     },
     "computerNote": {
       "rebuilt": "La computadora se reconstruyó: los programas instalados con sudo ya no están.",
@@ -1679,7 +1680,7 @@
       "namePlaceholder": "Viaje a Estambul",
       "purpose": "¿Para qué es? (opcional)",
       "purposeHint": "Unas líneas que leen todos los asistentes del grupo.",
-      "purposePlaceholder": "Planear nuestra semana en Estambul en marzo. Que todo el viaje cueste menos de 2000 USD.",
+      "purposePlaceholder": "Planear nuestra semana en Estambul en marzo. Que todo el viaje cueste menos de 8000 SAR.",
       "assistants": "¿Quién participa?",
       "assistantsHint": "Elige de {{min}} a {{max}}.",
       "create": "Crear grupo",
@@ -1872,20 +1873,20 @@
         "autoHint": "Usa el modelo del servidor si hay uno; si no, este teléfono.",
         "language": "Idioma en que hablas",
         "languageHint": "Para el servicio de voz a texto de este teléfono.",
-        "own": "El mismo de este teléfono",
-        "ownNamed": "El mismo de este teléfono ({{language}})"
+        "own": "El mismo que este teléfono",
+        "ownNamed": "El mismo que este teléfono ({{language}})"
       },
       "approveTitle": "Aprobar inicios de sesión",
       "approveText": "Cuando inicies sesión en Yana en una computadora, apruébalo en este teléfono en vez de ingresar un código. El código sigue funcionando.",
       "approveNeeds": "Primero activa la verificación en dos pasos. Después, tu teléfono sustituye al código.",
-      "approveSetUp": "Configurar la verificación en dos pasos",
+      "approveSetUp": "Configurar verificación en dos pasos",
       "approveOn": "Activar",
       "approveOff": "Desactivar",
       "approvePassword": "Contraseña",
       "approvePasswordHint": "Para confirmar que eres tú.",
       "approveNoLock": "Este teléfono no tiene bloqueo de pantalla. Primero configura Face ID, una huella o un código en la configuración del teléfono.",
       "approveOld": "Actualiza la app de Yana para aprobar inicios de sesión en este teléfono.",
-      "local": "Puede que esta dirección solo funcione en esta computadora o en tu red doméstica. Para un teléfono que está en otro sitio, abre esta página en la dirección pública del servidor.",
+      "local": "Puede que esta dirección solo funcione en esta computadora o en tu red doméstica. Para un teléfono que está en otro lugar, abre esta página en la dirección pública del servidor.",
       "server": "Servidor",
       "changeServer": "Cambiar de servidor",
       "changeText": "Puedes volver a este servidor más tarde; quizá debas iniciar sesión de nuevo.",
@@ -1895,7 +1896,7 @@
     "space": {
       "photo": "Foto del espacio",
       "name": "Nombre",
-      "nameHint": "Solo para ti, para saber de qué es el espacio.",
+      "nameHint": "Solo para ti, para saber de qué trata el espacio.",
       "timeZone": "Zona horaria",
       "timeZoneHint": "La usan las rutinas y las horas de los asistentes de este espacio.",
       "yourTimeZone": "Tu zona horaria ({{zone}})",
@@ -1930,7 +1931,7 @@
         "newHint": "Al menos 8 caracteres.",
         "repeat": "Repite la contraseña nueva",
         "mismatch": "Las contraseñas no coinciden.",
-        "signOutOthers": "Cerrar sesión en los demás dispositivos",
+        "signOutOthers": "Cerrar sesión en otros dispositivos",
         "signOutOthersText": "Los demás navegadores y teléfonos con tu cuenta necesitarán la contraseña nueva.",
         "changed": "Contraseña cambiada.",
         "change": "Cambiar contraseña"
@@ -1943,7 +1944,7 @@
         "required": "Este servidor exige la verificación en dos pasos, así que no se puede desactivar.",
         "password": "Contraseña",
         "passwordHint": "Para confirmar que eres tú.",
-        "turnOff": "Desactivar la verificación en dos pasos"
+        "turnOff": "Desactivar verificación en dos pasos"
       }
     },
     "aboutYou": {
@@ -1996,9 +1997,9 @@
         "editTitle": "Editar persona",
         "name": "Nombre",
         "email": "Correo electrónico",
-        "emailHint": "Inicia sesión con él. No se envía ningún correo.",
+        "emailHint": "La persona inicia sesión con él. No se envía ningún correo.",
         "password": "Contraseña",
-        "passwordHint": "Al menos 8 caracteres. Díctasela a la persona; podrá cambiarla después.",
+        "passwordHint": "Al menos 8 caracteres. Dísela a la persona; podrá cambiarla después.",
         "add": "Agregar persona"
       },
       "reset": {
@@ -2065,7 +2066,7 @@
     "backups": {
       "loading": "Cargando copias de seguridad…",
       "intro": "Copias de este servidor, por si falla o para pasarlo a una máquina nueva.",
-      "off": "Las copias de seguridad están desactivadas",
+      "off": "Copias de seguridad desactivadas",
       "offText": "Una copia de seguridad contiene los chats, los archivos, la configuración, las claves guardadas y los archivos de las computadoras de los asistentes. Cada copia se protege con una clave de recuperación, que guardas al activar las copias. Después, Yana hace una cada día a las 03:00. Puedes cambiarlo.",
       "turnOn": "Activar copias de seguridad",
       "now": "Hacer copia ahora",
@@ -2447,7 +2448,7 @@
       "title": "Tema",
       "light": "Claro",
       "dark": "Oscuro",
-      "auto": "Auto"
+      "auto": "Automático"
     },
     "switchSpace": "Cambiar de espacio, actual: {{name}}",
     "yourSpaces": "Tus espacios",
@@ -2495,7 +2496,7 @@
     "backTo": "Volver a {{name}}",
     "groupIntro": "Agrega un archivo aquí o en el chat. Todos los asistentes de este grupo pueden leerlo.",
     "groupDeleteBody": "El archivo se elimina para siempre. Los mensajes que lo usaron mostrarán «Archivo eliminado». Lo que los asistentes ya escribieron se queda.",
-    "writtenByAssistant": "Escrito por un asistente",
+    "writtenByAssistant": "Escrita por un asistente",
     "loading": "Abriendo los archivos…",
     "upload": "Subir",
     "notUploaded": "No se subió <name>{{name}}</name>: {{reason}}",
@@ -2615,14 +2616,15 @@
     "loadFailed": "No se pudieron cargar los archivos",
     "emptyText": "Sube uno aquí o adjúntalo en el chat. Aquí también llegan los archivos que {{name}} crea para ti.",
     "groupEmptyText": "Sube uno aquí o adjúntalo en el chat. Aquí también llegan los archivos que los asistentes crean para ti.",
-    "uploadOne": "Subir un archivo"
+    "uploadOne": "Subir un archivo",
+    "onComputer": "Archivos en la computadora de {{name}}"
   },
   "usage": {
     "period": "Período de uso",
     "periods": {
       "today": "Hoy",
       "30d": "Últimos 30 días",
-      "all": "Todo"
+      "all": "Desde el inicio"
     },
     "dates": "{{range}} · {{zone}}",
     "loading": "Cargando el uso…",
@@ -2698,7 +2700,7 @@
   },
   "vault": {
     "title": "Caja fuerte",
-    "intro": "Protegida, para {{name}}. Los asistentes pueden usar un elemento sin ver su secreto.",
+    "intro": "Bajo llave para {{name}}. Los asistentes pueden usar un elemento sin ver su secreto.",
     "add": "Agregar",
     "loading": "Cargando la caja fuerte…",
     "loadFailed": "No se pudo cargar la caja fuerte",
@@ -2729,7 +2731,7 @@
       "document": {
         "one": "Documento de identidad",
         "many": "Documentos",
-        "hint": "Un pasaporte o documento de identidad, para rellenar formularios"
+        "hint": "Un pasaporte, una cédula o un DNI, para completar formularios"
       },
       "contact": {
         "one": "Contacto",
@@ -2778,23 +2780,23 @@
     "removeBody": "Tus asistentes ya no podrán usarlo, y su valor se borra ahora. Esto no se puede deshacer.",
     "protects": {
       "title": "Lo que protege la caja fuerte",
-      "uses": "Tus asistentes pueden usar servicios con tus claves de API, ejecutar comandos en tus servidores con tus claves SSH, dar tus variables a sus comandos, leer tus contactos, iniciar sesión en sitios con tus datos de acceso y sus códigos, y rellenar tus tarjetas y documentos de identidad cuando lo permites, sin ver ninguna contraseña, número de tarjeta ni número de documento.",
+      "uses": "Tus asistentes pueden usar servicios con tus claves de API, ejecutar comandos en tus servidores con tus claves SSH, dar tus variables a sus comandos, leer tus contactos, iniciar sesión en sitios con tus datos de acceso y sus códigos, y escribir los datos de tus tarjetas y documentos de identidad cuando lo permites, sin ver ninguna contraseña, número de tarjeta ni número de documento.",
       "sealed": "Los valores están cifrados en tu servidor Yana. Cada uno se abre solo en su propio elemento.",
       "names": "Los asistentes ven nombres y notas, nunca valores. Una clave se envía solo a su propia dirección https.",
-      "private": "Solo tú puedes ver esta caja fuerte. Nadie más en este servidor puede, tampoco el administrador.",
+      "private": "Solo tú puedes ver esta caja fuerte. Nadie más en este servidor puede verla, ni siquiera el administrador.",
       "erased": "Al quitar un elemento, su valor se borra de inmediato.",
       "limits": "No es una barrera perfecta: quien controla la máquina del servidor puede leer su base de datos, y un servicio puede hacer mal uso de una clave que le das."
     },
     "payments": {
       "title": "Pagos",
-      "intro": "Tus asistentes te preguntan en el chat antes de presionar cualquier botón que paga.",
+      "intro": "Tus asistentes te preguntan en el chat antes de presionar cualquier botón que pague.",
       "introNever": "«No preguntar nunca» está activado. Con un límite de gasto, tus asistentes pagan hasta ese límite sin preguntarte. Sin límite, preguntan antes.",
       "loadFailed": "No se pudieron cargar los pagos",
       "none": "Sin límite de gasto",
       "noneHint": "Pon uno para rechazar los pagos que superen un importe antes de que te lleguen.",
       "set": "Poner un límite",
       "change": "Cambiar límite",
-      "resets": "Vuelve a empezar: {{date}}.",
+      "resets": "Se renueva: {{date}}",
       "each": "Máximo {{amount}} por compra.",
       "eachTitle": "Máximo {{amount}} por compra",
       "empty": "Aún no hay pagos. Aquí aparece cada vez que se presiona un botón que paga.",
@@ -2838,7 +2840,7 @@
       "title": "Nombre en la caja fuerte",
       "titleHint": "Por ejemplo, «Notion, trabajo».",
       "address": "Dirección del servicio",
-      "addressHint": "La clave se envía solo a esta dirección y a las páginas que dependen de ella.",
+      "addressHint": "La clave se envía solo a esta dirección y a las páginas que empiezan por ella.",
       "addressPlaceholder": "https://api.example.com",
       "key": "Clave",
       "keyKeep": "Clave nueva (opcional)",
@@ -2867,7 +2869,7 @@
       "value": "Valor",
       "note": "Cuándo usarlo (opcional)",
       "noteHint": "Tus asistentes leen esto para elegir el elemento correcto.",
-      "moreWhat": "Cómo se envía la clave, encabezados fijos, comandos, nota, fecha de fin",
+      "moreWhat": "Cómo se envía la clave, encabezados fijos, comandos, nota, fecha de vencimiento",
       "titleFrom": "Tomado de la dirección",
       "promise": "Tus asistentes pueden usar la clave. Nunca la ven.",
       "promiseCommands": "Tus asistentes pueden usar la clave. Los comandos de su computadora pueden leerla."
@@ -2878,7 +2880,7 @@
       "addressNotUrl": "Esto no es una dirección web.",
       "addressNotHttps": "Usa una dirección que empiece por https://, para que la clave se envíe cifrada.",
       "addressHasExtras": "Usa la dirección sin nombre de usuario, contraseña, ? ni #.",
-      "addressPrivate": "Esta dirección está dentro de una red. Usa la dirección de un servicio de internet.",
+      "addressPrivate": "Esta dirección es de una red privada. Usa la dirección de un servicio de internet.",
       "keyMissing": "Pega la clave.",
       "keyLines": "Una clave no tiene saltos de línea. Revisa lo que pegaste.",
       "headerNameMissing": "Ingresa el nombre del encabezado.",
@@ -2894,7 +2896,7 @@
       "numberMissing": "Ingresa el número de la tarjeta.",
       "numberNotValid": "Este número de tarjeta no es correcto. Revisa los dígitos.",
       "documentNumberMissing": "Ingresa el número del documento.",
-      "dateNotPast": "Ingresa un día pasado.",
+      "dateNotPast": "Ingresa una fecha pasada.",
       "expiryNotValid": "Ingresa la fecha de vencimiento como MM/AA, por ejemplo 08/28.",
       "cvcNotValid": "El código de seguridad tiene 3 o 4 dígitos.",
       "contactNotFound": "Elige un contacto de esta caja fuerte.",
@@ -3057,7 +3059,7 @@
       "backupKeep_other": "{{count}} códigos guardados: déjalo vacío para conservarlos",
       "backupHint": "Uno por línea. Un asistente te pregunta antes de usar uno, y nunca lo ve.",
       "removeBackup": "Quitar los códigos de respaldo guardados",
-      "more": "Otras direcciones, campos adicionales, verificación en dos pasos, nota, fecha de fin",
+      "more": "Otras direcciones, campos adicionales, verificación en dos pasos, nota, fecha de vencimiento",
       "titleFrom": "Tomado del sitio web",
       "promise": "Tus asistentes pueden iniciar sesión con estos datos. Nunca ven la contraseña."
     },
@@ -3148,14 +3150,14 @@
       "contactNone": "Primero agrega un contacto para elegirlo aquí.",
       "noContact": "Ninguno",
       "more": "Contacto de facturación, nota",
-      "promise": "Un asistente la rellena cuando lo permites. Nunca ve el número."
+      "promise": "Un asistente escribe sus datos en la página cuando lo permites. Nunca ve el número."
     },
     "document": {
       "addTitle": "Agregar un documento de identidad",
       "type": "Documento",
       "types": {
         "passport": "Pasaporte",
-        "id": "Documento de identidad",
+        "id": "Cédula o DNI",
         "residence": "Permiso de residencia",
         "driving": "Licencia de conducir",
         "other": "Otro documento"
@@ -3184,7 +3186,7 @@
       "removed": "Se quita al guardar",
       "keep": "Conservar",
       "more": "Fecha de emisión, autoridad, nota",
-      "promise": "Tus asistentes pueden rellenarlo en sitios web. Ven su nombre en la caja fuerte, tipo, país, fecha de vencimiento y nota, pero nunca los demás datos.",
+      "promise": "Tus asistentes pueden escribir sus datos en sitios web. Ven su nombre en la caja fuerte, tipo, país, fecha de vencimiento y nota, pero nunca los demás datos.",
       "endsOn": "Vence: {{date}}.",
       "ended": "Venció: {{date}}.",
       "sixMonths": "Muchos países piden que al pasaporte le queden 6 meses.",
@@ -3207,9 +3209,9 @@
       "city": "Ciudad",
       "region": "Estado o provincia",
       "postal": "Código postal",
-      "more": "Apartamento o edificio, nota, fecha de fin",
+      "more": "Apartamento o edificio, nota, fecha de vencimiento",
       "titleFrom": "Tomado del nombre completo",
-      "promise": "No es secreto: tus asistentes lo leen para rellenar formularios."
+      "promise": "No es secreto: tus asistentes lo leen para completar formularios."
     },
     "variable": {
       "addTitle": "Agregar una variable para comandos",
@@ -3231,7 +3233,7 @@
       "keyOff": "Desactivado: la clave nunca entra en la computadora.",
       "forCommands": "Para comandos",
       "notForCommands": "No: la clave nunca entra en la computadora",
-      "more": "Nota, fecha de fin"
+      "more": "Nota, fecha de vencimiento"
     },
     "note": {
       "addTitle": "Agregar una nota segura",
@@ -3243,7 +3245,7 @@
       "textKeepHint": "Déjalo vacío para conservar el texto guardado. Para verlo, muéstralo en la página de la nota.",
       "masked": "Oculto hasta que lo muestres",
       "forYou": "Solo tú puedes ver una nota segura. Ningún asistente la ve ni la usa.",
-      "more": "Fecha de fin"
+      "more": "Fecha de vencimiento"
     },
     "removeNoteBody": "La nota se borra ahora. Esto no se puede deshacer.",
     "expiry": {
@@ -3303,7 +3305,7 @@
       "passphraseHint": "Solo si la clave tiene una.",
       "titleHint": "Por ejemplo, «Servidor web».",
       "titleFrom": "Tomado del servidor",
-      "more": "Puerto, nota, fecha de fin",
+      "more": "Puerto, nota, fecha de vencimiento",
       "port": "Puerto",
       "portHint": "22 en la mayoría de los servidores.",
       "promise": "Tus asistentes pueden ejecutar comandos en el servidor. Nunca ven la clave.",
@@ -3329,12 +3331,12 @@
         "new": "Yana inició sesión en {{address}}",
         "changed": "{{address}} tiene una identidad distinta de la de antes",
         "refused": "{{address}} respondió, pero no aceptó esta clave para {{user}}. Agrega la clave allí o revisa el nombre de usuario.",
-        "unreachable": "{{address}} no respondió en el puerto {{port}}. Revisa la dirección, que el servidor esté encendido y que tu servidor Yana pueda llegar a él.",
+        "unreachable": "{{address}} no respondió en el puerto {{port}}. Revisa la dirección, que el servidor esté encendido y que tu servidor Yana pueda conectarse a él.",
         "notFound": "No se encontró ningún servidor llamado {{address}}. Revisa el nombre o usa la dirección IP.",
         "notAllowed": "{{address}} lleva a la propia máquina de Yana o a sus servicios internos, que no se pueden usar aquí. Si te refieres a la máquina donde funciona Yana, usa su dirección en tu red.",
         "failed": "{{address}} respondió en el puerto {{port}}, pero la conexión SSH falló. Revisa el puerto."
       },
-      "connect": "Conéctalo",
+      "connect": "Conecta la clave",
       "step3": "¿Es este tu servidor?",
       "next": "Ya agregué la clave",
       "done": "(hecho)",
@@ -3368,7 +3370,7 @@
       "allow": "Permitir ubicación",
       "openSettings": "Abrir configuración",
       "settings": {
-        "ios": "Para permitirla, elige «Ubicación» y luego «Siempre».",
+        "ios": "Para permitirla, elige «Localización» y luego «Siempre».",
         "android": "Para permitirla, elige «Permisos», «Ubicación» y luego «Permitir todo el tiempo»."
       },
       "background": {
@@ -3506,7 +3508,7 @@
       "file": "Tomarla de un archivo",
       "fileHint": "Un archivo SKILL.md, Markdown o de texto. Reemplaza lo que hay en los campos.",
       "fileTooLong": "Este archivo es más largo de lo que permite una habilidad ({{count}} caracteres de instrucciones). Acórtalo primero.",
-      "required": "Rellena este campo.",
+      "required": "Completa este campo.",
       "startFile": "Empezar desde un archivo"
     },
     "ofAssistant": {
@@ -3717,7 +3719,7 @@
       "key": "Clave",
       "keySavedHint": "Ingresa una clave nueva para reemplazar la guardada.",
       "remove": "Quitar clave",
-      "refused": "GitHub ya no acepta la clave guardada. Puede que haya caducado. Yana lee los plugins sin ella hasta que ingreses una nueva."
+      "refused": "GitHub ya no acepta la clave guardada. Puede que haya vencido. Yana lee los plugins sin ella hasta que ingreses una nueva."
     },
     "update": {
       "title": "Actualizaciones",
@@ -3818,7 +3820,7 @@
     "watchText": "Ves lo que hace {{name}}. Toma el control para usar tú el mouse y el teclado.",
     "controlText": "{{name}} espera mientras tienes el control. Devuélvelo cuando termines.",
     "takeControl": "Tomar el control",
-    "handBack": "Devolver el control",
+    "handBack": "Devolver control",
     "clipboard": "Portapapeles",
     "connecting": "Abriendo la pantalla…",
     "lost": "La pantalla se cerró.",
@@ -3832,7 +3834,26 @@
     "copiedLabel": "Copiado en la computadora",
     "copy": "Copiar",
     "starting": "Iniciando la computadora…",
-    "needsYouText": "{{name}} te necesita: {{reason}} Presiona «Ya terminé» cuando acabes; {{name}} espera hasta entonces."
+    "needsYouText": "{{name}} te necesita: {{reason}} Presiona «Ya terminé» cuando acabes; {{name}} espera hasta entonces.",
+    "views": "Vistas de la computadora",
+    "screen": "Pantalla",
+    "files": "Archivos"
+  },
+  "computerFiles": {
+    "loading": "Buscando archivos…",
+    "failed": "No se pudieron leer los archivos",
+    "refresh": "Actualizar",
+    "empty": "Aún no hay archivos",
+    "emptyText": "Aquí aparece lo que {{name}} crea o descarga.",
+    "intro": "Los archivos más recientes de la computadora. Descarga uno o guarda una copia en «Archivos».",
+    "partial": "Los archivos más recientes que se encontraron. La computadora tiene demasiadas carpetas para buscar en todas.",
+    "metaHome": "<folder>Carpeta personal{{folder}}</folder> · {{size}} · {{date}}",
+    "metaShared": "<folder>Carpeta compartida{{folder}}</folder> · {{size}} · {{date}}",
+    "save": "Guardar en Archivos",
+    "saving": "Guardando…",
+    "saved": "Se guardó en Archivos como <name>{{name}}</name>",
+    "same": "Ya está en Archivos como <name>{{name}}</name>",
+    "tooLarge": "Archivos acepta hasta 100 MB. Descárgalo en su lugar."
   },
   "desktop": {
     "connect": {
@@ -3841,13 +3862,13 @@
       "address": "Dirección del servidor",
       "addressHint": "La dirección con la que abres Yana en un navegador, como http://192.168.1.10:3000.",
       "invalid": "Ingresa una dirección web, como http://192.168.1.10:3000.",
-      "unreachable": "Nada respondió en esta dirección. Revisa la dirección, que el servidor esté encendido y que esta computadora pueda llegar a él.",
+      "unreachable": "Nada respondió en esta dirección. Revisa la dirección, que el servidor esté encendido y que esta computadora pueda conectarse a él.",
       "notYana": "Algo responde en esta dirección, pero no es un servidor Yana. Revisa la dirección y el puerto.",
       "submit": "Conectar"
     },
     "unreachable": {
       "title": "Yana no puede conectar con tu servidor",
-      "text": "Comprueba que el servidor esté encendido y que esta computadora pueda llegar a él, e inténtalo de nuevo.",
+      "text": "Comprueba que el servidor esté encendido y que esta computadora pueda conectarse a él, e inténtalo de nuevo.",
       "retry": "Reintentar",
       "change": "Cambiar de servidor"
     },
@@ -3882,7 +3903,7 @@
     "connect": {
       "text": "La app abre el servidor Yana que configuraste tú o tu administrador.",
       "scan": "Escanear un código QR",
-      "unreachable": "Nada respondió en esta dirección. Revisa la dirección, que el servidor esté encendido y que este teléfono pueda llegar a él."
+      "unreachable": "Nada respondió en esta dirección. Revisa la dirección, que el servidor esté encendido y que este teléfono pueda conectarse a él."
     },
     "scan": {
       "title": "Escanea el código QR",
@@ -3891,7 +3912,8 @@
       "allow": "Permitir la cámara",
       "notAddress": "Este código QR no es la dirección de un servidor Yana."
     },
-    "unreachableText": "Comprueba que el servidor esté encendido y que este teléfono pueda llegar a él, e inténtalo de nuevo.",
+    "downloading": "Descargando…",
+    "unreachableText": "Comprueba que el servidor esté encendido y que este teléfono pueda conectarse a él, e inténtalo de nuevo.",
     "localNetwork": "Revisa también Configuración › Apps › Yana › Red local en este iPhone, y actívala.",
     "openSettings": "Abrir configuración",
     "news": {
@@ -3930,7 +3952,7 @@
       "approvedText": "Continúa donde estabas iniciando sesión.",
       "refusedTitle": "Inicio de sesión rechazado",
       "refusedText": "Puede que alguien sepa tu contraseña. Cámbiala en Configuración › Inicio de sesión y seguridad.",
-      "endedTitle": "Este inicio de sesión ya terminó",
+      "endedTitle": "Este inicio de sesión ya venció",
       "endedText": "Si eras tú, empieza de nuevo en el otro dispositivo.",
       "failed": "Tu servidor no respondió. Inténtalo de nuevo.",
       "done": "Listo"
