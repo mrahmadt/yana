@@ -1,7 +1,7 @@
 import type { Language } from '@app/contracts';
 
 // The interface languages that are turned on. English is always first: it is the fallback for every text.
-export const LANGUAGES: readonly Language[] = ['en'];
+export const LANGUAGES: readonly Language[] = ['en', 'ar', 'es'];
 
 // Each language by its own name, which is not translated.
 export const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', ar: 'العربية', es: 'Español' };

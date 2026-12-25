@@ -24,9 +24,9 @@ describe('pickLanguage', () => {
 });
 
 describe('the interface text', () => {
-  beforeAll(() => startI18n(['ar-SA', 'en-US']));
+  beforeAll(() => startI18n(['fr-FR']));
 
-  it('is English while English is the only language', () => {
+  it('is English on a device in a language that Yana does not have', () => {
     expect(i18n.language).toBe('en');
     expect(i18n.t('signIn.title')).toBe('Welcome back');
   });
@@ -47,6 +47,12 @@ describe('the interface text', () => {
     await i18n.changeLanguage('ar');
     expect(i18n.t('common.save')).toBe('حفظ');
     expect(i18n.t('common.cancel')).toBe('Cancel');
+    await i18n.changeLanguage('en');
+  });
+
+  it('is Spanish on a Spanish device', async () => {
+    await startI18n(['es-MX', 'en-US']);
+    expect(i18n.t('common.save')).toBe('Guardar');
     await i18n.changeLanguage('en');
   });
 
