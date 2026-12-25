@@ -81,7 +81,7 @@ Unless the user says otherwise, or the existing file already does something else
 
 **Color:** blue text (`0,0,255`) for hardcoded inputs and scenario levers · black for formulas ·
 green (`0,128,0`) for links to another sheet · red (`255,0,0`) for links to another file ·
-yellow fill (`255,255,0`) for key assumptions and cells the user should fill in.
+pale yellow fill (`FFF8DC`, never bright yellow) for key assumptions and cells the user should fill in.
 
 **Numbers:** currency `$#,##0`, with the unit named in the header (`Revenue ($mm)`) · zeros
 render as `-`, including in percentages (`$#,##0;($#,##0);-`) · negatives in parentheses ·

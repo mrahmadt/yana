@@ -341,7 +341,8 @@ def look(request):
             last = min(last, first + MAX_PICTURES - 1)
             subprocess.run(
                 ["pdftoppm", "-f", str(first), "-l", str(last), "-scale-to", str(PICTURE_SIDE), "-png", pdf, f"{work}/page"],
-                check=False,
+                # What it says about odd fonts must not get into the answer.
+                stderr=subprocess.DEVNULL,
                 timeout=40,
             )
             for name, page in zip(sorted(os.listdir(work)), range(first, last + 1)):
@@ -365,7 +366,7 @@ def look(request):
             for at in range(MAX_PICTURES):
                 second = length * (at + 0.5) / MAX_PICTURES
                 frame = f"{work}/{at}.png"
-                subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{second:.2f}", "-i", path, "-frames:v", "1", frame], timeout=20)
+                subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{second:.2f}", "-i", path, "-frames:v", "1", frame], stderr=subprocess.DEVNULL, timeout=20)
                 if os.path.exists(frame):
                     add(Image.open(frame), f"at {second:.1f} s")
             found["seconds"] = round(length, 1)
