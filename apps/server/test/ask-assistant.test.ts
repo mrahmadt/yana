@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AskWork } from '../src/asks/ask';
 import { BackgroundAsks } from '../src/asks/background';
 import { createSetupLink } from '../src/setup/links';
-import { CONFIG } from '../src/tokens';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 // The main assistant of a space asks another assistant of the space, and waits for its answer in its reply.
@@ -167,7 +166,7 @@ const cards = async (assistantId: string) =>
   (await messagesOf(assistantId)).filter((message) => message.routine?.kind === 'ask');
 
 beforeAll(async () => {
-  yana = await startYana({ ASK_WAIT_MS: 3000 });
+  yana = await startYana();
   ai = await startFakeAi();
   const link = await createSetupLink(yana.db.db, PUBLIC_URL);
   const token = new URL(link ?? '').searchParams.get('token') ?? '';
@@ -611,12 +610,13 @@ describe('asking in the background', () => {
     );
     script(TRAVEL, { hold: true });
     // The limit, only here: the other asks take as long as a busy machine needs.
-    const config = yana.app.get(CONFIG);
-    config.BACKGROUND_ASK_MS = 1000;
+    yana.config.BACKGROUND_ASK_MS = 1000;
     const { replyId } = await send(nora, 'Ferries to Bursa, no rush.');
     await ended(nora, replyId);
     const follow = await followUpAfter('Ferries to Bursa').finally(() => {
-      delete config.BACKGROUND_ASK_MS;
+      delete yana.config.BACKGROUND_ASK_MS;
+      // On a busy machine the limit can come before Travel asked its model: its step is not for the next test.
+      ai.scripts.get(TRAVEL)?.splice(0);
     });
     expect(follow.text).toBe('Travel could not finish.');
     const notice = await noticeOf('Ferries to Bursa');
@@ -686,7 +686,7 @@ describe('asking in the background', () => {
     script(TRAVEL, { text: 'Two balloon tours.' });
     const { chatId, replyId } = await send(nora, 'Tours of Cappadocia, tell me later.');
     await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
-    // Travel answers while Nora writes. After Nora failed, its follow-up would come before Try again.
+    // Travel answers while Nora writes: the notice waits, also after Nora failed, for what Try again brings.
     await vi.waitFor(async () => expect(await noticeOf('Tours of Cappadocia')).toBeDefined(), { timeout: 10_000 });
     ai.drop();
     expect((await ended(nora, replyId)).status).toBe('failed');
@@ -730,9 +730,17 @@ describe('asking in the background', () => {
       { text: 'Travel is still on it.' },
       { text: 'Travel found two.' },
     );
-    script(TRAVEL, { text: 'Two hotels.', after: 4500 });
+    let answer = () => {};
+    const told = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    script(TRAVEL, { text: 'Two hotels.', after: told });
+    // The wait's limit, only here.
+    yana.config.ASK_WAIT_MS = 1000;
     const { replyId } = await send(nora, 'Hotels?');
-    const reply = await ended(nora, replyId);
+    const reply = await ended(nora, replyId).finally(() => {
+      delete yana.config.ASK_WAIT_MS;
+    });
     expect(reply.text).toBe('Travel is still on it.');
     expect(reply.tools[0]).toMatchObject({
       status: 'done',
@@ -741,7 +749,11 @@ describe('asking in the background', () => {
     });
     expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('It is still working');
     // The same turn answers later: Travel is not asked twice.
+    await vi.waitFor(() => expect(JSON.stringify(requestsOf(TRAVEL).at(-1)?.messages)).toContain('Find hotels.'), {
+      timeout: 10_000,
+    });
     const travelRequests = requestsOf(TRAVEL).length;
+    answer();
     expect((await followUpAfter('Find hotels.')).text).toBe('Travel found two.');
     expect(requestsOf(TRAVEL)).toHaveLength(travelRequests);
     expect((await cards(travel)).at(-1)?.text).toBe('Two hotels.');
@@ -813,11 +825,16 @@ describe('asking in the background', () => {
       { calls: [ask('Money', 'Budget, again?')] },
       { text: 'Travel answered; Money is still working.' },
     );
-    script(TRAVEL, { hold: true });
+    let answer = () => {};
+    const told = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    script(TRAVEL, { text: 'SV263.', after: told });
+    const travelRequests = requestsOf(TRAVEL).length;
     script(MONEY, { text: 'Within budget.' });
     script(NORA, { text: 'Money says it is within budget.' });
     const { chatId, replyId } = await send(nora, 'Flights and budget?');
-    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    await vi.waitFor(() => expect(requestsOf(TRAVEL).length).toBeGreaterThan(travelRequests), { timeout: 10_000 });
     const lines = (await messagesOf(nora)).find((message) => message.id === replyId)?.tools ?? [];
     expect(lines.map((each) => each.status)).toEqual(['running', 'running']);
     // Money's ask waits for Travel's: the person chooses not to wait for it before it begins.
@@ -826,8 +843,7 @@ describe('asking in the background', () => {
       callId: lines[1]?.id,
     });
     expect(now.status).toBe(204);
-    ai.scripts.get(TRAVEL)?.splice(0);
-    ai.drop();
+    answer();
     const reply = await ended(nora, replyId);
     expect(reply.tools.slice(1).map((each) => [each.status, each.summary])).toEqual([
       ['done', 'Asked Money in the background: Budget?'],
@@ -868,7 +884,7 @@ describe('asking in the background', () => {
   });
 
   it('runs nothing again on Try again of a reply whose @ ask went on in the background', async () => {
-    // It answers once Try again was pressed: a follow-up before that would leave nothing to try again.
+    // It answers once Try again was pressed, however long that takes.
     let answer = () => {};
     const pressed = new Promise<void>((resolve) => {
       answer = resolve;
