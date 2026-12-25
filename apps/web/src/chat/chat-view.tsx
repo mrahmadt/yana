@@ -6,6 +6,7 @@ import {
   GROUP_REPLIES_MAX,
   isCommandDraft,
   isUnread,
+  isUnreadable,
   MESSAGE_FILES_MAX,
   MESSAGE_IMAGES_MAX,
   type MessageFile,
@@ -98,6 +99,7 @@ import { Loading } from '../components/loading';
 import { MenuButton, TextToggle } from '../components/overlay';
 import { PageState } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
+import { ComputerNeeded } from '../files/computer-needed';
 import {
   AttachChip,
   type AttachState,
@@ -108,6 +110,7 @@ import {
   MadePicture,
   MadeVideo,
   MessageFiles,
+  needsComputer,
   OpenFile,
   openView,
   refOf,
@@ -285,6 +288,8 @@ export function ChatView({
   useEffect(() => keepDraft(ownerId, { text: draft, attached }), [ownerId, draft, attached]);
   // Why some of the files picked could not be attached.
   const [attachProblem, setAttachProblem] = useState<string | null>(null);
+  // The computer was turned on for a file that was refused: the box says to add it again.
+  const [computerOn, setComputerOn] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   // The box's uploads: three at a time, however many times files are picked.
   const queue = useRef(uploadQueue(3));
@@ -401,6 +406,7 @@ export function ChatView({
       picked.map((file) => ({ name: file.name, image: IMAGE_TYPES.includes(file.type) })),
     );
     setAttached(next);
+    setComputerOn(false);
     setAttachProblem(
       left > 0
         ? t('files.tooMany', { max: MESSAGE_FILES_MAX })
@@ -416,7 +422,9 @@ export function ChatView({
           const view = await uploadFile(to, file, 'chat');
           setAttached((list) => settleUpload(list, chip.key, view));
         } catch (cause) {
-          setAttached((list) => settleUpload(list, chip.key, { error: errorText(cause) }));
+          setAttached((list) =>
+            settleUpload(list, chip.key, { error: errorText(cause), computerOff: needsComputer(cause) }),
+          );
         }
       }),
     );
@@ -721,6 +729,9 @@ export function ChatView({
   const sendLabel = pickerMenu.isCommand ? t('chat.commands.run') : t('chat.send');
   // A picture waits for a model that cannot see it: the person is told before sending, and may send it anyway.
   const cannotSee = showsCannotSee(chat.seesImages, attached);
+  // Files that only the assistant's computer can open, and refused ones that it could once it is on.
+  const onComputer = attached.flatMap((item) => (item.file && isUnreadable(item.file.kind) ? [item.name] : []));
+  const computerOff = attached.some((item) => item.computerOff);
 
   // A chat with no messages yet: an assistant says hello, with ideas to start with.
   const fresh = chat.phase === 'ready' && chat.messages.length === 0 && !onItsWay;
@@ -987,6 +998,41 @@ export function ChatView({
         {announce}
       </p>
       {cannotSee && assistant && <CannotSee assistant={assistant} elsewhere={chat.imagesElsewhere === true} />}
+      {onComputer.length > 0 && assistant && (
+        <div className="composer-notice">
+          <Notice>
+            <p>
+              {onComputer.length === 1 ? (
+                <Trans
+                  i18nKey="files.namedOnlyOnComputer"
+                  values={{ name: assistant.name, file: onComputer[0] ?? '' }}
+                  components={{ name: <bdi />, file: <bdi /> }}
+                />
+              ) : (
+                <Trans
+                  i18nKey="files.someOnlyOnComputer"
+                  count={onComputer.length}
+                  values={{ name: assistant.name }}
+                  components={{ name: <bdi /> }}
+                />
+              )}
+            </p>
+          </Notice>
+        </div>
+      )}
+      {(computerOff || computerOn) && assistant && (
+        <div className="composer-notice">
+          <ComputerNeeded
+            assistantId={assistant.id}
+            name={assistant.name}
+            on={!computerOff}
+            onTurnedOn={() => {
+              setAttached((list) => list.filter((item) => !item.computerOff));
+              setComputerOn(true);
+            }}
+          />
+        </div>
+      )}
       {results.feedback}
       {(pickerMenu.hint || noCommands) && (
         <p role="status" className="supporting composer-problem">

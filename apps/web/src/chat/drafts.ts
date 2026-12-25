@@ -4,7 +4,15 @@ import { i18n } from '../i18n';
 
 // A file in the message box: uploading (`file` and `error` null), ready (`file`), or refused (`error`). `key` tells
 // the chips apart while they upload; `image`: a picture, which counts toward MESSAGE_IMAGES_MAX.
-export type Attachment = { key: string; name: string; file: FileRef | null; error: string | null; image?: boolean };
+// `computerOff`: refused, but taken once the assistant's computer is on.
+export type Attachment = {
+  key: string;
+  name: string;
+  file: FileRef | null;
+  error: string | null;
+  image?: boolean;
+  computerOff?: boolean;
+};
 
 // The pictures that a box holds or uploads; refused ones do not count.
 // Once the server answered, its kind decides; before, the browser's guess holds a place.
@@ -78,10 +86,17 @@ export const imagesFull = (list: Attachment[], file: FileRef) =>
 
 // The box once an upload ended. A chip removed meanwhile stays removed. The same file twice keeps one chip, at the
 // earliest place it was picked, whichever upload ends first.
-export function settleUpload(list: Attachment[], key: string, result: FileView | { error: string }): Attachment[] {
+export function settleUpload(
+  list: Attachment[],
+  key: string,
+  result: FileView | { error: string; computerOff?: boolean },
+): Attachment[] {
   const index = list.findIndex((item) => item.key === key);
   if (index === -1) return list;
-  if ('error' in result) return list.map((item) => (item.key === key ? { ...item, error: result.error } : item));
+  if ('error' in result)
+    return list.map((item) =>
+      item.key === key ? { ...item, error: result.error, computerOff: result.computerOff } : item,
+    );
   // A picture is known for sure by what the server found in it: one past the limit, which the browser did not name as
   // a picture, is refused on its chip as the picker would have.
   if (result.kind === 'image' && imagesIn(list.filter((item) => item.key !== key)) >= MESSAGE_IMAGES_MAX)

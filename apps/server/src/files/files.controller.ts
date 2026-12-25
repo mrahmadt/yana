@@ -1,5 +1,7 @@
 import { createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
 import {
+  type ComputerUse,
   type DescribingView,
   type FileNotice,
   FileRestoreSchema,
@@ -28,13 +30,14 @@ import type { FastifyReply } from 'fastify';
 import { ComputersService } from '../computers/computers.service';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { ComputerUseService } from './computer-use';
 import { DescribeService } from './describe';
 import { FilesService, shownName } from './files.service';
 
 const userId = (request: AuthedRequest) => request.user?.id ?? '';
 
-// The addresses that take a raw body, for its parser (`app.ts`): the upload, and a recording to turn into text.
-export const UPLOAD_PATH = /^\/api\/(?:(?:assistants|groups)\/[0-9a-f-]{36}\/files|dictation)$/;
+// The addresses that take a file, for the parser of its body (`app.ts`).
+export const UPLOAD_PATH = /^\/api\/(?:assistants|groups)\/[0-9a-f-]{36}\/files$/;
 
 // A name for Content-Disposition: plain ASCII for old clients, and the whole name in UTF-8 (RFC 5987).
 export const disposition = (name: string) =>
@@ -51,12 +54,16 @@ export function partOf(range: string | undefined, size: number): { start: number
   return end < start ? null : { start, end };
 }
 
-// An uploaded file: the body, and its name from X-File-Name.
-function sent(request: AuthedRequest): { name: string; bytes: Buffer } {
-  if (!Buffer.isBuffer(request.body)) throw new BadRequestException('Send the file as application/octet-stream');
+// An uploaded file: the body as it comes, its name from X-File-Name, and where it was added. `?from=files`: on the
+// Files page, described at once. Else (the message box, or a page of before that does not say) a draft, described only
+// once a message carries it.
+function sent(request: AuthedRequest): { name: string; content: Readable; from: 'files' | 'chat' } {
+  if (!(request.body instanceof Readable)) throw new BadRequestException('Send the file as application/octet-stream');
   const header = request.headers['x-file-name'];
   try {
-    return { name: decodeURIComponent(typeof header === 'string' ? header : ''), bytes: request.body };
+    const name = decodeURIComponent(typeof header === 'string' ? header : '');
+    const from = (request.query as Record<string, unknown> | undefined)?.from === 'files' ? 'files' : 'chat';
+    return { name, content: request.body, from };
   } catch {
     throw new BadRequestException('X-File-Name is not percent-encoded');
   }
@@ -76,6 +83,7 @@ export class FilesController {
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(DescribeService) private readonly describer: DescribeService,
     @Inject(ComputersService) private readonly computers: ComputersService,
+    @Inject(ComputerUseService) private readonly computerUse: ComputerUseService,
   ) {}
 
   // Whether the assistant describes new files, and the name of the model it sends them to.
@@ -91,21 +99,28 @@ export class FilesController {
 
   // One file as the body (application/octet-stream), its name in X-File-Name, percent-encoded.
   @Post('assistants/:id/files')
-  upload(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView> {
-    const { name, bytes } = sent(request);
-    // `?from=files`: added on the Files page, described at once. Else (the message box, or a page of before that does
-    // not say) a draft, described only once a message carries it.
-    const from = (request.query as Record<string, unknown> | undefined)?.from === 'files' ? 'files' : 'chat';
-    return this.files.upload(userId(request), id, name, bytes, from);
+  async upload(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView> {
+    const { name, content, from } = sent(request);
+    const computer = await this.computerUse.of(userId(request), id);
+    return this.files.upload(userId(request), { assistantId: id }, name, content, from, computer);
+  }
+
+  // Whether the assistant can open a file on its computer: asked before a file larger than Yana reads is sent.
+  @Get('assistants/:id/computer-use')
+  async usesComputer(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<{ use: ComputerUse }> {
+    return { use: await this.computerUse.of(userId(request), id) };
   }
 
   // The same for a group: a file attached in its chat's message box, or added on its Files page (`?from=files`). It
   // belongs to the group.
   @Post('groups/:id/files')
   uploadToGroup(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView> {
-    const { name, bytes } = sent(request);
-    const from = (request.query as Record<string, unknown> | undefined)?.from === 'files' ? 'files' : 'chat';
-    return this.files.upload(userId(request), { groupId: id }, name, bytes, from);
+    const { name, content, from } = sent(request);
+    // No member has its computer in a group.
+    return this.files.upload(userId(request), { groupId: id }, name, content, from, 'no');
   }
 
   @Get('groups/:id/files')
