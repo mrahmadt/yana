@@ -7510,7 +7510,7 @@ a.file-card:hover {
    the window scrolls. */
 .screen-view {
   inline-size: 100%;
-  max-block-size: calc(100dvh - 14rem);
+  max-block-size: calc(100dvh - 18rem);
   aspect-ratio: 1280 / 800;
   overflow: hidden;
 }
@@ -7562,7 +7562,77 @@ a.file-card:hover {
   inline-size: 100%;
 }
 
+/* Room for the menu of the last of a few files, and no jump between its states. */
+.computer-files {
+  min-block-size: 24rem;
+}
+
+.computer-files-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.computer-files-head > .button {
+  flex: none;
+}
+
+/* A file's menu may reach past the end of the list. */
+.card.row-card:has(> .computer-file) {
+  overflow: visible;
+}
+
+.computer-file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+}
+
+.computer-file > svg {
+  flex: none;
+  color: var(--color-ink-muted);
+}
+
+.computer-file > .button {
+  flex: none;
+}
+
+.computer-file-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.computer-file-kept {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-supporting-size);
+}
+
+.computer-file-kept:empty {
+  display: none;
+}
+
+.menu-item > svg {
+  flex: none;
+}
+
+.menu-item[aria-disabled="true"] {
+  color: var(--color-ink-muted);
+  cursor: default;
+}
+
 @media (max-width: 47.99rem) {
+  .computer-file-words {
+    display: none;
+  }
+
   .screen-dialog {
     inline-size: 100vw;
     max-inline-size: 100vw;

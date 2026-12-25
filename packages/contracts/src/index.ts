@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ApprovalMode } from './approvals';
 import type { LastMessage, ReadMark, ReplyMark } from './chat';
+import { LANGUAGE_CODES, type Language } from './languages';
 import { type ModelRef, ModelRefSchema, type ReasoningEffort } from './models';
 
 // The API between Yana Server and its apps.
@@ -363,6 +364,8 @@ export type Me = {
     email: string;
     role: 'admin' | 'user';
     timeZone: string | null;
+    // null: not known yet; the app saves the device's at the first use.
+    language: Language | null;
     photo: string | null;
     twoFactorEnabled: boolean;
     // The notifications the person turned off.
@@ -391,13 +394,19 @@ const timeZoneSchema = z.string().refine((value) => {
   }
 }, 'Choose a time zone');
 
+const languageSchema = z.enum(LANGUAGE_CODES, 'Choose a language');
+
 export const ProfileSchema = z.object({
   name: z.string().trim().min(1, 'Enter your name').max(80),
   // null: the server's time zone.
   timeZone: timeZoneSchema.nullable(),
   // null removes the photo; left out, it stays as it is.
   photo: PhotoSchema.nullable().optional(),
+  // Left out, it stays as it is.
+  language: languageSchema.optional(),
 });
+// The device's language at the first use, kept only while the account has none.
+export const FirstLanguageSchema = z.object({ language: languageSchema });
 // What Yana notifies a person about: a reply finished, an assistant needs them, it could not finish, it goes on
 // only when they write, or a reminder arrived.
 export const NOTIFICATION_KINDS = ['replied', 'needs-you', 'couldnt-finish', 'waiting', 'reminder'] as const;
@@ -595,6 +604,18 @@ export type ComputerView = {
   sizes?: ComputerSizeChoices;
 };
 
+// The newest files on an assistant's computer: its home and the space's shared folder.
+export type ComputerFile = {
+  path: string;
+  size: number;
+  // When it last changed or came there, in milliseconds.
+  changed: number;
+};
+// `partial`: there were too many folders to look in all of them.
+export type ComputerFiles = { files: ComputerFile[]; partial: boolean };
+// `same`: Files had it already.
+export type ComputerFileSaved = { name: string; result: 'saved' | 'same' };
+
 export type ComputerSizeChoices = {
   default: ComputerSize;
   // The default's CPUs and memory (the admin's Custom size too).
@@ -627,6 +648,7 @@ export * from './approvals';
 export * from './backups';
 export * from './chat';
 export * from './files';
+export * from './languages';
 export * from './models';
 export * from './payments';
 export * from './phones';

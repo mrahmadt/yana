@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { i18n } from '../i18n';
+import { showAccountLanguage } from './account-language';
 import { readAssistants, readGroups } from './activity';
 import { earlyChat } from './early';
 
@@ -39,7 +40,12 @@ export function useMe(userId: string | undefined, pending: boolean) {
   }, [pending, userId, profile]);
   return useQuery({
     queryKey: ['me', userId],
-    queryFn: () => profile.read(userId),
+    // The language comes first, so that no page shows in another one.
+    queryFn: async () => {
+      const me = await profile.read(userId);
+      await showAccountLanguage(me);
+      return me;
+    },
     enabled: !pending && Boolean(userId),
   });
 }

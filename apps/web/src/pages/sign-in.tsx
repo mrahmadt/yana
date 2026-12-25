@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
+import { showDeviceLanguage } from '../app/account-language';
 import { authClient, authErrorText } from '../auth';
 import { AuthFrame } from '../components/auth-frame';
 import { Loading } from '../components/loading';
@@ -29,6 +30,10 @@ export function SignInPage() {
   const [hasPhone, setHasPhone] = useState(false);
   const [trustDevice, setTrustDevice] = useState(false);
   const phone = usePhone();
+  const signedOut = !session.pending && !session.failed && !session.user;
+  useEffect(() => {
+    if (signedOut) void showDeviceLanguage();
+  }, [signedOut]);
 
   if (status.isPending || session.pending) return <Loading label={t('signIn.loading')} page />;
   if (status.data?.state === 'needs-admin') return <Navigate to="/" replace />;

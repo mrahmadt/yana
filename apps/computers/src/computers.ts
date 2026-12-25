@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
 import { type BrowserAnswer, type BrowserStep, pageBrowser, type SavedPdf } from './browser';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
@@ -89,6 +89,11 @@ const JOB_READ_BYTES = 100_000;
 // The largest file that a computer gives.
 export const MAX_TAKEN_BYTES = 100 * 1024 * 1024;
 const TAKE_MS = 300_000;
+// A file that the person downloads has no such limits: it ends when nothing moved for this long.
+const TAKE_IDLE_MS = 60_000;
+const RECENT_FILES = 30;
+const RECENT_SECONDS = 10;
+const recentScript = readFileSync(new URL('../reader/recent.py', import.meta.url), 'utf8');
 const takeScript = readFileSync(new URL('../reader/take.py', import.meta.url), 'utf8');
 const giveScript = readFileSync(new URL('../reader/give.py', import.meta.url), 'utf8');
 
@@ -459,7 +464,9 @@ export function computers(
 
   // One ordinary file of the assistant's home or the shared folder: its size, and its bytes as they are read. Destroying
   // the stream ends the read. The size is what the file had when it was opened: the caller counts the bytes.
-  async function take(assistantId: string, path: string): Promise<{ size: number; content: Readable }> {
+  // `whole`: of any size, for the person's download.
+  async function take(assistantId: string, path: string, whole = false): Promise<{ size: number; content: Readable }> {
+    const most = whole ? Number.MAX_SAFE_INTEGER : MAX_TAKEN_BYTES;
     if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
     const { stream, ended } = await docker.command(computerName(assistantId), [
       'python3',
@@ -467,9 +474,9 @@ export function computers(
       '-c',
       takeScript,
       path,
-      String(MAX_TAKEN_BYTES),
+      String(most),
     ]);
-    const timer = setTimeout(() => stream.destroy(), TAKE_MS);
+    const timer = setTimeout(() => stream.destroy(), whole ? TAKE_IDLE_MS : TAKE_MS);
     stream.once('close', () => clearTimeout(timer));
     let head: Buffer = Buffer.alloc(0);
     while (!head.includes(10)) {
@@ -488,13 +495,48 @@ export function computers(
       said = JSON.parse(head.subarray(0, line).toString());
     } catch {}
     const size = Number(said?.size);
-    if (typeof said?.size !== 'number' || !Number.isInteger(size) || size < 0 || size > MAX_TAKEN_BYTES) {
+    if (typeof said?.size !== 'number' || !Number.isInteger(size) || size < 0 || size > most) {
       stream.destroy();
       if (typeof said?.error === 'string') throw new ComputerError('file', said.error.slice(0, 5_000));
       throw new ComputerError('docker', 'The computer did not give the file');
     }
     if (line + 1 < head.length) stream.unshift(head.subarray(line + 1));
-    return { size, content: stream };
+    if (!whole) return { size, content: stream };
+    const content = Readable.from(
+      (async function* () {
+        for await (const part of stream) {
+          timer.refresh();
+          yield part;
+        }
+      })(),
+      { objectMode: false },
+    );
+    content.once('close', () => stream.destroy());
+    return { size, content };
+  }
+
+  // The newest files of the assistant's home and the shared folder, for the person. `partial`: not every folder was
+  // looked at in time.
+  async function recent(assistantId: string): Promise<{ files: RecentFile[]; partial: boolean }> {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const { output } = await docker.exec(
+      computerName(assistantId),
+      ['python3', '-I', '-c', recentScript, String(RECENT_FILES), String(RECENT_SECONDS)],
+      { user: 'yana', timeoutMs: (RECENT_SECONDS + 20) * 1000 },
+    );
+    let said: { files?: unknown; partial?: unknown } | null = null;
+    try {
+      said = JSON.parse(output);
+    } catch {}
+    // The computer is the assistant's: what it says is checked here again.
+    if (!Array.isArray(said?.files))
+      throw new ComputerError('docker', `The computer did not list its files: ${output.slice(-300)}`);
+    const ok = (each: Partial<RecentFile> | null): each is RecentFile =>
+      typeof each?.path === 'string' &&
+      /^\/(home\/yana|shared)\/./.test(each.path) &&
+      Number.isSafeInteger(each.size) &&
+      Number.isSafeInteger(each.changed);
+    return { files: said.files.filter(ok).slice(0, RECENT_FILES), partial: said.partial === true };
   }
 
   // Puts a copy of one of the person's files in ~/Files, read-only, in the place of the copy named `old`; gives the name
@@ -724,6 +766,7 @@ export function computers(
     run,
     file,
     take,
+    recent,
     give,
     drop,
     screen,
@@ -736,6 +779,8 @@ export function computers(
   };
 }
 
+// `changed`: when it last changed or came, in milliseconds.
+export type RecentFile = { path: string; size: number; changed: number };
 export type Computers = ReturnType<typeof computers>;
 
 // The runner's answer: four lines, then the output (whole, or its first and last 200,000 bytes).

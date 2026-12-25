@@ -447,6 +447,18 @@ describe('people and spaces', () => {
     expect((await user.put('/api/me/profile', { ...profile, photo: null })).status).toBe(204);
     expect((await user.get('/api/me')).json.user.photo).toBeNull();
 
+    // The language: unknown at first, set once by the first use, then only by the person; left out, it stays.
+    expect((await user.get('/api/me')).json.user.language).toBeNull();
+    expect((await user.post('/api/me/first-language', { language: 'fr' })).status).toBe(400);
+    expect((await user.post('/api/me/first-language', { language: 'ar' })).json).toEqual({ language: 'ar' });
+    expect((await user.post('/api/me/first-language', { language: 'es' })).json).toEqual({ language: 'ar' });
+    expect((await user.put('/api/me/profile', profile)).status).toBe(204);
+    expect((await user.get('/api/me')).json.user.language).toBe('ar');
+    expect((await user.put('/api/me/profile', { ...profile, language: 'fr' })).status).toBe(400);
+    expect((await user.put('/api/me/profile', { ...profile, language: 'es' })).status).toBe(204);
+    expect((await user.get('/api/me')).json.user.language).toBe('es');
+    expect((await admin.get('/api/me')).json.user.language).toBeNull();
+
     // Notifications: all on at first; what the person turns off is kept, and an unknown kind is refused.
     expect((await user.get('/api/me')).json.user.notificationsOff).toEqual([]);
     expect((await user.put('/api/me/notifications', { off: ['replied', 'replied', 'waiting'] })).status).toBe(204);

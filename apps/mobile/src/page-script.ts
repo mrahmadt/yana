@@ -51,6 +51,26 @@ export function pageScript({ key, platform, version }: { key: string; platform: 
     var url = new URL(link.href, location.href);
     if (url.protocol !== 'blob:' && url.origin !== location.origin) return false;
     if (!link.hasAttribute('download') && !(link.target === '_blank' && url.pathname.indexOf('/api/') === 0)) return false;
+    if (url.protocol !== 'blob:' && link.hasAttribute('download')) {
+      // To the phone's disk, by the app itself: a file of any size stays out of the page's memory.
+      fetch('/api/downloads', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ address: url.pathname + url.search }),
+      }).then(function (response) {
+        // A server from before such links, or another kind of download.
+        if (response.status === 404 || response.status === 400) return throughPage(link, url);
+        if (!response.ok) throw new Error(String(response.status));
+        return response.json().then(function (body) {
+          send('download', { name: link.getAttribute('download') || 'file', link: body.link });
+        });
+      }).catch(function () { send('file-failed'); });
+      return true;
+    }
+    throughPage(link, url);
+    return true;
+  };
+  var throughPage = function (link, url) {
     fetch(url.href).then(function (response) {
       if (!response.ok) throw new Error(String(response.status));
       return response.blob();
@@ -63,7 +83,6 @@ export function pageScript({ key, platform, version }: { key: string; platform: 
       };
       reader.readAsDataURL(blob);
     }).catch(function () { send('file-failed'); });
-    return true;
   };
   document.addEventListener('click', function (event) {
     var link = event.target instanceof Element && event.target.closest('a[href]');

@@ -1,5 +1,5 @@
 import { clarity } from '@app/design/native';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -89,6 +89,33 @@ export function Notice({ children }: { children: ReactNode }) {
       }}
     >
       {children}
+    </View>
+  );
+}
+
+// Under the page while a file arrives on the phone; one that is there within a second shows nothing.
+export function Downloading() {
+  const { colors } = useLook();
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), 1000);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!shown) return null;
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{
+        flexDirection: 'row',
+        gap: clarity.space[1],
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: clarity.space[2],
+        backgroundColor: colors.subtle,
+      }}
+    >
+      <ActivityIndicator size="small" color={colors.ink} />
+      <Words look="label">{en.mobile.downloading}</Words>
     </View>
   );
 }
