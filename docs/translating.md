@@ -8,9 +8,11 @@ rules for writing a screen are in "Interface text" in [design/clarity.md](design
 | File | What it holds |
 | --- | --- |
 | `apps/web/src/locales/en.json` | Every English text of the web interface, by key |
-| `apps/web/src/i18n/index.ts` | Starts i18next before the app renders, and sets the page's `lang` and `dir` |
-| `apps/web/src/i18n/languages.ts` | `LANGUAGES`, the languages that are turned on, and how one is picked |
-| `apps/web/src/i18n/format.ts` | Dates, times and numbers |
+| `apps/web/src/i18n/index.ts` | Starts i18next before the app renders, switches the language, and sets the page's `lang` and `dir` |
+| `apps/web/src/i18n/languages.ts` | `LANGUAGES`, the languages that are turned on, their own names, and how one is picked |
+| `apps/web/src/app/account-language.ts` | The account's language: the first use, and signing in and out |
+| `packages/contracts/src/languages.ts` | The languages an account can be set to, for the server and the web app |
+| `apps/web/src/i18n/format.ts` | Dates, times, numbers and lists |
 | `apps/web/src/i18n/links.tsx` | `OutLink`, a link that leaves the app inside a sentence shown with `Trans` |
 | `apps/web/src/i18n/resources.d.ts` | The keys and their English, for the type check. Generated: never edit it |
 | `apps/web/i18next.config.ts` | Settings of `i18next-cli` |
@@ -47,11 +49,23 @@ for text gets `{/* i18next-instrument-ignore: a name, not text */}` on the line 
 1. Copy `apps/web/src/locales/en.json` to the language's code (`es.json`, `ar.json`) and translate the values. Keep
    the keys and the `{{values}}`. Add the plural forms that the language has: Arabic uses `_zero`, `_one`, `_two`,
    `_few`, `_many` and `_other`.
-2. Add the code to `LANGUAGES` in `apps/web/src/i18n/languages.ts`.
+2. Add the code to `LANGUAGES` in `apps/web/src/i18n/languages.ts`. A language other than English, Arabic and
+   Spanish also needs its code in `LANGUAGE_CODES` in `packages/contracts/src/languages.ts`, and its own name in
+   `LANGUAGE_NAMES`.
 3. Look through the screens in that language.
 
-People whose browser asks for the language then get it; everyone else gets English. A text that the file lacks
-shows in English. A right-to-left language mirrors the layout by itself.
+A text that the file lacks shows in English. A right-to-left language mirrors the layout by itself.
+
+## Which language a person gets
+
+- Before sign-in, the screens follow the device: the first of the browser's languages that is turned on, else English.
+- The first time a person uses Yana signed in, that language is saved on the account. From then on the account's
+  language counts on every device, and only the person changes it, under Language on their Profile page.
+- Dates, numbers and lists follow the chosen language, in the browser's regional form of it if it has one (`es-MX`).
+  Arabic always has the digits 1 2 3 and the Gregorian calendar.
+
+While `LANGUAGES` holds only English, nothing is saved, Profile has no Language field, and dates and numbers follow
+the browser.
 
 This was tried on 17 December 2026 with a partial Arabic file: the app came up in Arabic and mirrored on a computer
 and a phone, an English browser on the same server still got English, and the texts left out showed in English.
@@ -60,9 +74,6 @@ and a phone, an English browser on the same server still got English, and the te
 
 The file is most of the work, not all of it:
 
-- **A language setting.** Today the app follows the browser's languages. A setting on the profile lets someone choose.
-- **Dates and numbers.** They follow the browser's language; switch them to the chosen one in
-  `apps/web/src/i18n/format.ts`.
 - **Text that the server writes** stays English: errors, validation messages, the "Searched the web: …" lines of a
   reply and why a reply failed. Making it translatable is a step of its own.
 - **Right-to-left languages:** the icons that point (ArrowLeft, Send, SendHorizontal, Reply, Undo, LogOut) and the
