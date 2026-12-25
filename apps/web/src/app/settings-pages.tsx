@@ -9,6 +9,7 @@ import {
   type EffortField,
   type EffortLevel,
   type EffortSettings,
+  type Language,
   type Me,
   type Person,
   type ServerDetails,
@@ -32,6 +33,7 @@ import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { i18n } from '../i18n';
+import { LANGUAGE_NAMES, LANGUAGES } from '../i18n/languages';
 import { AiStep } from '../setup/step-ai';
 import { TwoStepStep } from '../setup/step-basics';
 import { MemoryStep } from '../setup/step-memory';
@@ -248,17 +250,25 @@ export function ProfilePage() {
   const [name, setName] = useState(me.user.name);
   const [timeZone, setTimeZone] = useState<string | null>(me.user.timeZone);
   const [photo, setPhoto] = useState<string | null>(me.user.photo);
+  // The account's language is the one on the screen (account-language.ts).
+  const [language, setLanguage] = useState(i18n.language as Language);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saved = useSaved();
-  const dirty = name !== me.user.name || timeZone !== me.user.timeZone || photo !== me.user.photo;
+  const dirty =
+    name !== me.user.name || timeZone !== me.user.timeZone || photo !== me.user.photo || language !== i18n.language;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', '/api/me/profile', { name: name.trim(), timeZone, photo });
+      await api('PUT', '/api/me/profile', {
+        name: name.trim(),
+        timeZone,
+        photo,
+        ...(LANGUAGES.length > 1 && { language }),
+      });
       setName(name.trim());
       await queryClient.invalidateQueries({ queryKey: ['me'] });
       saved.show();
@@ -306,6 +316,24 @@ export function ProfilePage() {
         >
           {(props) => <input {...props} className="input" value={me.user.email} readOnly />}
         </Field>
+        {LANGUAGES.length > 1 && (
+          <Field label={t('settings.profile.language')} hint={t('settings.profile.languageHint')}>
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={language}
+                onChange={(event) => setLanguage(event.target.value as Language)}
+              >
+                {LANGUAGES.map((each) => (
+                  <option key={each} value={each} lang={each}>
+                    {LANGUAGE_NAMES[each]}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
         <Field label={t('settings.profile.timeZone')} hint={t('settings.profile.timeZoneHint')}>
           {(props) => (
             <TimeZoneSelect

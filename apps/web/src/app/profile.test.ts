@@ -13,6 +13,7 @@ const profile = (id: string, mfaRequired = false): Me => ({
     email: `${id}@example.com`,
     role: 'user',
     timeZone: null,
+    language: null,
     photo: null,
     twoFactorEnabled: false,
     notificationsOff: [],

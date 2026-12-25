@@ -2509,6 +2509,8 @@ export default interface Resources {
         "email": "Email address",
         "emailHintAdmin": "You sign in with it. Change it in People.",
         "emailHintMember": "You sign in with it. Ask the admin to change it.",
+        "language": "Language",
+        "languageHint": "For Yana’s screens, dates and numbers, on all your devices.",
         "member": "Member of this server",
         "name": "Your name",
         "nameHint": "Your assistants call you by it.",
