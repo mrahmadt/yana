@@ -23,6 +23,7 @@ import { ComputerJobs } from './computers/jobs';
 import { ScreenService } from './computers/screen.service';
 import type { Config } from './config';
 import type { Db } from './db';
+import { ComputerUseService } from './files/computer-use';
 import { DescribeService } from './files/describe';
 import { DownloadLinksController } from './files/download-links';
 import { FilesController } from './files/files.controller';
@@ -156,6 +157,7 @@ export class AppModule {
         BackgroundAsks,
         FilesService,
         DescribeService,
+        ComputerUseService,
         ComputersService,
         ComputerJobs,
         VideoJobs,

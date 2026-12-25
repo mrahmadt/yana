@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, utimesSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { buffer } from 'node:stream/consumers';
 import { type ChatMessage, FILE_MAX_BYTES, type FileVersions, type FileView, SAVED_MAX_BYTES } from '@app/contracts';
@@ -301,7 +301,6 @@ describe('file_from_computer', () => {
     expect(sent.headers['content-disposition']).toMatch(/^attachment;/);
     expect((await owner.get(`/api/files/${id}/text`)).status).toBe(400);
     expect((await owner.get(`/api/files/${id}/view`)).status).toBe(404);
-    expect((await owner.post(`/api/chats/${chat}/messages`, { text: 'Read it', files: [id] })).status).toBe(400);
     ai.script = [
       { name: 'files_find', args: { query: 'photos' } },
       { name: 'file_read', args: { id } },
@@ -379,6 +378,95 @@ describe('file_from_computer', () => {
     expect(offered()).toContain('file_write');
     expect(offered()).not.toContain('file_from_computer');
     expect(lastAsked()).toContain('files cannot be made');
+  });
+
+  it('takes from the person what Yana cannot read, for the assistant to open on its computer', async () => {
+    const zip = Buffer.from('PK\u0005\u0006'.padEnd(23, '\0'), 'latin1');
+    const upload = (name: string, bytes: Buffer, to = `assistants/${assistant}`) =>
+      owner.upload(`/api/${to}/files`, name, bytes);
+    const folders = () => readdirSync(yana.app.get<Config>(CONFIG).FILES_DIR).length;
+    const use = async () => (await owner.get(`/api/assistants/${assistant}/computer-use`)).json.use;
+    const film = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom'), Buffer.alloc(100, 1)]);
+    const large = Buffer.alloc(FILE_MAX_BYTES + 1, 'a');
+
+    expect(await use()).toBe('yes');
+    const kept = await upload('صور.zip', zip);
+    expect([kept.status, kept.json.kind]).toEqual([201, 'other']);
+    expect((await upload('film.mp4', film)).json.kind).toBe('video');
+    expect((await upload('log.txt', large)).json).toMatchObject({ kind: 'other', size: large.length });
+    expect((await upload('all.bin', Buffer.alloc(SAVED_MAX_BYTES))).json.size).toBe(SAVED_MAX_BYTES);
+    const before = folders();
+    const over = await upload('over.bin', Buffer.alloc(SAVED_MAX_BYTES + 1));
+    expect([over.status, over.json.message]).toEqual([400, 'This file is larger than 100 MB.']);
+    // One that is damaged or locked is refused with what to do, also here.
+    expect((await upload('damaged.docx', Buffer.from('PK\u0003\u0004 broken'))).status).toBe(400);
+    const locked = readFileSync(new URL('./fixtures/locked.pdf', import.meta.url));
+    expect((await upload('secret.pdf', locked)).status).toBe(400);
+    expect(folders()).toBe(before);
+
+    // The model gets its name and the way to open it, never as something it has read; also in a later reply.
+    await say(chat, { text: 'What is inside?', files: [kept.json.id] });
+    expect(lastAsked()).toContain(`صور.zip (id ${kept.json.id}), 1 KB`);
+    expect(lastAsked()).toContain('take it to your computer with file_to_computer');
+    await say(chat, { text: 'And now?' });
+    expect(lastAsked()).toContain(`صور.zip (id ${kept.json.id}), 1 KB`);
+
+    // Refused in a group, and with the computer off, when the page is told that turning it on would help.
+    const group = await owner.post(`/api/spaces/${spaceId}/groups`, {
+      name: 'Zip',
+      assistantIds: (await owner.get(`/api/spaces/${spaceId}/assistants`)).json.map((each: { id: string }) => each.id),
+    });
+    const inGroup = await upload('new.zip', Buffer.concat([zip, zip]), `groups/${group.json.id}`);
+    expect([inGroup.status, inGroup.json.error]).toEqual([400, 'Bad Request']);
+    await owner.patch(`/api/assistants/${assistant}`, { computer: false });
+    expect(await use()).toBe('off');
+    // `صور.zip`: kept before.
+    for (const [name, bytes] of [
+      ['صور.zip', zip],
+      ['new.zip', Buffer.concat([zip, zip])],
+      ['new.txt', Buffer.alloc(FILE_MAX_BYTES + 1, 'b')],
+    ] as const)
+      expect((await upload(name, bytes)).json).toMatchObject({ statusCode: 400, error: 'computer-off' });
+    await say(chat, { text: 'Look again.' });
+    expect(lastAsked()).toContain('cannot use now. Say that it needs your computer');
+    // Once it was opened there, what was said of it stands.
+    await owner.patch(`/api/assistants/${assistant}`, { computer: true });
+    ai.script = [{ name: 'file_to_computer', args: { id: kept.json.id } }];
+    await say(chat, { text: 'Open it.' });
+    await owner.patch(`/api/assistants/${assistant}`, { computer: false });
+    await say(chat, { text: 'Are you sure?' });
+    expect(lastAsked()).toContain('You took it there earlier in this chat');
+    computer.copies.clear();
+    await owner.patch(`/api/assistants/${assistant}`, { computer: true });
+    expect(folders()).toBe(before);
+
+    // Not to another person's assistant.
+    const stranger = yana.browser();
+    const mira = { name: 'Mira', email: 'mira@example.com', password: 'correct horse 2' };
+    expect((await stranger.upload(`/api/assistants/${assistant}/files`, 'a.zip', zip)).status).toBe(401);
+    await owner.post('/api/people', mira);
+    await stranger.post('/api/auth/sign-in/email', { email: mira.email, password: mira.password });
+    expect((await stranger.upload(`/api/assistants/${assistant}/files`, 'a.zip', zip)).status).toBe(404);
+  });
+
+  it('leaves nothing of an upload that breaks off', async () => {
+    const folders = () => readdirSync(yana.app.get<Config>(CONFIG).FILES_DIR).length;
+    const before = folders();
+    const url = new URL(`${yana.url}/api/assistants/${assistant}/files`);
+    const request = httpRequest(url, {
+      method: 'POST',
+      headers: {
+        cookie: owner.cookie(),
+        'content-type': 'application/octet-stream',
+        'x-file-name': 'half.zip',
+        'content-length': 50_000_000,
+      },
+    });
+    request.on('error', () => {});
+    request.write(Buffer.alloc(1_000_000));
+    await vi.waitFor(() => expect(folders()).toBe(before + 1), { timeout: 5000 });
+    request.destroy();
+    await vi.waitFor(() => expect(folders()).toBe(before), { timeout: 5000 });
   });
 
   it('is not offered without a computer, and the guide is as before', async () => {
