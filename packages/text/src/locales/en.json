@@ -257,7 +257,7 @@
     "onlyMatching": "Choose a repeating task that only reports a match.",
     "pageDown": "Yana can’t watch this page now: it didn’t answer or couldn’t be reached. Try again later.",
     "pageGone": "This page doesn’t exist. Check its address.",
-    "pageUnreadable": "Yana can’t watch this page: the site refused to show it, or it has no text that Yana can read. Choose another page.",
+    "pageUnreadable": "Yana can’t watch this page: the site refused to show it, or it isn’t a page that Yana can read. Choose another page.",
     "placeAgain": "Edit this routine and choose its place to start it again.",
     "placeGone": "This place no longer exists.",
     "proposalAnswered": "This proposal has already been answered.",
