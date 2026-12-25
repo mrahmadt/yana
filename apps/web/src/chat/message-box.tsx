@@ -355,20 +355,26 @@ export function MessageBox({
       // Firefox writes nothing there.
       event.preventDefault();
       splice(range.from, range.to, event.data);
-    } else if (/^deleteContent(Backward|Forward)$/.test(type) && range.from === range.to) {
+    } else if (/^delete(Content|Word)(Backward|Forward)$/.test(type) && range.from === range.to) {
       // A chip goes whole, and a line end before or after one goes, in every browser.
-      const next = type.endsWith('Backward') ? range.from - 1 : range.from;
-      if (textOf(root).charAt(next) === '\n') {
+      const back = type.endsWith('Backward');
+      const next = back ? range.from - 1 : range.from;
+      const text = textOf(root);
+      if (text.charAt(next) === '\n') {
         event.preventDefault();
         splice(next, next + 1, '');
         return;
       }
+      // A word's delete takes the spaces up to the chip too: Firefox would go on to the word past it.
+      const near = back ? text.slice(0, range.from).match(/[^\S\n]*$/) : text.slice(range.from).match(/^[^\S\n]*/);
+      const spaces = type.startsWith('deleteWord') ? (near?.[0].length ?? 0) : 0;
+      const edge = back ? range.from - spaces : range.from + spaces;
       let place = 0;
       for (const node of root.childNodes) {
         const end = place + read([node]).length;
-        if (isChip(node) && range.from === (type.endsWith('Backward') ? end : place)) {
+        if (isChip(node) && edge === (back ? end : place)) {
           event.preventDefault();
-          splice(place, end, '');
+          splice(back ? place : range.from, back ? range.from : end, '');
           return;
         }
         place = end;
