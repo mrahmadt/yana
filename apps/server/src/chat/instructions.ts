@@ -419,7 +419,7 @@ export function instructionsFor(input: {
     !input.computer
       ? ''
       : input.work
-        ? computerRunGuide(Boolean(input.computerRestricted))
+        ? computerRunGuide(Boolean(input.computerRestricted), input.computer === 'screen')
         : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted),
     input.routines ? ROUTINE_GUIDE : '',
     input.routines && input.places ? PLACE_ROUTINE_GUIDE : '',

@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import type { ChatMessage } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AiService } from '../src/ai/ai.service';
 import { ComputersService } from '../src/computers/computers.service';
 import { ComputerJobs } from '../src/computers/jobs';
 import { ProgramsService } from '../src/plugins/programs.service';
@@ -921,10 +922,68 @@ describe('a routine with the computer', () => {
     expect(fake.runs.at(-1)).toMatchObject({ command: 'echo hi' });
     expect(fake.runs.at(-1)).not.toHaveProperty('job');
     const system = ai.requests.at(-1)?.messages[0]?.content ?? '';
-    expect(system).toContain('no one is at the computer now');
+    expect(system).toContain('No one is at the computer now');
     expect(system).not.toContain('computer_needs_you');
     expect(system).not.toContain('background job');
     expect(system).not.toContain('ask the person first');
+  });
+
+  it('sees and uses the screen with a model that sees pictures, of which only the newest go', async () => {
+    const chat = await newChat('Salma');
+    const { start, ended } = await routine(chat.assistantId);
+    const service = yana.app.get(AiService);
+    const sees = [vi.spyOn(service, 'seesImages').mockResolvedValue(true)];
+    sees.push(vi.spyOn(service, 'toolImages').mockResolvedValue(true));
+    const look = { calls: [{ name: 'screen_look', args: {} }] };
+    const press = { calls: [{ name: 'screen_act', args: { actions: [{ action: 'click', x: 5, y: 5 }] } }] };
+    ai.script.push(look, press, look, look, { text: 'It shows a form.' });
+    await start();
+    expect(await ended()).toMatchObject({ status: 'complete' });
+    for (const spy of sees) spy.mockRestore();
+    expect(offered()).toEqual(expect.arrayContaining(['screen_look', 'screen_act']));
+    const asked = ai.requests.at(-1)?.messages ?? [];
+    expect(String(asked[0]?.content)).toContain('screen_look shows it to you');
+    expect(String(asked[0]?.content)).not.toContain('take control of it');
+    const shown = asked.filter((message) => message.role === 'tool').map((message) => JSON.stringify(message.content));
+    expect(shown.map((content) => content.includes('An earlier picture of the screen'))).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(shown.map((content) => content.includes('image/png'))).toEqual([false, true, true, true]);
+    expect(
+      (
+        await yana.db.pool.query(
+          'select 1 from screen_pictures p join messages m on m.id = p.message_id join chats c on c.id = m.chat_id where c.assistant_id = $1',
+          [chat.assistantId],
+        )
+      ).rowCount,
+    ).toBe(0);
+  });
+
+  it('does not pay through the screen either', async () => {
+    const chat = await newChat('Salma');
+    const { start, ended } = await routine(chat.assistantId);
+    const service = yana.app.get(AiService);
+    const sees = [
+      vi.spyOn(service, 'seesImages').mockResolvedValue(true),
+      vi.spyOn(service, 'toolImages').mockResolvedValue(true),
+    ];
+    const press = { calls: [{ name: 'screen_act', args: { actions: [{ action: 'click', x: 5, y: 5 }] } }] };
+    ai.script.push(open, act(), press, { text: 'Ready to pay.' });
+    fake.nextFill = {
+      ok: false,
+      completed: 0,
+      url: 'https://bank.example/',
+      payment: { button: 'Pay', total: null, url: 'https://bank.example/' },
+    };
+    const before = fake.screens.length;
+    await start();
+    await ended();
+    for (const spy of sees) spy.mockRestore();
+    expect(told()).toContain('a routine does not pay');
+    expect(fake.screens.length).toBe(before);
   });
 
   it('has none with Computer off', async () => {
