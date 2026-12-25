@@ -50,6 +50,7 @@ import {
   vaultItemAllows,
   vaultItemExclusions,
   vaultItems,
+  writerId,
 } from '../db/schema';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
@@ -308,7 +309,7 @@ export class VaultController {
       .from(approvals)
       .innerJoin(messages, eq(messages.id, approvals.messageId))
       .innerJoin(chats, eq(chats.id, messages.chatId))
-      .innerJoin(assistants, eq(assistants.id, chats.assistantId))
+      .innerJoin(assistants, eq(assistants.id, writerId))
       .where(
         and(
           eq(approvals.id, approvalId),
