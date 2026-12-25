@@ -292,7 +292,12 @@ export function computerClient(url: string, secret: string) {
       call<JobAnswer>('POST', `/computers/${assistantId}/jobs`, { op, ids }, 40_000),
     // One of the file tools; at most 25 seconds in the computer.
     file: (assistantId: string, request: { op: string; cwd: string; timeZone: string } & Record<string, unknown>) =>
-      call<Record<string, unknown>>('POST', `/computers/${assistantId}/file`, request, 70_000),
+      call<Record<string, unknown>>(
+        'POST',
+        `/computers/${assistantId}/file`,
+        request,
+        request.op === 'look' ? 130_000 : 70_000,
+      ),
     // One file of the computer's home or the shared folder, by its whole path, given to `keep` as it comes. `file`: the
     // service says why not.
     take: async <T>(

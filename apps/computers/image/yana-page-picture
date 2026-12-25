@@ -1,0 +1,10 @@
+#!/bin/bash
+# yana-page-picture <page.html|svg> <out.png> <width> <height>: a picture of a page, as the browser draws it.
+# Incognito: Chrome’s policy here restores the last session, and with that a headless Chrome waits forever.
+set -euo pipefail
+[ $# -eq 4 ] && [ -f "$1" ] || { echo "Usage: yana-page-picture <page.html|svg> <out.png> <width> <height>" >&2; exit 2; }
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+timeout 45 yana-browser --headless=new --incognito --no-sandbox --disable-gpu --user-data-dir="$work/chrome" --no-first-run --hide-scrollbars \
+  --window-size="$3,$4" --virtual-time-budget=4000 --screenshot="$work/out.png" "file://$(realpath -- "$1" | sed 's/%/%25/g; s/#/%23/g; s/?/%3F/g')" >"$work/log" 2>&1 || true
+[ -s "$work/out.png" ] || { echo "No picture was made: $(tail -c 500 "$work/log")" >&2; exit 1; }
+mv -- "$work/out.png" "$2"
