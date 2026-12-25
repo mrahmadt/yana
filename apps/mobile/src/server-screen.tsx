@@ -201,17 +201,23 @@ export function ServerScreen({
   );
 }
 
-// A file of any size: from the server to the phone's disk, then to the share sheet. The one before it is no longer
-// needed, and goes.
+let downloads = 0;
+
+// A file of any size: from the server to the phone's disk, then to the share sheet. Those before it are no longer
+// needed, and go, but not while another one still arrives or is being shared.
 async function download(server: string, { name, link }: { name: string; link: string }) {
+  downloads += 1;
   try {
-    const folder = new Directory(Paths.cache, 'downloads');
-    if (folder.exists) folder.delete();
-    folder.create();
+    const all = new Directory(Paths.cache, 'downloads');
+    if (downloads === 1 && all.exists) all.delete();
+    const folder = new Directory(all, link);
+    folder.create({ intermediates: true });
     const file = await File.downloadFileAsync(`${server}/api/downloads/${link}`, new File(folder, name));
     await shareAsync(file.uri, { dialogTitle: name });
   } catch {
     Alert.alert(en.mobile.downloadFailed);
+  } finally {
+    downloads -= 1;
   }
 }
 
