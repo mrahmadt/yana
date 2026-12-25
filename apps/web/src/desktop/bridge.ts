@@ -10,6 +10,8 @@ export type ConnectStart = { mode: 'enter'; server?: string } | { mode: 'unreach
 export interface DesktopBridge {
   // The operating system, as Node names it: darwin, win32 or linux.
   platform: string;
+  // The language that the app shows itself in.
+  language(): Promise<string>;
   start(): Promise<ConnectStart>;
   // Checks the address and, when a Yana server answers there, remembers it and opens it in the window.
   connect(address: string): Promise<{ ok: true } | { ok: false; problem: ConnectProblem }>;
