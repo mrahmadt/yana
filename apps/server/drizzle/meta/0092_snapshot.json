@@ -1,5 +1,5 @@
 {
-  "id": "6a56951f-9ae3-4f2d-8ab1-87c40f3f527f",
+  "id": "ac65c10d-2c3a-4997-9e4a-080fc197bc27",
   "prevId": "e3ea725f-95df-4797-8fe3-e8d1ee913bce",
   "version": "7",
   "dialect": "postgresql",
@@ -5501,6 +5501,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "watch": {
+          "name": "watch",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "watch_state": {
+          "name": "watch_state",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "watch_text": {
+          "name": "watch_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "next_check_at": {
+          "name": "next_check_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "date": {
           "name": "date",
           "type": "text",
@@ -5606,6 +5630,22 @@
           ],
           "isUnique": false,
           "where": "\"routines\".\"place_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "routines_check_idx": {
+          "name": "routines_check_idx",
+          "columns": [
+            {
+              "expression": "next_check_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"routines\".\"watch\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -6048,12 +6088,6 @@
         },
         "backups": {
           "name": "backups",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updates": {
-          "name": "updates",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
