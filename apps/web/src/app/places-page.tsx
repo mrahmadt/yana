@@ -90,7 +90,7 @@ export function PlacesPage() {
               <div className="stack-8 grow">
                 <span className="label">{place.name}</span>
                 <span className="supporting">
-                  {place.address ?? t('places.noAddress')} · {t('places.radius', { meters: place.radiusM })}
+                  <bdi>{place.address ?? t('places.noAddress')}</bdi> · {t('places.radius', { meters: place.radiusM })}
                 </span>
               </div>
               <RowMenu

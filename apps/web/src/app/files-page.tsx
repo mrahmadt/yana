@@ -535,7 +535,12 @@ export function DescriptionEditor({
         label={t('files.description')}
         hint={
           <>
-            {by && `${by} · `}
+            {by && (
+              <>
+                <bdi>{by}</bdi>
+                {' · '}
+              </>
+            )}
             {t('files.descriptionHint', { used, max: FILE_DESCRIPTION_MAX })}
           </>
         }

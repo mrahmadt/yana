@@ -2751,7 +2751,7 @@
       "empty": "No payments yet. Each press that pays is listed here.",
       "unknown": "Total not read",
       "deleted": "A deleted assistant",
-      "by": "{{name}} · {{at}}",
+      "by": "<name>{{name}}</name> · {{at}}",
       "more": "More actions for the payment on {{site}}",
       "remove": "Remove",
       "removeTitle": "Remove this payment?",
