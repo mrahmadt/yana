@@ -12,7 +12,7 @@ import {
 } from '../computers/client';
 import type { ComputersService, WorkState } from '../computers/computers.service';
 import type { JobRow } from '../computers/jobs';
-import { type FilesService, NameTaken, NOT_TEXT } from '../files/files.service';
+import { type FilesService, NameTaken, type Received } from '../files/files.service';
 import { describeSecret } from '../files/secrets';
 import { DOCUMENT_PARTS, isDate, PART_WORDS } from '../vault/documents';
 import type { PayBook } from '../vault/payments';
@@ -123,6 +123,9 @@ const short = (command: string) => {
   return clean(line.length > 80 ? `${line.slice(0, 79)}…` : line);
 };
 
+// Told with a saved file that Yana does not read.
+const ONLY_DOWNLOADED =
+  'The person can download this file from Files, but Yana cannot show it there, and you cannot read it from Files.';
 const MAX_COMMAND_BYTES = 100_000;
 const MAX_WRITE_BYTES = 100_000;
 // What the page shows of a written file or an edit.
@@ -218,13 +221,16 @@ function jobsTool(
 // called. The folder a command ends in is where the next one starts, for the rest of the reply; also after a restart,
 // as saved results are given back.
 export function computerTools(options: {
-  // Keeps a file of the computer in the person's Files.
-  deliver?: (
-    name: string,
-    bytes: Buffer,
-    description: string,
-    replaces?: string,
-  ) => ReturnType<FilesService['deliver']>;
+  // Keeps a file of the computer in the person's Files: its bytes as they come, then what it is.
+  files?: {
+    receive: FilesService['receive'];
+    deliver: (
+      name: string,
+      received: Received,
+      description: string,
+      replaces?: string,
+    ) => ReturnType<FilesService['deliver']>;
+  };
   computers: ComputersService;
   assistantId: string;
   workflowId: string;
@@ -454,6 +460,8 @@ export function computerTools(options: {
       status: 'failed',
       summary: `Couldn’t save ${quoted(path)} to Files`,
     });
+    const { files } = options;
+    if (!files) return failed('Files cannot be used now.');
     if (signal.aborted) return failed('The reply was stopped, so this did not run.');
     if (describeSecret(description)) return failed(SECRET_DESCRIPTION);
     if (posix.extname(name).toLowerCase() !== posix.extname(path).toLowerCase())
@@ -461,18 +469,21 @@ export function computerTools(options: {
         'The name must have the same ending as the file. For another kind, convert the file first; if only the ending is missing or wrong, rename the file on your computer.',
       );
     try {
-      const bytes = await options.computers.take(options.assistantId, at(path), signal, (state) =>
+      const received = await options.computers.take(options.assistantId, at(path), files.receive, signal, (state) =>
         show?.(stateLine(state) ?? line),
       );
-      const saved = await options.deliver?.(name, bytes, description.replace(/\s+/g, ' '), replaces);
-      if (!saved) return failed('Files cannot be used now.');
-      const { file, result } = saved;
+      const { file, result } = await files.deliver(name, received, description.replace(/\s+/g, ' '), replaces);
+      const notes = [
+        result === 'same' && 'Files had this very file already; its card shows under your answer.',
+        file.kind === 'other' && ONLY_DOWNLOADED,
+        result === 'replaced' && beforeKept(file).note,
+      ].filter(Boolean);
       return {
         output: {
           id: file.id,
           name: file.name,
-          ...(result === 'replaced' && { replaced: true, ...beforeKept(file) }),
-          ...(result === 'same' && { note: 'Files had this very file already; its card shows under your answer.' }),
+          ...(result === 'replaced' && { replaced: true }),
+          ...(notes.length > 0 && { note: notes.join(' ') }),
         },
         status: 'done',
         summary: `Saved ${file.name}`,
@@ -486,12 +497,7 @@ export function computerTools(options: {
       if (error instanceof ComputerServiceError) return failed(options.hide(error.message));
       if (error instanceof NotFoundException)
         return failed('No file in Files has the id in replaces. Find it with files_find, or leave replaces out.');
-      const message = errorOf(error);
-      return failed(
-        message === NOT_TEXT
-          ? 'Files does not take this kind of file yet: only text, pictures (JPEG, PNG, WebP, GIF), PDF, .docx, .xlsx and .pptx. Tell the person where it is on your computer.'
-          : message,
-      );
+      return failed(errorOf(error));
     }
   }
 
@@ -1700,7 +1706,7 @@ export function computerTools(options: {
           );
         }),
     },
-    ...(options.deliver && {
+    ...(options.files && {
       file_from_computer: {
         description:
           'Saves a copy of a file of your computer (your home or /shared) in Files, where the person sees it: its card shows under your answer. For a changed version of a file that is in Files, give its id as replaces.',

@@ -2,8 +2,10 @@ import { z } from 'zod';
 
 // An assistant's files, within one person's account.
 
-// The largest file, in bytes of the original.
+// The largest file that a person adds, and the largest that Yana reads, in bytes of the original.
 export const FILE_MAX_BYTES = 10 * 1024 * 1024;
+// The largest file that an assistant saves from its computer.
+export const SAVED_MAX_BYTES = 100 * 1024 * 1024;
 // The most of a file's text that a preview shows.
 export const PREVIEW_MAX_CHARS = 200_000;
 
@@ -12,8 +14,9 @@ export const OFFICE_KINDS = ['word', 'excel', 'powerpoint'] as const;
 export type OfficeKind = (typeof OFFICE_KINDS)[number];
 
 // For the icon and the preview. An image is a JPEG, PNG, WebP or GIF picture, and a pdf a PDF, known by their bytes. A video is
-// an MP4 that an assistant made.
-export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code' | 'image' | 'pdf' | 'video' | OfficeKind;
+// an MP4 that an assistant made. `other`: a file from an assistant's computer that Yana keeps without reading it, as a ZIP,
+// one with a password, or a text that is too large; it is only downloaded.
+export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code' | 'image' | 'pdf' | 'video' | 'other' | OfficeKind;
 export const isOffice = (kind: string): kind is OfficeKind => (OFFICE_KINDS as readonly string[]).includes(kind);
 
 export type FileView = {
@@ -89,7 +92,7 @@ export type DescribingView = {
   assistant?: { id: string; name: string };
 };
 
-// What Files tells the person in an assistant's chat: its files reached 100 MB, or which it has not used for 3 months.
+// What Files tells the person in an assistant's chat: its files reached 1 GB, or which it has not used for 3 months.
 export type FileNotice =
   | { id: string; kind: 'storage'; createdAt: string }
   | { id: string; kind: 'unused'; createdAt: string; files: (FileView & { lastUsedAt: string | null })[] };

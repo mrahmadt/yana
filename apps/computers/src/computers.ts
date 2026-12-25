@@ -87,7 +87,8 @@ export type JobRequest = { op: 'state' | 'read' | 'stop' | 'remove'; ids: string
 const JOB_READ_BYTES = 100_000;
 
 // The largest file that a computer gives.
-export const MAX_TAKEN_BYTES = 10 * 1024 * 1024;
+export const MAX_TAKEN_BYTES = 100 * 1024 * 1024;
+const TAKE_MS = 300_000;
 const takeScript = readFileSync(new URL('../reader/take.py', import.meta.url), 'utf8');
 
 const GIB = 1024 ** 3;
@@ -466,7 +467,7 @@ export function computers(
       path,
       String(MAX_TAKEN_BYTES),
     ]);
-    const timer = setTimeout(() => stream.destroy(), 60_000);
+    const timer = setTimeout(() => stream.destroy(), TAKE_MS);
     stream.once('close', () => clearTimeout(timer));
     let head: Buffer = Buffer.alloc(0);
     while (!head.includes(10)) {

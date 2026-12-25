@@ -1029,7 +1029,7 @@ export const messageFiles = pgTable(
   (table) => [primaryKey({ columns: [table.messageId, table.position] })],
 );
 
-// What Files tells the person in an assistant's chat, apart from the conversation: that the files reached 100 MB
+// What Files tells the person in an assistant's chat, apart from the conversation: that the files reached 1 GB
 // (`storage`), or which files the assistant has not used for 3 months (`unused`, with their ids). One open notice of
 // each kind per assistant.
 export const fileNotices = pgTable(
