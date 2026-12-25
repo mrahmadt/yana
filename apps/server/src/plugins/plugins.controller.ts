@@ -33,7 +33,6 @@ import {
   type ViewCallAnswer,
   ViewCallSchema,
 } from '@app/contracts';
-import { text } from '@app/text';
 import { type Client, ProtocolError } from '@modelcontextprotocol/client';
 import {
   Body,
@@ -272,7 +271,7 @@ export class PluginsController {
   ) {
     if (input.signIn) {
       const found = await this.signIns.signedIn(userId, input.signIn);
-      if (!found || found.address !== address) throw new ServerProblem('signIn', text(SIGN_IN_ENDED));
+      if (!found || found.address !== address) throw new BadRequestException(SIGN_IN_ENDED);
       const read = await readServer(address, this.signIns.readAccess(found.signedIn), this.loopback);
       return { ...read, headers: null, signIn: found.signedIn };
     }
