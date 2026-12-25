@@ -70,7 +70,7 @@ export function formatBytes(bytes: number): string {
     unit += 1;
   }
   const digits = value >= 10 || unit === 0 ? 0 : 1;
-  const shown = new Intl.NumberFormat(formatLocale(), {
+  const shown = new Intl.NumberFormat(formatLocale() ?? 'en', {
     useGrouping: false,
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
