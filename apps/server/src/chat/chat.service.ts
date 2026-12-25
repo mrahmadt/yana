@@ -104,6 +104,7 @@ import {
   user,
   vaultPayLimits,
   videoJobs,
+  writerId,
 } from '../db/schema';
 import { BadRequestException, ConflictException, InternalServerErrorException, NotFoundException } from '../errors';
 import { DescribeService } from '../files/describe';
@@ -3599,7 +3600,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private async checked(run: Run, ask: AskedCall): Promise<boolean | null> {
     if (onlyPerson(ask) || ask.cardAsk || ask.payAsk || ask.as === 'fill_code:backup') return null;
     const [chat] = await this.db
-      .select({ mode: user.approvalMode, userId: user.id, assistantId: chats.assistantId })
+      .select({ mode: user.approvalMode, userId: user.id })
       .from(chats)
       .innerJoin(user, eq(user.id, chats.userId))
       .where(eq(chats.id, run.chatId));
@@ -3626,7 +3627,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .filter((text) => !looksLikeSecret(text))
           .reverse(),
         wholeOf(ask),
-        { kind: 'judge', userId: chat.userId, assistantId: chat.assistantId, chatId: run.chatId, messageId: run.id },
+        { kind: 'judge', userId: chat.userId, assistantId: run.assistantId, chatId: run.chatId, messageId: run.id },
       );
     } catch (error) {
       this.logger.warn(`The safety check of an action failed: ${kindOf(error)}`);
@@ -3639,7 +3640,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // ask, and within the space's spending limit.
   private async runsUnasked(
     db: Pick<Db, 'select'>,
-    chatId: string,
+    run: Pick<Run, 'chatId' | 'assistantId'>,
     ask: AskedCall,
     checked: boolean | null,
   ): Promise<'never' | 'auto' | null> {
@@ -3648,12 +3649,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .select({
         mode: user.approvalMode,
         limit: sql<boolean>`exists (
-          select 1 from ${vaultPayLimits} l join ${assistants} a on a.space_id = l.space_id where a.id = ${chats.assistantId}
+          select 1 from ${vaultPayLimits} l join ${assistants} a on a.space_id = l.space_id where a.id = ${run.assistantId}
         )`,
       })
       .from(chats)
       .innerJoin(user, eq(user.id, chats.userId))
-      .where(eq(chats.id, chatId));
+      .where(eq(chats.id, run.chatId));
     if (person?.mode === 'auto') return checked ? 'auto' : null;
     if (person?.mode !== 'never') return null;
     const pays = ask.payAsk || ask.cardAsk;
@@ -3680,7 +3681,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .from(messages)
         .where(and(this.mine(run), eq(messages.workflowId, run.workflowId)));
       if (!live) return 'ended';
-      const unasked = await this.runsUnasked(tx, run.chatId, ask, checked);
+      const unasked = await this.runsUnasked(tx, run, ask, checked);
       // Auto's check has not seen a message that waits, which may take the action back.
       const [waiting] =
         unasked === 'never'
@@ -3777,7 +3778,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The person's answer to a request of their own chat's reply that still waits for it, within its deadline.
   // `withKey`: a card that asks for a key is allowed only once the vault holds what the person gave. `always`: only on a
-  // plugin tool's card, whose rule it also sets to Allow, or on one for a vault item, whose use it allows the chat's
+  // plugin tool's card, whose rule it also sets to Allow, or on one for a vault item, whose use it allows the reply's
   // assistant: in the same transaction, for later replies.
   async answerApproval(
     userId: string,
@@ -3795,7 +3796,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         pluginAccountId: approvals.pluginAccountId,
         vaultItemId: approvals.vaultItemId,
         vaultUse: approvals.vaultUse,
-        assistantId: chats.assistantId,
+        assistantId: writerId,
         question: approvals.question,
       })
       .from(approvals)
@@ -3870,8 +3871,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     });
   }
 
-  // The requests that wait in the chats of these assistants (or of all of a person's), before they are deleted: their
-  // replies are woken and end, so no wait is left open.
+  // The requests that wait in the replies of these assistants, in a group too (or in all of a person's chats), before
+  // they are deleted: their replies are woken and end, so no wait is left open.
   async closeApprovalsOf(owner: { assistantIds?: string[]; userId?: string }): Promise<void> {
     const assistantIds = owner.assistantIds ?? [];
     if (assistantIds.length === 0 && !owner.userId) return;
@@ -3879,7 +3880,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       sql`${approvals.messageId} in (select m.id from ${messages} m join ${chats} c on c.id = m.chat_id where ${
         owner.userId
           ? sql`c.user_id = ${owner.userId}`
-          : sql`c.assistant_id in (${sql.join(
+          : sql`coalesce(c.assistant_id, m.assistant_id) in (${sql.join(
               assistantIds.map((id) => sql`${id}::uuid`),
               sql`, `,
             )})`
@@ -4168,10 +4169,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         : before.findLast((row) => row.role === 'assistant' && !row.routine && !task.has(row.id))
       )?.seq ?? 0;
     const outside = (call: { name: string }) => outsideCall(call.name);
-    const earlierRead = before.some(
+    // In a group: the message that began the request being answered; those that joined it since are part of it.
+    const requestSeq = group
+      ? (read.findLast((row) => row.role === 'user' && row.delivery !== 'joined')?.seq ?? 0)
+      : Number.POSITIVE_INFINITY;
+    // From `read`: `before` leaves out what the other members' tools did.
+    const earlierRead = read.some(
       (row) =>
         (task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0)) ||
-        (row.routine?.kind === 'job' && row.seq > answered),
+        (row.routine?.kind === 'job' && row.seq > answered) ||
+        // In a group, also what any member read while answering the same request: its words may carry what it read.
+        (row.role === 'assistant' && row.seq > requestSeq && (row.tools.some(outside) || row.sources.length > 0)),
     );
     let taskHasAttachment = false;
     // Also what the reply read before a pause that Keep going continues (saved with the reply).
@@ -4233,7 +4241,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           : undefined,
       skills:
         run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.skillList(assistant.id, run.model.window) : undefined,
-      servers: !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.serverChoices(assistant.id) : undefined,
+      servers: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.serverChoices(assistant.id) : undefined,
       turn: group ? await this.groupTurn(run, group.names) : undefined,
     }));
     const { turn } = run.choices;
@@ -4757,7 +4765,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       Math.max(0, room - cost(instructions(true, '')) - cost(toolsText) - TOOL_ROOM),
       cost,
     );
-    taskHasAttachment = before.some((row) => row.seq > answered && row.role === 'user' && attached.texts.has(row.id));
+    taskHasAttachment = before.some(
+      (row) => (row.seq > answered || row.seq >= requestSeq) && row.role === 'user' && attached.texts.has(row.id),
+    );
     // While a file is in view, OpenAI's own search reads only pages it already holds (the owner's decision). It follows
     // the saved choice, so a recovered reply searches as the first try did, also after a file was deleted.
     if ((attached.inView || run.choices.fileTools) && ownSearch)
