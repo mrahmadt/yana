@@ -221,7 +221,7 @@ Icons come from one family, Lucide, on every platform.
 | Refreshing | Content that stays on screen while it reloads keeps showing and gets a thin line moving under the page header instead of a skeleton. Build it with the first screen that refreshes this way. |
 | Corner card | `CornerCards` in `apps/web/src/app/corner-card.tsx`. News that can wait, over the page: under the header at the end on a wide screen, above the message box or the save bar on a phone. One at a time, and the server says which. It blocks nothing, takes no focus and is announced politely; Close and every answer are kept on the server. |
 | Share Yana | `ShareYana` in `apps/web/src/components/share-yana.tsx`. "Star on GitHub" and one icon for each site, as plain links: nothing of those sites is loaded. The marks are in `brand-icons.tsx` (Simple Icons, CC0). |
-| Dialog and sheet | Title, content, actions, close or back, safe scrolling, focus kept inside and returned on close. |
+| Dialog and sheet | Title, content, actions, close or back, safe scrolling, focus kept inside and returned on close. In the phone app dialogs and row menus are sheets: from the bottom, with a grip, and pulled down to close beside their Close button. |
 | Confirmation | `ConfirmDialog` names the action and its consequence, with a distinct Cancel. Use solid `danger` for a loss (the default) and `primary` for an action that keeps the person’s data. |
 | Table | Stable headings, aligned values, a narrow-screen alternative or contained horizontal scroll. |
 

@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, MoreHorizontal, X } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { MenuBox, SheetGrip, showsSheets } from '../phone/sheet';
 
 // A modal dialog on the browser's own <dialog>: it keeps focus inside, closes on Escape and returns focus on close.
 export function Dialog({
@@ -34,7 +35,14 @@ export function Dialog({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // A sheet does not open with a ring around its Close button: the sheet itself has the focus.
+      if (showsSheets() && document.activeElement?.matches('.dialog-header .icon-button')) {
+        dialog.tabIndex = -1;
+        dialog.focus();
+      }
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
   // The browser returns focus when a dialog closes, but not when it goes away while open.
@@ -53,8 +61,14 @@ export function Dialog({
       className={`dialog ${className ?? ''}`}
       aria-labelledby={titleId}
       onClose={onClose}
-      onCancel={busy ? (event) => event.preventDefault() : undefined}
+      onCancel={(event) => {
+        const sheet = showsSheets();
+        if (busy || sheet) event.preventDefault();
+        // Closed from here and not by the browser, a sheet slides away.
+        if (sheet && !busy) onClose();
+      }}
     >
+      {open && <SheetGrip onClose={busy ? undefined : onClose} />}
       {open && (
         <div className="stack">
           <div className="dialog-header">
@@ -166,11 +180,11 @@ export function RowMenu({ label, items, disabled }: { label: string; items: Menu
         <MoreHorizontal size={18} aria-hidden="true" />
       </button>
       {open && !disabled && (
-        <div id={menuId} role="menu" className="menu">
+        <MenuBox id={menuId} onClose={close}>
           {safe.map(render)}
           {safe.length > 0 && risky.length > 0 && <hr className="menu-separator" />}
           {risky.map(render)}
-        </div>
+        </MenuBox>
       )}
     </div>
   );
@@ -289,7 +303,12 @@ export function MenuButton({
       ref={wrapper}
       className="menu-wrapper"
       onKeyDown={(event) => {
-        if (event.key === 'Escape') close();
+        if (event.key === 'Escape' && open) {
+          // Only the menu, not the drawer or the dialog that it is in.
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }
         const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
         const forward = event.key === 'ArrowDown' || event.key === (rtl ? 'ArrowLeft' : 'ArrowRight');
         if (forward || event.key === 'ArrowUp' || event.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) {
@@ -319,9 +338,9 @@ export function MenuButton({
         {trigger}
       </button>
       {open && (
-        <div id={menuId} role="menu" className={`menu ${placement === 'auto' ? side : placement}`}>
+        <MenuBox id={menuId} className={placement === 'auto' ? side : placement} onClose={close}>
           {children(close)}
-        </div>
+        </MenuBox>
       )}
     </div>
   );
