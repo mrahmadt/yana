@@ -1044,7 +1044,6 @@ export default interface Resources {
         "reminder": "You have a reminder",
         "replied": "An assistant replied",
         "repliedText": "Open the chat to read it.",
-        "requests": "Requests from your assistants",
         "signIn": "Approve a sign-in?",
         "unsent": "Your reply wasn’t sent",
         "waiting": "An assistant is waiting for you"
