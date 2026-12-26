@@ -27,12 +27,20 @@ export function openLastChat() {
 // Tells the app once nothing on the page says that it is loading.
 export function tellShown(root: HTMLElement) {
   if (!window.yanaPhone) return window.addEventListener('yana-phone', () => tellShown(root), { once: true });
+  let done: ReturnType<typeof setTimeout> | undefined;
   const look = () => {
-    if (root.querySelector('.app-loading, .page-loading')) return;
-    watch.disconnect();
+    if (root.querySelector('.app-loading, .page-loading')) {
+      // It was only the moment between two pages.
+      clearTimeout(done);
+      done = undefined;
+      return;
+    }
     // A moment to be painted. Not an animation frame: Android draws none under the app's picture. An older app does not
     // know the call.
-    setTimeout(() => window.yanaPhone?.call('shown').catch(() => {}), PAINT_MS);
+    done ??= setTimeout(() => {
+      watch.disconnect();
+      window.yanaPhone?.call('shown').catch(() => {});
+    }, PAINT_MS);
   };
   const watch = new MutationObserver(look);
   watch.observe(root, { childList: true, subtree: true });
