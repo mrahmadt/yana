@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import type { ComputerFiles, ComputerView } from '@app/contracts';
+import { COMPUTER_PROBLEMS, type ComputerFiles, type ComputerView } from '@app/contracts';
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -49,7 +49,7 @@ import {
 
 const MINUTE_MS = 60_000;
 // Failures that stay until someone acts; the others (no room, the service away) pass, and the next start tries again.
-const LASTING = new Set(['image', 'docker', 'network', 'not-ready', 'not-ours']);
+const LASTING = new Set<string>(COMPUTER_PROBLEMS);
 
 // What the assistant's work on its computer is doing now, for its line in the chat: starting the computer, waiting
 // while the person has control of it, or running.

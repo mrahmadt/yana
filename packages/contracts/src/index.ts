@@ -650,6 +650,7 @@ export * from './approvals';
 export * from './backups';
 export * from './chat';
 export * from './corner-cards';
+export * from './debug-report';
 export * from './files';
 export * from './languages';
 export * from './models';

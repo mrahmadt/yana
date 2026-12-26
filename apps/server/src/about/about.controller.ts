@@ -1,4 +1,4 @@
-import type { AboutView } from '@app/contracts';
+import type { AboutView, DebugReport } from '@app/contracts';
 import { Controller, Get, Inject, UseGuards } from '@nestjs/common';
 import { asc } from 'drizzle-orm';
 import type { Config } from '../config';
@@ -8,6 +8,7 @@ import { AdminGuard } from '../guards';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import { UpdatesService } from '../updates/updates.service';
+import { DebugReportService } from './debug-report';
 import { databaseVersion, system } from './machine';
 
 @Controller('api/settings/about')
@@ -18,6 +19,7 @@ export class AboutController {
     @Inject(DB) private readonly db: Db,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(UpdatesService) private readonly updates: UpdatesService,
+    @Inject(DebugReportService) private readonly debug: DebugReportService,
   ) {}
 
   @Get()
@@ -36,5 +38,10 @@ export class AboutController {
       system: system(),
       database,
     };
+  }
+
+  @Get('report')
+  report(): Promise<DebugReport> {
+    return this.debug.report();
   }
 }
