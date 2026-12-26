@@ -1830,7 +1830,8 @@
         "updates": "Updates",
         "usage": "Usage",
         "places": "Places",
-        "analytics": "Analytics"
+        "analytics": "Analytics",
+        "about": "About"
       }
     },
     "effort": {
@@ -3972,6 +3973,53 @@
     "same": "Already in Files as <name>{{name}}</name>",
     "tooLarge": "Files takes up to 100 MB. Download it instead."
   },
+  "cards": {
+    "updateText": "This server has Yana {{version}}. See what is new, then install it from Settings.",
+    "seeUpdate": "See the update",
+    "support": "Help more people find Yana",
+    "supportText": "Yana is open source. A star on GitHub or a post about it helps the project grow and keep improving."
+  },
+  "share": {
+    "star": "Star on GitHub",
+    "title": "Share",
+    "on": "Share on {{site}}",
+    "copy": "Copy link",
+    "copied": "Link copied.",
+    "copyFailed": "The link could not be copied: {{url}}",
+    "words": "I use Yana, an open source AI assistant that runs on my own server."
+  },
+  "about": {
+    "loading": "Loading About…",
+    "yana": "Yana {{version}}",
+    "line": "Your own AI assistants, on your own server.",
+    "name": "Name",
+    "address": "Address",
+    "version": "Version",
+    "versionPublished": "{{version}}, published on {{date}}",
+    "installed": "Installed on",
+    "system": "System",
+    "database": "Database",
+    "links": "Links",
+    "news": "What is new",
+    "newsText": "The changes in each version",
+    "source": "Source code",
+    "website": "Website",
+    "legal": "Legal",
+    "terms": "Terms of Use",
+    "privacy": "Privacy Policy",
+    "forCloud": "For Yana Cloud",
+    "help": "Help",
+    "report": "Report a problem",
+    "reportText": "See the report about this server, then copy it",
+    "reportLoading": "Making the report…",
+    "reportIntro": "The report says how this server is set up and what went wrong lately. Yana sends it nowhere: read it, copy it, and paste it where you report the problem.",
+    "reportPublic": "Issues on GitHub are public. Do not add passwords or private chats.",
+    "reportCopy": "Copy report",
+    "reportIssue": "Open a new issue",
+    "reportBack": "Back to About",
+    "reportCopied": "Report copied.",
+    "reportCopyFailed": "The report could not be copied. Select it and copy it yourself."
+  },
   "desktop": {
     "connect": {
       "title": "Connect to your Yana server",
@@ -3997,6 +4045,27 @@
       "open": "Open Yana",
       "startAtLogin": "Start at login",
       "quit": "Quit Yana"
+    },
+    "updates": {
+      "checkItem": "Check for updates…",
+      "updateItem": "Update to {{version}}…",
+      "restartItem": "Restart to update to {{version}}…",
+      "downloading": "Downloading the update…",
+      "available": "Yana Desktop {{version}} is available",
+      "installed": "You have {{version}}.",
+      "update": "Update",
+      "notes": "What’s new",
+      "later": "Remind me in a week",
+      "ready": "Yana Desktop {{version}} is ready",
+      "readyText": "Yana restarts to install it. If you choose Later, it is installed when you quit Yana.",
+      "restart": "Restart now",
+      "notNow": "Later",
+      "upToDate": "Yana Desktop is up to date",
+      "failed": "Yana could not check for a new version",
+      "failedText": "Check your internet connection, then try again.",
+      "notDownloaded": "Yana Desktop {{version}} could not be installed",
+      "notDownloadedText": "Check your internet connection. On a Mac, also check that Yana is in the Applications folder. Then try again.",
+      "ok": "OK"
     },
     "news": {
       "replied": "{{name}} replied",

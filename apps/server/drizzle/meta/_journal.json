@@ -705,8 +705,15 @@
     {
       "idx": 100,
       "version": "7",
-      "when": 1798268093776,
-      "tag": "0100_skill_suggestions",
+      "when": 1798267026061,
+      "tag": "0100_corner_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798269953684,
+      "tag": "0101_skill_suggestions",
       "breakpoints": true
     }
   ]

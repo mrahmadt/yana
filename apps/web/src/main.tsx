@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { useTranslation } from 'react-i18next';
 import { createBrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
+import { AboutPage } from './app/about-page';
 import { ActivityPage } from './app/activity-page';
 import { AnalyticsPage } from './app/analytics-page';
 import { ApprovalsPage } from './app/approvals-page';
@@ -19,6 +20,7 @@ import { OpenWorkPage } from './app/open-work-page';
 import { NewAssistantPage, SpaceHome } from './app/pages';
 import { PhonePage } from './app/phone-page';
 import { PlacesPage, ServerPlacesPage } from './app/places-page';
+import { ReportPage } from './app/report-page';
 import { RoutinesPage } from './app/routines-page';
 import { SavedRepliesPage } from './app/saved-replies-page';
 import {
@@ -136,6 +138,8 @@ function App() {
             <Route path="updates" element={<UpdatesPage />} />
             <Route path="usage" element={<ServerUsagePage />} />
             <Route path="analytics" element={<AnalyticsPage />} />
+            <Route path="about" element={<AboutPage />} />
+            <Route path="about/report" element={<ReportPage />} />
           </Route>
         </Route>
         <Route path="*" element={<NotFoundPage />} />

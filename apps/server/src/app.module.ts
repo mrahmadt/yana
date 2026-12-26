@@ -1,4 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AboutController } from './about/about.controller';
+import { DebugReportService } from './about/debug-report';
 import { AboutYouSuggestions } from './about-you/suggestions';
 import { AboutYouSuggestionsController } from './about-you/suggestions.controller';
 import { AiController } from './ai/ai.controller';
@@ -12,6 +14,8 @@ import { AssistantsController } from './assistants/assistants.controller';
 import { createAuth } from './auth';
 import { BackupsController } from './backups/backups.controller';
 import { BackupsService } from './backups/backups.service';
+import { CornerCards } from './cards/corner-cards';
+import { CornerCardsController } from './cards/corner-cards.controller';
 import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
 import { ChatSearch } from './chat/chat-search';
@@ -97,6 +101,8 @@ export class AppModule {
         ServerSettingsController,
         BackupsController,
         UpdatesController,
+        CornerCardsController,
+        AboutController,
         AnalyticsController,
         RemoteAccessController,
         AssistantsController,
@@ -154,6 +160,8 @@ export class AppModule {
         ServerSettingsService,
         BackupsService,
         UpdatesService,
+        DebugReportService,
+        CornerCards,
         AnalyticsService,
         UsageService,
         RemoteAccessService,

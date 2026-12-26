@@ -31,7 +31,7 @@ const { version: INSTALLED } = JSON.parse(readFileSync(join(import.meta.dirname,
 @Injectable()
 export class UpdatesService implements OnApplicationShutdown {
   private readonly logger = new Logger('Updates');
-  private readonly installed: string = INSTALLED;
+  readonly installed: string = INSTALLED;
   private triedAt = 0;
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<void> | null = null;
@@ -83,8 +83,27 @@ export class UpdatesService implements OnApplicationShutdown {
   }
 
   async attention(): Promise<boolean> {
+    return (await this.ready()) !== null;
+  }
+
+  // The new version that admins are told about: none while they asked to be reminded later.
+  async ready(): Promise<{ version: string; installed: string } | null> {
     const { remindAt, ...stored } = await this.stored();
-    return this.newer(stored) !== null && !(remindAt && Date.parse(remindAt) > Date.now());
+    const newer = this.newer(stored);
+    if (!newer || (remindAt && Date.parse(remindAt) > Date.now())) return null;
+    return { version: newer.version, installed: this.installed };
+  }
+
+  // For the About page. The published date is known only while the installed version is the newest release.
+  async about(): Promise<{ version: string; publishedAt: string | null; newer: string | null; upToDate: boolean }> {
+    const { checkedAt, failed, ...stored } = await this.stored();
+    const newer = this.newer(stored)?.version ?? null;
+    return {
+      version: this.installed,
+      publishedAt: stored.release?.version === this.installed ? stored.release.publishedAt : null,
+      newer,
+      upToDate: this.config.UPDATE_CHECK !== 'off' && !newer && !failed && checkedAt !== null,
+    };
   }
 
   // Installs the new version that the page showed. The computer service starts its updater, which stops this server.

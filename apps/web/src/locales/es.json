@@ -1867,7 +1867,8 @@
         "updates": "Actualizaciones",
         "usage": "Uso",
         "places": "Lugares",
-        "analytics": "Análisis"
+        "analytics": "Análisis",
+        "about": "Acerca de"
       }
     },
     "effort": {
@@ -4057,6 +4058,53 @@
     "same": "Ya está en Archivos como <name>{{name}}</name>",
     "tooLarge": "Archivos acepta hasta 100 MB. Descárgalo en su lugar."
   },
+  "cards": {
+    "updateText": "Este servidor tiene Yana {{version}}. Mira las novedades e instala la actualización desde Configuración.",
+    "seeUpdate": "Ver la actualización",
+    "support": "Ayuda a que más personas conozcan Yana",
+    "supportText": "Yana es de código abierto. Una estrella en GitHub o una publicación sobre el proyecto lo ayuda a crecer y a seguir mejorando."
+  },
+  "share": {
+    "star": "Dar una estrella en GitHub",
+    "title": "Compartir",
+    "on": "Compartir en {{site}}",
+    "copy": "Copiar enlace",
+    "copied": "Enlace copiado.",
+    "copyFailed": "No se pudo copiar el enlace: {{url}}",
+    "words": "Uso Yana, un asistente de IA de código abierto que funciona en mi propio servidor."
+  },
+  "about": {
+    "loading": "Cargando la información…",
+    "yana": "Yana {{version}}",
+    "line": "Tus propios asistentes de IA, en tu propio servidor.",
+    "name": "Nombre",
+    "address": "Dirección",
+    "version": "Versión",
+    "versionPublished": "{{version}}, publicada el {{date}}",
+    "installed": "Instalada el",
+    "system": "Sistema",
+    "database": "Base de datos",
+    "links": "Enlaces",
+    "news": "Novedades",
+    "newsText": "Los cambios de cada versión",
+    "source": "Código fuente",
+    "website": "Sitio web",
+    "legal": "Información legal",
+    "terms": "Términos de uso",
+    "privacy": "Política de privacidad",
+    "forCloud": "Para Yana Cloud",
+    "help": "Ayuda",
+    "report": "Informar de un problema",
+    "reportText": "Consulta el informe de este servidor y cópialo",
+    "reportLoading": "Preparando el informe…",
+    "reportIntro": "El informe indica cómo está configurado este servidor y qué ha fallado últimamente. Yana no lo envía a ningún sitio: léelo, cópialo y pégalo donde informes del problema.",
+    "reportPublic": "Las incidencias de GitHub son públicas. No añadas contraseñas ni chats privados.",
+    "reportCopy": "Copiar informe",
+    "reportIssue": "Abrir una incidencia nueva",
+    "reportBack": "Volver a Acerca de",
+    "reportCopied": "Informe copiado.",
+    "reportCopyFailed": "No se pudo copiar el informe. Selecciónalo y cópialo."
+  },
   "desktop": {
     "connect": {
       "title": "Conéctate a tu servidor Yana",
@@ -4082,6 +4130,27 @@
       "open": "Abrir Yana",
       "startAtLogin": "Abrir al iniciar sesión",
       "quit": "Salir de Yana"
+    },
+    "updates": {
+      "checkItem": "Buscar actualizaciones…",
+      "updateItem": "Actualizar a la versión {{version}}…",
+      "restartItem": "Reiniciar para actualizar a la versión {{version}}…",
+      "downloading": "Descargando la actualización…",
+      "available": "Yana Desktop {{version}} está disponible",
+      "installed": "Tienes la versión {{version}}.",
+      "update": "Actualizar",
+      "notes": "Novedades",
+      "later": "Recordármelo en una semana",
+      "ready": "Yana Desktop {{version}} está lista",
+      "readyText": "Yana se reinicia para instalarla. Si eliges «Más tarde», se instala cuando salgas de Yana.",
+      "restart": "Reiniciar ahora",
+      "notNow": "Más tarde",
+      "upToDate": "Yana Desktop está actualizada",
+      "failed": "Yana no pudo comprobar si hay una versión nueva",
+      "failedText": "Revisa tu conexión a internet e inténtalo de nuevo.",
+      "notDownloaded": "No se pudo instalar Yana Desktop {{version}}",
+      "notDownloadedText": "Revisa tu conexión a internet. En una Mac, comprueba también que Yana esté en la carpeta Aplicaciones. Luego inténtalo de nuevo.",
+      "ok": "Aceptar"
     },
     "news": {
       "replied": "{{name}} respondió",
