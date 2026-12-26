@@ -1362,6 +1362,8 @@ export const phones = pgTable(
     secretHash: text('secret_hash').notNull().unique(),
     // Whether the person approves sign-ins elsewhere on it.
     approves: boolean('approves').notNull().default(false),
+    // When it last read the places that it watches; null: it never did, as without the person's leave to watch them.
+    placesReadAt: timestamp('places_read_at', { withTimezone: true }),
     seenAt: timestamp('seen_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('phones_user_idx').on(table.userId)],
