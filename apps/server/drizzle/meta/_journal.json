@@ -722,6 +722,13 @@
       "when": 1798273631006,
       "tag": "0102_phone_places",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1798275364438,
+      "tag": "0103_assistant_reviews",
+      "breakpoints": true
     }
   ]
 }

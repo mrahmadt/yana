@@ -326,6 +326,11 @@ export type RoutineMessage =
       failed?: string;
     }
   | {
+      // The assistant looked back at its chat, as it does every two weeks, and proposes a skill or a plugin: the
+      // message's text says what it noticed, and its calls hold the cards.
+      kind: 'review';
+    }
+  | {
       kind: 'work';
       name: string | null;
       timeZone: string;
