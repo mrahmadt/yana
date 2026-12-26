@@ -51,6 +51,9 @@ export type PhoneCalls = {
   // iPhone: the page makes room for the keyboard by itself, told by the event `yana-keyboard`. Otherwise the app makes
   // the page smaller.
   keyboard: { args: true; answer: null };
+  // The page fills the whole screen, also behind the clock and the home bar, and keeps what matters away from them. The
+  // answer is their size in points; the event `yana-edges` tells of a change.
+  edges: { args: undefined; answer: Edges };
   // What holding the app's icon offers. The page opens at `path`.
   'icon-actions': { args: IconAction[]; answer: null };
   // The direct way at home (direct.ts). From now on the web view accepts, at exactly this address, a certificate with
@@ -74,6 +77,7 @@ export type SharedItem = { text: string } | { file: { name: string; type: string
 // 64 lowercase hex digits.
 export type DirectPin = { url: string; key: string };
 export type IconAction = { id: 'chat' | 'dictate'; title: string; subtitle?: string; path: string };
+export type Edges = { top: number; bottom: number };
 export type VoiceProblem = 'denied' | 'unavailable' | 'failed';
 // How much of the page the keyboard covers, in points, and how long it takes to get there, in milliseconds.
 export type KeyboardNews = { height: number; duration: number };
@@ -90,6 +94,7 @@ declare global {
     'yana-voice': CustomEvent<VoiceNews>;
     'yana-keyboard': CustomEvent<KeyboardNews>;
     'yana-text-size': Event;
+    'yana-edges': CustomEvent<Edges>;
   }
 }
 
