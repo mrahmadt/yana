@@ -33,7 +33,6 @@ public final class NotificationAnswers: ExpoAppDelegateSubscriber, NotificationD
     let ids = about?["ids"] as? [String: String]
     send(answer.path, answer.body, about: ids?["message"]) { sent in
       if !sent { self.tellUnsent(content, answer.path, reply: answer.body["text"]) }
-      completionHandler()
     }
     return true
   }
@@ -73,7 +72,10 @@ public final class NotificationAnswers: ExpoAppDelegateSubscriber, NotificationD
     let content = UNMutableNotificationContent()
     content.title = words(key)
     content.body = reply ?? words("\(key)_text")
-    content.userInfo = about.userInfo
+    // expo-notifications reads a push's `body` for the path to open, but this notice's userInfo itself.
+    var info = about.userInfo["body"] as? [AnyHashable: Any] ?? [:]
+    info["body"] = about.userInfo["body"]
+    content.userInfo = info
     if answer != "approval" { content.categoryIdentifier = about.categoryIdentifier }
     content.threadIdentifier = about.threadIdentifier
     content.sound = .default
