@@ -644,6 +644,9 @@ describe('the review every two weeks', () => {
     await quiet(off);
     // One more message, and the first one is reviewed.
     await sql(`insert into messages (chat_id, role, text) values ($1, 'user', 'One more')`, [few.chatId]);
+    // Not in the middle of a conversation: only half an hour after its last message.
+    await quiet(few);
+    await sql(`update messages set created_at = created_at - interval '31 minutes' where chat_id = $1`, [few.chatId]);
     await sweep();
     expect((await last(few))?.routine).toEqual({ kind: 'review' });
   });
@@ -662,6 +665,7 @@ describe('the review every two weeks', () => {
     ai.script.push(write({ name: 'weekly-form' }), { text: 'See the card.' });
     const [refused] = written(await other.say('Save this as a skill'));
     expect((await decide(refused?.id, { decision: 'dismiss' })).status).toBe(204);
+    await sql(`update messages set created_at = created_at - interval '1 hour' where chat_id = $1`, [other.chatId]);
     for (const draft of [
       { ...REVIEW, skill: null, plugin: { id: 'made-up', reason: 'No.' } },
       { ...REVIEW, skill: null },
@@ -712,6 +716,7 @@ describe('the review every two weeks', () => {
       changes: { pluginId: own.json.id, before: { title: 'My report', instructions: 'Done, Open, Next.' } },
     });
     // While that card waits, the next look proposes no second change of the skill.
+    await sql(`update messages set created_at = created_at - interval '1 hour' where chat_id = $1`, [chat.chatId]);
     await sql(
       `update assistants set reviewed_at = now() - interval '15 days', review_at = now() - interval '1 day' where id = $1`,
       [chat.id],
