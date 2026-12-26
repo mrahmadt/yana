@@ -65,7 +65,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   useEffect(() => {
     if (Platform.OS === 'android') nameChannel(channel);
     else void tellExtension(language).catch(() => {});
-    nameAnswers(answers);
+    void nameAnswers(answers).catch(() => {});
   }, [language, channel, answers]);
 
   useEffect(() => {

@@ -10,18 +10,17 @@ export const UNSENT = 'unsent';
 
 // The buttons, by `answers` of PhoneNews. The phone keeps them while the app is closed. On a locked iPhone they ask for
 // Face ID or the passcode first; Android itself asks before a reply.
-export function nameAnswers(texts: (typeof en)['mobile']['answers']): void {
+export async function nameAnswers(texts: (typeof en)['mobile']['answers']): Promise<void> {
   const options = { opensAppToForeground: false, isAuthenticationRequired: true };
   const textInput = { submitButtonTitle: texts.send, placeholder: texts.hint };
-  void Promise.all([
-    Notifications.setNotificationCategoryAsync('reply', [
-      { identifier: 'reply', buttonTitle: texts.reply, textInput, options },
-    ]),
-    Notifications.setNotificationCategoryAsync(
-      'snooze',
-      SNOOZE.map((choice) => ({ identifier: `snooze_${choice}`, buttonTitle: texts[choice], options })),
-    ),
-  ]).catch(() => {});
+  // One after the other: at once, the library loses one of them.
+  await Notifications.setNotificationCategoryAsync('reply', [
+    { identifier: 'reply', buttonTitle: texts.reply, textInput, options },
+  ]);
+  await Notifications.setNotificationCategoryAsync(
+    'snooze',
+    SNOOZE.map((choice) => ({ identifier: `snooze_${choice}`, buttonTitle: texts[choice], options })),
+  );
 }
 
 // Android tells the task of push.ts and the listener below of the same answer when the app is open behind another one.
