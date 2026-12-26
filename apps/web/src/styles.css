@@ -2208,6 +2208,11 @@ a.row-card-row {
     block-size: calc(var(--space-32) + 2 * var(--space-4));
   }
 
+  /* The kite's tail hangs under the name: the name is what stands beside the X. */
+  .drawer-close ~ .logo {
+    margin-block-start: var(--space-12);
+  }
+
   .drawer-close + .nav-row {
     margin-inline-end: var(--space-48);
   }
