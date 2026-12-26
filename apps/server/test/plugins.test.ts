@@ -216,6 +216,7 @@ describe('the routes', () => {
         description: weekly?.description,
         instructions: 'New steps.',
         files: [],
+        lastUsedAt: null,
       },
     ]);
     expect((await admin.get('/api/plugins')).json.map((each: PluginView) => each.id)).toContain(plugin.id);

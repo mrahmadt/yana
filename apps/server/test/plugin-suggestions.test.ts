@@ -314,6 +314,45 @@ describe('a plugin suggested in a chat', () => {
     expect(sent()).toContain('The person enabled the plugin Meeting notes for you');
   });
 
+  it('goes on with what was asked after Enable on the newest reply’s card, and only then', async () => {
+    const chat = await openChat();
+    const own: string = (
+      await admin.post('/api/plugins', {
+        name: 'Trip notes',
+        skills: [{ name: 'trip-notes', description: 'Write trip notes.', instructions: 'Write them.' }],
+      })
+    ).json.id;
+    ai.script.push({ calls: [suggest(own)] }, { text: 'Trip notes would let me do that.' });
+    const [card] = cards(await chat.say('Write my trip notes'));
+    await admin.put(`/api/plugins/${own}/assistants/${chat.id}`, {});
+    ai.script.push({ text: 'Here are your trip notes.' });
+    expect((await answer(card?.id ?? '', 'enable')).status).toBe(204);
+    // A reply comes by itself, after a notice that the pages do not show.
+    await vi.waitFor(
+      async () =>
+        expect((await chat.messages()).at(-1)).toMatchObject({ status: 'complete', text: 'Here are your trip notes.' }),
+      20_000,
+    );
+    const messages = await chat.messages();
+    expect(messages.at(-2)).toMatchObject({ routine: { kind: 'enabled', name: 'Trip notes' }, text: '' });
+    expect(sent()).toContain('the person pressed Enable on your card');
+    expect(sent()).toContain('Write my trip notes');
+    // A second press starts nothing more.
+    expect((await answer(card?.id ?? '', 'enable')).status).toBe(204);
+    expect(await chat.messages()).toHaveLength(messages.length);
+
+    // A card of an older reply: the chat moved on, and nothing starts.
+    const other = await openChat();
+    ai.script.push({ calls: [suggest(own)] }, { text: 'Trip notes would let me do that.' });
+    const [old] = cards(await other.say('Write my trip notes'));
+    ai.script.push({ text: 'Fine.' });
+    await other.say('Never mind');
+    const before = (await other.messages()).length;
+    await admin.put(`/api/plugins/${own}/assistants/${other.id}`, {});
+    expect((await answer(old?.id ?? '', 'enable')).status).toBe(204);
+    expect(await other.messages()).toHaveLength(before);
+  });
+
   it('is not offered again after Ignore, and not at all with Suggestions off', async () => {
     const chat = await openChat();
     ai.script.push({ calls: [suggest('mail')] }, { text: 'See the card.' });
@@ -325,12 +364,19 @@ describe('a plugin suggested in a chat', () => {
     expect(sent()).not.toContain('- mail: Mail.');
     expect(tools()).toContain('plugin_suggest');
     expect(sent()).toContain('Plugins you do not have:');
+    // It may also ask whether work is to come again by itself.
+    expect(sent()).toContain('One exception: right after work');
+    // And for a routine it looks for the plugin that its work needs.
+    expect(sent()).toContain('Before proposing a new task whose work');
 
     await admin.patch(`/api/assistants/${chat.id}`, { suggestions: false });
     await chat.say('Hello');
     expect(tools()).not.toContain('plugin_find');
     expect(tools()).not.toContain('plugin_suggest');
     expect(sent()).not.toContain('Plugins you do not have:');
+    expect(sent()).not.toContain('One exception: right after work');
+    expect(sent()).not.toContain('Before proposing a new task whose work');
+    expect(sent()).toContain('Use routine only on a direct request');
   });
 
   it('comes with the report of a routine, once while it waits, and never waits itself', async () => {
@@ -394,7 +440,12 @@ const written = (message?: ChatMessage) =>
 const decide = (id: string | undefined, body: Record<string, unknown>, as = admin) =>
   as.post(`/api/assistants/skill-suggestions/${id}`, body);
 const pluginsNow = async () =>
-  (await admin.get('/api/plugins')).json as { id: string; name: string; assistants: string[]; skills: unknown[] }[];
+  (await admin.get('/api/plugins')).json as {
+    id: string;
+    name: string;
+    assistants: string[];
+    skills: { lastUsedAt?: string | null }[];
+  }[];
 
 describe('a skill written in a chat', () => {
   const standing = async (id: string) => (await admin.get(`/api/assistants/${id}/skill-suggestions`)).json;
@@ -420,12 +471,16 @@ describe('a skill written in a chat', () => {
     );
     expect(saved).toHaveLength(1);
     expect(saved[0]?.assistants).toEqual([chat.id]);
+    expect(saved[0]?.skills[0]?.lastUsedAt).toBeNull();
     expect(await standing(chat.id)).toEqual({ [card?.id ?? '']: { status: 'saved', pluginId: saved[0]?.id } });
 
     ai.script.push({ calls: [{ name: 'load_skill', args: { name: REPORT.name } }] }, { text: 'Done.' });
     await chat.say('My weekly report, please');
     expect(sent()).toContain('The person saved the skill weekly-digest');
     expect(sent()).toContain('2. Open');
+    // The plugin's page shows when it was last used.
+    const used = (await pluginsNow()).find((plugin) => plugin.id === saved[0]?.id)?.skills[0]?.lastUsedAt;
+    expect(Date.now() - Date.parse(used ?? '')).toBeLessThan(60_000);
   });
 
   it('is saved as the person edited it, and not saved nor lost when its name is taken', async () => {
@@ -728,6 +783,148 @@ describe('the review every two weeks', () => {
     expect((await pluginsNow()).find((each) => each.id === own.json.id)?.skills).toMatchObject([
       { instructions: 'Done, Open, Next, Risks.' },
     ]);
+  });
+
+  it('proposes a routine, which is saved from its card also after its first time has passed', async () => {
+    const ROUTINE = {
+      name: 'Morning ideas',
+      task: 'Give me three ideas for a post on remote work.',
+      repeat: 'weekdays',
+      time: '08:00',
+    };
+    const again = (id: string) =>
+      sql(
+        `update assistants set reviewed_at = now() - interval '15 days', review_at = now() - interval '1 day' where id = $1`,
+        [id],
+      );
+    const aged = (chatId: string) =>
+      sql(`update messages set created_at = created_at - interval '1 hour' where chat_id = $1`, [chatId]);
+    const decideRoutine = (chat: { id: string }, replyId: string, proposalId: string, decision: string, as = admin) =>
+      as.post(`/api/assistants/${chat.id}/routines/proposals/${replyId}/${proposalId}`, { decision });
+    const chat = await due();
+    // One that cannot be: nothing is written.
+    ai.draft = { message: 'You ask for ideas each morning.', routine: { ...ROUTINE, repeat: 'weekly', days: [] } };
+    await sweep();
+    expect((await last(chat))?.routine).toBeUndefined();
+    await again(chat.id);
+    ai.draft = { message: 'You ask for ideas each morning.', skill: null, plugin: null, routine: ROUTINE };
+    await sweep();
+    const message = await last(chat);
+    expect(message).toMatchObject({ routine: { kind: 'review' }, text: 'You ask for ideas each morning.' });
+    const proposal = message?.tools.find((call) => call.proposal)?.proposal;
+    expect(proposal?.after).toMatchObject({
+      name: 'Morning ideas',
+      message: ROUTINE.task,
+      schedule: { time: '08:00', repeat: { kind: 'weekdays' } },
+    });
+    // Read days later: the first time on the card has passed.
+    await sql(`update messages set tools = replace(tools::text, $2, '2026-01-01T05:00:00.000Z')::jsonb where id = $1`, [
+      message?.id,
+      proposal?.after.schedule?.next[0],
+    ]);
+    expect((await decideRoutine(chat, message?.id ?? '', proposal?.id ?? '', 'save', sara)).status).not.toBe(204);
+    const saved = await decideRoutine(chat, message?.id ?? '', proposal?.id ?? '', 'save');
+    expect(saved.status).toBeLessThan(300);
+    const { rows } = await sql(
+      `select name, enabled, date > '2026-01-01' as later from routines where assistant_id = $1`,
+      [chat.id],
+    );
+    expect(rows).toEqual([{ name: 'Morning ideas', enabled: true, later: true }]);
+
+    // The next look reads it among the routines; one that was not saved is not proposed again.
+    await aged(chat.chatId);
+    await again(chat.id);
+    ai.draft = {
+      message: 'And a quiz each evening.',
+      routine: { ...ROUTINE, name: 'Evening quiz', task: 'Five questions.' },
+    };
+    await sweep();
+    expect(String(ai.drafts.at(-1)?.messages.at(-1)?.content)).toContain('- Morning ideas: Give me three ideas');
+    const second = await last(chat);
+    const quiz = second?.tools.find((call) => call.proposal)?.proposal;
+    expect((await decideRoutine(chat, second?.id ?? '', quiz?.id ?? '', 'dismiss')).status).toBeLessThan(300);
+    await aged(chat.chatId);
+    await again(chat.id);
+    await sweep();
+    expect(String(ai.drafts.at(-1)?.messages.at(-1)?.content)).toMatch(
+      /did not save[^\n]*\n- Evening quiz: Five questions\./,
+    );
+    // A newer message of the person leaves the card behind, as in a reply.
+    const third = await last(chat);
+    const left = third?.tools.find((call) => call.proposal)?.proposal;
+    await chat.say('Thanks');
+    expect((await decideRoutine(chat, third?.id ?? '', left?.id ?? '', 'save')).status).toBe(409);
+  });
+
+  it('proposes to remove a skill it wrote and did not use for sixty days, on a card with Remove and Keep', async () => {
+    const again = async (chat: { id: string; chatId: string }) => {
+      await sql(`update messages set created_at = created_at - interval '1 hour' where chat_id = $1`, [chat.chatId]);
+      await sql(
+        `update assistants set reviewed_at = now() - interval '15 days', review_at = now() - interval '1 day' where id = $1`,
+        [chat.id],
+      );
+    };
+    const prompt = () => String(ai.drafts.at(-1)?.messages.at(-1)?.content);
+    const removal = (message?: ChatMessage) => message?.tools.find((call) => call.skillRemoval)?.skillRemoval;
+    const answerRemoval = (messageId: string, id: string, decision: string, as = admin) =>
+      as.post(`/api/assistants/skill-removals/${messageId}/${id}`, { decision });
+    // An assistant with a skill that it wrote on a card.
+    const withSkill = async (name: string) => {
+      const chat = await due();
+      ai.script.push(write({ name, title: `Form ${name}` }), { text: 'See the card.' });
+      const [card] = written(await chat.say('Save this as a skill'));
+      expect((await decide(card?.id, { decision: 'save' })).status).toBe(204);
+      const plugin = (await pluginsNow()).find((each) => each.name === `Form ${name}`);
+      return { chat, pluginId: plugin?.id ?? '' };
+    };
+    // Not used, and not changed either, for so many days.
+    const unusedFor = async (pluginId: string, days: number) => {
+      await sql(`update plugin_skills set last_used_at = now() - make_interval(days => $2) where plugin_id = $1`, [
+        pluginId,
+        days,
+      ]);
+      await sql(`update plugins set updated_at = now() - make_interval(days => $2) where id = $1`, [pluginId, days]);
+    };
+
+    const { chat, pluginId } = await withSkill('old-form');
+    // Used a month ago: it is not in the list, and a removal that the model names anyway is nothing.
+    await unusedFor(pluginId, 30);
+    await again(chat);
+    ai.draft = { message: 'You no longer use the old form.', remove: 'old-form' };
+    await sweep();
+    expect(prompt()).not.toContain('- old-form: When I ask');
+    expect((await last(chat))?.routine).toBeUndefined();
+
+    await unusedFor(pluginId, 61);
+    await again(chat);
+    await sweep();
+    expect(prompt()).toMatch(/- old-form: When I ask for my weekly report\. \(not used since \d{4}-\d\d-\d\d\)/);
+    const message = await last(chat);
+    const card = removal(message);
+    expect(card).toMatchObject({ pluginId, name: 'old-form', title: 'Form old-form' });
+    expect(card?.decision).toBeUndefined();
+    // Keep: the skill stays, and is not asked about again.
+    expect((await answerRemoval(message?.id ?? '', card?.id ?? '', 'keep', sara)).status).toBe(404);
+    expect((await answerRemoval(message?.id ?? '', card?.id ?? '', 'keep')).status).toBe(204);
+    expect((await answerRemoval(message?.id ?? '', card?.id ?? '', 'remove')).status).toBe(204);
+    expect(removal(await last(chat))?.decision).toBe('kept');
+    expect((await pluginsNow()).find((each) => each.id === pluginId)?.assistants).toEqual([chat.id]);
+    await again(chat);
+    await sweep();
+    expect(prompt()).not.toContain('- old-form: When I ask');
+    await chat.say('Thanks');
+    expect(sent()).toContain('The person keeps the skill old-form');
+
+    // Remove: taken from the assistant and, as no other has it, deleted.
+    const other = await withSkill('stale-form');
+    await unusedFor(other.pluginId, 90);
+    await again(other.chat);
+    ai.draft = { message: 'You no longer use the stale form.', remove: 'stale-form' };
+    await sweep();
+    const second = await last(other.chat);
+    expect((await answerRemoval(second?.id ?? '', removal(second)?.id ?? '', 'remove')).status).toBe(204);
+    expect(removal(await last(other.chat))?.decision).toBe('removed');
+    expect((await pluginsNow()).some((each) => each.id === other.pluginId)).toBe(false);
   });
 
   it('tries a failed review once more a day later, then waits for the next', async () => {
