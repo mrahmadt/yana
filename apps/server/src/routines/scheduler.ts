@@ -6,6 +6,7 @@ import { enqueueWork } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, routineRuns, routines, serverSettings, spaces, user } from '../db/schema';
+import { AssistantReviews } from '../plugins/review';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { VaultReminders } from '../vault/reminders';
@@ -76,6 +77,7 @@ export class RoutineScheduler implements OnModuleDestroy {
     @Inject(ReminderSnooze) private readonly snooze: ReminderSnooze,
     @Inject(VaultReminders) private readonly vaultReminders: VaultReminders,
     @Inject(PageWatches) private readonly pages: PageWatches,
+    @Inject(AssistantReviews) private readonly reviews: AssistantReviews,
   ) {
     runner = this;
   }
@@ -105,6 +107,8 @@ export class RoutineScheduler implements OnModuleDestroy {
   private async scan() {
     // Not waited for: a slow page never delays a reminder.
     void this.pages.sweep();
+    // Nor a review, which waits for a model.
+    void this.reviews.sweep();
     const rows = await dueRows(this.db);
     for (const { occurrence } of rows) {
       if (this.closing) return;
