@@ -74,6 +74,7 @@ describe('requestOf', () => {
 
   it('leaves to Yana what does not fit, and what needs more than yes or no', () => {
     expect(requestOf([waiting({ detail: 'x'.repeat(230) })])).toBeNull();
+    expect(requestOf([waiting({ detail: '🎉'.repeat(120) })])).toBeNull();
     expect(requestOf([waiting({ detail: '1\n2\n3\n4\n5\n6' })])).toBeNull();
     expect(requestOf([waiting({ codeAsk: { host: 'example.com' } })])).toBeNull();
     expect(requestOf([waiting({ cardAsk: { host: 'example.com', reason: '', cvc: false } })])).toBeNull();
