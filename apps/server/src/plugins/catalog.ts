@@ -101,6 +101,11 @@ export class PluginCatalogService implements OnApplicationShutdown {
     return { plugins: this.file?.plugins ?? null };
   }
 
+  // What Browse shows now, from memory: nothing is downloaded.
+  listed(): CatalogPlugin[] {
+    return this.off ? [] : (this.file?.plugins ?? []);
+  }
+
   private all(): CatalogPlugin[] {
     return this.file ? [...this.file.plugins, ...this.file.hidden] : [];
   }

@@ -159,6 +159,7 @@ import { MessageBox, type MessageBoxHandle } from './message-box';
 import { type ComputerTab, NeedsYouCard, OpenScreen, type ScreenFor } from './needs-you-card';
 import { readPaste } from './paste';
 import { PayAskCard } from './pay-ask-card';
+import { PluginCard } from './plugin-card';
 import { QuestionCard } from './question-card';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
@@ -1597,6 +1598,13 @@ export function Reply({
             {piece.calls.map((call) =>
               call.aboutYou ? (
                 <AboutYouCard key={call.aboutYou.id} card={call.aboutYou} />
+              ) : call.pluginSuggestion && chatAssistant ? (
+                <PluginCard
+                  key={call.pluginSuggestion.id}
+                  card={call.pluginSuggestion}
+                  assistantId={chatAssistant}
+                  run={message.routine?.kind === 'work'}
+                />
               ) : call.ask?.question ? (
                 // Stopped or failed, the reply asked no one.
                 message.status === 'stopped' || message.status === 'failed' ? null : (
@@ -2088,6 +2096,8 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   browser_tabs: PanelsTopLeft,
   computer_needs_you: Monitor,
   computer_offer: Monitor,
+  plugin_find: Plug,
+  plugin_suggest: Plug,
   computer_read: FileText,
   computer_write: FilePen,
   computer_edit: FilePen,
