@@ -41,7 +41,6 @@ export function EnableSuggestion({
   // Where the line of a refusal goes; without it, under the button.
   onError?: (line: string | null) => void;
 }) {
-  const { t } = useTranslation();
   const actions = usePluginActions();
   const { plugin, entry, ready } = useSuggested(suggestion);
   const [adding, setAdding] = useState(false);
