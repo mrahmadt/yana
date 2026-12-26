@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { LANGUAGES, pickLanguage } from '@app/contracts/languages';
 import {
   app,
@@ -17,11 +18,12 @@ import {
 } from 'electron';
 import { type ConnectStart, checkServer } from './connect';
 import { electronFetcher } from './fetcher';
+import { acceptsHome } from './home-direct';
 import { startedAtLogin } from './login';
 import { setMenu } from './menu';
 import { closeNotes, showNote } from './notes';
 import { MIN_HEIGHT, MIN_WIDTH, placeWindow } from './place';
-import { allowPermission, linkTarget, noteOf, pageFile, serverOrigin } from './rules';
+import { allowPermission, type HomePin, linkTarget, noteOf, pageFile, readPin, serverOrigin } from './rules';
 import { readSettings, writeSettings } from './settings';
 import { setLanguage, shownLanguage, text } from './text';
 import { createTray } from './tray';
@@ -117,6 +119,26 @@ function answer(permission: string, requesting: string): boolean {
   if (!allowed) console.warn(`Refused ${permission} for ${requesting || 'an unknown page'}`);
   return allowed;
 }
+
+// The certificate of the person's own server at home, as the server's page told it; forgotten when Yana quits.
+let homePin: HomePin | null = null;
+
+async function pinHome(pin: HomePin | null): Promise<void> {
+  const before = homePin;
+  homePin = pin;
+  // The certificate of an open connection is not asked about again, so what was opened under another pin is closed. It
+  // cuts off every request that is under way, but a pin changes only with the server's key, address or switch.
+  if (before && !isDeepStrictEqual(before, pin)) await session.defaultSession.closeAllConnections();
+}
+
+// A certificate that Chromium does not trust. The session's own hook (setCertificateVerifyProc) names no port. The same
+// event of the window's contents does not do either: Electron crashes when it is answered there at once.
+app.on('certificate-error', (event, contents, address, _error, { data }, callback, isMainFrame) => {
+  if (!server || contents !== mainWindow?.webContents) return;
+  if (!acceptsHome(homePin, server, { page: contents.getURL(), address, isMainFrame, certificate: data })) return;
+  event.preventDefault();
+  callback(true);
+});
 
 // A server that does not answer at all (a home address away from home) would leave a blank window until the system
 // gives up, a minute or more; after this long the app says it cannot reach it.
@@ -301,6 +323,13 @@ ipcMain.handle('shell:notify', (event, value: unknown) => {
   return note ? showNote(note, () => showWindow()) : false;
 });
 
+// The certificate that the server's page connects to at home. Anything that is not one of a home network clears it, and
+// is answered the same.
+ipcMain.handle('shell:direct', async (event, value: unknown) => {
+  if (fromServerPage(event)) await pinHome(readPin(value));
+  return null;
+});
+
 // The app's own texts: in the language of the server's page, remembered for the next start; before the first one, in
 // the device's.
 function showLanguage(): void {
@@ -329,6 +358,7 @@ ipcMain.handle('connect:connect', async (event, address: unknown) => {
   const checked = await checkServer(address, electronFetcher);
   if (!checked.ok) return checked;
   server = checked.server;
+  await pinHome(null);
   remember();
   showServer();
   return { ok: true };
