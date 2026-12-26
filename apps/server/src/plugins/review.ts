@@ -19,6 +19,7 @@ import { assistants, chats, messages, pluginSkills, plugins, skillSuggestions, u
 import { looksLikeSecret } from '../memory/secret-like';
 import { OPEN_WORK_MIN_WINDOW } from '../open-work/open-work.service';
 import { kindOf } from '../quiet-errors';
+import { localMinute } from '../routines/clock';
 import { deliver } from '../routines/delivery';
 import { RoutinesService } from '../routines/routines.service';
 import { runTransaction } from '../routines/run-transaction';
@@ -45,8 +46,8 @@ export const REVIEW_MAX_OUTPUT_TOKENS = 8192;
 const REVIEW_TIMEOUT_MS = 180_000;
 // A skill of the person's own with more text than this is listed without it, and so is not changed by a review.
 const OWN_SKILL_MAX = 8_000;
-// As long as a task of a routine may be.
-const ROUTINE_TASK_MAX = 300;
+// As long as a task of a routine may be: the model is asked for half of it, and overshoots.
+const ROUTINE_TASK_MAX = 600;
 
 export type ReviewLine = { at: string; from: 'person' | 'you' | 'routine'; text: string; tools?: string[] };
 // `instructions` and `title` (its plugin's name): only of a skill that is the person's own, which a card can change.
@@ -93,7 +94,7 @@ export function reviewSystem({ assistant, person }: Pick<ReviewInput, 'assistant
     [
       'A routine: work that you do by yourself at set times, and whose result you write into this chat.',
       `- Propose one only when ${person} asked you for the same work at the same rhythm at least three times (each morning, every Monday), or said themselves that they need it at such a rhythm, and you can do all of it without them: nothing that they must give you each time, such as notes or a file.`,
-      '- Never one that the request lists among your routines or among those you proposed before, also not in other words. Not a plain reminder, and not work that happened once.',
+      `- Never one that the request lists among your routines or among those you proposed before, also not in other words, and never one that ${person} declined or left unanswered when you asked in the chat whether to do it by yourself. Not a plain reminder, and not work that happened once.`,
       '- routine.task: the whole work as an instruction to yourself that stands without the chat: the subject, the source, the form of the result. No passwords or codes.',
     ].join('\n'),
     [
@@ -108,7 +109,7 @@ export function reviewSystem({ assistant, person }: Pick<ReviewInput, 'assistant
       '{"message": "…", "skill": {"title": "…", "name": "…", "description": "…", "instructions": "…", "changes": "…"} or null, "plugin": {"id": "…", "reason": "…"} or null, "routine": {"name": "…", "task": "…", "repeat": "daily" or "weekdays" or "weekly" or "monthly", "days": [1], "day": 1, "time": "09:00"} or null}',
       '- skill.title: its name for the person, short, in their language. skill.name: the same as a short id in English, lowercase words joined by hyphens. skill.description: when you should use it, in one or two sentences, in their language. skill.instructions: the whole way of working, in Markdown, in their language, complete enough to follow without the chat. skill.changes: only for a change, the name of the skill it changes; then title, name and description may be left out.',
       '- plugin.reason: what it would let you do for the person, in one short sentence of at most 100 characters, in their language.',
-      `- routine.name: a short name in ${person}’s language. routine.task: at most 300 characters, in their language. routine.days: only for weekly, Sunday 0 to Saturday 6. routine.day: only for monthly, the day of the month. routine.time: local, 24-hour HH:mm; the hour that the chat shows, or 09:00.`,
+      `- routine.name: a short name in ${person}’s language. routine.task: at most 300 characters, in their language. routine.days: only for weekly, Sunday 0 to Saturday 6. routine.day: only for monthly, the day of the month. routine.time: local, 24-hour HH:mm; the hour at which they usually asked (“at” in the chat is their local time), or 09:00.`,
       '- With nothing worth proposing: {"message": "", "skill": null, "plugin": null, "routine": null}',
     ].join('\n'),
   ]
@@ -233,7 +234,7 @@ export function parseReview(text: string, input: ReviewInput): ReviewFound | nul
           ? { kind: 'monthly', day: task.day }
           : { kind: task.repeat },
     );
-    const time = task.time?.trim() || '09:00';
+    const time = (task.time?.trim() || '09:00').replace(/^(\d):/, '0$1:');
     const message = task.task.trim();
     const name = flat(task.name ?? '', 100);
     if (
@@ -259,6 +260,8 @@ export function parseReview(text: string, input: ReviewInput): ReviewFound | nul
 export function reviewLines(
   rows: { role: 'user' | 'assistant'; text: string; routine: unknown; tools: unknown; createdAt: Date }[],
   room = CHAT_MAX,
+  // When a message was written, as the model reads it: with the hour where the person's zone is known.
+  stamp = (at: Date) => at.toISOString().slice(0, 10),
 ): ReviewLine[] {
   const lines: ReviewLine[] = [];
   // Newest first.
@@ -271,7 +274,7 @@ export function reviewLines(
     const tools = [...new Set(((row.tools as ToolCall[] | null) ?? []).map((call) => call.name))];
     if (!text && !tools.length) continue;
     const line: ReviewLine = {
-      at: row.createdAt.toISOString().slice(0, 10),
+      at: stamp(row.createdAt),
       from,
       text,
       ...(tools.length > 0 && { tools }),
@@ -388,6 +391,7 @@ export class AssistantReviews {
           : [],
       );
     const waiting = await this.suggestions.waiting(assistantId);
+    const { timeZone } = await this.routines.clock(this.db, { userId: assistant.userId, assistantId });
     // The tasks that a card of this chat proposed and that were not saved: dismissed, or left behind by a newer message.
     const carded = await this.db
       .select({ tools: messages.tools })
@@ -417,7 +421,7 @@ export class AssistantReviews {
       waiting: cardsOf('waiting'),
       routines: await this.routines.tasksOf({ userId: assistant.userId, assistantId }),
       proposed,
-      chat: reviewLines(rows, room),
+      chat: reviewLines(rows, room, (at) => localMinute(at, timeZone)),
     };
   }
 
@@ -533,10 +537,13 @@ export class AssistantReviews {
       // Turned off, or the skill changed, while the model wrote.
       if (!assistant.suggestions) return null;
       const before = skill?.changes ? await this.plugins.skillNamed(id, skill.changes, tx) : null;
-      // A task that cannot be one (too many routines, a time that does not exist) is no card.
+      // A task that cannot be one (a time that does not exist, a text that is too long) is no card.
       const proposal =
         routine &&
-        (await this.routines.proposalFor({ userId: assistant.userId, assistantId: id }, routine).catch(() => null));
+        (await this.routines.proposalFor({ userId: assistant.userId, assistantId: id }, routine).catch((error) => {
+          this.logger.warn(`A review's routine could not be proposed: ${kindOf(error)}`);
+          return null;
+        }));
       const card = (name: string, summary: string, more: Partial<ChatMessage['tools'][number]>) => ({
         id: randomUUID(),
         name,
@@ -564,7 +571,8 @@ export class AssistantReviews {
           ? [
               card(
                 'routine',
-                `Proposed assistant task: ${JSON.stringify((proposal.after.name || proposal.after.message).slice(0, 100))}. Not saved.`,
+                // With the whole task, which the person may answer in words (“yes, but at 8”).
+                `Proposed assistant task ${JSON.stringify(proposal.after.name ?? '')}: ${JSON.stringify(proposal.after.message)}, ${JSON.stringify(routine?.repeat)} at ${routine?.time}. Not saved.`,
                 { proposal },
               ),
             ]
