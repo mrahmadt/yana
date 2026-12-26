@@ -1733,6 +1733,13 @@
       "body": "The group’s messages and files are deleted. Its assistants stay, with their memory and their own chats. Saved replies stay in the space."
     }
   },
+  "shareTo": {
+    "title": "Share to Yana",
+    "intro": "Choose who gets it. You can add a message before you send it.",
+    "loading": "Loading what you shared",
+    "failed": "Yana couldn’t read what you shared. Share it again.",
+    "tooLarge": "{{name}} is larger than 10 MB, so you can’t share it to Yana."
+  },
   "savedReplies": {
     "title": "Saved replies",
     "save": "Save reply",

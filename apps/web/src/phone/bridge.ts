@@ -52,9 +52,15 @@ export type PhoneCalls = {
   'icon-actions': { args: IconAction[]; answer: null };
   // The first page is there: the app takes its own first picture away.
   shown: { args: undefined; answer: null };
+  // What another app shared to Yana: the list, the content of one file of it by its place there (base64), and that it is
+  // no longer needed.
+  shared: { args: undefined; answer: SharedItem[] };
+  'shared-file': { args: number; answer: string };
+  'shared-done': { args: undefined; answer: null };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };
 };
+export type SharedItem = { text: string } | { file: { name: string; type: string; size: number } };
 export type IconAction = { id: 'chat' | 'dictate'; title: string; subtitle?: string; path: string };
 export type VoiceProblem = 'denied' | 'unavailable' | 'failed';
 // How much of the page the keyboard covers, in points, and how long it takes to get there, in milliseconds.
