@@ -18,7 +18,7 @@ type Desktop = Record<
   string
 >;
 type Mobile = Record<
-  'replied' | 'needsYou' | 'couldntFinish' | 'waiting' | 'reminder' | 'location' | 'signIn' | 'repliedText',
+  'replied' | 'needsYou' | 'couldntFinish' | 'waiting' | 'reminder' | 'location' | 'signIn' | 'places' | 'repliedText',
   string
 >;
 
@@ -46,6 +46,7 @@ export function pushWords(named: Desktop, plain: Mobile) {
     reminder_text: plain.repliedText,
     location: plain.location,
     sign_in: plain.signIn,
+    places_changed: plain.places,
     someone: named.someone,
   };
 }
