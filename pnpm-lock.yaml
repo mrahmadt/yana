@@ -162,6 +162,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  expo-quick-actions@6.0.2: f93b49b376d9f5f206011f5c5375b3b4b44efe27944a8da8cd5c9efbf606d782
+
 importers:
 
   .:
@@ -275,7 +278,7 @@ importers:
         version: 58.1.12(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native-webview@14.0.1(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3)
       expo-quick-actions:
         specifier: 6.0.2
-        version: 6.0.2(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native-webview@14.0.1(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3))(supports-color@8.1.1)(typescript@6.0.3)
+        version: 6.0.2(patch_hash=f93b49b376d9f5f206011f5c5375b3b4b44efe27944a8da8cd5c9efbf606d782)(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native-webview@14.0.1(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3))(supports-color@8.1.1)(typescript@6.0.3)
       expo-secure-store:
         specifier: 58.0.4
         version: 58.0.4(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native-webview@14.0.1(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3))
@@ -11441,7 +11444,7 @@ snapshots:
       - supports-color
       - typescript
 
-  expo-quick-actions@6.0.2(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native-webview@14.0.1(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3))(supports-color@8.1.1)(typescript@6.0.3):
+  expo-quick-actions@6.0.2(patch_hash=f93b49b376d9f5f206011f5c5375b3b4b44efe27944a8da8cd5c9efbf606d782)(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native-webview@14.0.1(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3))(supports-color@8.1.1)(typescript@6.0.3):
     dependencies:
       '@expo/image-utils': 0.8.17(supports-color@8.1.1)(typescript@6.0.3)
       expo: 58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native-webview@14.0.1(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3)
