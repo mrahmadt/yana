@@ -6,7 +6,7 @@ import { Disclosure } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { isOf, updateReady, useCatalog } from './catalog';
 import { usePluginActions } from './data';
-import { lineDiff } from './line-diff';
+import { LineChanges } from './line-changes';
 import { PackageServerText } from './package-servers';
 
 // A newer version of a package: the catalog's, which Yana tells of, or GitHub's newest, which the person asks for. What
@@ -187,30 +187,7 @@ function TextChange({ before, after }: { before: SkillText; after: SkillText }) 
   if (whole(before) === whole(after)) return null;
   return (
     <Disclosure label={t('plugins.update.textChange')} startOpen>
-      <div className="plugin-diff">
-        {lineDiff(whole(before), whole(after)).map((line, n) => {
-          const key = `${n} ${line.kind}`;
-          if (line.kind === 'skipped')
-            return (
-              <p key={key} className="supporting">
-                {t('plugins.update.skipped', { count: line.count })}
-              </p>
-            );
-          if (line.kind === 'same')
-            return (
-              <p key={key} dir="auto">
-                {line.text}
-              </p>
-            );
-          const Mark = line.kind === 'new' ? 'ins' : 'del';
-          return (
-            <p key={key} className={`plugin-diff-${line.kind}`} dir="auto">
-              <span className="visually-hidden">{t(`plugins.update.line.${line.kind}`)}</span>
-              <Mark>{line.text}</Mark>
-            </p>
-          );
-        })}
-      </div>
+      <LineChanges before={whole(before)} after={whole(after)} />
     </Disclosure>
   );
 }
