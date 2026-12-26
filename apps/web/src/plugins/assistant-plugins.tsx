@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { withAssistant } from '../app/assistant-settings';
+import { SuggestionsSwitch, withAssistant } from '../app/assistant-settings';
 import { SettingsPage } from '../app/settings-pages';
 import { LoadProblem } from '../components/page-state';
 import { usePlugins } from './data';
@@ -56,6 +56,7 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
       <p>
         <Link to={base}>{t('plugins.ofAssistant.open')}</Link>
       </p>
+      <SuggestionsSwitch assistant={assistant} />
     </SettingsPage>
   );
 });

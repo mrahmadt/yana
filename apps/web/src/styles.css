@@ -7782,6 +7782,15 @@ a.file-card:hover {
   }
 }
 
+.suggested-plugins {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .plugin-choice {
   padding-block-end: var(--space-16);
   border-block-end: 1px solid var(--color-separator);
