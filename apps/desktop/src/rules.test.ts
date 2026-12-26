@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowPermission, linkTarget, noteOf, pageFile, serverOrigin } from './rules';
+import { allowPermission, linkTarget, noteOf, pageFile, readPin, serverOrigin } from './rules';
 
 const ORIGIN = 'http://192.168.1.73:3000';
 
@@ -101,5 +101,37 @@ describe('noteOf', () => {
     expect(noteOf('Nora replied')).toBeNull();
     expect(noteOf({ title: ' ', body: '', tag: 't' })).toBeNull();
     expect(noteOf({ title: 'x', body: 1, tag: 't' })).toBeNull();
+  });
+});
+
+describe('readPin', () => {
+  const KEY = 'ab'.repeat(32);
+
+  it('takes a certificate only for an address of a home network', () => {
+    const pin = (host: string) => readPin({ url: `https://${host}:3443`, key: KEY });
+    for (const host of ['192.168.1.10', '10.0.0.2', '172.16.0.1', '172.31.255.255', '169.254.7.7', 'yana.local'])
+      expect(pin(host)).toEqual({ host, port: 3443, key: KEY });
+    for (const host of ['8.8.8.8', '172.15.0.1', '172.32.0.1', '192.169.1.1', '169.253.1.1', '127.0.0.1', '010.0.0.1'])
+      expect(pin(host)).toBeNull();
+    for (const host of ['10.0.0', '10.0.0.256', '10.-1.0.0', '10.0.0.1.example.com', 'example.com', 'local', '.local'])
+      expect(pin(host)).toBeNull();
+  });
+
+  it('takes a certificate only with a whole https address and key', () => {
+    const url = 'https://192.168.1.10:3443';
+    for (const wrong of [
+      'http://192.168.1.10:3443',
+      'https://192.168.1.10',
+      `${url}/`,
+      `${url}/api`,
+      'https://192.168.1.10:99999',
+    ])
+      expect(readPin({ url: wrong, key: KEY })).toBeNull();
+    for (const wrong of ['https://a@192.168.1.10:3443', `${url}\n`, 'https://192.168.1.10:0', `${url}@example.com`, 1])
+      expect(readPin({ url: wrong, key: KEY })).toBeNull();
+    for (const key of [KEY.toUpperCase(), KEY.slice(1), `${KEY}a`, `${KEY}\n`, undefined])
+      expect(readPin({ url, key })).toBeNull();
+    expect(readPin(null)).toBeNull();
+    expect(readPin(url)).toBeNull();
   });
 });
