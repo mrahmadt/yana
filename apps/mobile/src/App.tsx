@@ -18,6 +18,9 @@ import { SignInScreen, useSignInAsk } from './sign-in-screen';
 
 // The app shows the server's own web screens. Its own screens are only for choosing the server.
 void SplashScreen.preventAutoHideAsync();
+SplashScreen.setOptions({ fade: true, duration: 200 });
+// A page that takes longer than this shows by itself that it is loading; one of an older server never says it is there.
+const SHOWN_MS = 3_000;
 
 type Shown = 'server' | 'enter' | 'unreachable';
 
@@ -89,8 +92,9 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
             open={open}
             makesRoom={makesRoom}
             onMakesRoom={() => setMakesRoom(true)}
-            onLoaded={() => {
-              void SplashScreen.hideAsync();
+            onShown={() => void SplashScreen.hideAsync()}
+            onArrived={() => {
+              setTimeout(() => void SplashScreen.hideAsync(), SHOWN_MS);
               // The code that led there is used up.
               setOpen(null);
             }}
