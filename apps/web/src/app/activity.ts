@@ -136,6 +136,11 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     void queryClient.invalidateQueries({ queryKey: ['location-ask'] });
     return;
   }
+  if (event.type === 'places') {
+    void queryClient.invalidateQueries({ queryKey: ['places'] });
+    if (typeof window !== 'undefined') void window.yanaPhone?.call('places-changed').catch(() => {});
+    return;
+  }
   if (event.type === 'computer') {
     // The computer's Problem mark: in the lists, and on its Computer page.
     for (const [key, list] of queryClient.getQueriesData<AssistantView[]>({ queryKey: ['assistants'] })) {
