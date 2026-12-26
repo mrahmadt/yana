@@ -1,5 +1,11 @@
 import { File } from 'expo-file-system';
-import { clearSharedPayloads, getSharedPayloads, type SharePayload } from 'expo-sharing';
+import {
+  clearSharedPayloads,
+  getResolvedSharedPayloadsAsync,
+  getSharedPayloads,
+  type SharePayload,
+} from 'expo-sharing';
+import { Platform } from 'react-native';
 
 // What another app shared to Yana. It waits in the phone until the page has taken it or the person has left the page.
 
@@ -21,12 +27,17 @@ export function newShare(): boolean {
   return now !== '[]';
 }
 
-export const readShared = (): SharedItem[] =>
-  getSharedPayloads().map((item) => {
+export async function readShared(): Promise<SharedItem[]> {
+  const items = getSharedPayloads();
+  // Android gives a file by an address without its name: the library asks for it. Not for a link, which it would open.
+  const known = Platform.OS === 'android' && !items.every(isText) ? await getResolvedSharedPayloadsAsync() : [];
+  return items.map((item, index) => {
     if (isText(item)) return { text: item.value };
     const file = new File(item.value);
-    return { file: { name: file.name, type: item.mimeType ?? '', size: file.size ?? 0 } };
+    const name = known[index]?.originalName ?? file.name;
+    return { file: { name, type: item.mimeType ?? '', size: file.size ?? 0 } };
   });
+}
 
 // The content of one of them, in base64.
 export async function sharedFile(index: unknown): Promise<string> {
