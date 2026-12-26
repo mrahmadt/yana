@@ -275,6 +275,7 @@ export function OpenWorkList({
             label: t('common.delete'),
             icon: <Trash2 size={16} aria-hidden="true" />,
             danger: true,
+            atOnce: true,
             onSelect: () => onChange({ kind: 'delete', item }),
           },
         ]}
