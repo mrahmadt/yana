@@ -31,7 +31,8 @@ export function EnableSuggestion({
   suggestion: { key: string; name: string };
   assistantId: string;
   label: string;
-  ariaLabel: string;
+  // Names the plugin, where several are listed.
+  ariaLabel?: string;
   // The card of a chat has one main button; a list of several has none.
   variant?: 'primary' | 'tonal';
   disabled?: boolean;
@@ -98,22 +99,24 @@ export function SuggestionText({
   id?: string;
   settled?: boolean;
 }) {
-  const { t } = useTranslation();
-  const { plugin, entry } = useSuggested(suggestion);
   return (
     <span className="plugin-row-text">
       <bdi className="label" id={id}>
         {suggestion.name}
       </bdi>
       <span dir="auto">{suggestion.reason}</span>
-      {settled ? null : plugin ? (
-        <span className="supporting">{t('plugins.suggested.have')}</span>
-      ) : (
-        entry &&
-        'server' in entry && <span className="supporting">{t(`plugins.catalog.needs.${entry.signIn.kind}`)}</span>
-      )}
+      {!settled && <SuggestionNeeds suggestion={suggestion} />}
     </span>
   );
+}
+
+// What connecting a suggested plugin takes.
+export function SuggestionNeeds({ suggestion }: { suggestion: { key: string } }) {
+  const { t } = useTranslation();
+  const { plugin, entry } = useSuggested(suggestion);
+  if (plugin) return <span className="supporting">{t('plugins.suggested.have')}</span>;
+  if (!entry || !('server' in entry)) return null;
+  return <span className="supporting">{t(`plugins.catalog.needs.${entry.signIn.kind}`)}</span>;
 }
 
 // While an assistant is made: plugins to choose, which are set up once it is there.

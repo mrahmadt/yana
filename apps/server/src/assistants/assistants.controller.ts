@@ -1,5 +1,11 @@
-import { type AssistantDraft, AssistantDraftInputSchema, PluginIgnoreSchema } from '@app/contracts';
-import { Body, Controller, HttpCode, Inject, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  type AssistantDraft,
+  AssistantDraftInputSchema,
+  PluginIgnoreSchema,
+  PluginSuggestionAnswerSchema,
+  type PluginSuggestionStates,
+} from '@app/contracts';
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
@@ -49,6 +55,19 @@ export class AssistantsController {
       if (draft) return draft;
     }
     throw new ServiceUnavailableException('assistants.draftFailed');
+  }
+
+  // How the cards for plugins in its chat stand.
+  @Get(':id/plugin-suggestions')
+  states(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<PluginSuggestionStates> {
+    return this.suggestions.states(request.user?.id ?? '', id);
+  }
+
+  // Enable (once the plugin was given) or Ignore on a card.
+  @Post('plugin-suggestions/:id')
+  @HttpCode(204)
+  async answer(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    await this.suggestions.answer(request.user?.id ?? '', id, parseBody(PluginSuggestionAnswerSchema, body).decision);
   }
 
   // Ignore, on a plugin suggested after the instructions changed.

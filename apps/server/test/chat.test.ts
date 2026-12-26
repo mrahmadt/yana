@@ -1015,6 +1015,8 @@ describe('Basic memory', () => {
       'place_save',
       'place_update',
       'places_list',
+      'plugin_find',
+      'plugin_suggest',
       'routine',
       'vault_ask_key',
       'vault_contact',
@@ -1056,6 +1058,8 @@ describe('Basic memory', () => {
       'place_save',
       'place_update',
       'places_list',
+      'plugin_find',
+      'plugin_suggest',
       'remember',
       'routine',
       'vault_ask_key',
@@ -1247,6 +1251,8 @@ describe('Advanced memory', () => {
       'place_save',
       'place_update',
       'places_list',
+      'plugin_find',
+      'plugin_suggest',
       'remember',
       'routine',
       'vault_ask_key',
@@ -7376,7 +7382,7 @@ describe('images', () => {
     );
     const shot = (await upload('calibrate.jpg', await photo(1200, 1600, '#556677'))).json;
     const tokens = Math.ceil((shot.width * shot.height) / 750);
-    ai.promptTokens = 10_000 + tokens;
+    ai.promptTokens = 20_000 + tokens;
     try {
       const sent = await say('What is in it?', [shot.id]);
       const usage = (
@@ -7385,12 +7391,12 @@ describe('images', () => {
         ])
       ).rows[0];
       expect(usage.images).toBe(tokens);
-      expect(usage.estimate).toBeLessThan(10_000);
+      expect(usage.estimate).toBeLessThan(20_000);
       const service = yana.app.get(ChatService);
       // The multiplier is worked out on the provider's count without the pictures' tokens.
       const { multiplierOf } = await import('../src/chat/size');
       expect(await service.multiplier(chat, { connectionId, model: 'test-model' })).toBe(
-        multiplierOf({ estimate: usage.estimate, input: 10_000 }),
+        multiplierOf({ estimate: usage.estimate, input: 20_000 }),
       );
     } finally {
       ai.promptTokens = null;

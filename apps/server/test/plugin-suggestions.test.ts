@@ -1,15 +1,25 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ChatMessage, ToolCall } from '@app/contracts';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PluginCatalogService } from '../src/plugins/catalog';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 type Request = { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] };
+type Step = { calls: { name: string; args: Record<string, unknown> }[] } | { text: string };
 
-// A model server that speaks the OpenAI chat API: a request for plugins or an About gets `draft`, any other one "ok".
+const INSTRUCTIONS = 'Sort my mail.';
+
+// A model server that speaks the OpenAI chat API: a request for plugins or an About gets `draft`, a reply of an assistant
+// the next step of `script`, any other one "ok".
 async function startFakeAi() {
-  const state = { draft: {} as Record<string, unknown>, drafts: [] as Request[] };
+  const state = {
+    draft: {} as Record<string, unknown>,
+    drafts: [] as Request[],
+    script: [] as Step[],
+    replies: [] as Request[],
+  };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
     response.write(
       `data: ${JSON.stringify({
@@ -49,8 +59,24 @@ async function startFakeAi() {
         return;
       }
       response.setHeader('content-type', 'text/event-stream');
-      send(response, { role: 'assistant', content: text });
-      send(response, {}, 'stop');
+      const reply = !draft && Boolean(parsed.tools) && String(parsed.messages[0]?.content).includes(INSTRUCTIONS);
+      if (reply) state.replies.push(parsed);
+      const next = reply ? state.script.shift() : undefined;
+      if (next && 'calls' in next) {
+        send(response, {
+          role: 'assistant',
+          tool_calls: next.calls.map((call, index) => ({
+            index,
+            id: `call_${state.replies.length}_${index}`,
+            type: 'function',
+            function: { name: call.name, arguments: JSON.stringify(call.args) },
+          })),
+        });
+        send(response, {}, 'tool_calls');
+      } else {
+        send(response, { role: 'assistant', content: next?.text ?? text });
+        send(response, {}, 'stop');
+      }
       response.end('data: [DONE]\n\n');
     });
   });
@@ -88,7 +114,7 @@ let sara: ReturnType<Yana['browser']>;
 let spaceId: string;
 
 beforeAll(async () => {
-  yana = await startYana();
+  yana = await startYana({ APPROVAL_PRACTICE: 'on' });
   ai = await startFakeAi();
   const link = await createSetupLink(yana.db.db, PUBLIC_URL);
   const token = new URL(link ?? '').searchParams.get('token') ?? '';
@@ -127,6 +153,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   ai.drafts.length = 0;
+  ai.script.length = 0;
   ai.draft = {
     about: 'Handles mail.',
     plugins: [
@@ -143,7 +170,7 @@ const newAssistant = async (): Promise<string> =>
       name: 'Nora',
       personality: 'calm',
       kite: null,
-      instructions: 'Sort my mail.',
+      instructions: INSTRUCTIONS,
       about: '',
     })
   ).json.id;
@@ -203,5 +230,119 @@ describe('plugins suggested for an assistant', () => {
     expect(ai.drafts).toHaveLength(0);
     // Another person's assistant.
     expect((await draft({ mode: 'plugins', assistantId: id }, sara)).status).toBe(404);
+  });
+});
+
+async function openChat(assistantId?: string) {
+  const id = assistantId ?? (await newAssistant());
+  const read = async () =>
+    (await admin.get(`/api/assistants/${id}/chat`)).json as { chatId: string; messages: ChatMessage[] };
+  const { chatId } = await read();
+  const reply = async (replyId: string) => (await read()).messages.find((message) => message.id === replyId);
+  const ended = (replyId: string) =>
+    vi.waitFor(
+      async () => {
+        const message = await reply(replyId);
+        if (!message || message.status === 'streaming') throw new Error('Still streaming');
+        return message;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const send = async (text: string): Promise<string> =>
+    (await admin.post(`/api/chats/${chatId}/messages`, { text })).json.reply.id;
+  const states = async () => (await admin.get(`/api/assistants/${id}/plugin-suggestions`)).json;
+  return { id, chatId, reply, ended, send, states, say: async (text: string) => ended(await send(text)) };
+}
+const suggest = (plugin: string, reason = 'Reads your inbox.') => ({
+  name: 'plugin_suggest',
+  args: { plugin, reason },
+});
+const cards = (message?: ChatMessage) =>
+  (message?.tools ?? []).flatMap((call: ToolCall) => call.pluginSuggestion ?? []);
+const tools = () => (ai.replies.at(-1)?.tools ?? []).map((tool) => tool.function.name);
+const sent = () => JSON.stringify(ai.replies.at(-1)?.messages);
+const answer = (id: string, decision: 'enable' | 'ignore', as = admin) =>
+  as.post(`/api/assistants/plugin-suggestions/${id}`, { decision });
+
+describe('a plugin suggested in a chat', () => {
+  it('is one card for one listed plugin, which the person enables once the assistant has it', async () => {
+    const chat = await openChat();
+    const own: string = (
+      await admin.post('/api/plugins', {
+        name: 'Meeting notes',
+        skills: [{ name: 'meeting-notes', description: 'Write meeting notes.', instructions: 'Write them.' }],
+      })
+    ).json.id;
+    ai.script.push(
+      { calls: [{ name: 'plugin_find', args: { need: 'read mail' } }] },
+      { calls: [suggest('made-up'), suggest(own, ` ${'Long. '.repeat(60)}`), suggest('notes')] },
+      { text: 'Mail would let me do that.' },
+    );
+    const ended = await chat.say('Read my mail');
+    expect(sent()).toContain('- mail: Mail. Work with Mail.');
+    expect(ended.tools.map((call) => call.status)).toEqual(['done', 'failed', 'done', 'failed']);
+    const [card, ...more] = cards(ended);
+    expect(more).toEqual([]);
+    expect(card).toMatchObject({ key: own, name: 'Meeting notes' });
+    expect(card?.reason).toHaveLength(160);
+    const id = card?.id ?? '';
+    expect(await chat.states()).toEqual({ [id]: 'waiting' });
+
+    // Asked again while the card waits: no second card.
+    ai.script.push({ calls: [suggest(own)] }, { text: 'It waits above.' });
+    expect(cards(await chat.say('And now?'))).toEqual([]);
+    expect(sent()).toContain('already waits in this chat');
+
+    // Nobody else reads or answers it, and Enable does not hold before the assistant has the plugin.
+    expect((await answer(id, 'enable', sara)).status).toBe(404);
+    expect((await sara.get(`/api/assistants/${chat.id}/plugin-suggestions`)).status).toBe(404);
+    expect((await answer(id, 'enable')).status).toBe(409);
+    await admin.put(`/api/plugins/${own}/assistants/${chat.id}`, {});
+    expect((await answer(id, 'enable')).status).toBe(204);
+    expect(await chat.states()).toEqual({ [id]: 'enabled' });
+    await chat.say('Use it');
+    expect(sent()).toContain('The person enabled the plugin Meeting notes for you');
+  });
+
+  it('is not offered again after Ignore, and not at all with Suggestions off', async () => {
+    const chat = await openChat();
+    ai.script.push({ calls: [suggest('mail')] }, { text: 'See the card.' });
+    const [card] = cards(await chat.say('Read my mail'));
+    expect((await answer(card?.id ?? '', 'ignore')).status).toBe(204);
+    ai.script.push({ calls: [{ name: 'plugin_find', args: { need: 'mail' } }] }, { calls: [suggest('mail')] });
+    expect(cards(await chat.say('Read my mail again'))).toEqual([]);
+    expect(sent()).toContain('The person chose Ignore for the plugin Mail');
+    expect(sent()).not.toContain('- mail: Mail.');
+    expect(tools()).toContain('plugin_suggest');
+    expect(sent()).toContain('Plugins you do not have:');
+
+    await admin.patch(`/api/assistants/${chat.id}`, { suggestions: false });
+    await chat.say('Hello');
+    expect(tools()).not.toContain('plugin_find');
+    expect(tools()).not.toContain('plugin_suggest');
+    expect(sent()).not.toContain('Plugins you do not have:');
+  });
+
+  // Last: it restarts the server.
+  it('stays one card when the reply is recovered after a restart', async () => {
+    const chat = await openChat();
+    ai.script.push({ calls: [suggest('mail')] }, { calls: [{ name: 'practice_action', args: {} }] }, { text: 'Done.' });
+    const replyId = await chat.send('Read my mail, then try an approval');
+    const waiting = () =>
+      vi.waitFor(
+        async () => {
+          const call = (await chat.reply(replyId))?.tools.find((each) => each.status === 'waiting');
+          if (!call?.approval) throw new Error('No card yet');
+          return call.approval;
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+    await waiting();
+    await yana.restart();
+    const approval = await waiting();
+    expect((await admin.post(`/api/approvals/${approval.id}`, { decision: 'allow' })).status).toBe(204);
+    const ended = await chat.ended(replyId);
+    expect(cards(ended)).toHaveLength(1);
+    expect(await chat.states()).toEqual({ [cards(ended)[0]?.id ?? '']: 'waiting' });
   });
 });

@@ -3612,7 +3612,12 @@
       "continue": "Continue",
       "switchTitle": "Suggestions",
       "switch": "Suggest plugins",
-      "switchText": "When {{name}}’s instructions change, or a task in the chat needs one. Nothing is added until you say yes."
+      "switchText": "When {{name}}’s instructions change, or a task in the chat needs one. Nothing is added until you say yes.",
+      "enableTitle": "Enable <name>{{name}}</name>?",
+      "enable": "Enable",
+      "enabled": "<name>{{name}}</name> is enabled. Ask again to use it.",
+      "waits": "Nothing is added until you press Enable. This waits while you keep chatting.",
+      "ignoredName": "Ignored <name>{{name}}</name>. It won’t be suggested for this assistant again."
     },
     "ofAssistant": {
       "intro": "The plugins {{name}} uses.",
