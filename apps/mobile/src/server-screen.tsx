@@ -37,6 +37,7 @@ export function ServerScreen({
   server,
   open,
   onLoaded,
+  onShown,
   onUnreachable,
   onChangeServer,
   onTheme,
@@ -48,6 +49,8 @@ export function ServerScreen({
   // The page to begin with: where a QR code or the app's icon led.
   open: string | null;
   onLoaded: () => void;
+  // The page has something to show, not only that it is loading.
+  onShown: () => void;
   onUnreachable: () => void;
   onChangeServer: () => void;
   onTheme: (theme: 'light' | 'dark' | null) => void;
@@ -210,6 +213,8 @@ export function ServerScreen({
         return onMakesRoom();
       case 'icon-actions':
         return offerActions(readIconActions(args));
+      case 'shown':
+        return onShown();
       case 'settings':
         return Linking.openSettings();
       case 'change-server':
