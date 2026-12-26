@@ -10,6 +10,8 @@ import { pushWords } from './src/news-words.ts';
 // The one ID of the app in both stores; it is also the topic of the push relay in Yana Cloud.
 const APP_ID = 'app.yana';
 const reasons = en.mobile.permissions;
+// MESSAGE_FILES_MAX of packages/contracts/src/files.ts: what one message takes.
+const MESSAGE_FILES = 10;
 const FONTS = '../../packages/design/fonts';
 const FONT = `${FONTS}/RethinkSans-VF.ttf`;
 // The weights of the text styles (`text` in packages/design/src/tokens.ts).
@@ -140,6 +142,23 @@ const config: ExpoConfig = {
             { foregroundImage: `./assets/action-${name}.png`, backgroundColor: clarity.colors.light.canvas },
           ]),
         ),
+      },
+    ],
+    [
+      'expo-sharing',
+      // What other apps may share to Yana.
+      {
+        ios: {
+          enabled: true,
+          activationRule: {
+            supportsText: true,
+            supportsWebUrlWithMaxCount: 1,
+            supportsImageWithMaxCount: MESSAGE_FILES,
+            supportsMovieWithMaxCount: MESSAGE_FILES,
+            supportsFileWithMaxCount: MESSAGE_FILES,
+          },
+        },
+        android: { enabled: true, singleShareMimeTypes: ['*/*'], multipleShareMimeTypes: ['*/*'] },
       },
     ],
     ['expo-local-authentication', { faceIDPermission: reasons.faceId }],
