@@ -3266,6 +3266,8 @@ export default interface Resources {
           "connecting": "Connecting to Yana Cloud…",
           "connectionAddress": "Connection address",
           "devicesTitle": "Connect another device",
+          "direct": "Connect directly at home",
+          "directText": "On this server’s network, the Yana apps skip Yana Cloud. It’s faster and doesn’t count toward your Cloud usage.",
           "disconnect": "Disconnect from Cloud",
           "disconnectBody": "This removes the server from your Yana Cloud account and stops remote access. You can still use the local address.",
           "manage": "Manage connection",
