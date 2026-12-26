@@ -25,6 +25,8 @@ import type {
   PluginSuggestionStates,
   ReadMark,
   RoutineMessage,
+  SkillSuggestionState,
+  SkillSuggestionStates,
   SummaryMark,
   ToolCall,
   VaultUse,
@@ -130,6 +132,7 @@ import { ProgramsService } from '../plugins/programs.service';
 import type { ServerAsks } from '../plugins/questions';
 import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
 import { copySkillFiles } from '../plugins/skill-copy';
+import { SkillSuggestions, skillLater } from '../plugins/skill-suggestions';
 import {
   computerOfferTool,
   loadSkillTool,
@@ -224,6 +227,7 @@ import {
   recallThatFits,
   routineInGroup,
   saidInGroup,
+  skillsGuide,
   stampOf,
   webReferences,
 } from './instructions';
@@ -360,6 +364,8 @@ type Run = {
     aboutYou?: boolean;
     // Whether the reply looks for and suggests plugins (missing on a reply begun on a build without it).
     suggestPlugins?: boolean;
+    // Whether it can write a skill, and offer one on its own (missing on a reply begun on a build without it).
+    suggestSkills?: { offers: boolean };
     // The vault's tools and rules: as About you, only with a window where they fit beside the rest.
     vault?: boolean;
     // What the person always allows this assistant with the vault's items, as the reply began (`allowKey`).
@@ -614,6 +620,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.proposal && { proposal: outcome.proposal }),
   ...(outcome.aboutYou && { aboutYou: outcome.aboutYou }),
   ...(outcome.pluginSuggestion && { pluginSuggestion: outcome.pluginSuggestion }),
+  ...(outcome.skillSuggestion && { skillSuggestion: outcome.skillSuggestion }),
   ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
   ...(outcome.computerOffer && { computerOffer: outcome.computerOffer }),
@@ -744,6 +751,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(ComputersService) private readonly computers: ComputersService,
     @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
     @Inject(PluginSuggestions) private readonly pluginSuggestions: PluginSuggestions,
+    @Inject(SkillSuggestions) private readonly skillSuggestions: SkillSuggestions,
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
     @Inject(ChatSearch) private readonly search: ChatSearch,
@@ -1394,7 +1402,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return tokensOf(`${ABOUT_YOU_GUIDE}\n\n${toolsTextOf({ about_you_suggest: tool })}`);
   }
 
-  // The same for the plugins that a reply can suggest.
+  // The same for the plugins and the skill that a reply can suggest.
   private suggestPluginsCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
     if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
     const tools = this.pluginSuggestions.tools({
@@ -1403,7 +1411,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       reply: null,
       fit: (text) => text,
     });
-    return tokensOf(`${PLUGINS_GUIDE}\n\n${toolsTextOf(tools)}`);
+    const skill = this.skillSuggestions.tool({
+      userId: chat.userId,
+      assistantId: chat.assistantId,
+      replyId: '',
+      workflowId: '',
+    });
+    return tokensOf(`${PLUGINS_GUIDE}\n\n${skillsGuide(true)}\n\n${toolsTextOf({ ...tools, skill_suggest: skill })}`);
   }
 
   // Files added in the message box that a sent message carries: they wait to be described after its reply, with its
@@ -1958,7 +1972,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             // or for a plugin, which waits until the person answers it.
             // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for, and a
             // video goes on.
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done')), '[]'::jsonb)`,
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or t ? 'skillSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done')), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -2516,7 +2530,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.text = from?.text ? `${from.text}\n\n` : '';
     run.tools = from
       ? [...from.tools]
-      : (found.row.tools as ToolCall[]).filter((call) => call.reminder || call.aboutYou || call.pluginSuggestion);
+      : (found.row.tools as ToolCall[]).filter(
+          (call) => call.reminder || call.aboutYou || call.pluginSuggestion || call.skillSuggestion,
+        );
     run.sources = [...(from?.sources ?? [])];
     const [row] = await this.db
       .update(messages)
@@ -4243,25 +4259,30 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const suggested = await this.pluginSuggestions.statesOf(
       [...run.tools, ...before.flatMap((row) => row.tools)].flatMap((call) => call.pluginSuggestion?.id ?? []),
     );
+    const skillCards = await this.skillSuggestions.statesOf(
+      [...run.tools, ...before.flatMap((row) => row.tools)].flatMap((call) => call.skillSuggestion?.id ?? []),
+    );
     const outcome = (call: ToolCall) =>
       call.aboutYou
         ? ABOUT_YOU_LATER[cards.get(call.aboutYou.id) ?? 'waiting']
         : call.pluginSuggestion
           ? suggestedLater(call.pluginSuggestion.name, suggested[call.pluginSuggestion.id])
-          : call.reminder?.receiptId && undone.has(call.reminder.receiptId)
-            ? 'Reminder change undone.'
-            : call.ask?.background
-              ? `${call.summary} (${BACKGROUND_STATES[call.ask.background.state]})`
-              : call.computer?.job
-                ? `${call.summary} (${JOB_STATES[call.computer.job.state]})`
-                : call.video
-                  ? `${call.summary} (${VIDEO_STATES[call.video.state]})`
-                  : call.ask?.question
-                    ? `${call.summary}: ${JSON.stringify(call.ask.question)}`
-                    : // With its id, so that the person can ask to change it.
-                      call.name === 'generate_image' && call.file?.id
-                      ? `${call.summary} (id ${call.file.id})`
-                      : call.summary;
+          : call.skillSuggestion && skillCards[call.skillSuggestion.id]
+            ? skillLater(call.skillSuggestion, skillCards[call.skillSuggestion.id] as SkillSuggestionState)
+            : call.reminder?.receiptId && undone.has(call.reminder.receiptId)
+              ? 'Reminder change undone.'
+              : call.ask?.background
+                ? `${call.summary} (${BACKGROUND_STATES[call.ask.background.state]})`
+                : call.computer?.job
+                  ? `${call.summary} (${JOB_STATES[call.computer.job.state]})`
+                  : call.video
+                    ? `${call.summary} (${VIDEO_STATES[call.video.state]})`
+                    : call.ask?.question
+                      ? `${call.summary}: ${JSON.stringify(call.ask.question)}`
+                      : // With its id, so that the person can ask to change it.
+                        call.name === 'generate_image' && call.file?.id
+                        ? `${call.summary} (id ${call.file.id})`
+                        : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
@@ -4366,6 +4387,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
       aboutYou: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
       suggestPlugins: !group && assistant.suggestions && run.model.window >= OPEN_WORK_MIN_WINDOW,
+      suggestSkills: !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? { offers: assistant.suggestions } : undefined,
       vault: run.model.window >= OPEN_WORK_MIN_WINDOW,
       vaultAllows: await this.vault.allows(assistant.id),
       computer,
@@ -4538,6 +4560,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             return fitted;
           },
         })),
+      ...(run.choices.suggestSkills && {
+        skill_suggest: this.skillSuggestions.tool({
+          userId: person.id,
+          assistantId: assistant.id,
+          replyId: run.id,
+          workflowId: run.workflowId,
+        }),
+      }),
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
       ...(run.choices.places && {
@@ -4828,6 +4858,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         places: withTools && Boolean(run.choices?.places),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         suggestPlugins: Boolean(run.choices?.suggestPlugins) && withTools,
+        ...(withTools && run.choices?.suggestSkills && { suggestSkills: run.choices.suggestSkills }),
         ...(team &&
           withTools && {
             team: teamLabels(team).map((name, index) => ({ name, about: team[index]?.about ?? '' })),
@@ -4911,12 +4942,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const pluginKept =
       keptPlugin &&
       `A card for a plugin from the earlier attempt stays in this reply: ${outcome(keptPlugin)} Do not suggest again in this reply.`;
+    const keptSkill = run.from
+      ? undefined
+      : run.tools.find((call) => call.skillSuggestion && initialCallIds.includes(call.id));
+    const skillKept =
+      keptSkill &&
+      `A card for a skill from the earlier attempt stays in this reply: ${outcome(keptSkill)} Do not suggest one again in this reply.`;
     const block = [
       legacyRecall || (advanced && group) ? newBlock(recalled) : '',
       retry,
       askedAgain,
       cardKept,
       pluginKept,
+      skillKept,
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -4941,7 +4979,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     for (const row of before)
       if (task.has(row.id)) {
         const steps = (row.continuation as Continuation | null)?.steps;
-        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost, undone, cards, suggested));
+        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost, undone, cards, suggested, skillCards));
       }
     const saved = before.map((row) => {
       const steps = taskSteps.get(row.id);
@@ -5003,7 +5041,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // left: what the oldest calls gave is left out first, then the oldest steps.
     const going: ChatTurn[] = [];
     if (run.from) {
-      for (const step of await this.readSteps(run, run.from.steps, cost, undone, cards, suggested))
+      for (const step of await this.readSteps(run, run.from.steps, cost, undone, cards, suggested, skillCards))
         going.push({
           role: 'assistant',
           content: step.text,
@@ -5810,6 +5848,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     undone: Set<string>,
     cards: Map<string, AboutYouDecision | 'waiting'>,
     suggested: PluginSuggestionStates,
+    skillCards: SkillSuggestionStates,
   ): Promise<SavedStep[]> {
     const out: SavedStep[] = [];
     const sight = run.images ?? { sees: false, tools: false };
@@ -5835,6 +5874,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             ...call,
             output: { output: suggestedLater(plugin.name, answered), status: 'done', summary: '' },
           });
+          continue;
+        }
+        const written = (call.output as ToolOutcome | null)?.skillSuggestion;
+        const state = written && skillCards[written.id];
+        if (state && state.status !== 'waiting') {
+          calls.push({ ...call, output: { output: skillLater(written, state), status: 'done', summary: '' } });
           continue;
         }
         const kept = (
