@@ -1118,6 +1118,8 @@
         "useLocal": "¿Estás en casa? Usa la dirección local",
         "usageTitle": "Uso de Yana Cloud",
         "usage": "{{used}} de {{limit}} usados · Se renueva: {{date}} UTC",
+        "direct": "Conectar directamente en casa",
+        "directText": "En la red de este servidor, las apps de Yana no pasan por Yana Cloud. Es más rápido y no cuenta en el uso de Yana Cloud.",
         "manage": "Administrar conexión",
         "turnOn": "Activar acceso remoto",
         "turnOffWarning": "Si desactivas el acceso remoto, se desconectan los teléfonos y computadoras que usan la dirección remota. Ten a mano la dirección local.",
