@@ -124,7 +124,8 @@ export function Notice({ children }: { children: ReactNode }) {
 }
 
 // Under the page while a file arrives on the phone; one that is there within a second shows nothing.
-export function Downloading() {
+// `room`: what the home bar covers under it.
+export function Downloading({ room }: { room: number }) {
   const { colors } = useLook();
   const { mobile } = useTexts();
   const [shown, setShown] = useState(false);
@@ -142,6 +143,7 @@ export function Downloading() {
         alignItems: 'center',
         justifyContent: 'center',
         padding: clarity.space[2],
+        paddingBottom: clarity.space[2] + room,
         backgroundColor: colors.subtle,
       }}
     >

@@ -1,4 +1,4 @@
-import type { PhoneCalls } from './bridge';
+import type { Edges, PhoneCalls } from './bridge';
 
 // How the page answers fingers and the keyboard in the phone app. The looks are at the end of styles.css.
 
@@ -73,6 +73,20 @@ function followTextSize() {
   for (const name of KEPT) style.setProperty(name, `calc(${usual.getPropertyValue(name)} / ${size})`);
 }
 
+// The page behind the clock and the home bar. An older app keeps it between them.
+function fillScreen() {
+  const { style } = document.documentElement;
+  const set = ({ top, bottom }: Edges) => {
+    style.setProperty('--phone-top', `${top}px`);
+    style.setProperty('--phone-bottom', `${bottom}px`);
+  };
+  document
+    .querySelector<HTMLMetaElement>('meta[name="viewport"]')
+    ?.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
+  window.addEventListener('yana-edges', ({ detail }) => set(detail));
+  window.yanaPhone?.call('edges').then(set, () => {});
+}
+
 export function startTouch() {
   const page = document.documentElement;
   for (const sheet of document.styleSheets)
@@ -82,6 +96,7 @@ export function startTouch() {
     if (key === 'Tab' || key.startsWith('Arrow')) page.dataset.keys = '';
   });
   document.addEventListener('touchstart', () => delete page.dataset.keys, { passive: true });
+  fillScreen();
   if (window.yanaPhone?.platform === 'ios') {
     followTextSize();
     window.addEventListener('yana-text-size', followTextSize);
