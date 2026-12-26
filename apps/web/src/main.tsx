@@ -47,6 +47,7 @@ import { SignInPage } from './pages/sign-in';
 import { SignOutPage } from './pages/sign-out';
 import { markPhone } from './phone/bridge';
 import { withMoves } from './phone/moves';
+import { openLastChat, tellShown } from './phone/start';
 import { AssistantPluginsPage } from './plugins/assistant-plugins';
 import { PluginPage } from './plugins/plugin-page';
 import { PluginSettingsPage } from './plugins/plugin-settings';
@@ -147,6 +148,9 @@ function App() {
     </Routes>
   );
 }
+
+openLastChat();
+tellShown(root);
 
 // One route holds the whole app: leaving a form with unsaved changes can only be held in a router made this way.
 const router = withMoves(() => createBrowserRouter([{ path: '*', element: <App />, errorElement: <CrashPage /> }]));
