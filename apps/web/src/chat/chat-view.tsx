@@ -98,6 +98,7 @@ import { assistantTab } from '../app/data';
 import { RunUsage } from '../app/routine-runs';
 import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
 import type { ShellContext } from '../app/shell';
+import { bottomBar } from '../components/bottom-bar';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { MenuButton, TextToggle } from '../components/overlay';
@@ -1118,6 +1119,7 @@ export function ChatView({
         </div>
       )}
       <form
+        ref={bottomBar}
         className={`composer ${attached.length > 0 || replyingTo ? 'with-file' : ''} ${voice && voice.state !== 'off' ? 'speaking' : ''}`}
         onSubmit={submit}
       >
