@@ -9,6 +9,9 @@ export interface PhoneBridge {
   platform: 'ios' | 'android';
   // The app's version.
   version: string;
+  // iPhone: how large the person wants text, 1 being the usual; the event `yana-text-size` tells of a change. Android
+  // makes the page's text larger by itself.
+  textSize?: number;
   // Asks the app for something; rejects when this version of the app does not know it.
   call<Name extends keyof PhoneCalls>(name: Name, args?: PhoneCalls[Name]['args']): Promise<PhoneCalls[Name]['answer']>;
 }
@@ -45,9 +48,12 @@ export type PhoneCalls = {
   // iPhone: the page makes room for the keyboard by itself, told by the event `yana-keyboard`. Otherwise the app makes
   // the page smaller.
   keyboard: { args: true; answer: null };
+  // What holding the app's icon offers. The page opens at `path`.
+  'icon-actions': { args: IconAction[]; answer: null };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };
 };
+export type IconAction = { id: 'chat' | 'dictate'; title: string; subtitle?: string; path: string };
 export type VoiceProblem = 'denied' | 'unavailable' | 'failed';
 // How much of the page the keyboard covers, in points, and how long it takes to get there, in milliseconds.
 export type KeyboardNews = { height: number; duration: number };
@@ -63,6 +69,7 @@ declare global {
   interface WindowEventMap {
     'yana-voice': CustomEvent<VoiceNews>;
     'yana-keyboard': CustomEvent<KeyboardNews>;
+    'yana-text-size': Event;
   }
 }
 

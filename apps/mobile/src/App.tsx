@@ -5,6 +5,7 @@ import { use, useEffect, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConnectScreen, UnreachableScreen } from './connect-screens';
+import { offerActions, startAction } from './icon-actions';
 import { LanguageContext, shownLanguage, tellExtension, useTexts } from './language';
 import { ThemeContext } from './look';
 import { forgetPhone } from './phone';
@@ -51,7 +52,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   const typing = useKeyboardOpen();
   const [shown, setShown] = useState<Shown>(saved.server ? 'server' : 'enter');
   const [canCancel, setCanCancel] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState(startAction);
   const [makesRoom, setMakesRoom] = useState(false);
   const [ask, endAsk] = useSignInAsk();
   const { server } = saved;
@@ -120,6 +121,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
             if (next !== server) {
               void forgetPhone();
               void forgetPlaces().catch(() => {});
+              void offerActions([]);
               // A notification of the old server has no page here.
               Notifications.clearLastNotificationResponse();
             }

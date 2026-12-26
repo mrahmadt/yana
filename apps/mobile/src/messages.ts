@@ -36,6 +36,21 @@ export function readDownload(args: unknown): { name: string; link: string } | nu
     : null;
 }
 
+// What holding the app's icon offers: a name, and the page it opens.
+export type IconAction = { id: 'chat' | 'dictate'; title: string; subtitle?: string; path: string };
+
+export function readIconActions(args: unknown): IconAction[] {
+  if (!Array.isArray(args)) return [];
+  return args.slice(0, 4).flatMap((each) => {
+    const { id, title, subtitle, path } = (each ?? {}) as Record<string, unknown>;
+    if ((id !== 'chat' && id !== 'dictate') || typeof title !== 'string' || !isChatPath(path)) return [];
+    return [{ id, title, path, ...(typeof subtitle === 'string' && { subtitle }) }];
+  });
+}
+
+// A page that a notification or the app's icon may open.
+export const isChatPath = (path: unknown): path is string => typeof path === 'string' && path.startsWith('/s/');
+
 export function fileName(name: string): string {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes.
   const safe = name.replace(/[/\\:*?"<>|\u0000-\u001f]+/g, '_').replace(/^\.+/, '');
