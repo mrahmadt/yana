@@ -7,8 +7,13 @@ import { serverOrigin } from './rules';
 export type WindowPlace = { x: number; y: number; width: number; height: number; maximized: boolean };
 
 // What the app remembers between starts, in its own folder: the server it opens, the language its page was last in,
-// and where its window was.
-export type Settings = { server: string | null; language: Language | null; window: WindowPlace | null };
+// where its window was, and until when a new version is not offered.
+export type Settings = {
+  server: string | null;
+  language: Language | null;
+  window: WindowPlace | null;
+  remindAt: string | null;
+};
 
 function windowPlace(value: unknown): WindowPlace | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -31,10 +36,11 @@ export function readSettings(file: string): Settings {
       server: typeof saved.server === 'string' ? serverOrigin(saved.server) : null,
       language: LANGUAGES.find((each) => each === saved.language) ?? null,
       window: windowPlace(saved.window),
+      remindAt: typeof saved.remindAt === 'string' ? saved.remindAt : null,
     };
   } catch {
     // No file yet, or one that cannot be read: the person enters the address again.
-    return { server: null, language: null, window: null };
+    return { server: null, language: null, window: null, remindAt: null };
   }
 }
 

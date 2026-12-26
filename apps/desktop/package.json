@@ -1,8 +1,10 @@
 {
   "name": "@app/desktop",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "Yana Desktop",
+  "author": "Yana",
   "main": "dist/main.js",
   "scripts": {
     "build": "swc src -d dist --delete-dir-on-start --strip-leading-paths --ignore \"**/*.test.ts\" && cp ../web/src/locales/*.json dist/ && vite build",
@@ -10,12 +12,14 @@
     "start": "electron ."
   },
   "dependencies": {
-    "@app/contracts": "workspace:*"
+    "@app/contracts": "workspace:*",
+    "electron-updater": "6.8.12"
   },
   "devDependencies": {
     "@app/web": "workspace:*",
     "@vitejs/plugin-react": "6.2.1",
     "electron": "45.8.2",
+    "electron-builder": "26.18.1",
     "vite": "8.3.6"
   }
 }

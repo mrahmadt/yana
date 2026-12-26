@@ -62,6 +62,12 @@ for (const theme of ['light', 'dark'] as const satisfies Theme[]) {
       ]);
     });
 
+    it('keeps the marks of other sites visible, also under the pointer (3:1)', () => {
+      const marks: ColorRole[] = ['linkedin', 'facebook', 'reddit', 'whatsapp'];
+      atLeast(3, marks.flatMap((mark): [ColorRole, ColorRole][] => [[mark, 'panel'], [mark, 'subtle']]));
+      atLeast(3, [['github', 'panel']]);
+    });
+
     it('keeps button words readable in every state (4.5:1)', () => {
       for (const states of Object.values(buttons)) {
         for (const look of Object.values(states)) {

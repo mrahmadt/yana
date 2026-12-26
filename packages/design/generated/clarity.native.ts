@@ -29,7 +29,13 @@ export const clarity = {
       "warning": "#8a5300",
       "warning-soft": "#fdf1dc",
       "information": "#15324c",
-      "information-soft": "#e8f1f6"
+      "information-soft": "#e8f1f6",
+      "github": "#24292f",
+      "on-github": "#ffffff",
+      "linkedin": "#0a66c2",
+      "facebook": "#0866ff",
+      "reddit": "#ff4500",
+      "whatsapp": "#1a9c4e"
     },
     "dark": {
       "canvas": "#111e29",
@@ -57,7 +63,13 @@ export const clarity = {
       "warning": "#f5c46b",
       "warning-soft": "#3a2c10",
       "information": "#b5d5f2",
-      "information-soft": "#16314d"
+      "information-soft": "#16314d",
+      "github": "#f6f8fa",
+      "on-github": "#24292f",
+      "linkedin": "#70b5f9",
+      "facebook": "#4c8dff",
+      "reddit": "#ff4500",
+      "whatsapp": "#25d366"
     }
   },
   "buttons": {
@@ -179,6 +191,23 @@ export const clarity = {
           "fill": "#fbe8ee",
           "ink": "#b0234f",
           "border": "#7a8899"
+        }
+      },
+      "github": {
+        "rest": {
+          "fill": "#24292f",
+          "ink": "#ffffff",
+          "border": "#24292f"
+        },
+        "hover": {
+          "fill": "#3a3e44",
+          "ink": "#ffffff",
+          "border": "#3a3e44"
+        },
+        "pressed": {
+          "fill": "#4b5054",
+          "ink": "#ffffff",
+          "border": "#4b5054"
         }
       },
       "disabled": {
@@ -307,6 +336,23 @@ export const clarity = {
           "border": "#8394a5"
         }
       },
+      "github": {
+        "rest": {
+          "fill": "#f6f8fa",
+          "ink": "#24292f",
+          "border": "#f6f8fa"
+        },
+        "hover": {
+          "fill": "#e1e3e6",
+          "ink": "#24292f",
+          "border": "#e1e3e6"
+        },
+        "pressed": {
+          "fill": "#d0d3d5",
+          "ink": "#24292f",
+          "border": "#d0d3d5"
+        }
+      },
       "disabled": {
         "fill": "#22313f",
         "ink": "#a7b6c7",
@@ -373,7 +419,8 @@ export const clarity = {
     "auth": 400,
     "form": 640,
     "reading": 720,
-    "wide": 1120
+    "wide": 1120,
+    "corner-card": 500
   },
   "radius": {
     "control": 12,

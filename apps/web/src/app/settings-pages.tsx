@@ -58,6 +58,7 @@ export function SettingsPage({
   groupName,
   title,
   intro,
+  back,
   action,
   children,
 }: {
@@ -65,6 +66,7 @@ export function SettingsPage({
   groupName: string;
   title: string;
   intro?: string;
+  back?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
 }) {
@@ -75,7 +77,7 @@ export function SettingsPage({
         <Icon size={14} aria-hidden="true" />
         {groupName} · {groupCaption(group)}
       </span>
-      <PageHead title={title} intro={intro} action={action} />
+      <PageHead title={title} intro={intro} back={back} action={action} />
       {children}
     </div>
   );
