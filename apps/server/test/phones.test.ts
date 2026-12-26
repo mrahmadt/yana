@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ChatMessage, ReplyMark } from '@app/contracts';
 import { desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChatService } from '../src/chat/chat.service';
 import { ChatEvents } from '../src/chat/events';
 import { assistants, chats, messages, phones } from '../src/db/schema';
 import { ReminderSnooze } from '../src/routines/snooze';
@@ -126,6 +127,7 @@ describe('phones', () => {
       group: null,
       text: 'Your week is planned.',
       path: `/s/${space}/a/${assistant}`,
+      answers: 'reply',
     });
     expect((await yana.browser().get(`/api/phone/news/${row.id}`, theirs)).status).toBe(404);
     // The assistant's picture: its kite, or the photo that the person gave it.
@@ -230,6 +232,7 @@ describe('phones', () => {
       group: null,
       text: 'Call Mira',
       path: `/s/${space}/a/${assistant}`,
+      answers: 'snooze',
     });
 
     expect((await owner.post(`/api/chats/${chat.id}/messages/${reminder.id}/snooze`, { choice: '10m' })).status).toBe(
@@ -260,6 +263,48 @@ describe('phones', () => {
     expect(news()).toHaveLength(3);
     await owner.put('/api/me/notifications', { off: [] });
   }, 60_000);
+
+  it('takes an answer to a reply from its notification, only from the person’s own phone', async () => {
+    const phone = await register(owner);
+    const others = await register(other, 'other');
+    const send = vi.spyOn(yana.app.get(ChatService), 'send').mockResolvedValue({} as never);
+    const [row] = await yana.db.db
+      .insert(messages)
+      .values({ chatId: chat.id, role: 'assistant', status: 'complete', text: 'Shall I book it?' })
+      .returning();
+    const id = row?.id ?? '';
+    const answer = (headers: Record<string, string>, body: object, to = 'reply') =>
+      yana.browser().post(`/api/phone/news/${id}/${to}`, body, headers);
+    expect((await yana.browser().get(`/api/phone/news/${id}`, phone)).json.answers).toBe('reply');
+
+    expect((await answer({}, { text: 'Yes' })).status).toBe(401);
+    expect((await answer(others, { text: 'Yes' })).status).toBe(404);
+    expect((await answer(phone, { text: ' ' })).status).toBe(400);
+    expect((await answer(phone, { choice: '10m' }, 'snooze')).status).toBe(404);
+    expect(send).not.toHaveBeenCalled();
+    expect((await answer(phone, { text: 'Yes, please' })).status).toBe(204);
+    expect(send).toHaveBeenCalledExactlyOnceWith(chat.userId, chat.id, 'Yes, please', [], undefined);
+    // Answered is seen.
+    expect((await yana.browser().get(`/api/phone/news/${id}`, phone)).status).toBe(404);
+    send.mockRestore();
+  });
+
+  it('snoozes a reminder from its notification', async () => {
+    const phone = await register(owner);
+    const saved = await owner.post(`/api/assistants/${assistant}/routines`, {
+      message: 'Call Mira',
+      date: '2099-03-08',
+      time: '09:00',
+    });
+    await owner.post(`/api/assistants/${assistant}/routines/${saved.json.id}/runs`);
+    const newest = async () =>
+      (await yana.db.db.select().from(messages).orderBy(desc(messages.seq)).limit(1))[0] ?? { id: '', snoozeAt: null };
+    const { id } = await newest();
+    const path = `/api/phone/news/${id}/snooze`;
+    expect((await yana.browser().post(path, { choice: 'later' }, phone)).status).toBe(400);
+    expect((await yana.browser().post(path, { choice: '1h' }, phone)).status).toBe(204);
+    expect(((await newest()).snoozeAt?.getTime() ?? 0) - Date.now()).toBeGreaterThan(59 * 60_000);
+  });
 
   it('forgets a phone that signs out, goes to another server or no longer has the app', async () => {
     const signed = yana.browser();

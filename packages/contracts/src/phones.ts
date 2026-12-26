@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { type ReplyMark, stateOf } from './chat';
+import { MESSAGE_MAX, type ReplyMark, stateOf } from './chat';
 import type { NotificationKind } from './index';
 
 // The phone app, once its person is signed in: what Yana Cloud's push relay gave it for this server (null when the
@@ -14,14 +14,19 @@ export type PhoneRegistered = { secret: string };
 
 // GET /api/phone/news/:id: what a push is about, by the message it names. `path`: where it is in Yana. `name`: null
 // when the assistant is deleted. `text`: the start of a finished reply or of a reminder; empty for the other
-// kinds.
+// kinds. `answers`: what the person can do on the notification itself.
 export type PhoneNews = {
   kind: NotificationKind;
   name: string | null;
   group: string | null;
   text: string;
   path: string;
+  answers?: 'reply' | 'snooze';
 };
+
+// POST /api/phone/news/:id/reply: the person's answer, written on the notification of a reply. A reminder's
+// (POST /api/phone/news/:id/snooze) is a `SnoozeSchema`.
+export const PhoneReplySchema = z.strictObject({ text: z.string().trim().min(1).max(MESSAGE_MAX) });
 
 // What changed between two marks of a reply that is worth a notification.
 export function newsOf(

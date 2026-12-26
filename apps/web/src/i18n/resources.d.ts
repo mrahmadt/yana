@@ -1004,6 +1004,14 @@ export default interface Resources {
       "title": "What {{name}} remembers"
     },
     "mobile": {
+      "answers": {
+        "10m": "Snooze for 10 minutes",
+        "1h": "Snooze for 1 hour",
+        "hint": "Your message",
+        "reply": "Reply",
+        "send": "Send",
+        "tomorrow": "Snooze until tomorrow at 9:00"
+      },
       "connect": {
         "scan": "Scan a QR code",
         "text": "The app opens the Yana server that you or your admin set up.",
@@ -1026,11 +1034,14 @@ export default interface Resources {
         "couldntFinish": "An assistant couldn’t finish",
         "location": "Share your location once?",
         "needsYou": "An assistant needs you",
+        "notSnoozed": "The reminder wasn’t snoozed",
+        "notSnoozedText": "Open Yana and try again.",
         "places": "Tap to update your places on this phone",
         "reminder": "You have a reminder",
         "replied": "An assistant replied",
         "repliedText": "Open the chat to read it.",
         "signIn": "Approve a sign-in?",
+        "unsent": "Your reply wasn’t sent",
         "waiting": "An assistant is waiting for you"
       },
       "openSettings": "Open Settings",

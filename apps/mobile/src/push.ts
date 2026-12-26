@@ -4,6 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
+import { followAnswers, sendAnswer, UNSENT } from './answers';
 import { textsNow } from './language';
 import { isChatPath } from './messages';
 import { newsWords, pushWords } from './news-words';
@@ -19,12 +20,11 @@ const TOKEN_MS = 10_000;
 
 // While Yana is open on the phone, its own screens show what is new.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: false,
-    shouldShowList: false,
-    shouldPlaySound: false,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async ({ request }) => {
+    // Except that an answer on a notification was not sent.
+    const unsent = request.identifier.startsWith(UNSENT);
+    return { shouldShowBanner: unsent, shouldShowList: unsent, shouldPlaySound: false, shouldSetBadge: true };
+  },
 });
 
 // Android: a push is data only, and the app writes the notification. On iOS the notification extension does
@@ -32,8 +32,10 @@ Notifications.setNotificationHandler({
 if (Platform.OS === 'android') {
   nameChannel(textsNow().mobile.news.channel);
   TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK, async ({ data }) => {
-    if ('data' in data) await show(messageOf(data.data));
+    if ('actionIdentifier' in data) await sendAnswer(data, tellUnsent);
+    else if ('data' in data) await show(messageOf(data.data));
   });
+  followAnswers(tellUnsent);
   void Notifications.registerTaskAsync(TASK).catch(() => {});
 }
 
@@ -86,7 +88,28 @@ async function show(push: Push | null) {
     // A newer one about the same message replaces it.
     identifier: push.message ?? push.kind,
     // With the assistant's picture; the small icon is always Yana's (app.config.ts).
-    content: { ...text, data: { path: news?.path }, ...(image && { image }) },
+    content: {
+      ...text,
+      data: { path: news?.path, message: push.message },
+      ...(news?.answers && { categoryIdentifier: news.answers }),
+      ...(image && { image }),
+    },
+    trigger: { channelId: CHANNEL },
+  });
+}
+
+// With what the person wrote, so that it is not lost, and the same buttons to try again.
+async function tellUnsent({ request }: Notifications.Notification, reply: string | null) {
+  const { data, categoryIdentifier } = request.content;
+  const { unsent, notSnoozed, notSnoozedText } = textsNow().mobile.news;
+  await Notifications.scheduleNotificationAsync({
+    identifier: `${UNSENT}-${Date.now()}`,
+    content: {
+      title: reply === null ? notSnoozed : unsent,
+      body: reply ?? notSnoozedText,
+      data: data ?? {},
+      ...(categoryIdentifier && { categoryIdentifier }),
+    },
     trigger: { channelId: CHANNEL },
   });
 }
@@ -134,6 +157,8 @@ export async function pushToken(server: string): Promise<string | null> {
 
 // Where in Yana a tapped notification leads.
 export function pathOf(response: Notifications.NotificationResponse): string | null {
+  // An answer on the notification leads nowhere.
+  if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return null;
   const { path } = response.notification.request.content.data ?? {};
   return isChatPath(path) ? path : null;
 }
