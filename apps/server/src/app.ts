@@ -18,6 +18,7 @@ import { addressOf } from './files/download-links';
 import { UPLOAD_PATH } from './files/files.controller';
 import { PluginCatalogService } from './plugins/catalog';
 import { QuietExceptionFilter } from './quiet-errors';
+import { DirectService } from './remote/direct.service';
 import { RemoteAccessService } from './remote/remote.service';
 import { acceptHooks, RoutineHooks } from './routines/hooks';
 import { RoutineScheduler } from './routines/scheduler';
@@ -96,6 +97,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
     if (reply.raw.shouldKeepAlive) remote.keepTunnelAlive(request.raw.socket);
     done();
   });
+  app.get(DirectService).accept(fastify, () => remote.trustedOrigins());
   acceptUploads(fastify);
   await acceptHooks(fastify, () => app.get(RoutineHooks));
   compressJson(fastify);
