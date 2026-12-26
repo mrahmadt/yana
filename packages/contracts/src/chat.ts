@@ -2,6 +2,7 @@ import { problem, type TextValues } from '@app/text';
 import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
+import type { PluginSuggestionCard } from './plugins';
 import type { ServerQuestion } from './questions';
 import type { RoutineFailure, RoutineProposal, RoutineSchedule } from './routines';
 import type { UsageTotals } from './usage';
@@ -156,6 +157,9 @@ export type ToolCall = {
   // decision is the suggestion's own (`POST /api/about-you-suggestions/:id`), given when the chat is read and in the
   // answer's message. With no decision, the card waits. `replaces`: the piece of About you that `content` changes.
   aboutYou?: AboutYouCard;
+  // A plugin the assistant suggests (`plugin_suggest`): its card. How it stands is the suggestion's own record
+  // (`GET /api/assistants/:id/plugin-suggestions`).
+  pluginSuggestion?: PluginSuggestionCard;
   // A call of the main assistant that asked another assistant of its space: who, and its answer once it came.
   // `direct`: the person asked it, with "@Name" at the start of their message; `left`: the person chose not to wait
   // for it (Answer now); `background`: it runs in the background (its id, for Stop, and how far it is), and its answer

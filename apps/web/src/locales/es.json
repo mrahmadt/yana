@@ -3674,6 +3674,33 @@
       "required": "Completa este campo.",
       "startFile": "Empezar desde un archivo"
     },
+    "suggested": {
+      "title": "Plugins que pueden ayudar",
+      "choose": "Puedes omitir esto. Lo que elijas se prepara después de crear el asistente.",
+      "afterSave": "Encajan con lo que {{name}} hace ahora. No se agrega nada hasta que presiones «Agregar».",
+      "have": "Ya tienes este plugin",
+      "gone": "Este plugin ya no está disponible.",
+      "add": "Agregar",
+      "addLabel": "Agregar {{name}}",
+      "added": "Agregado",
+      "ignore": "Ignorar",
+      "ignoreLabel": "Ignorar {{name}}",
+      "ignored": "Ignorado. No se volverá a sugerir para este asistente.",
+      "setUpTitle": "Prepara los plugins de {{name}}",
+      "setUpText": "{{name}} ya está listo. Agrega ahora los plugins que quieras, o más tarde en Plugins.",
+      "toChat": "Continuar al chat",
+      "continue": "Continuar",
+      "switchTitle": "Sugerencias",
+      "switch": "Sugerir plugins",
+      "switchText": "Cuando cambien las instrucciones de {{name}} o una tarea del chat necesite uno. No se agrega nada hasta que digas que sí.",
+      "enableTitle": "¿Activar <name>{{name}}</name>?",
+      "enable": "Activar",
+      "enabled": "<name>{{name}}</name> está activado. Repite tu petición para usarlo.",
+      "waits": "No se agrega nada hasta que presiones «Activar». Esto espera mientras sigues chateando.",
+      "ignoredName": "Ignoraste <name>{{name}}</name>. No se volverá a sugerir para este asistente.",
+      "forRoutine": "Encajan con la rutina que acabas de guardar. No se agrega nada hasta que presiones «Agregar».",
+      "enabledRun": "<name>{{name}}</name> está activado. La próxima ejecución de esta rutina puede usarlo."
+    },
     "ofAssistant": {
       "intro": "Los plugins que usa {{name}}.",
       "open": "Abrir Plugins"
