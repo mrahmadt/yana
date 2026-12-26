@@ -1,0 +1,36 @@
+// The start of the phone app: on the chat that was open last, and with the app's own first picture until it is there.
+
+const LAST_CHAT = 'yana.lastChat';
+const ID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const CHAT = new RegExp(`^/s/${ID}/[ag]/${ID}/?$`, 'i');
+
+export const lastChat = {
+  // Every page tells it; only a chat counts.
+  see: (pathname: string) => {
+    if (window.yanaPhone && CHAT.test(pathname)) localStorage.setItem(LAST_CHAT, pathname);
+  },
+  // Its assistant or group is gone.
+  forget: (pathname: string) => {
+    if (localStorage.getItem(LAST_CHAT) === pathname) localStorage.removeItem(LAST_CHAT);
+  },
+};
+
+// Before the router reads the address. The app asks for the server's first page, unless a notification, a code or the
+// app's icon led to another one.
+export function openLastChat() {
+  const path = localStorage.getItem(LAST_CHAT);
+  if (window.yanaPhone && location.pathname === '/' && !location.search && path && CHAT.test(path))
+    history.replaceState(null, '', path);
+}
+
+// Tells the app once nothing on the page says that it is loading.
+export function tellShown(root: HTMLElement) {
+  const look = () => {
+    if (!window.yanaPhone || root.querySelector('.app-loading, .page-loading')) return;
+    watch.disconnect();
+    // Once it is painted. An older app does not wait for it.
+    requestAnimationFrame(() => requestAnimationFrame(() => window.yanaPhone?.call('shown').catch(() => {})));
+  };
+  const watch = new MutationObserver(look);
+  watch.observe(root, { childList: true, subtree: true });
+}
