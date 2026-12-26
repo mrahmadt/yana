@@ -35,6 +35,7 @@ import {
   SpaceDetailsRoute,
   StepPage,
 } from './app/settings-pages';
+import { SharePage } from './app/share-page';
 import { AppShell, SettingsHome } from './app/shell';
 import { SpaceFilesPage } from './app/space-files-page';
 import { UpdatesPage } from './app/updates-page';
@@ -47,6 +48,7 @@ import { SignInPage } from './pages/sign-in';
 import { SignOutPage } from './pages/sign-out';
 import { markPhone } from './phone/bridge';
 import { withMoves } from './phone/moves';
+import { SHARE_PATH } from './phone/shared';
 import { openLastChat, tellShown } from './phone/start';
 import { AssistantPluginsPage } from './plugins/assistant-plugins';
 import { PluginPage } from './plugins/plugin-page';
@@ -74,6 +76,7 @@ function App() {
       <Route path="/plugin-sign-in" element={<SignInBackPage />} />
       <Route element={<AppShell />}>
         <Route index element={<SpaceHome />} />
+        <Route path={SHARE_PATH} element={<SharePage />} />
         <Route path="s/:spaceId">
           <Route index element={<SpaceHome />} />
           <Route path="a/:assistantId" element={<AssistantPage />}>

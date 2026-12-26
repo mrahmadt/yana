@@ -95,6 +95,7 @@ export class PluginsService {
         name: pluginSkills.name,
         description: pluginSkills.description,
         instructions: pluginSkills.instructions,
+        lastUsedAt: pluginSkills.lastUsedAt,
         files: sql<
           string[]
         >`coalesce((select array_agg(k order by k) from jsonb_object_keys(${pluginSkills.files}) k), '{}')`,
@@ -196,6 +197,7 @@ export class PluginsService {
       description: string;
       instructions: string;
       files: string[];
+      lastUsedAt?: Date | null;
     }[],
     uses: { pluginId: string; assistantId: string }[],
   ): PluginView {
@@ -208,7 +210,14 @@ export class PluginsService {
       ...(row.origin.listed && { listed: true as const }),
       skills: skills
         .filter((skill) => skill.pluginId === row.id)
-        .map(({ id, name, description, instructions, files }) => ({ id, name, description, instructions, files })),
+        .map(({ id, name, description, instructions, files, lastUsedAt }) => ({
+          id,
+          name,
+          description,
+          instructions,
+          files,
+          lastUsedAt: lastUsedAt?.toISOString() ?? null,
+        })),
       ...(row.servers.length > 0 && { servers: row.servers }),
       assistants: uses.filter((use) => use.pluginId === row.id).map((use) => use.assistantId),
       createdAt: row.createdAt.toISOString(),
@@ -1009,6 +1018,8 @@ export class PluginsService {
       )
       .where(and(eq(pluginSkills.id, skillId), eq(plugins.userId, userId)));
     if (!row || this.blocked(row)) return null;
+    // An assistant loads it now: the plugin's page shows when it was last used.
+    await this.db.update(pluginSkills).set({ lastUsedAt: new Date() }).where(eq(pluginSkills.id, skillId));
     // The version of its files: a skill's files change only with a new commit.
     return { ...row, version: `${row.id}@${row.commit ?? ''}` };
   }

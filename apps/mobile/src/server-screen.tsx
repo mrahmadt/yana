@@ -29,6 +29,7 @@ import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
 import { pathOf, pushToken } from './push';
+import { endShare, isShared, newShare, readShared, SHARE_PATH, sharedFile } from './shares';
 import { unlock } from './sign-in-screen';
 import { Downloading } from './ui';
 
@@ -137,7 +138,7 @@ export function ServerScreen({
   const tapped = Notifications.useLastNotificationResponse();
   // Read here: the hook knows it only after the first render, before there is a page to tell.
   const [start] = useState(() => Notifications.getLastNotificationResponse());
-  const [first] = useState(() => open ?? (start && pathOf(start)) ?? '');
+  const [first] = useState(() => (isShared() ? SHARE_PATH : (open ?? (start && pathOf(start)) ?? '')));
   const opened = useRef(start?.notification.request.identifier);
   useEffect(() => {
     if (!tapped || tapped.notification.request.identifier === opened.current) return;
@@ -157,6 +158,15 @@ export function ServerScreen({
     });
     return () => listener?.remove();
   }, []);
+
+  // Shared from another app while this one was open behind it.
+  useEffect(() => {
+    newShare();
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && newShare()) go(SHARE_PATH);
+    });
+    return () => listener.remove();
+  }, [go]);
 
   const dictation = useDictation(
     useCallback((news) => {
@@ -256,6 +266,12 @@ export function ServerScreen({
         return acceptHome(args);
       case 'shown':
         return onShown();
+      case 'shared':
+        return readShared();
+      case 'shared-file':
+        return sharedFile(args);
+      case 'shared-done':
+        return endShare();
       case 'settings':
         return Linking.openSettings();
       case 'change-server':

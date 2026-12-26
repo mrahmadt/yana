@@ -2392,6 +2392,24 @@ html[data-move="back"]::view-transition-new(root) {
   color: var(--color-ink-muted);
 }
 
+/* What another app shared to Yana, above the list of who may get it. */
+.share-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+}
+
+.share-items > p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
 /* A group's first two members, one over the other. */
 .group-mark {
   position: relative;
