@@ -694,6 +694,13 @@
       "when": 1798239573662,
       "tag": "0098_analytics",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1798245414806,
+      "tag": "0099_plugin_suggestions",
+      "breakpoints": true
     }
   ]
 }

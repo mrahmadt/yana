@@ -49,6 +49,7 @@ import { PluginsController, SignInBackController } from './plugins/plugins.contr
 import { PluginsService } from './plugins/plugins.service';
 import { ProgramsService } from './plugins/programs.service';
 import { SignInService } from './plugins/sign-in';
+import { PluginSuggestions } from './plugins/suggestions';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { RoutineActivityController } from './routines/activity.controller';
@@ -188,6 +189,7 @@ export class AppModule {
         PluginsService,
         ProgramsService,
         PluginCatalogService,
+        PluginSuggestions,
         SignInService,
         AboutYouSuggestions,
         FactsService,
