@@ -423,8 +423,8 @@ export const ProfileSchema = z.object({
 // The device's language at the first use, kept only while the account has none.
 export const FirstLanguageSchema = z.object({ language: languageSchema });
 // What Yana notifies a person about: a reply finished, an assistant needs them, it could not finish, it goes on
-// only when they write, or a reminder arrived.
-export const NOTIFICATION_KINDS = ['replied', 'needs-you', 'couldnt-finish', 'waiting', 'reminder'] as const;
+// only when they write, a reminder arrived, or a routine's task has something to report.
+export const NOTIFICATION_KINDS = ['replied', 'needs-you', 'couldnt-finish', 'waiting', 'reminder', 'result'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export const NotificationsSchema = z.object({
   off: z.array(z.enum(NOTIFICATION_KINDS)).max(NOTIFICATION_KINDS.length),
