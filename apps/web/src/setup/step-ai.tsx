@@ -727,6 +727,8 @@ function AddConnectionDialog({
     if (provider) fields.current?.querySelector('input')?.focus();
   }, [provider]);
 
+  // A Claude plan has no sign-in for other apps: its line leads to the API key.
+  const anthropic = providers.data?.find((item) => item.id === 'anthropic');
   const tiles = (shown: (item: Provider) => boolean) => (
     <div className="provider-tiles">
       {providers.data?.filter(shown).map((item) => (
@@ -768,6 +770,16 @@ function AddConnectionDialog({
               />
             </h3>
             {tiles((item) => item.kind === 'subscription')}
+            {anthropic && (
+              <p className="supporting">
+                <Trans
+                  i18nKey="setup.ai.add.claudePlan"
+                  components={{
+                    connect: <button type="button" className="link-button" onClick={() => setProvider(anthropic)} />,
+                  }}
+                />
+              </p>
+            )}
           </div>
           <div className="stack-8">
             <h3 className="provider-group">

@@ -1,7 +1,7 @@
 import type { Me, SpaceView } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Menu, Plus, X } from 'lucide-react';
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router';
 import type { AccessPause } from '../chat/events';
@@ -14,6 +14,7 @@ import { LocationQuestion } from '../phone/location-question';
 import { TwoStepStep } from '../setup/step-basics';
 import { ActivityFeed } from './activity';
 import { lastSpace, settingsReturn, useBackupsAttention, useMe, useUpdatesAttention } from './data';
+import { swipeOpensMenu, useMenuSwipe } from './menu-swipe';
 import { NewSpaceDialog } from './new-space';
 import { SettingsNav } from './settings-nav';
 import { AccountMenu, Sidebar, SpaceMark } from './sidebar';
@@ -41,6 +42,10 @@ export function AppShell() {
   const { spaceId, assistantId } = useParams();
   const [drawer, setDrawer] = useState<string | null>(null);
   const [pause, setPause] = useState<AccessPause | null>(null);
+  const menu = useRef<HTMLElement>(null);
+  useMenuSwipe(menu, swipeOpensMenu(location.pathname, location.search), (open) =>
+    setDrawer(open ? location.pathname : null),
+  );
   const settingsMode = location.pathname.startsWith('/settings');
   // On a phone the settings menu is a page of its own (SettingsHome).
   const menuPage = /^\/settings\/?$/.test(location.pathname);
@@ -52,6 +57,9 @@ export function AppShell() {
       settingsReturn.set(location.pathname);
     }
   }, [space, settingsMode, location.pathname]);
+
+  // The drawer belongs to the page it was opened on: coming back to that page does not open it again.
+  useEffect(() => setDrawer((page) => (page === location.pathname ? page : null)), [location.pathname]);
 
   if (status.isPending || session.pending) return <AppLoading />;
   if (status.data?.state === 'needs-admin') return <NeedsSetupLink />;
@@ -96,18 +104,21 @@ export function AppShell() {
       <a className="skip-link button" href="#main">
         {t('shell.skip')}
       </a>
-      {open && <div className="drawer-backdrop" aria-hidden="true" onClick={() => setDrawer(null)} />}
+      <div className={`drawer-backdrop ${open ? 'open' : ''}`} aria-hidden="true" onClick={() => setDrawer(null)} />
       <aside
+        ref={menu}
         className={`sidebar ${open ? 'open' : ''} ${menuPage ? 'whole' : ''}`}
         onClick={(event) => {
-          if ((event.target as Element).closest('a[href]')) setDrawer(null);
+          // To another page the drawer closes by itself, with the page it is on.
+          const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
+          if (link?.pathname === location.pathname) setDrawer(null);
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') setDrawer(null);
         }}
       >
-        {open && (
-          <div className="row spread">
+        {!menuPage && (
+          <div className="row spread drawer-close">
             <span />
             <button
               type="button"

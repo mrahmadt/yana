@@ -33,6 +33,11 @@ export function pageScript({ key, platform, version }: { key: string; platform: 
     },
     // Android's back button: closes what is open over the page. False when nothing is.
     back: function () {
+      var sheets = document.querySelectorAll('.sheet-scrim:not(.leaving) > .menu');
+      if (sheets.length) {
+        sheets[sheets.length - 1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return true;
+      }
       var dialogs = document.querySelectorAll('dialog[open]');
       var dialog = dialogs[dialogs.length - 1];
       if (dialog) {

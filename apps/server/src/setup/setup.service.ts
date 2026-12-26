@@ -4,8 +4,8 @@ import {
   type FirstAssistant,
   OPTIONAL_STEPS,
   type OptionalStep,
-  type ServerBasics,
   type SetupProgress,
+  type SetupServer,
   type SetupStatus,
   type StepState,
   type SystemCheck,
@@ -57,6 +57,7 @@ export class SetupService {
       serverName: row.name,
       timeZone: row.timeZone,
       mobileDownloadUrl: this.config.MOBILE_DOWNLOAD_URL,
+      analytics: (row.analytics as { on?: boolean } | null)?.on === true,
     };
   }
 
@@ -73,8 +74,8 @@ export class SetupService {
     if (progress.steps[step] !== 'done') await this.mark(step, 'later');
   }
 
-  async saveServer(basics: ServerBasics): Promise<void> {
-    await this.settings.update({ name: basics.name, timeZone: basics.timeZone });
+  async saveServer({ name, timeZone, analytics }: SetupServer): Promise<void> {
+    await this.settings.update({ name, timeZone, ...(analytics !== undefined && { analytics: { on: analytics } }) });
     await this.mark('server', 'done');
   }
 

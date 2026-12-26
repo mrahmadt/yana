@@ -897,7 +897,9 @@
         "nameHint": "Se ve al iniciar sesión.",
         "timeZone": "Zona horaria predeterminada",
         "timeZoneHint": "Se usa para las rutinas y las horas, salvo que una persona o un espacio elija otra.",
-        "submit": "Guardar y continuar"
+        "submit": "Guardar y continuar",
+        "analytics": "Enviar análisis anónimos para ayudar a mejorar Yana",
+        "analyticsHint": "Una vez al mes; por ejemplo, los proveedores de IA y los plugins en uso, el tamaño del servidor y el número de asistentes. Sin nombres, mensajes ni archivos. En Configuración, «Análisis», puedes ver qué se envía y cambiar esta opción."
       }
     },
     "ai": {
@@ -976,6 +978,7 @@
           "subscription": "Pago una suscripción <more>· inicias sesión, sin clave</more>",
           "apiKey": "Tengo una clave de API <more>· pagas lo que usas</more>"
         },
+        "claudePlan": "¿Tienes una suscripción de Claude? Claude se conecta con una clave de API. Las suscripciones Max, Ultra y Team incluyen créditos mensuales de API para ello. <connect>Conectar Anthropic</connect>",
         "more": "Mi propio servidor y más proveedores",
         "getKey": "Obtener una clave de {{name}} ↗",
         "keyKept": "La clave se guarda cifrada en este servidor.",
@@ -1863,7 +1866,8 @@
         "backups": "Copias de seguridad",
         "updates": "Actualizaciones",
         "usage": "Uso",
-        "places": "Lugares"
+        "places": "Lugares",
+        "analytics": "Análisis"
       }
     },
     "effort": {
@@ -2366,6 +2370,25 @@
         "finishing": "Yana ha vuelto. Se está terminando la actualización…",
         "start": "No se pudo iniciar el actualizador. El motivo está en el registro del servicio de computadoras de Yana, en la máquina del servidor."
       }
+    },
+    "analytics": {
+      "intro": "Ayuda a mejorar Yana compartiendo cómo se usa este servidor.",
+      "loading": "Cargando los análisis…",
+      "send": "Enviar análisis anónimos",
+      "sendText": "Una vez al mes, este servidor envía un informe breve a Yana Cloud. No necesita una cuenta de Yana Cloud.",
+      "sent": "Último informe: {{month}}.",
+      "neverSent": "Todavía no se ha enviado ningún informe.",
+      "what": {
+        "title": "Qué se envía",
+        "server": "La versión de Yana, y el procesador, la memoria y el espacio libre en disco del servidor",
+        "counts": "Cuántas personas, espacios, asistentes, grupos, rutinas y teléfonos hay, en rangos como 2-5",
+        "names": "Los proveedores de IA, modelos y plugins en uso. Solo se envían nombres públicos; los tuyos aparecen como «other»",
+        "features": "Qué funciones están activadas y los idiomas de la interfaz",
+        "calls": "Cuántas llamadas a la IA se hicieron en los últimos 30 días y para qué, en rangos",
+        "country": "Yana Cloud añade el país del que llega el informe. No guarda la dirección del servidor ni la hora.",
+        "never": "Nunca se envían: nombres de personas, de asistentes o de este servidor, correos electrónicos, mensajes, instrucciones, archivos, direcciones web ni claves."
+      },
+      "report": "El informe tal como está ahora"
     }
   },
   "assistantSettings": {
@@ -3649,6 +3672,33 @@
       "fileTooLong": "Este archivo es más largo de lo que permite una habilidad ({{count}} caracteres de instrucciones). Acórtalo primero.",
       "required": "Completa este campo.",
       "startFile": "Empezar desde un archivo"
+    },
+    "suggested": {
+      "title": "Plugins que pueden ayudar",
+      "choose": "Puedes omitir esto. Lo que elijas se prepara después de crear el asistente.",
+      "afterSave": "Encajan con lo que {{name}} hace ahora. No se agrega nada hasta que presiones «Agregar».",
+      "have": "Ya tienes este plugin",
+      "gone": "Este plugin ya no está disponible.",
+      "add": "Agregar",
+      "addLabel": "Agregar {{name}}",
+      "added": "Agregado",
+      "ignore": "Ignorar",
+      "ignoreLabel": "Ignorar {{name}}",
+      "ignored": "Ignorado. No se volverá a sugerir para este asistente.",
+      "setUpTitle": "Prepara los plugins de {{name}}",
+      "setUpText": "{{name}} ya está listo. Agrega ahora los plugins que quieras, o más tarde en Plugins.",
+      "toChat": "Continuar al chat",
+      "continue": "Continuar",
+      "switchTitle": "Sugerencias",
+      "switch": "Sugerir plugins",
+      "switchText": "Cuando cambien las instrucciones de {{name}} o una tarea del chat necesite uno. No se agrega nada hasta que digas que sí.",
+      "enableTitle": "¿Activar <name>{{name}}</name>?",
+      "enable": "Activar",
+      "enabled": "<name>{{name}}</name> está activado. Repite tu petición para usarlo.",
+      "waits": "No se agrega nada hasta que presiones «Activar». Esto espera mientras sigues chateando.",
+      "ignoredName": "Ignoraste <name>{{name}}</name>. No se volverá a sugerir para este asistente.",
+      "forRoutine": "Encajan con la rutina que acabas de guardar. No se agrega nada hasta que presiones «Agregar».",
+      "enabledRun": "<name>{{name}}</name> está activado. La próxima ejecución de esta rutina puede usarlo."
     },
     "ofAssistant": {
       "intro": "Los plugins que usa {{name}}.",

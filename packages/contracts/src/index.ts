@@ -4,6 +4,7 @@ import type { ApprovalMode } from './approvals';
 import type { LastMessage, ReadMark, ReplyMark } from './chat';
 import { LANGUAGE_CODES, type Language } from './languages';
 import { type ModelRef, ModelRefSchema, type ReasoningEffort } from './models';
+import type { PluginSuggestion } from './plugins';
 
 // The API between Yana Server and its apps.
 
@@ -41,6 +42,8 @@ export type SetupProgress = {
   serverName: string;
   timeZone: string;
   mobileDownloadUrl: string;
+  // Whether the server sends anonymous analytics.
+  analytics: boolean;
 };
 
 export type CheckStatus = 'passed' | 'failed' | 'warning';
@@ -58,6 +61,9 @@ export const ServerBasicsSchema = z.object({
   }, problem('validation.chooseTimeZone')),
 });
 export type ServerBasics = z.output<typeof ServerBasicsSchema>;
+// The setup's first step: it also asks about anonymous analytics. Left out: unchanged.
+export const SetupServerSchema = ServerBasicsSchema.extend({ analytics: z.boolean().optional() });
+export type SetupServer = z.output<typeof SetupServerSchema>;
 
 export const LaterSchema = z.object({ step: z.enum(OPTIONAL_STEPS) });
 
@@ -279,9 +285,12 @@ export const FirstAssistantSchema = z.object({
 });
 export type FirstAssistant = z.output<typeof FirstAssistantSchema>;
 
-// Writing help for an assistant's instructions (`write`) and its About (`about`).
+// Writing help for an assistant's instructions (`write`) and its About (`about`), with `suggest` also the plugins that
+// would help it; or those alone (`plugins`). `assistantId`: the assistant, once it is made.
 export const AssistantDraftInputSchema = z.object({
-  mode: z.enum(['write', 'about']),
+  mode: z.enum(['write', 'about', 'plugins']),
+  suggest: z.boolean().optional(),
+  assistantId: z.uuid().optional(),
   goal: z.string().trim().min(1).max(20000),
   name: z.string().trim().max(80).optional(),
   personality: z.enum(PERSONALITIES).nullable().optional(),
@@ -300,6 +309,7 @@ export type AssistantDraft = {
   // `fix.label` empty: no fix. `fix.replaces` empty: the line is added.
   tips: { text: string; fix: { label: string; line: string; replaces: string } }[];
   about: string;
+  plugins: PluginSuggestion[];
 };
 
 // The app
@@ -509,6 +519,8 @@ export const AssistantUpdateSchema = FirstAssistantSchema.omit({ photo: true })
     voice: VoiceChoiceSchema.nullable(),
     // Whether it writes a short description of each new file.
     describeFiles: z.boolean(),
+    // Whether Yana and the assistant suggest plugins for it.
+    suggestions: z.boolean(),
     // Whether it has a computer of its own.
     computer: z.boolean(),
     // Its computer's size; null: the server's default.
@@ -528,6 +540,8 @@ export type AssistantDetail = AssistantView & {
   chatSearch: ChatSearchMode;
   // Whether it writes a short description of each new file (Files, "Describe new files").
   describeFiles?: boolean;
+  // Whether Yana and the assistant suggest plugins for it (its Plugins page, "Suggestions").
+  suggestions?: boolean;
   // Whether it has a computer of its own.
   computer: boolean;
   // Its computer's size; null: the server's default.
@@ -645,6 +659,7 @@ export const AboutYouHelpSchema = z.object({
 export type AboutYouHelpInput = z.output<typeof AboutYouHelpSchema>;
 export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 'draft'; content: string };
 
+export * from './analytics';
 export * from './approvals';
 export * from './backups';
 export * from './chat';

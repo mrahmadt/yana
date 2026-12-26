@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatEvent, ChatMessage, FileNotice, FileView, GroupView, PluginView, ToolCall } from '@app/contracts';
@@ -5,6 +6,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
 import { FactsService } from '../src/memory/facts';
 import { RoutineScheduler } from '../src/routines/scheduler';
@@ -442,7 +444,7 @@ describe('a turn in a group’s chat', () => {
   });
 
   it('has the assistant’s own instructions, memory and open work, and the web; not its files or its team', async () => {
-    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work, vault and routines only.
+    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work, vault, routines and places only.
     expect((await owner.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
     expect((await owner.upload(`/api/assistants/${nora}/files`, 'plan.txt', Buffer.from('The plan.'))).status).toBe(
       201,
@@ -465,7 +467,9 @@ describe('a turn in a group’s chat', () => {
     expect([...inGroup].sort()).toEqual(
       [
         'ask_member',
-        ...alone.filter((name) => /^(web_|open_work_|vault_|remember$|routine$|file_write$)/.test(name)),
+        ...alone.filter((name) =>
+          /^(web_|open_work_|vault_|remember$|routine$|place|current_location$|file_write$)/.test(name),
+        ),
       ].sort(),
     );
     expect(requestsOf(NORA).at(-1)?.messages[0]?.content).not.toContain('The other assistants of this space');
@@ -2456,6 +2460,57 @@ describe('the reminders and routines of a group’s members', () => {
       [undefined, '2099-06-01'],
       ['Weekend', '2099-07-01'],
     ]);
+  });
+
+  it('start at a saved place too, and a member asks the phone where the person is', async () => {
+    const phone = (await owner.put('/api/phone', { platform: 'ios', relayToken: null })).json as { secret: string };
+    const calls = (name: string, args: Record<string, unknown> = {}): Step => ({ text: '', calls: [{ name, args }] });
+    script(
+      TRAVEL,
+      calls('place_save', { name: 'Hotel', lat: 41.01, lng: 28.97 }),
+      calls('routine', { action: 'save', message: 'Ask for the late checkout', place: 'Hotel', event: 'arrive' }),
+      { text: 'Set.' },
+    );
+    const publish = vi.spyOn(yana.app.get(ChatEvents), 'publish');
+    await answered('@Travel save the hotel, and remind us there of the late checkout', pair.chatId);
+    // An open phone app watches it from now on.
+    expect(publish.mock.calls.map(([, event]) => event.type)).toContain('places');
+    publish.mockRestore();
+    expect((await all()).at(-1)?.tools.map((call) => call.status)).toEqual(['done', 'done']);
+    const [hotel] = (await owner.get('/api/places')).json;
+    const view = (await owner.get(`/api/assistants/${travel}/routines`)).json;
+    expect(view.atPlaces).toMatchObject([{ place: { name: 'Hotel' }, group: { id: pair.id, name: 'Weekend' } }]);
+    const event = { eventId: randomUUID(), placeId: hotel.id, event: 'arrive', observedAt: new Date().toISOString() };
+    const reported = await yana.browser().post('/api/phone/places/events', event, {
+      authorization: `Bearer ${phone.secret}`,
+    });
+    expect(reported.json).toMatchObject({ started: 1 });
+    expect((await all()).at(-1)).toMatchObject({
+      assistantId: travel,
+      text: 'Ask for the late checkout',
+      routine: { kind: 'reminder' },
+    });
+
+    script(MONEY, calls('current_location'), { text: 'Near the hotel.' });
+    await say('@Money what is near me?', pair.chatId);
+    const asked = await vi.waitFor(
+      async () => {
+        const { ask } = (await owner.get('/api/places/ask')).json;
+        if (!ask) throw new Error('Not asked yet');
+        return ask;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    expect(asked.name).toBe('Money');
+    const location = { lat: 41.01234567, lng: 28.97, accuracyM: 12 };
+    expect((await owner.post(`/api/places/ask/${asked.id}`, { location })).status).toBe(204);
+    await quiet(pair.chatId);
+    // It was given to that member, and only its words stay in the chat.
+    expect(JSON.stringify(requestsOf(MONEY).at(-1)?.messages)).toContain('41.012346');
+    expect(JSON.stringify(requestsOf(MONEY).at(-1)?.messages)).toContain('do not write the coordinates');
+    expect(JSON.stringify(await all())).not.toContain('41.012346');
+    await answered('@Travel and you?', pair.chatId);
+    expect(JSON.stringify(requestsOf(TRAVEL).at(-1)?.messages)).not.toContain('41.012346');
   });
 
   it('writes in the assistant’s own chat once it left the group, or the group was deleted', async () => {

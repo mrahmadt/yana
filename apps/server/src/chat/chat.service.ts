@@ -22,6 +22,7 @@ import type {
   MessageQuote,
   ModelRef,
   Personality,
+  PluginSuggestionStates,
   ReadMark,
   RoutineMessage,
   SummaryMark,
@@ -137,6 +138,7 @@ import {
   skillsBlock,
   skillsThatFit,
 } from '../plugins/skills';
+import { PluginSuggestions, suggestedLater } from '../plugins/suggestions';
 import { kindOf } from '../quiet-errors';
 import { RoutinesService } from '../routines/routines.service';
 import { pattern } from '../routines/schedule';
@@ -175,6 +177,7 @@ import {
 } from './attachments';
 import { ChatSearch, type SearchScope } from './chat-search';
 import { computerTools, REPEATS_BY_RESULT, tookLine } from './computer-tools';
+import { cutOutput } from './cut-output';
 import {
   cancelReply,
   durableReply,
@@ -215,6 +218,7 @@ import {
   type OpenWorkLine,
   openWorkBlock,
   openWorkGuide,
+  PLUGINS_GUIDE,
   quotedInGroup,
   recallBlock,
   recallThatFits,
@@ -354,6 +358,8 @@ type Run = {
     practice?: boolean;
     // Whether the reply suggests lines for About you (missing on a reply begun on a build without it).
     aboutYou?: boolean;
+    // Whether the reply looks for and suggests plugins (missing on a reply begun on a build without it).
+    suggestPlugins?: boolean;
     // The vault's tools and rules: as About you, only with a window where they fit beside the rest.
     vault?: boolean;
     // What the person always allows this assistant with the vault's items, as the reply began (`allowKey`).
@@ -607,6 +613,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.reminder && { reminder: outcome.reminder }),
   ...(outcome.proposal && { proposal: outcome.proposal }),
   ...(outcome.aboutYou && { aboutYou: outcome.aboutYou }),
+  ...(outcome.pluginSuggestion && { pluginSuggestion: outcome.pluginSuggestion }),
   ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
   ...(outcome.computerOffer && { computerOffer: outcome.computerOffer }),
@@ -736,6 +743,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
     @Inject(ComputersService) private readonly computers: ComputersService,
     @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
+    @Inject(PluginSuggestions) private readonly pluginSuggestions: PluginSuggestions,
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
     @Inject(ChatSearch) private readonly search: ChatSearch,
@@ -1196,6 +1204,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       (await this.skillsCost(chat, model, tokensOf, db)) -
       (await this.serversCost(chat, model, tokensOf, db)) -
       this.aboutYouCost(chat, model, tokensOf) -
+      this.suggestPluginsCost(chat, model, tokensOf) -
       this.placesCost(chat, model, tokensOf) -
       (mode === 'basic' ? await this.notesCost(chat, tokensOf, db) : 0) -
       tokensOf(others) -
@@ -1383,6 +1392,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       workflowId: '',
     });
     return tokensOf(`${ABOUT_YOU_GUIDE}\n\n${toolsTextOf({ about_you_suggest: tool })}`);
+  }
+
+  // The same for the plugins that a reply can suggest.
+  private suggestPluginsCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
+    if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
+    const tools = this.pluginSuggestions.tools({
+      userId: chat.userId,
+      assistantId: chat.assistantId,
+      reply: null,
+      fit: (text) => text,
+    });
+    return tokensOf(`${PLUGINS_GUIDE}\n\n${toolsTextOf(tools)}`);
   }
 
   // Files added in the message box that a sent message carries: they wait to be described after its reply, with its
@@ -1933,11 +1954,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             status: 'streaming',
             text: '',
             ...reason(null),
-            // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you,
-            // which waits until the person answers it.
+            // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you
+            // or for a plugin, which waits until the person answers it.
             // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for, and a
             // video goes on.
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done')), '[]'::jsonb)`,
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done')), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -2495,7 +2516,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.text = from?.text ? `${from.text}\n\n` : '';
     run.tools = from
       ? [...from.tools]
-      : (found.row.tools as ToolCall[]).filter((call) => call.reminder || call.aboutYou);
+      : (found.row.tools as ToolCall[]).filter((call) => call.reminder || call.aboutYou || call.pluginSuggestion);
     run.sources = [...(from?.sources ?? [])];
     const [row] = await this.db
       .update(messages)
@@ -4128,8 +4149,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.chatId,
       run.assistantId,
     );
-    // In a group's chat, a turn has the assistant's own instructions, memory, open work and skills, and the web. Its
-    // routines, files, vault, computer, places, cards and asks of its team are not there.
+    // In a group's chat, a turn has what the assistant has in its own chat, with the group's files in place of its own and
+    // the other members to ask in place of its team. About you suggestions, chat search and plugin views are not there.
     const group = run.groupId ? await this.groupOf(run.groupId) : null;
     const multiplier = hopeful ? HOPEFUL : await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
@@ -4219,23 +4240,28 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     ]);
     // A card for About you reads as the person answered it, from its own record.
     const cards = await this.suggestions.decisions(run.userId, [...run.tools, ...before.flatMap((row) => row.tools)]);
+    const suggested = await this.pluginSuggestions.statesOf(
+      [...run.tools, ...before.flatMap((row) => row.tools)].flatMap((call) => call.pluginSuggestion?.id ?? []),
+    );
     const outcome = (call: ToolCall) =>
       call.aboutYou
         ? ABOUT_YOU_LATER[cards.get(call.aboutYou.id) ?? 'waiting']
-        : call.reminder?.receiptId && undone.has(call.reminder.receiptId)
-          ? 'Reminder change undone.'
-          : call.ask?.background
-            ? `${call.summary} (${BACKGROUND_STATES[call.ask.background.state]})`
-            : call.computer?.job
-              ? `${call.summary} (${JOB_STATES[call.computer.job.state]})`
-              : call.video
-                ? `${call.summary} (${VIDEO_STATES[call.video.state]})`
-                : call.ask?.question
-                  ? `${call.summary}: ${JSON.stringify(call.ask.question)}`
-                  : // With its id, so that the person can ask to change it.
-                    call.name === 'generate_image' && call.file?.id
-                    ? `${call.summary} (id ${call.file.id})`
-                    : call.summary;
+        : call.pluginSuggestion
+          ? suggestedLater(call.pluginSuggestion.name, suggested[call.pluginSuggestion.id])
+          : call.reminder?.receiptId && undone.has(call.reminder.receiptId)
+            ? 'Reminder change undone.'
+            : call.ask?.background
+              ? `${call.summary} (${BACKGROUND_STATES[call.ask.background.state]})`
+              : call.computer?.job
+                ? `${call.summary} (${JOB_STATES[call.computer.job.state]})`
+                : call.video
+                  ? `${call.summary} (${VIDEO_STATES[call.video.state]})`
+                  : call.ask?.question
+                    ? `${call.summary}: ${JSON.stringify(call.ask.question)}`
+                    : // With its id, so that the person can ask to change it.
+                      call.name === 'generate_image' && call.file?.id
+                      ? `${call.summary} (id ${call.file.id})`
+                      : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
@@ -4339,11 +4365,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       practice: !group && this.config.APPROVAL_PRACTICE === 'on',
       // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
       aboutYou: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
+      suggestPlugins: !group && assistant.suggestions && run.model.window >= OPEN_WORK_MIN_WINDOW,
       vault: run.model.window >= OPEN_WORK_MIN_WINDOW,
       vaultAllows: await this.vault.allows(assistant.id),
       computer,
       ...(noComputer && { noComputer }),
-      places: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
+      places: run.model.window >= OPEN_WORK_MIN_WINDOW,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
@@ -4500,6 +4527,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           workflowId: run.workflowId,
         }),
       }),
+      ...(run.choices.suggestPlugins &&
+        this.pluginSuggestions.tools({
+          userId: person.id,
+          assistantId: assistant.id,
+          reply: { id: run.id, workflowId: run.workflowId },
+          fit: (text) => {
+            const fitted = cutOutput(text, Math.max(1_000, Math.floor(pageRoom / 4)));
+            pageRoom = Math.max(0, pageRoom - Math.ceil(cost(fitted) / multiplier) * 4);
+            return fitted;
+          },
+        })),
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
       ...(run.choices.places && {
@@ -4789,6 +4827,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         routines: withTools && Boolean(run.choices?.reminderAt),
         places: withTools && Boolean(run.choices?.places),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
+        suggestPlugins: Boolean(run.choices?.suggestPlugins) && withTools,
         ...(team &&
           withTools && {
             team: teamLabels(team).map((name, index) => ({ name, about: team[index]?.about ?? '' })),
@@ -4866,7 +4905,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const cardKept = kept?.aboutYou
       ? `A card for About you from the earlier attempt stays in this reply ("${kept.aboutYou.content}"): ${outcome(kept)} Do not suggest again in this reply.`
       : null;
-    const block = [legacyRecall || (advanced && group) ? newBlock(recalled) : '', retry, askedAgain, cardKept]
+    const keptPlugin = run.from
+      ? undefined
+      : run.tools.find((call) => call.pluginSuggestion && initialCallIds.includes(call.id));
+    const pluginKept =
+      keptPlugin &&
+      `A card for a plugin from the earlier attempt stays in this reply: ${outcome(keptPlugin)} Do not suggest again in this reply.`;
+    const block = [
+      legacyRecall || (advanced && group) ? newBlock(recalled) : '',
+      retry,
+      askedAgain,
+      cardKept,
+      pluginKept,
+    ]
       .filter(Boolean)
       .join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
@@ -4890,7 +4941,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     for (const row of before)
       if (task.has(row.id)) {
         const steps = (row.continuation as Continuation | null)?.steps;
-        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost, undone, cards));
+        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost, undone, cards, suggested));
       }
     const saved = before.map((row) => {
       const steps = taskSteps.get(row.id);
@@ -4952,7 +5003,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // left: what the oldest calls gave is left out first, then the oldest steps.
     const going: ChatTurn[] = [];
     if (run.from) {
-      for (const step of await this.readSteps(run, run.from.steps, cost, undone, cards))
+      for (const step of await this.readSteps(run, run.from.steps, cost, undone, cards, suggested))
         going.push({
           role: 'assistant',
           content: step.text,
@@ -5758,6 +5809,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     cost: (text: string) => number,
     undone: Set<string>,
     cards: Map<string, AboutYouDecision | 'waiting'>,
+    suggested: PluginSuggestionStates,
   ): Promise<SavedStep[]> {
     const out: SavedStep[] = [];
     const sight = run.images ?? { sees: false, tools: false };
@@ -5774,6 +5826,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const decided = card && cards.get(card);
         if (decided && decided !== 'waiting') {
           calls.push({ ...call, output: { output: ABOUT_YOU_LATER[decided], status: 'done', summary: '' } });
+          continue;
+        }
+        const plugin = (call.output as ToolOutcome | null)?.pluginSuggestion;
+        const answered = plugin && suggested[plugin.id];
+        if (answered && answered !== 'waiting') {
+          calls.push({
+            ...call,
+            output: { output: suggestedLater(plugin.name, answered), status: 'done', summary: '' },
+          });
           continue;
         }
         const kept = (

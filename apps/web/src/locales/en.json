@@ -876,7 +876,9 @@
         "nameHint": "People see this name when they sign in.",
         "timeZone": "Default time zone",
         "timeZoneHint": "Used for routines and times, unless a person or a space chooses another one.",
-        "submit": "Save and continue"
+        "submit": "Save and continue",
+        "analytics": "Send anonymous analytics to help improve Yana",
+        "analyticsHint": "Once a month, for example the AI providers and plugins in use, the size of the server and the number of assistants. No names, messages or files. In Settings, Analytics, you can see what is sent and change this."
       }
     },
     "ai": {
@@ -954,6 +956,7 @@
           "subscription": "I pay for a plan <more>· sign in, no key</more>",
           "apiKey": "I have an API key <more>· pay for what you use</more>"
         },
+        "claudePlan": "Have a Claude plan? Claude connects with an API key. Max, Ultra and Team plans include monthly API credits for it. <connect>Connect Anthropic</connect>",
         "more": "My own server, and more providers",
         "getKey": "Get a key from {{name}} ↗",
         "keyKept": "The key is stored encrypted on this server.",
@@ -1826,7 +1829,8 @@
         "backups": "Backups",
         "updates": "Updates",
         "usage": "Usage",
-        "places": "Places"
+        "places": "Places",
+        "analytics": "Analytics"
       }
     },
     "effort": {
@@ -2324,6 +2328,25 @@
         "finishing": "Yana is back. The update is being finished…",
         "start": "The updater could not be started. The reason is in the log of Yana’s computers service on the server machine."
       }
+    },
+    "analytics": {
+      "intro": "Help improve Yana by sharing how this server is used.",
+      "loading": "Loading analytics…",
+      "send": "Send anonymous analytics",
+      "sendText": "Once a month, this server sends a short report to Yana Cloud. It needs no Yana Cloud account.",
+      "sent": "Last report: {{month}}.",
+      "neverSent": "No report has been sent yet.",
+      "what": {
+        "title": "What is sent",
+        "server": "The version of Yana, and the server’s processor, memory and free disk space",
+        "counts": "How many people, spaces, assistants, groups, routines and phones there are, as ranges such as 2-5",
+        "names": "The AI providers, models and plugins in use. Only public names are sent; your own are “other”",
+        "features": "Which features are on, and the languages of the interface",
+        "calls": "How many AI calls were made in the last 30 days and for what, as ranges",
+        "country": "Yana Cloud adds the country the report comes from. It does not keep the server’s address or the time.",
+        "never": "Never sent: names of people, assistants or this server, email addresses, messages, instructions, files, web addresses and keys."
+      },
+      "report": "The report as it is now"
     }
   },
   "assistantSettings": {
@@ -3571,6 +3594,33 @@
       "fileTooLong": "This file is longer than a skill may be ({{count}} characters of instructions). Shorten it first.",
       "required": "Fill this in.",
       "startFile": "Start from a file"
+    },
+    "suggested": {
+      "title": "Plugins that can help",
+      "choose": "You can skip this. What you choose is set up after you create the assistant.",
+      "afterSave": "They fit what {{name}} does now. Nothing is added until you press Add.",
+      "have": "You already have this plugin",
+      "gone": "This plugin is no longer available.",
+      "add": "Add",
+      "addLabel": "Add {{name}}",
+      "added": "Added",
+      "ignore": "Ignore",
+      "ignoreLabel": "Ignore {{name}}",
+      "ignored": "Ignored. It won’t be suggested for this assistant again.",
+      "setUpTitle": "Set up {{name}}’s plugins",
+      "setUpText": "{{name}} is ready. Add the plugins you want now, or later in Plugins.",
+      "toChat": "Continue to the chat",
+      "continue": "Continue",
+      "switchTitle": "Suggestions",
+      "switch": "Suggest plugins",
+      "switchText": "When {{name}}’s instructions change, or a task in the chat needs one. Nothing is added until you say yes.",
+      "enableTitle": "Enable <name>{{name}}</name>?",
+      "enable": "Enable",
+      "enabled": "<name>{{name}}</name> is enabled. Ask again to use it.",
+      "waits": "Nothing is added until you press Enable. This waits while you keep chatting.",
+      "ignoredName": "Ignored <name>{{name}}</name>. It won’t be suggested for this assistant again.",
+      "forRoutine": "They fit the routine you just saved. Nothing is added until you press Add.",
+      "enabledRun": "<name>{{name}}</name> is enabled. The next run of this routine can use it."
     },
     "ofAssistant": {
       "intro": "The plugins {{name}} uses.",

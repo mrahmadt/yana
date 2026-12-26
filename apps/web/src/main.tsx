@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { createBrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ActivityPage } from './app/activity-page';
+import { AnalyticsPage } from './app/analytics-page';
 import { ApprovalsPage } from './app/approvals-page';
 import { AssistantChatPage, AssistantPage, MovedTab } from './app/assistant-page';
 import { AssistantComputerPage, AssistantModelPage, AssistantProfilePage } from './app/assistant-settings';
@@ -42,6 +43,8 @@ import { ConnectPhonePage } from './pages/connect-phone';
 import { CrashPage } from './pages/crash';
 import { SignInPage } from './pages/sign-in';
 import { SignOutPage } from './pages/sign-out';
+import { markPhone } from './phone/bridge';
+import { withMoves } from './phone/moves';
 import { AssistantPluginsPage } from './plugins/assistant-plugins';
 import { PluginPage } from './plugins/plugin-page';
 import { PluginSettingsPage } from './plugins/plugin-settings';
@@ -132,6 +135,7 @@ function App() {
             <Route path="backups" element={<BackupsPage />} />
             <Route path="updates" element={<UpdatesPage />} />
             <Route path="usage" element={<ServerUsagePage />} />
+            <Route path="analytics" element={<AnalyticsPage />} />
           </Route>
         </Route>
         <Route path="*" element={<NotFoundPage />} />
@@ -141,8 +145,9 @@ function App() {
 }
 
 // One route holds the whole app: leaving a form with unsaved changes can only be held in a router made this way.
-const router = createBrowserRouter([{ path: '*', element: <App />, errorElement: <CrashPage /> }]);
+const router = withMoves(() => createBrowserRouter([{ path: '*', element: <App />, errorElement: <CrashPage /> }]));
 
+markPhone();
 await startI18n();
 createRoot(root).render(
   <StrictMode>
