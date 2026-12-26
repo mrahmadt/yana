@@ -126,7 +126,14 @@ describe('what Yana Desktop is asked to tell', () => {
     routine('m2', 'asks', {}, 'waiting');
     routine('m2', 'asks', {}, 'done');
     routine('m3', 'work', {});
-    expect(told).toMatchObject([{ news: 'reminder', reminderId: 'm1' }, { news: 'needs-you' }]);
+    routine('m4', 'failure', { paused: false });
+    routine('m5', 'failure', { paused: true });
+    expect(told).toMatchObject([
+      { news: 'reminder', messageId: 'm1' },
+      { news: 'needs-you' },
+      { news: 'result', messageId: 'm3', text: 'Pack' },
+      { news: 'couldnt-finish' },
+    ]);
   });
   it('tells of a group the page does not know, in the space of the one who wrote', () => {
     for (const status of ['streaming', 'complete'] as const)
@@ -155,6 +162,25 @@ describe('what Yana Desktop is asked to tell', () => {
     expect(told).toMatchObject([{ assistantId: 'ada', news: 'reminder', text: 'Buy milk' }]);
     reminder(6, { snoozed: true });
     expect(told).toHaveLength(2);
+  });
+
+  it('tells a routine’s result once, and a failure only when it paused the routine', () => {
+    const came = (seq: number, routine: object, text = '') =>
+      heard(client, {
+        type: 'message',
+        chatId: 'c-eve',
+        assistantId: 'eve',
+        message: message({ id: `w${seq}`, seq, status: 'complete', text, routine: routine as never }),
+      });
+    came(5, { kind: 'work', name: 'Prices' }, 'The price dropped.');
+    came(5, { kind: 'work', name: 'Prices' }, 'The price dropped.');
+    came(6, { kind: 'failure', paused: false });
+    came(7, { kind: 'failure', paused: true });
+    came(7, { kind: 'failure', paused: true });
+    expect(told).toMatchObject([
+      { assistantId: 'eve', news: 'result', text: 'The price dropped.', messageId: 'w5' },
+      { assistantId: 'eve', news: 'couldnt-finish' },
+    ]);
   });
 
   it('tells once that an assistant waits for the person after job upon job, not of a job it answers', () => {

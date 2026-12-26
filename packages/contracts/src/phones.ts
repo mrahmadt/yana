@@ -13,8 +13,8 @@ export type PhoneInput = z.output<typeof PhoneInputSchema>;
 export type PhoneRegistered = { secret: string };
 
 // GET /api/phone/news/:id: what a push is about, by the message it names. `path`: where it is in Yana. `name`: null
-// when the assistant is deleted. `text`: the start of a finished reply or of a reminder, or a whole request for
-// approval; empty otherwise. `answers`: what the person can do on the notification itself. `approval`: the request.
+// when the assistant is deleted. `text`: the start of a finished reply, a reminder or a routine's result, or a
+// whole request for approval; empty otherwise. `answers`: what the person can do on the notification itself. `approval`: the request.
 export type PhoneNews = {
   kind: NotificationKind;
   name: string | null;
@@ -25,7 +25,7 @@ export type PhoneNews = {
   approval?: string;
 };
 
-// POST /api/phone/news/:id/reply: the person's answer, written on the notification of a reply. A reminder's
+// POST /api/phone/news/:id/reply: the person's answer, written on the notification of a reply or a result. A reminder's
 // (POST /api/phone/news/:id/snooze) is a `SnoozeSchema`.
 export const PhoneReplySchema = z.strictObject({ text: z.string().trim().min(1).max(MESSAGE_MAX) });
 // POST /api/phone/news/:id/approval.
@@ -67,7 +67,7 @@ function linesOf(detail: string): string[] {
 export function newsOf(
   before: ReplyMark | null,
   after: ReplyMark | null,
-): Exclude<NotificationKind, 'waiting' | 'reminder'> | null {
+): Exclude<NotificationKind, 'waiting' | 'reminder' | 'result'> | null {
   if (!after) return null;
   const sameReply = before?.id === after.id && before.attempt === after.attempt;
   if (sameReply && before.status === 'streaming' && after.status === 'complete') return 'replied';

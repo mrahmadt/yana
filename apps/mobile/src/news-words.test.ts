@@ -14,6 +14,8 @@ it('writes a notification from what the server says', () => {
   const reminder = { ...news, kind: 'reminder', text: 'Buy milk' } as const;
   expect(newsWords(words, reminder)).toEqual({ title: 'Reminder from Nora', body: 'Buy milk' });
   expect(words.reminder).toBe('You have a reminder');
+  const result = { ...news, kind: 'result', group: 'Family', text: '' } as const;
+  expect(newsWords(words, result)).toEqual({ title: 'Result from Nora', body: en.mobile.news.repliedText });
 });
 
 it('keeps a value in its own order in an Arabic text', () => {

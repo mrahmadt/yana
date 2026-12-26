@@ -4,7 +4,7 @@ import { isolate } from '../i18n/format';
 import type { DirectPin } from '../phone/bridge';
 
 // System notifications in Yana Desktop: a reply finished, an assistant needs the person, it could not finish,
-// (`waiting`) it goes on only when the person writes, or a reminder arrived. Only while the person is not looking at
+// (`waiting`) it goes on only when the person writes, a reminder arrived, or a routine has a result. Only while the person is not looking at
 // Yana, and only in Yana Desktop, which gives its pages `window.yanaShell`.
 
 export type News = NotificationKind;
@@ -33,8 +33,8 @@ export type Teller = {
   group?: { id: string; name: string | null };
   news: News;
   text?: string;
-  // The message of a reminder.
-  reminderId?: string;
+  // The message of a reminder or a result.
+  messageId?: string;
   // The address of the assistant's picture: its photo, or its kite.
   picture?: string;
 };
@@ -42,7 +42,7 @@ export type Teller = {
 function title({ name, group, news }: Teller): string {
   const who = isolate(name ?? i18n.t('desktop.news.someone'));
   if (news === 'waiting') return i18n.t('desktop.news.waiting', { name: who });
-  if (news === 'reminder') return i18n.t('desktop.news.reminder', { name: who });
+  if (news === 'reminder' || news === 'result') return i18n.t(`desktop.news.${news}`, { name: who });
   const key = ({ replied: 'replied', 'needs-you': 'needsYou', 'couldnt-finish': 'couldntFinish' } as const)[news];
   if (!group) return i18n.t(`desktop.news.${key}`, { name: who });
   if (group.name === null) return i18n.t(`desktop.news.${key}InSomeGroup`, { name: who });
@@ -50,7 +50,7 @@ function title({ name, group, news }: Teller): string {
 }
 
 function body({ news, text }: Teller): string {
-  if (news === 'replied' || news === 'reminder') return preview(text ?? '');
+  if (news === 'replied' || news === 'reminder' || news === 'result') return preview(text ?? '');
   if (news === 'needs-you') return i18n.t('desktop.news.needsYouText');
   return i18n.t(news === 'waiting' ? 'desktop.news.waitingText' : 'desktop.news.couldntFinishText');
 }
@@ -84,9 +84,9 @@ export async function tellNews(teller: Teller, off: readonly News[] = []): Promi
   const shell = typeof window === 'undefined' ? undefined : window.yanaShell;
   if (!shell || off.includes(teller.news) || document.hasFocus()) return;
   const { assistantId, spaceId, group, news } = teller;
-  // One notification per chat: a newer one replaces the older. A reminder keeps its own, as nothing after it tells it.
+  // One notification per chat: a newer one replaces the older. A reminder and a result keep their own, as nothing after them tells them.
   const chat = group ? `group-${group.id}` : assistantId;
-  const tag = `yana-${teller.reminderId ?? chat}`;
+  const tag = `yana-${teller.messageId ?? chat}`;
   const note = { title: title(teller), body: body(teller), tag, silent: news === 'replied' };
   const icon = teller.picture && (await iconOf(teller.picture));
   try {
