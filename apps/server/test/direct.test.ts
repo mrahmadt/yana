@@ -1,14 +1,17 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import type { IncomingHttpHeaders } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { type AddressInfo, connect, createServer } from 'node:net';
-import type { TLSSocket } from 'node:tls';
+import { type TLSSocket, connect as tlsConnect } from 'node:tls';
 import type { DirectAccess } from '@app/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Auth } from '../src/auth';
 import { DirectService } from '../src/remote/direct.service';
 import { RemoteAccessService } from '../src/remote/remote.service';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
+import { AUTH } from '../src/tokens';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 let yana: Yana;
@@ -26,7 +29,7 @@ type Answer = { status: number; headers: IncomingHttpHeaders; body: string; key:
 // has no end of its own.
 function direct(
   path: string,
-  options: { method?: string; headers?: Record<string, string>; body?: string; until?: string } = {},
+  options: { method?: string; headers?: Record<string, string>; body?: string | Buffer; until?: string } = {},
 ): Promise<Answer> {
   return new Promise((resolve, reject) => {
     const { method = 'GET', headers = {}, body, until } = options;
@@ -196,6 +199,24 @@ describe('the direct way at home', () => {
     await vi.waitFor(() => expect(connections.size).toBe(0), { timeout: 10_000 });
   });
 
+  it('carries a large file whole', async () => {
+    const photo = `data:image/png;base64,${Buffer.from('a photo').toString('base64')}`;
+    const assistant = { name: 'Sam', personality: 'warm', kite: 'delta-sky', instructions: '', about: 'Plans', photo };
+    expect((await admin.put('/api/setup/assistant', assistant)).status).toBe(204);
+    const { id } = (await admin.get('/api/setup/assistant')).json.assistant;
+    const { token } = await access();
+    const bytes = Buffer.from(randomBytes(4 * 1024 * 1024).toString('hex'));
+    const sent = await direct(`/api/assistants/${id}/files`, {
+      method: 'POST',
+      headers: { ...bearer(token), 'content-type': 'application/octet-stream', 'x-file-name': 'data.txt' },
+      body: bytes,
+    });
+    expect(sent.status, sent.body).toBe(201);
+    const kept = await admin.raw('GET', `/api/files/${JSON.parse(sent.body).id}/content`);
+    expect(kept.status).toBe(200);
+    expect(kept.body.equals(bytes)).toBe(true);
+  });
+
   it('refuses an upgrade, which would pass its rules by', async () => {
     const { token } = await access();
     const headers = { ...bearer(token), connection: 'Upgrade', upgrade: 'websocket' };
@@ -214,6 +235,28 @@ describe('the direct way at home', () => {
     expect(JSON.parse(answer.body).textKey).toBe('plugins.pasteWhole');
   });
 
+  it('keeps its rules for requests that are still unread when the connection closes', async () => {
+    const handler = vi.spyOn(yana.app.get<Auth>(AUTH), 'handler');
+    const service = yana.app.get(DirectService);
+    const owns = vi.spyOn(service, 'owns');
+    const { connections } = service as unknown as { connections: Map<number, unknown> };
+    try {
+      const client = tlsConnect({ host: '127.0.0.1', port, rejectUnauthorized: false });
+      client.on('error', () => {});
+      await once(client, 'secureConnect');
+      const lines = ['GET /api/auth/get-session HTTP/1.1', 'host: yana.test', `cookie: ${admin.cookie()}`, '', ''];
+      client.end(lines.join('\r\n').repeat(2000));
+      await vi.waitFor(() => expect(owns).toHaveBeenCalled());
+      // The connection closes, and the server reads on.
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(connections.size).toBe(0);
+      expect(handler).not.toHaveBeenCalled();
+    } finally {
+      handler.mockRestore();
+      owns.mockRestore();
+    }
+  });
+
   it('ignores a token on the normal port', async () => {
     const { token } = await access();
     const answer = await fetch(`${yana.url}/api/direct/ping`, { headers: { ...bearer(token), origin: PUBLIC_URL } });
@@ -230,12 +273,34 @@ describe('the direct way at home', () => {
     expect((await direct('/api/direct/ping', { headers: bearer(token) })).status).toBe(401);
   });
 
+  it('gives a session the token that it has, and another session another one', async () => {
+    const given = await access();
+    expect(await access()).toEqual(given);
+    const person = yana.browser();
+    await person.post('/api/auth/sign-in/email', { email: ADMIN.email, password: ADMIN.password });
+    expect((await access(person)).token).not.toBe(given.token);
+
+    // Past half its life, the next one, while the first still works.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 3_600_000 + 1000);
+    try {
+      const next = yana.app.get(DirectService).access(admin.cookie());
+      expect(next).toMatchObject({ token: expect.any(String) });
+      expect(next).not.toMatchObject({ token: given.token });
+    } finally {
+      now.mockRestore();
+    }
+    expect((await direct('/api/direct/ping', { headers: bearer(given.token) })).status).toBe(200);
+  });
+
   it('keeps the newest 200 tokens', async () => {
-    const { token: first } = await access();
-    const { token: second } = await access();
-    for (let count = 0; count < 199; count++) yana.app.get(DirectService).access(admin.cookie());
+    const person = yana.browser();
+    await person.post('/api/auth/sign-in/email', { email: ADMIN.email, password: ADMIN.password });
+    const { token: first } = await access(person);
+    const service = yana.app.get(DirectService);
+    for (let count = 0; count < 199; count++) service.access(`session=${count}`);
+    expect((await direct('/api/direct/ping', { headers: bearer(first) })).status).toBe(200);
+    service.access('session=199');
     expect((await direct('/api/direct/ping', { headers: bearer(first) })).status).toBe(401);
-    expect((await direct('/api/direct/ping', { headers: bearer(second) })).status).toBe(200);
   });
 
   it('closes the port when an admin turns it off, also the direct way, and opens it with the same key', async () => {
