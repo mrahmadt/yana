@@ -321,6 +321,44 @@ describe('phones', () => {
     await owner.put('/api/me/notifications', { off: [] });
   }, 60_000);
 
+  it('takes an answer to a routine’s result from its notification, in a private chat and in a group', async () => {
+    const phone = await register(owner);
+    const send = vi.spyOn(yana.app.get(ChatService), 'send').mockResolvedValue({} as never);
+    const second = await owner.post(`/api/spaces/${space}/assistants`, {
+      name: 'Prices',
+      personality: 'calm',
+      kite: null,
+      instructions: '',
+      about: '',
+    });
+    const group = (
+      await owner.post(`/api/spaces/${space}/groups`, { name: 'Shopping', assistantIds: [assistant, second.json.id] })
+    ).json;
+    for (const groupId of [null, group.id]) {
+      send.mockClear();
+      const { message, chatId } = await yana.db.db.transaction((tx) =>
+        // A report that is only a block of code has no words for the notification.
+        deliver(tx, { userId: chat.userId, assistantId: second.json.id, groupId }, '```\n$449\n```', {
+          kind: 'work',
+          name: 'Prices',
+          timeZone: 'UTC',
+        }),
+      );
+      const asked = `/api/phone/news/${message.id}`;
+      expect((await yana.browser().get(asked, phone)).json).toMatchObject({
+        kind: 'result',
+        name: 'Prices',
+        group: groupId && 'Shopping',
+        text: '',
+        answers: 'reply',
+      });
+      expect((await yana.browser().post(`${asked}/reply`, { text: 'Buy it' }, phone)).status).toBe(204);
+      expect(send).toHaveBeenCalledExactlyOnceWith(chat.userId, chatId, 'Buy it', [], undefined);
+      expect((await yana.browser().get(asked, phone)).status).toBe(404);
+    }
+    send.mockRestore();
+  });
+
   it('takes an answer to a reply from its notification, only from the person’s own phone', async () => {
     const phone = await register(owner);
     const others = await register(other, 'other');
