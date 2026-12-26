@@ -153,6 +153,8 @@ export function MenuBox({
 }) {
   const [sheet] = useState(showsSheets);
   const scrim = useRef<HTMLDivElement>(null);
+  // A finger that opened the menu by holding, and is lifted beside it, does not close it.
+  const pressed = useRef(false);
   useLayoutEffect(() => scrim.current?.showPopover?.(), []);
   const menu = (
     <div id={id} role="menu" className={`menu ${className}`}>
@@ -167,8 +169,11 @@ export function MenuBox({
       ref={scrim}
       popover="manual"
       className="sheet-scrim"
+      onPointerDown={(event) => {
+        pressed.current = event.target === event.currentTarget;
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && pressed.current) onClose();
       }}
     >
       {menu}

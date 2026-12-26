@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, MoreHorizontal, X } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useRowSwipe } from '../phone/row-swipe';
 import { MenuBox, SheetGrip, showsSheets } from '../phone/sheet';
 
 // A modal dialog on the browser's own <dialog>: it keeps focus inside, closes on Escape and returns focus on close.
@@ -98,7 +99,15 @@ export function Dialog({
 
 // `icon`: shown before the label, from Lucide.
 // `off`: why it cannot be chosen now, shown under its label.
-export type MenuItem = { label: string; onSelect: () => void; danger?: boolean; icon?: ReactNode; off?: string };
+// `atOnce`: a risky item that does not ask first, so that a swipe of the row does not do it.
+export type MenuItem = {
+  label: string;
+  onSelect: () => void;
+  danger?: boolean;
+  icon?: ReactNode;
+  off?: string;
+  atOnce?: boolean;
+};
 
 // The ⋯ menu of a list row. Risky items come last, after a separator.
 export function RowMenu({ label, items, disabled }: { label: string; items: MenuItem[]; disabled?: boolean }) {
@@ -121,6 +130,7 @@ export function RowMenu({ label, items, disabled }: { label: string; items: Menu
   };
   const safe = items.filter((item) => !item.danger);
   const risky = items.filter((item) => item.danger);
+  useRowSwipe(wrapper, disabled ? undefined : risky.find((item) => !item.off && !item.atOnce));
   const render = (item: MenuItem) => (
     <button
       key={item.label}

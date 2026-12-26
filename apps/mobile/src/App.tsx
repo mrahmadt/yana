@@ -52,6 +52,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   const [shown, setShown] = useState<Shown>(saved.server ? 'server' : 'enter');
   const [canCancel, setCanCancel] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [makesRoom, setMakesRoom] = useState(false);
   const [ask, endAsk] = useSignInAsk();
   const { server } = saved;
   const language = use(LanguageContext);
@@ -72,17 +73,19 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
     paddingLeft: insets.left,
     paddingRight: insets.right,
     // The keyboard covers the phone's bottom edge.
-    paddingBottom: typing ? 0 : insets.bottom,
+    paddingBottom: typing && !(shown === 'server' && makesRoom) ? 0 : insets.bottom,
   };
 
   return (
     // The app's own direction, as the phone may be in another language. The page in the web view has its own.
     <View style={{ flex: 1, backgroundColor: canvas, direction: language === 'ar' ? 'rtl' : 'ltr', ...edges }}>
       {shown === 'server' && server ? (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={!makesRoom}>
           <ServerScreen
             server={server}
             open={open}
+            makesRoom={makesRoom}
+            onMakesRoom={() => setMakesRoom(true)}
             onLoaded={() => {
               void SplashScreen.hideAsync();
               // The code that led there is used up.
@@ -121,6 +124,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
               Notifications.clearLastNotificationResponse();
             }
             onSave({ server: next });
+            setMakesRoom(false);
             setOpen(page);
             setShown('server');
           }}
