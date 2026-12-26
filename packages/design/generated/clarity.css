@@ -28,6 +28,12 @@
   --color-warning-soft: #fdf1dc;
   --color-information: #15324c;
   --color-information-soft: #e8f1f6;
+  --color-github: #24292f;
+  --color-on-github: #ffffff;
+  --color-linkedin: #0a66c2;
+  --color-facebook: #0866ff;
+  --color-reddit: #ff4500;
+  --color-whatsapp: #1a9c4e;
 
   --font-sans: "Rethink Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --font-display: "Gabarito", "IBM Plex Sans Arabic", system-ui, "Noto Sans", sans-serif;
@@ -67,6 +73,7 @@
   --width-form: 40rem;
   --width-reading: 45rem;
   --width-wide: 70rem;
+  --width-corner-card: 31.25rem;
   --radius-control: 0.75rem;
   --radius-card: 0.75rem;
   --radius-dialog: 1rem;
@@ -141,6 +148,15 @@
   --button-danger-outline-pressed-fill: var(--color-danger-soft);
   --button-danger-outline-pressed-ink: var(--color-danger);
   --button-danger-outline-pressed-border: var(--color-control-border);
+  --button-github-rest-fill: var(--color-github);
+  --button-github-rest-ink: var(--color-on-github);
+  --button-github-rest-border: var(--color-github);
+  --button-github-hover-fill: color-mix(in srgb, var(--color-github) 90%, var(--color-on-github));
+  --button-github-hover-ink: var(--color-on-github);
+  --button-github-hover-border: color-mix(in srgb, var(--color-github) 90%, var(--color-on-github));
+  --button-github-pressed-fill: color-mix(in srgb, var(--color-github) 82%, var(--color-on-github));
+  --button-github-pressed-ink: var(--color-on-github);
+  --button-github-pressed-border: color-mix(in srgb, var(--color-github) 82%, var(--color-on-github));
   --button-disabled-fill: var(--color-subtle);
   --button-disabled-ink: var(--color-ink-muted);
   --button-disabled-border: var(--color-separator);
@@ -174,6 +190,12 @@
     --color-warning-soft: #3a2c10;
     --color-information: #b5d5f2;
     --color-information-soft: #16314d;
+    --color-github: #f6f8fa;
+    --color-on-github: #24292f;
+    --color-linkedin: #70b5f9;
+    --color-facebook: #4c8dff;
+    --color-reddit: #ff4500;
+    --color-whatsapp: #25d366;
   }
 }
 
@@ -209,4 +231,10 @@
   --color-warning-soft: #3a2c10;
   --color-information: #b5d5f2;
   --color-information-soft: #16314d;
+  --color-github: #f6f8fa;
+  --color-on-github: #24292f;
+  --color-linkedin: #70b5f9;
+  --color-facebook: #4c8dff;
+  --color-reddit: #ff4500;
+  --color-whatsapp: #25d366;
 }

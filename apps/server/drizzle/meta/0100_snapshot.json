@@ -1,5 +1,5 @@
 {
-  "id": "e3f9d7d7-b4c6-41f4-8d1e-9cba8c923dbd",
+  "id": "5b69b2e8-500c-4360-8bea-839d9c8d66e5",
   "prevId": "3e84b0ca-27a5-4e2b-8595-1f717b4c6adf",
   "version": "7",
   "dialect": "postgresql",
@@ -6457,180 +6457,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.skill_suggestions": {
-      "name": "skill_suggestions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "assistant_id": {
-          "name": "assistant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reply_id": {
-          "name": "reply_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workflow_id": {
-          "name": "workflow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "call_id": {
-          "name": "call_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "skill": {
-          "name": "skill",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "changes": {
-          "name": "changes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'waiting'"
-        },
-        "plugin_id": {
-          "name": "plugin_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "answered_at": {
-          "name": "answered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "skill_suggestions_reply_idx": {
-          "name": "skill_suggestions_reply_idx",
-          "columns": [
-            {
-              "expression": "reply_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "skill_suggestions_assistant_idx": {
-          "name": "skill_suggestions_assistant_idx",
-          "columns": [
-            {
-              "expression": "assistant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "skill_suggestions_plugin_idx": {
-          "name": "skill_suggestions_plugin_idx",
-          "columns": [
-            {
-              "expression": "plugin_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "skill_suggestions_assistant_id_assistants_id_fk": {
-          "name": "skill_suggestions_assistant_id_assistants_id_fk",
-          "tableFrom": "skill_suggestions",
-          "tableTo": "assistants",
-          "columnsFrom": [
-            "assistant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "skill_suggestions_reply_id_messages_id_fk": {
-          "name": "skill_suggestions_reply_id_messages_id_fk",
-          "tableFrom": "skill_suggestions",
-          "tableTo": "messages",
-          "columnsFrom": [
-            "reply_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "skill_suggestions_plugin_id_plugins_id_fk": {
-          "name": "skill_suggestions_plugin_id_plugins_id_fk",
-          "tableFrom": "skill_suggestions",
-          "tableTo": "plugins",
-          "columnsFrom": [
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.spaces": {
       "name": "spaces",
       "schema": "",
@@ -7048,6 +6874,31 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'ask'"
+        },
+        "update_card_closed": {
+          "name": "update_card_closed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "support_closed_at": {
+          "name": "support_closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "support_closed_version": {
+          "name": "support_closed_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "supported": {
+          "name": "supported",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {},

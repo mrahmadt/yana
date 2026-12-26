@@ -13,6 +13,7 @@ import { PhoneRegistration } from '../phone/bridge';
 import { LocationQuestion } from '../phone/location-question';
 import { TwoStepStep } from '../setup/step-basics';
 import { ActivityFeed } from './activity';
+import { CornerCards } from './corner-card';
 import { lastSpace, settingsReturn, useBackupsAttention, useMe, useUpdatesAttention } from './data';
 import { swipeOpensMenu, useMenuSwipe } from './menu-swipe';
 import { NewSpaceDialog } from './new-space';
@@ -153,6 +154,7 @@ export function AppShell() {
             </div>
           </Notice>
         )}
+        <CornerCards userId={me.data.user.id} />
         <main id="main" tabIndex={-1} className="page-area">
           <Outlet context={{ me: me.data, space, drawerButton, accessPaused: Boolean(pause) } satisfies ShellContext} />
         </main>

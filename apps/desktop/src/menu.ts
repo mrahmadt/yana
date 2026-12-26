@@ -1,9 +1,10 @@
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import { text } from './text';
+import type { UpdateItem } from './updates';
 
-// The app's menu bar: Electron's standard items (with Electron's words) and Change server. On a Mac it is the menu
+// The app's menu bar: Electron's standard items (with Electron's words), Change server and the update. On a Mac it is the menu
 // at the top of the screen; on Windows and Linux, the bar of the window.
-export function setMenu(changeServer: () => void): void {
+export function setMenu(changeServer: () => void, update?: UpdateItem): void {
   const mac = process.platform === 'darwin';
   const change: MenuItemConstructorOptions = { label: text('desktop.menu.changeServer'), click: changeServer };
   const view: MenuItemConstructorOptions[] = [
@@ -23,6 +24,7 @@ export function setMenu(changeServer: () => void): void {
             role: 'appMenu',
             submenu: [
               { role: 'about' },
+              ...(update ? [update] : []),
               { type: 'separator' },
               change,
               { type: 'separator' },
@@ -39,7 +41,7 @@ export function setMenu(changeServer: () => void): void {
       : [
           {
             role: 'fileMenu',
-            submenu: [change, { type: 'separator' }, { role: 'quit' }],
+            submenu: [change, ...(update ? [update] : []), { type: 'separator' }, { role: 'quit' }],
           } satisfies MenuItemConstructorOptions,
         ]),
     { role: 'editMenu' },

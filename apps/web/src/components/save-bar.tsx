@@ -2,6 +2,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBlocker } from 'react-router';
+import { bottomBar } from './bottom-bar';
 import { ConfirmDialog } from './overlay';
 import { Button, Notice } from './ui';
 
@@ -39,7 +40,7 @@ export function SaveBar({
   }, [dirty]);
   return (
     <>
-      <div className="save-bar">
+      <div ref={bottomBar} className="save-bar">
         {error && <Notice tone="error">{error}</Notice>}
         <div className="save-bar-row">
           <Button

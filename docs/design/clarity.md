@@ -84,6 +84,8 @@ is never a link, status or focus color.
 | `success`, `success-soft` | Confirmed success |
 | `warning`, `warning-soft` | Caution that needs attention |
 | `information`, `information-soft` | Context that is not an error |
+| `github`, `on-github` | GitHub's button look: its fill, and the words and mark on it |
+| `linkedin`, `facebook`, `reddit`, `whatsapp` | The mark of that site on a link to it, and nothing else. Changed a little where the site's own color is hard to see, for 3:1. The X mark is `ink` |
 
 Accessibility:
 
@@ -123,8 +125,8 @@ Honor browser zoom and native text scaling; these are defaults, not fixed height
 - Gutters: `compact` below 360 wide, `narrow` from 360, `wide` on large screens.
 - Content widths: `auth` for sign-in and sign-up, `form` for editors on their own, `reading` for pages, settings,
   reading and chat,
-  `wide` for wide lists and workspaces. Use a named width; do not invent a max-width per page. Widths exclude the
-  gutters, and controls fill the available width. Native screens use matching adaptive widths.
+  `wide` for wide lists and workspaces, `corner-card` for the corner card. Use a named width; do not invent a max-width
+  per page. Widths exclude the gutters, and controls fill the available width. Native screens use matching adaptive widths.
 - Corners: `control` for controls, `card` for file and data cards, `dialog` for dialogs and approval shells, `bubble`
   for user messages with `bubble-tail` on the trailing lower corner.
 - Pictures from the web in a reply: whole, within the chat's width and at most `--picture-height` high, with `card`
@@ -146,6 +148,7 @@ Every tappable control looks tappable at rest.
 
 1. Every button has a shape: primary (gold), secondary (outlined) or tonal (soft gray fill). Icon buttons are the
    exception: the icon is the shape, with a specific accessible name and, on the web, a tooltip with the same words.
+   `github`, dark in light mode and light in dark mode, is only for "Star on GitHub".
 2. A borderless quiet button is only a way out (Cancel, Not now) beside a shaped button. Never alone, never in a list
    row. The one exception is the Text toggle below.
 3. Text links appear only inside sentences or as a single "go to" line, always underlined, with ↗ when leaving the app.
@@ -216,6 +219,8 @@ Icons come from one family, Lucide, on every platform.
 | Page state | `PageState` in `apps/web/src/components/page-state.tsx`. In place of a page's content when there is none: an icon, what is so, one line about it and one button to go on. `LoadProblem` for content that could not be read, always with Try again; `Gone` for something that was deleted or an address that Yana does not have. Never a notice alone at the top of an empty page. |
 | Loading | `Loading` in `apps/web/src/components/loading.tsx`. Nothing for 300 ms, then a skeleton of the content's shape (chat, rows or form) with a shimmer; on a whole page still waiting after 1 s, the Working kite (the assistant's own when known) and words for what it waits for. An action the person started shows `Waiting`: a small Working kite and specific words. |
 | Refreshing | Content that stays on screen while it reloads keeps showing and gets a thin line moving under the page header instead of a skeleton. Build it with the first screen that refreshes this way. |
+| Corner card | `CornerCards` in `apps/web/src/app/corner-card.tsx`. News that can wait, over the page: under the header at the end on a wide screen, above the message box or the save bar on a phone. One at a time, and the server says which. It blocks nothing, takes no focus and is announced politely; Close and every answer are kept on the server. |
+| Share Yana | `ShareYana` in `apps/web/src/components/share-yana.tsx`. "Star on GitHub" and one icon for each site, as plain links: nothing of those sites is loaded. The marks are in `brand-icons.tsx` (Simple Icons, CC0). |
 | Dialog and sheet | Title, content, actions, close or back, safe scrolling, focus kept inside and returned on close. In the phone app dialogs and row menus are sheets: from the bottom, with a grip, and pulled down to close beside their Close button. |
 | Confirmation | `ConfirmDialog` names the action and its consequence, with a distinct Cancel. Use solid `danger` for a loss (the default) and `primary` for an action that keeps the person’s data. |
 | Table | Stable headings, aligned values, a narrow-screen alternative or contained horizontal scroll. |
