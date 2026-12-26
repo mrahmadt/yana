@@ -817,6 +817,74 @@ describe('the review every two weeks', () => {
     expect((await decideRoutine(chat, third?.id ?? '', left?.id ?? '', 'save')).status).toBe(409);
   });
 
+  it('proposes to remove a skill it wrote and did not use for sixty days, on a card with Remove and Keep', async () => {
+    const again = async (chat: { id: string; chatId: string }) => {
+      await sql(`update messages set created_at = created_at - interval '1 hour' where chat_id = $1`, [chat.chatId]);
+      await sql(
+        `update assistants set reviewed_at = now() - interval '15 days', review_at = now() - interval '1 day' where id = $1`,
+        [chat.id],
+      );
+    };
+    const prompt = () => String(ai.drafts.at(-1)?.messages.at(-1)?.content);
+    const removal = (message?: ChatMessage) => message?.tools.find((call) => call.skillRemoval)?.skillRemoval;
+    const answerRemoval = (messageId: string, id: string, decision: string, as = admin) =>
+      as.post(`/api/assistants/skill-removals/${messageId}/${id}`, { decision });
+    // An assistant with a skill that it wrote on a card.
+    const withSkill = async (name: string) => {
+      const chat = await due();
+      ai.script.push(write({ name, title: `Form ${name}` }), { text: 'See the card.' });
+      const [card] = written(await chat.say('Save this as a skill'));
+      expect((await decide(card?.id, { decision: 'save' })).status).toBe(204);
+      const plugin = (await pluginsNow()).find((each) => each.name === `Form ${name}`);
+      return { chat, pluginId: plugin?.id ?? '' };
+    };
+    const unusedFor = (pluginId: string, days: number) =>
+      sql(`update plugin_skills set last_used_at = now() - make_interval(days => $2) where plugin_id = $1`, [
+        pluginId,
+        days,
+      ]);
+
+    const { chat, pluginId } = await withSkill('old-form');
+    // Used a month ago: it is not in the list, and a removal that the model names anyway is nothing.
+    await unusedFor(pluginId, 30);
+    await again(chat);
+    ai.draft = { message: 'You no longer use the old form.', remove: 'old-form' };
+    await sweep();
+    expect(prompt()).not.toContain('- old-form: When I ask');
+    expect((await last(chat))?.routine).toBeUndefined();
+
+    await unusedFor(pluginId, 61);
+    await again(chat);
+    await sweep();
+    expect(prompt()).toMatch(/- old-form: When I ask for my weekly report\. \(not used since \d{4}-\d\d-\d\d\)/);
+    const message = await last(chat);
+    const card = removal(message);
+    expect(card).toMatchObject({ pluginId, name: 'old-form', title: 'Form old-form' });
+    expect(card?.decision).toBeUndefined();
+    // Keep: the skill stays, and is not asked about again.
+    expect((await answerRemoval(message?.id ?? '', card?.id ?? '', 'keep', sara)).status).toBe(404);
+    expect((await answerRemoval(message?.id ?? '', card?.id ?? '', 'keep')).status).toBe(204);
+    expect((await answerRemoval(message?.id ?? '', card?.id ?? '', 'remove')).status).toBe(204);
+    expect(removal(await last(chat))?.decision).toBe('kept');
+    expect((await pluginsNow()).find((each) => each.id === pluginId)?.assistants).toEqual([chat.id]);
+    await again(chat);
+    await sweep();
+    expect(prompt()).not.toContain('- old-form: When I ask');
+    await chat.say('Thanks');
+    expect(sent()).toContain('The person keeps the skill old-form');
+
+    // Remove: taken from the assistant and, as no other has it, deleted.
+    const other = await withSkill('stale-form');
+    await unusedFor(other.pluginId, 90);
+    await again(other.chat);
+    ai.draft = { message: 'You no longer use the stale form.', remove: 'stale-form' };
+    await sweep();
+    const second = await last(other.chat);
+    expect((await answerRemoval(second?.id ?? '', removal(second)?.id ?? '', 'remove')).status).toBe(204);
+    expect(removal(await last(other.chat))?.decision).toBe('removed');
+    expect((await pluginsNow()).some((each) => each.id === other.pluginId)).toBe(false);
+  });
+
   it('tries a failed review once more a day later, then waits for the next', async () => {
     const chat = await due();
     ai.fail = true;

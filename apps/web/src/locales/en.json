@@ -3614,6 +3614,15 @@
       "replaced": "A newer version of the skill <name>{{name}}</name> is on a later card.",
       "open": "Open it in Plugins"
     },
+    "unused": {
+      "title": "Remove the skill <name>{{name}}</name>?",
+      "since": "Not used since",
+      "waits": "Nothing is removed until you press Remove. This waits while you keep chatting.",
+      "remove": "Remove",
+      "keep": "Keep",
+      "removed": "Removed the skill <name>{{name}}</name>.",
+      "kept": "Kept the skill <name>{{name}}</name>."
+    },
     "suggested": {
       "title": "Plugins that can help",
       "choose": "You can skip this. What you choose is set up after you create the assistant.",
