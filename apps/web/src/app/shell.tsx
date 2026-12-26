@@ -10,6 +10,7 @@ import { AppLoading, Button, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { NeedsSetupLink } from '../pages/home';
 import { PhoneRegistration } from '../phone/bridge';
+import { IconActions } from '../phone/icon-actions';
 import { LocationQuestion } from '../phone/location-question';
 import { TwoStepStep } from '../setup/step-basics';
 import { ActivityFeed } from './activity';
@@ -101,6 +102,7 @@ export function AppShell() {
     <div className="app">
       <ActivityFeed onPause={setPause} />
       <PhoneRegistration />
+      <IconActions spaceId={space?.id} />
       <LocationQuestion />
       <a className="skip-link button" href="#main">
         {t('shell.skip')}

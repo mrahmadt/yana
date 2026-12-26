@@ -1,0 +1,1 @@
+ALTER TABLE "phones" ADD COLUMN "places_read_at" timestamp with time zone;

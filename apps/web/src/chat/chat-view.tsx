@@ -128,6 +128,7 @@ import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { formatDate, isolate } from '../i18n/format';
 import { lineText, saidText } from '../i18n/said';
 import { selectText, useHold } from '../phone/hold';
+import { DICTATE } from '../phone/icon-actions';
 import { MenuBox } from '../phone/sheet';
 import { haptic } from '../phone/touch';
 import { PutInBox } from '../plugins/put-in-box';
@@ -361,6 +362,10 @@ export function ChatView({
   const voice = useVoiceTyping(me.dictation, (text) =>
     setDraft((old) => (old.trim() ? `${old.trimEnd()} ${text}` : text)),
   );
+  const speak = () => {
+    readAloud.stop();
+    voice?.start();
+  };
   // What a screen reader is told after an action under a reply, such as Copied.
   const [announce, setAnnounce] = useState('');
   useEffect(() => {
@@ -502,6 +507,14 @@ export function ChatView({
     putOnMessage({ id: waiting.id, name: waiting.name, kind: waiting.kind });
     navigate(location.pathname, { replace: true, state: null });
   }, [location.state]);
+
+  // From the app's icon: the chat listens at once. The address does not keep it, so that going back is quiet.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page is opened to speak.
+  useEffect(() => {
+    if (location.search !== DICTATE || chat.phase !== 'ready') return;
+    navigate(location.pathname, { replace: true });
+    speak();
+  }, [location.search, chat.phase]);
 
   // The newest reply, once it has ended, has been seen while this chat is on screen: the sidebar and the person's
   // other pages stop showing it as new. A read that did not reach the server is sent again when the page shows again
@@ -1235,10 +1248,7 @@ export function ChatView({
             aria-label={t('chat.voice.start')}
             title={t('chat.voice.start')}
             disabled={chat.phase !== 'ready'}
-            onClick={() => {
-              readAloud.stop();
-              voice.start();
-            }}
+            onClick={speak}
           >
             <Mic size={18} aria-hidden="true" />
           </button>
