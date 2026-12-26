@@ -1930,6 +1930,8 @@
       "approvePasswordHint": "To confirm it’s you.",
       "approveNoLock": "This phone has no screen lock. Set up Face ID, a fingerprint or a passcode in the phone’s settings first.",
       "approveOld": "Update the Yana app to approve sign-ins on this phone.",
+      "lock": "Lock Yana",
+      "lockText": "Yana asks for Face ID, a fingerprint or the phone’s passcode when you open it, and again after a minute away. Notifications stay as they are.",
       "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
       "server": "Server",
       "changeServer": "Change server",
@@ -4166,6 +4168,11 @@
       "denied": "This phone does not allow Yana to use your location. Allow it in the phone’s settings.",
       "failed": "Your location could not be found. Try again."
     },
+    "lock": {
+      "title": "Yana is locked",
+      "open": "Unlock",
+      "unlock": "Unlock Yana"
+    },
     "signIn": {
       "title": "Approve this sign-in?",
       "text": "Someone entered your password on another device.",
@@ -4198,7 +4205,7 @@
       "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
       "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
       "photos": "Yana saves a picture to your photos when you choose to.",
-      "faceId": "Yana uses Face ID to make sure it is you who approves a sign-in."
+      "faceId": "Yana uses Face ID to make sure it is you who opens it or approves a sign-in."
     }
   }
 }

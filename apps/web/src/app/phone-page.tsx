@@ -15,7 +15,7 @@ import { api, errorText } from '../api';
 import { type VoiceChoice, voiceChoice } from '../chat/voice-typing';
 import { Loading } from '../components/loading';
 import { ConfirmDialog } from '../components/overlay';
-import { Button, Field, Notice, PasswordInput } from '../components/ui';
+import { Button, Field, Notice, PasswordInput, Switch } from '../components/ui';
 import { OutLink } from '../i18n/links';
 import { BigNumber } from '../pages/sign-in';
 import { type PhoneBridge, usePhone } from '../phone/bridge';
@@ -37,6 +37,7 @@ export function PhonePage() {
         <>
           <VoiceTypingChoice phone={phone} />
           <ApproveSignIns phone={phone} />
+          <AppLock phone={phone} />
           <ThisPhone phone={phone} />
         </>
       ) : (
@@ -308,6 +309,41 @@ function ApproveSignIns({ phone }: { phone: PhoneBridge }) {
           </div>
         )
       )}
+    </section>
+  );
+}
+
+// Yana's own lock on this phone. The app keeps it, not the server.
+function AppLock({ phone }: { phone: PhoneBridge }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const lock = useQuery({ queryKey: ['app-lock'], queryFn: () => phone.call('lock'), retry: false });
+  const [busy, setBusy] = useState(false);
+  const [noLock, setNoLock] = useState(false);
+  // An older app has none.
+  if (!lock.data) return null;
+
+  const change = async (on: boolean) => {
+    setBusy(true);
+    try {
+      const { problem } = await phone.call('lock-set', on);
+      setNoLock(problem === 'no-lock');
+      if (!problem) client.setQueryData(['app-lock'], { on });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="stack" aria-label={t('settings.phone.lock')}>
+      <Switch
+        label={t('settings.phone.lock')}
+        description={t('settings.phone.lockText')}
+        checked={lock.data.on}
+        busy={busy}
+        onChange={(on) => void change(on)}
+      />
+      {noLock && <Notice tone="error">{t('settings.phone.approveNoLock')}</Notice>}
     </section>
   );
 }
