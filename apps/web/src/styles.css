@@ -2013,7 +2013,9 @@ p.vault-mono[dir],
   gap: var(--space-8);
   inline-size: calc(var(--width-auth) * 0.66);
   max-inline-size: 85vw;
-  padding: calc(var(--space-12) + var(--edge-top)) var(--space-12) max(var(--space-12), var(--edge-bottom));
+  /* A border, so that what scrolls does not pass behind the clock. */
+  border-block-start: var(--edge-top) solid var(--color-panel);
+  padding: var(--space-12) var(--space-12) max(var(--space-12), var(--edge-bottom));
   overflow-y: auto;
   border-inline-end: 1px solid var(--color-separator);
   background: var(--color-panel);
@@ -2202,7 +2204,7 @@ a.row-card-row {
   /* On the line of the logo, or of the way back from the settings. */
   .drawer-close {
     position: absolute;
-    inset-block-start: calc(var(--space-12) + var(--edge-top));
+    inset-block-start: var(--space-12);
     inset-inline-end: var(--space-12);
     display: flex;
     block-size: calc(var(--space-32) + 2 * var(--space-4));
@@ -3712,12 +3714,12 @@ html[data-move="back"]::view-transition-new(root) {
 
 /* In a chat with no messages the box is in the middle: the list takes the room over it, across the hello. */
 .chat.fresh .command-list {
-  max-block-size: min(28dvh, calc(var(--command-room, 100dvh) - var(--space-16)));
+  max-block-size: min(28dvh, calc(var(--command-room, 100dvh) - var(--space-16) - var(--edge-top)));
 }
 
 @media (max-width: 47.99rem) {
   .chat.fresh .command-list {
-    max-block-size: min(50dvh, calc(var(--command-room, 100dvh) - var(--space-16)));
+    max-block-size: min(50dvh, calc(var(--command-room, 100dvh) - var(--space-16) - var(--edge-top)));
   }
 }
 
@@ -8969,8 +8971,10 @@ fieldset:disabled .row-card-row {
     max-inline-size: 100%;
     max-block-size: calc(100dvh - var(--space-48) - var(--edge-top));
     margin: 0;
-    padding-block: var(--space-24) max(var(--space-24), calc(var(--space-8) + var(--edge-bottom)));
+    padding-block-start: var(--space-24);
     border-width: 1px 0 0;
+    /* The home bar takes part of the dialog's own room at the end; the rest is added. */
+    border-block-end: max(0px, calc(var(--edge-bottom) - var(--space-16))) solid var(--color-panel);
     border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
     overscroll-behavior: contain;
   }
@@ -8981,7 +8985,7 @@ fieldset:disabled .row-card-row {
 
   :root[data-phone] .sheet-scrim > .menu {
     padding-inline: var(--space-8);
-    padding-block-end: max(var(--space-16), calc(var(--space-8) + var(--edge-bottom)));
+    padding-block-end: var(--space-16);
     overflow-y: auto;
     box-shadow: none;
   }
