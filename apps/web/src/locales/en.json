@@ -3985,6 +3985,27 @@
       "startAtLogin": "Start at login",
       "quit": "Quit Yana"
     },
+    "updates": {
+      "checkItem": "Check for updates…",
+      "updateItem": "Update to {{version}}…",
+      "restartItem": "Restart to update to {{version}}…",
+      "downloading": "Downloading the update…",
+      "available": "Yana Desktop {{version}} is available",
+      "installed": "You have {{version}}.",
+      "update": "Update",
+      "notes": "What’s new",
+      "later": "Remind me in a week",
+      "ready": "Yana Desktop {{version}} is ready",
+      "readyText": "Yana restarts to install it. If you choose Later, it is installed when you quit Yana.",
+      "restart": "Restart now",
+      "notNow": "Later",
+      "upToDate": "Yana Desktop is up to date",
+      "failed": "Yana could not check for a new version",
+      "failedText": "Check your internet connection, then try again.",
+      "notDownloaded": "Yana Desktop {{version}} could not be installed",
+      "notDownloadedText": "Check your internet connection. On a Mac, also check that Yana is in the Applications folder. Then try again.",
+      "ok": "OK"
+    },
     "news": {
       "replied": "{{name}} replied",
       "repliedInGroup": "{{name}} replied in {{group}}",

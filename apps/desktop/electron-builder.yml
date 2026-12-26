@@ -1,0 +1,24 @@
+# How Yana Desktop is packaged. The updater of the installed app reads the releases that `publish` names.
+appId: app.yana.desktop
+productName: Yana
+directories:
+  output: release
+files:
+  - dist/**
+  - preload.cjs
+extraResources:
+  - from: ../../brand/app-icons/desktop
+    to: tray
+npmRebuild: false
+publish:
+  provider: github
+  owner: mrahmadt
+  repo: yana
+mac:
+  icon: ../../brand/app-icons/macos/yana.icns
+  category: public.app-category.productivity
+  # The dmg is for the first install; the updater takes the zip.
+  target: [dmg, zip]
+  artifactName: Yana-${version}-mac-${arch}.${ext}
+  extendInfo:
+    NSLocalNetworkUsageDescription: Yana connects to your Yana server on this network.
