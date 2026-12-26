@@ -1,6 +1,6 @@
 import { type NativeModule, requireNativeModule } from 'expo';
 import { Platform } from 'react-native';
-import { readPin } from './messages';
+import { readPin } from '../../desktop/src/rules';
 
 // The direct way at home, on the phone's side (modules/home-direct).
 declare class HomeDirect extends NativeModule<{ onNetwork(): void }> {
