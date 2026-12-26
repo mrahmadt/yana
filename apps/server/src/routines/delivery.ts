@@ -2,7 +2,16 @@ import type { ChatMessage, RoutineMessage } from '@app/contracts';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { messageEvent, messageView } from '../chat/message-view';
 import type { Db } from '../db';
-import { chats, groupMembers, messages, pluginSuggestions, routineEvents, routineRuns, routines } from '../db/schema';
+import {
+  chats,
+  groupMembers,
+  messages,
+  pluginSuggestions,
+  routineEvents,
+  routineRuns,
+  routines,
+  skillSuggestions,
+} from '../db/schema';
 
 type Tx = Pick<Db, 'insert' | 'select' | 'update' | 'delete'>;
 
@@ -80,6 +89,14 @@ export async function deliver(
       await tx
         .insert(pluginSuggestions)
         .values({ id: card.id, assistantId, key: card.key, replyId: row.id, workflowId: '', callId: id });
+  // The same for a skill that a review wrote.
+  for (const { id, skillSuggestion: card } of tools)
+    if (card) {
+      const { id: cardId, changes, ...skill } = card;
+      await tx
+        .insert(skillSuggestions)
+        .values({ id: cardId, assistantId, replyId: row.id, workflowId: '', callId: id, skill, changes });
+    }
   await tx.update(chats).set({ routineSeq: row.seq }).where(eq(chats.id, chat.id));
   return messageEvent(chat, messageView(row));
 }

@@ -1712,7 +1712,8 @@
       "allow": "Permitir este pago",
       "pay": "Pagar {{total}}"
     },
-    "loadFailed": "No se pudo cargar este chat"
+    "loadFailed": "No se pudo cargar este chat",
+    "review": "Un repaso de tu chat reciente"
   },
   "groups": {
     "title": "Grupos",
@@ -3708,7 +3709,7 @@
       "continue": "Continuar",
       "switchTitle": "Sugerencias",
       "switch": "Sugerir plugins y habilidades",
-      "switchText": "Plugins cuando cambien las instrucciones de {{name}} o una tarea necesite uno, y habilidades para las formas de trabajar que enseñes en el chat. No se agrega nada hasta que digas que sí.",
+      "switchText": "Plugins cuando cambien las instrucciones de {{name}} o una tarea necesite uno, y habilidades para las formas de trabajar que enseñes en el chat. Cada dos semanas, {{name}} también repasa tu chat en busca de ambos. No se agrega nada hasta que digas que sí.",
       "enableTitle": "¿Activar <name>{{name}}</name>?",
       "enable": "Activar",
       "enabled": "<name>{{name}}</name> está activado. Repite tu petición para usarlo.",
