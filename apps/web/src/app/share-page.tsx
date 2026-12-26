@@ -40,7 +40,7 @@ export function SharePage() {
   useEffect(() => () => void phone?.call('shared-done').catch(() => {}), [phone]);
 
   if (me.spaces.length === 0) return <FirstSpace />;
-  if (!items && !problem) return <Loading shape="rows" label={t('shareTo.loading')} page />;
+  if (giving || (!items && !problem)) return <Loading shape="rows" label={t('shareTo.loading')} page />;
 
   const files = (items ?? []).flatMap((item, index) => ('file' in item ? [{ ...item.file, index }] : []));
   const fitting = files.filter((file) => file.size <= FILE_MAX_BYTES);
@@ -48,7 +48,7 @@ export function SharePage() {
   const text = sharedText(items ?? []);
 
   const give = async (ownerId: string, to: string) => {
-    if (!phone || giving) return;
+    if (!phone) return;
     setGiving(true);
     try {
       const read: File[] = [];
@@ -92,7 +92,7 @@ export function SharePage() {
               ))}
             </div>
             {me.spaces.map((space) => (
-              <ShareSpace key={space.id} space={space} named={me.spaces.length > 1} busy={giving} onChoose={give} />
+              <ShareSpace key={space.id} space={space} named={me.spaces.length > 1} onChoose={give} />
             ))}
           </>
         )}
@@ -104,19 +104,17 @@ export function SharePage() {
 function ShareSpace({
   space,
   named,
-  busy,
   onChoose,
 }: {
   space: SpaceView;
   named: boolean;
-  busy: boolean;
   onChoose: (ownerId: string, to: string) => void;
 }) {
   const { t } = useTranslation();
   const assistants = useAssistants(space.id);
   const groups = useGroups(space.id);
   const row = (id: string, name: string, mark: ReactNode, to: string) => (
-    <button key={id} type="button" className="nav-row chat-row" disabled={busy} onClick={() => onChoose(id, to)}>
+    <button key={id} type="button" className="nav-row chat-row" onClick={() => onChoose(id, to)}>
       {mark}
       <span className="nav-name chat-row-name">{name}</span>
     </button>
