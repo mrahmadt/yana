@@ -32,7 +32,7 @@ import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { saidText } from '../i18n/said';
-import { SuggestedPlugins } from '../plugins/suggested';
+import { SuggestedAfterSave } from '../plugins/suggested';
 import { EffortField, ModelSelect } from '../setup/step-ai';
 import { WritingHelp } from '../setup/step-assistant';
 import { useAssistantDetail } from './settings-nav';
@@ -112,9 +112,6 @@ function Page({
     </SettingsPage>
   );
 }
-
-// The plugins come some seconds after Save, below its bar.
-const showArrived = (section: HTMLElement | null) => section?.scrollIntoView({ block: 'nearest' });
 
 // Profile: its look, name, personality and voice, what it does and how; whether it is the main assistant; deleting it.
 export const AssistantProfilePage = withAssistant(function Profile({ assistant }) {
@@ -243,16 +240,12 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
         <SaveBar {...bar} dirty={dirty} disabled={!dirty || !draft.name.trim()} />
       </form>
 
-      {suggested.plugins.length > 0 && suggested.for === assistant.instructions && (
-        <section className="stack" ref={showArrived}>
-          <div className="stack-8">
-            <h2>{t('plugins.suggested.title')}</h2>
-            <p className="supporting" role="status">
-              {t('plugins.suggested.afterSave', { name: assistant.name })}
-            </p>
-          </div>
-          <SuggestedPlugins suggestions={suggested.plugins} assistantId={assistant.id} ignorable />
-        </section>
+      {suggested.for === assistant.instructions && (
+        <SuggestedAfterSave
+          suggestions={suggested.plugins}
+          assistantId={assistant.id}
+          intro={t('plugins.suggested.afterSave', { name: assistant.name })}
+        />
       )}
 
       <DescribeFiles assistant={assistant} />

@@ -1597,7 +1597,12 @@ export function Reply({
               call.aboutYou ? (
                 <AboutYouCard key={call.aboutYou.id} card={call.aboutYou} />
               ) : call.pluginSuggestion && chatAssistant ? (
-                <PluginCard key={call.pluginSuggestion.id} card={call.pluginSuggestion} assistantId={chatAssistant} />
+                <PluginCard
+                  key={call.pluginSuggestion.id}
+                  card={call.pluginSuggestion}
+                  assistantId={chatAssistant}
+                  run={message.routine?.kind === 'work'}
+                />
               ) : call.ask?.question ? (
                 // Stopped or failed, the reply asked no one.
                 message.status === 'stopped' || message.status === 'failed' ? null : (

@@ -10,7 +10,8 @@ import { AskEnd, AskShell } from './ask-shell';
 
 // A plugin the assistant suggests, where its call would be in the reply: why, what connecting it takes, Enable and
 // Ignore. It waits while the person keeps chatting, and once answered it is one line. It never makes "Needs you".
-export function PluginCard({ card, assistantId }: { card: Card; assistantId: string }) {
+// `run`: it came with a routine's report.
+export function PluginCard({ card, assistantId, run }: { card: Card; assistantId: string; run?: boolean }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const titleId = useId();
@@ -46,7 +47,13 @@ export function PluginCard({ card, assistantId }: { card: Card; assistantId: str
       <li className="tool-line">
         <span role="status">
           <Trans
-            i18nKey={status === 'ignored' ? 'plugins.suggested.ignoredName' : 'plugins.suggested.enabled'}
+            i18nKey={
+              status === 'ignored'
+                ? 'plugins.suggested.ignoredName'
+                : run
+                  ? 'plugins.suggested.enabledRun'
+                  : 'plugins.suggested.enabled'
+            }
             values={{ name: card.name }}
             components={name}
           />

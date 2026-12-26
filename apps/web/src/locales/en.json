@@ -3617,7 +3617,9 @@
       "enable": "Enable",
       "enabled": "<name>{{name}}</name> is enabled. Ask again to use it.",
       "waits": "Nothing is added until you press Enable. This waits while you keep chatting.",
-      "ignoredName": "Ignored <name>{{name}}</name>. It won’t be suggested for this assistant again."
+      "ignoredName": "Ignored <name>{{name}}</name>. It won’t be suggested for this assistant again.",
+      "forRoutine": "They fit the routine you just saved. Nothing is added until you press Add.",
+      "enabledRun": "<name>{{name}}</name> is enabled. The next run of this routine can use it."
     },
     "ofAssistant": {
       "intro": "The plugins {{name}} uses.",

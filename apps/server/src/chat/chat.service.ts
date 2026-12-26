@@ -1400,8 +1400,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const tools = this.pluginSuggestions.tools({
       userId: chat.userId,
       assistantId: chat.assistantId,
-      replyId: '',
-      workflowId: '',
+      reply: null,
       fit: (text) => text,
     });
     return tokensOf(`${PLUGINS_GUIDE}\n\n${toolsTextOf(tools)}`);
@@ -4532,8 +4531,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         this.pluginSuggestions.tools({
           userId: person.id,
           assistantId: assistant.id,
-          replyId: run.id,
-          workflowId: run.workflowId,
+          reply: { id: run.id, workflowId: run.workflowId },
           fit: (text) => {
             const fitted = cutOutput(text, Math.max(1_000, Math.floor(pageRoom / 4)));
             pageRoom = Math.max(0, pageRoom - Math.ceil(cost(fitted) / multiplier) * 4);

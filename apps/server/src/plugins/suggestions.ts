@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { type PluginSuggestionStates, type PluginSuggestionStatus, SUGGESTION_REASON_MAX } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
@@ -38,8 +39,8 @@ export const suggestedLater = (name: string, status: PluginSuggestionStatus = 'w
 export type SuggestingReply = {
   userId: string;
   assistantId: string;
-  replyId: string;
-  workflowId: string;
+  // Null for a routine's run: its card is saved with its report (`deliver`).
+  reply: { id: string; workflowId: string } | null;
   // Cuts a text to the reply's room for outside material, and counts it.
   fit: (text: string) => string;
 };
@@ -106,8 +107,13 @@ export class PluginSuggestions {
     };
   }
 
-  private async suggest(reply: SuggestingReply, callId: string, key: string, why: string): Promise<ToolOutcome> {
-    const found = (await this.offered(reply.userId, reply.assistantId)).find((each) => each.key === key);
+  private async suggest(
+    { userId, assistantId, reply }: SuggestingReply,
+    callId: string,
+    key: string,
+    why: string,
+  ): Promise<ToolOutcome> {
+    const found = (await this.offered(userId, assistantId)).find((each) => each.key === key);
     if (!found)
       return refused(
         'Not suggested: plugin_find does not list this id. The person may have ignored it, or you have it already. Do not suggest it again.',
@@ -119,30 +125,39 @@ export class PluginSuggestions {
       summary: `Suggested ${found.name}`,
       pluginSuggestion: { id, key, name: found.name, reason },
     });
+    const waits = refused(
+      `Not suggested again: a card for ${found.name} already waits in this chat. Say that they can press Enable there.`,
+    );
+    if (!reply) {
+      // A daily run would bring the same card each day: none while one waits, however old.
+      const cards = await this.cards(this.db, assistantId);
+      return cards.some(({ row }) => row.key === key && row.status === 'waiting') ? waits : card(randomUUID());
+    }
     return this.db.transaction(async (tx) => {
-      await tx.execute(sql`select id from ${assistants} where ${assistants.id} = ${reply.assistantId} for update`);
-      // The cards of this assistant that still have their reply.
-      const cards = await tx
-        .select({ row: pluginSuggestions, recent: gt(pluginSuggestions.createdAt, WAITING).mapWith(Boolean) })
-        .from(pluginSuggestions)
-        .innerJoin(messages, eq(messages.id, pluginSuggestions.replyId))
-        .where(eq(pluginSuggestions.assistantId, reply.assistantId));
-      const ofReply = cards.filter(({ row }) => row.replyId === reply.replyId);
+      await tx.execute(sql`select id from ${assistants} where ${assistants.id} = ${assistantId} for update`);
+      const cards = await this.cards(tx, assistantId);
+      const ofReply = cards.filter(({ row }) => row.replyId === reply.id);
       // A recovered reply calls again: the same card.
       const same = ofReply.find(({ row }) => row.workflowId === reply.workflowId && row.callId === callId);
       if (same) return card(same.row.id);
       if (ofReply.length > 0) return refused('Not suggested: a reply has one card for a plugin at most.');
-      if (cards.some(({ row, recent }) => row.key === key && row.status === 'waiting' && recent))
-        return refused(
-          `Not suggested again: a card for ${found.name} already waits in this chat. Say that they can press Enable there.`,
-        );
+      if (cards.some(({ row, recent }) => row.key === key && row.status === 'waiting' && recent)) return waits;
       const [saved] = await tx
         .insert(pluginSuggestions)
-        .values({ assistantId: reply.assistantId, key, replyId: reply.replyId, workflowId: reply.workflowId, callId })
+        .values({ assistantId, key, replyId: reply.id, workflowId: reply.workflowId, callId })
         .returning({ id: pluginSuggestions.id });
       if (!saved) throw new Error('The suggestion was not saved');
       return card(saved.id);
     });
+  }
+
+  // The cards of an assistant that still have their message.
+  private cards(db: Pick<Db, 'select'>, assistantId: string) {
+    return db
+      .select({ row: pluginSuggestions, recent: gt(pluginSuggestions.createdAt, WAITING).mapWith(Boolean) })
+      .from(pluginSuggestions)
+      .innerJoin(messages, eq(messages.id, pluginSuggestions.replyId))
+      .where(eq(pluginSuggestions.assistantId, assistantId));
   }
 
   // How the cards of an assistant's chat stand, by id.
