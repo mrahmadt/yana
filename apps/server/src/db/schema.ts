@@ -902,6 +902,7 @@ export const aiUsage = pgTable(
         'embed',
         'draft',
         'about-you',
+        'review',
         'judge',
         'describe',
         'ask',

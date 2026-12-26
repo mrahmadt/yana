@@ -16,6 +16,7 @@ export const USAGE_KINDS = [
   'embed',
   'draft',
   'about-you',
+  'review',
   'judge',
   'describe',
   'ask',
