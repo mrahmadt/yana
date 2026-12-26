@@ -1540,7 +1540,7 @@ export default interface Resources {
         "ignoredName": "Ignored <name>{{name}}</name>. It won’t be suggested for this assistant again.",
         "setUpText": "{{name}} is ready. Add the plugins you want now, or later in Plugins.",
         "setUpTitle": "Set up {{name}}’s plugins",
-        "switch": "Suggest plugins and skills",
+        "switch": "Suggest plugins, skills and routines",
         "switchText": "Plugins when {{name}}’s instructions change or a task needs one, skills for ways of working you teach in the chat, and routines for work you ask for again and again. Every two weeks {{name}} also looks back at your chat for all three. Nothing is added until you say yes.",
         "switchTitle": "Suggestions",
         "title": "Plugins that can help",
