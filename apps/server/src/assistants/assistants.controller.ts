@@ -4,30 +4,50 @@ import {
   PluginIgnoreSchema,
   PluginSuggestionAnswerSchema,
   type PluginSuggestionStates,
+  SkillRemovalAnswerSchema,
   SkillSuggestionAnswerSchema,
   type SkillSuggestionStates,
 } from '@app/contracts';
-import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Logger,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
+import { ChatService } from '../chat/chat.service';
 import type { Db } from '../db';
 import { assistants } from '../db/schema';
 import { BadRequestException, ServiceUnavailableException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { AssistantReviews } from '../plugins/review';
 import { SkillSuggestions } from '../plugins/skill-suggestions';
 import { PluginSuggestions } from '../plugins/suggestions';
+import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { DRAFT_MAX_OUTPUT_TOKENS, draftPrompt, draftSystem, parseDraft } from './drafts';
 
 @Controller('api/assistants')
 @UseGuards(SignedInGuard)
 export class AssistantsController {
+  private readonly logger = new Logger('Assistants');
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(AiService) private readonly ai: AiService,
     @Inject(PluginSuggestions) private readonly suggestions: PluginSuggestions,
     @Inject(SkillSuggestions) private readonly skills: SkillSuggestions,
+    @Inject(AssistantReviews) private readonly reviews: AssistantReviews,
+    @Inject(ChatService) private readonly chat: ChatService,
   ) {}
 
   // Writing help: nothing is saved; the person keeps, edits or undoes the draft in the form. One more try when the
@@ -71,7 +91,13 @@ export class AssistantsController {
   @Post('plugin-suggestions/:id')
   @HttpCode(204)
   async answer(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    await this.suggestions.answer(request.user?.id ?? '', id, parseBody(PluginSuggestionAnswerSchema, body).decision);
+    const userId = request.user?.id ?? '';
+    const enabled = await this.suggestions.answer(userId, id, parseBody(PluginSuggestionAnswerSchema, body).decision);
+    // The assistant goes on with what was asked. The answer holds also when that cannot start.
+    if (enabled)
+      await this.chat
+        .pluginEnabled(userId, enabled.assistantId, enabled.replyId, id)
+        .catch((error) => this.logger.warn(`No reply after Enable: ${kindOf(error)}`));
   }
 
   // The same for the skills it wrote: Save, as they are or as the person edited them, or Don't save.
@@ -84,6 +110,19 @@ export class AssistantsController {
   @HttpCode(204)
   async answerSkill(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     await this.skills.answer(request.user?.id ?? '', id, parseBody(SkillSuggestionAnswerSchema, body));
+  }
+
+  // Remove or Keep, on a skill that its assistant proposes to remove as it was not used for long.
+  @Post('skill-removals/:messageId/:id')
+  @HttpCode(204)
+  async answerRemoval(
+    @Req() request: AuthedRequest,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    const { decision } = parseBody(SkillRemovalAnswerSchema, body);
+    await this.reviews.answerRemoval(request.user?.id ?? '', messageId, id, decision);
   }
 
   // Ignore, on a plugin suggested after the instructions changed.

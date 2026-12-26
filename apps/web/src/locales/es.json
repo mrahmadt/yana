@@ -3640,6 +3640,7 @@
     "includes": {
       "title": "Qué incluye",
       "instructions": "Instrucciones",
+      "used": "Último uso: {{date}}",
       "unused": "Partes que Yana no usa: {{parts}}.",
       "files_one": "{{count}} archivo",
       "files_many": "{{count}} archivos",
@@ -3693,6 +3694,15 @@
       "replaced": "Hay una versión más reciente de la habilidad <name>{{name}}</name> en una tarjeta posterior.",
       "open": "Abrirla en Plugins"
     },
+    "unused": {
+      "title": "¿Quitar la habilidad <name>{{name}}</name>?",
+      "since": "Sin usar desde",
+      "waits": "No se quita nada hasta que presiones «Quitar». Esto espera mientras sigues chateando.",
+      "remove": "Quitar",
+      "keep": "Conservar",
+      "removed": "Se quitó la habilidad <name>{{name}}</name>.",
+      "kept": "Se conservó la habilidad <name>{{name}}</name>."
+    },
     "suggested": {
       "title": "Plugins que pueden ayudar",
       "choose": "Puedes omitir esto. Lo que elijas se prepara después de crear el asistente.",
@@ -3710,11 +3720,12 @@
       "toChat": "Continuar al chat",
       "continue": "Continuar",
       "switchTitle": "Sugerencias",
-      "switch": "Sugerir plugins y habilidades",
-      "switchText": "Plugins cuando cambien las instrucciones de {{name}} o una tarea necesite uno, y habilidades para las formas de trabajar que enseñes en el chat. Cada dos semanas, {{name}} también repasa tu chat en busca de ambos. No se agrega nada hasta que digas que sí.",
+      "switch": "Sugerir plugins, habilidades y rutinas",
+      "switchText": "Plugins cuando cambien las instrucciones de {{name}} o una tarea necesite uno, habilidades para las formas de trabajar que enseñes en el chat y rutinas para el trabajo que pidas una y otra vez. Cada dos semanas, {{name}} también repasa tu chat en busca de las tres cosas. No se agrega nada hasta que digas que sí.",
       "enableTitle": "¿Activar <name>{{name}}</name>?",
       "enable": "Activar",
       "enabled": "<name>{{name}}</name> está activado. Repite tu petición para usarlo.",
+      "enabledWent": "<name>{{name}}</name> está activado.",
       "waits": "No se agrega nada hasta que presiones «Activar». Esto espera mientras sigues chateando.",
       "ignoredName": "Ignoraste <name>{{name}}</name>. No se volverá a sugerir para este asistente.",
       "forRoutine": "Encajan con la rutina que acabas de guardar. No se agrega nada hasta que presiones «Agregar».",

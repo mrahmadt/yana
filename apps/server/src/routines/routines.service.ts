@@ -17,6 +17,7 @@ import {
   type Repeat,
   RepeatSchema,
   ROUTINE_LIMIT,
+  type RoutineMessage,
   type RoutinePreview,
   RoutinePreviewSchema,
   type RoutineProposal,
@@ -1026,12 +1027,42 @@ export class RoutinesService {
     return { status: 'done', summary, output: { result: summary }, proposal };
   }
 
+  // The card of a task that an assistant proposes by itself, after it looked back at its chat: as from a reply, with a
+  // time and a repeat only.
+  async proposalFor(
+    owner: RoutineOwner,
+    input: Pick<RoutineCommand, 'name' | 'message' | 'time' | 'repeat'>,
+  ): Promise<RoutineProposal> {
+    const call = {
+      ...owner,
+      groupId: null,
+      replyId: '',
+      workflowId: '',
+      step: 0,
+      callId: '',
+      sentAt: new Date(),
+      signal: new AbortController().signal,
+    };
+    const { proposal } = await this.propose(call, { ...input, action: 'propose' });
+    if (!proposal) throw missing();
+    return proposal;
+  }
+
+  // The tasks of an assistant, for its look back: what each does and when.
+  async tasksOf(owner: RoutineOwner): Promise<{ name: string; message: string }[]> {
+    const rows = await this.db
+      .select({ name: routines.name, message: routines.message })
+      .from(routines)
+      .where(and(mine(owner), eq(routines.done, false)));
+    return rows.filter((row) => !sensitive(row)).map((row) => ({ name: row.name ?? '', message: row.message }));
+  }
+
   // A proposal lives on the reply. The person confirms its ID; no task data comes from the client.
   async decide(owner: RoutineOwner, replyId: string, proposalId: string, decision: 'save' | 'dismiss') {
     const event = await this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
       const [reply] = await tx
-        .select({ chat: chats, tools: messages.tools })
+        .select({ chat: chats, tools: messages.tools, routine: messages.routine })
         .from(messages)
         .innerJoin(chats, eq(chats.id, messages.chatId))
         .where(
@@ -1048,6 +1079,8 @@ export class RoutinesService {
       if (card.decision) throw new ConflictException('routines.proposalAnswered');
       const { before, after } = card;
       const { chat } = reply;
+      // Proposed unasked, it may be read days later: its repeat then starts at its next time, whatever the card showed.
+      const unasked = (reply.routine as RoutineMessage | null)?.kind === 'review' && Boolean(after.schedule?.repeat);
       // Lock work before chat, in the same order as delivery. New messages supersede older cards; in a group, not those of
       // the other members, which answer the same message.
       const row = before && decision === 'save' ? await this.idle(tx, owner, before.id) : null;
@@ -1058,7 +1091,8 @@ export class RoutinesService {
         .where(
           and(
             eq(messages.chatId, chat.id),
-            isNull(messages.routine),
+            // The message of a look back, which came by itself, holds its card until the next message.
+            unasked ? or(isNull(messages.routine), eq(messages.id, replyId)) : isNull(messages.routine),
             chat.groupId ? or(eq(messages.role, 'user'), eq(messages.assistantId, owner.assistantId)) : undefined,
           ),
         )
@@ -1076,7 +1110,7 @@ export class RoutinesService {
           (row && (row.done !== before?.done || row.occurrenceId !== before.version)) ||
           card.timeZone !== clock.timeZone ||
           (row?.enabled && row.date && row.time && dueInstant(row.date, row.time, clock.timeZone) <= clock.now) ||
-          (first && Date.parse(first) <= clock.now.getTime())
+          (!unasked && first && Date.parse(first) <= clock.now.getTime())
         )
           throw new ConflictException('routines.taskChanged');
         const { schedule, name, message, onlyWhenNeeded, endAfterReport, webhook, watch, check, place } = after;
@@ -1114,7 +1148,7 @@ export class RoutinesService {
                   date: schedule.date,
                   time: schedule.time,
                   repeat: schedule.repeat,
-                  expectedNext: first,
+                  expectedNext: unasked ? undefined : first,
                 },
               },
               clock,
