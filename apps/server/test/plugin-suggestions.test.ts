@@ -251,7 +251,8 @@ async function openChat(assistantId?: string) {
   const send = async (text: string): Promise<string> =>
     (await admin.post(`/api/chats/${chatId}/messages`, { text })).json.reply.id;
   const states = async () => (await admin.get(`/api/assistants/${id}/plugin-suggestions`)).json;
-  return { id, chatId, reply, ended, send, states, say: async (text: string) => ended(await send(text)) };
+  const messages = async () => (await read()).messages;
+  return { id, chatId, messages, reply, ended, send, states, say: async (text: string) => ended(await send(text)) };
 }
 const suggest = (plugin: string, reason = 'Reads your inbox.') => ({
   name: 'plugin_suggest',
@@ -319,6 +320,52 @@ describe('a plugin suggested in a chat', () => {
     await admin.patch(`/api/assistants/${chat.id}`, { suggestions: false });
     await chat.say('Hello');
     expect(tools()).not.toContain('plugin_find');
+    expect(tools()).not.toContain('plugin_suggest');
+    expect(sent()).not.toContain('Plugins you do not have:');
+  });
+
+  it('comes with the report of a routine, once while it waits, and never waits itself', async () => {
+    const chat = await openChat();
+    const path = `/api/assistants/${chat.id}/routines`;
+    const routine = (await admin.post(path, { kind: 'work', name: 'Mail digest', message: 'Sum up my mail.' })).json.id;
+    const run = async (count: number) => {
+      expect((await admin.post(`${path}/${routine}/runs`)).status).toBe(201);
+      await vi.waitFor(
+        async () => {
+          const runs = (await admin.get(`${path}/${routine}/runs`)).json as { status: string }[];
+          expect(runs.map((each) => each.status)).toEqual(Array(count).fill('complete'));
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+      return (await chat.messages()).at(-1);
+    };
+    const suggesting = { calls: [suggest('mail', 'Sums up your mail.')] };
+    ai.script.push({ calls: [{ name: 'plugin_find', args: { need: 'mail' } }] }, suggesting, {
+      text: 'No mail plugin.',
+    });
+    const report = await run(1);
+    expect(report?.text).toBe('No mail plugin.');
+    const [card] = cards(report);
+    expect(card).toMatchObject({ key: 'mail', reason: 'Sums up your mail.' });
+    expect(report?.tools.find((call) => call.pluginSuggestion)?.offset).toBe('No mail plugin.'.length);
+    const id = card?.id ?? '';
+    expect(await chat.states()).toEqual({ [id]: 'waiting' });
+
+    // The next run, even days later: no second card.
+    await yana.db.pool.query(`update plugin_suggestions set created_at = now() - interval '9 days' where id = $1`, [
+      id,
+    ]);
+    ai.script.push(suggesting, { text: 'Still none.' });
+    expect(cards(await run(2))).toEqual([]);
+
+    // Ignored: no longer listed. Off: no tools.
+    expect((await answer(id, 'ignore')).status).toBe(204);
+    ai.script.push(suggesting, { text: 'None.' });
+    expect(cards(await run(3))).toEqual([]);
+    expect(sent()).toContain('plugin_find does not list this id');
+    expect(tools()).toContain('plugin_suggest');
+    await admin.patch(`/api/assistants/${chat.id}`, { suggestions: false });
+    await run(4);
     expect(tools()).not.toContain('plugin_suggest');
     expect(sent()).not.toContain('Plugins you do not have:');
   });

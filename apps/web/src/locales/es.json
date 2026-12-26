@@ -3695,7 +3695,9 @@
       "enable": "Activar",
       "enabled": "<name>{{name}}</name> está activado. Repite tu petición para usarlo.",
       "waits": "No se agrega nada hasta que presiones «Activar». Esto espera mientras sigues chateando.",
-      "ignoredName": "Ignoraste <name>{{name}}</name>. No se volverá a sugerir para este asistente."
+      "ignoredName": "Ignoraste <name>{{name}}</name>. No se volverá a sugerir para este asistente.",
+      "forRoutine": "Encajan con la rutina que acabas de guardar. No se agrega nada hasta que presiones «Agregar».",
+      "enabledRun": "<name>{{name}}</name> está activado. La próxima ejecución de esta rutina puede usarlo."
     },
     "ofAssistant": {
       "intro": "Los plugins que usa {{name}}.",

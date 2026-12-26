@@ -3058,7 +3058,14 @@ describe('manual routine work', () => {
       ])
         expect(input).toContain(expected);
       expect(input).not.toContain('blue kite');
-      expect(offeredIn(request)).toEqual(['vault_contact', 'vault_list', 'vault_request', 'web_fetch']);
+      expect(offeredIn(request)).toEqual([
+        'plugin_find',
+        'plugin_suggest',
+        'vault_contact',
+        'vault_list',
+        'vault_request',
+        'web_fetch',
+      ]);
       expect((await admin.get(path)).json.routines[0].running).toBe(run.json.id);
       other.hold = false;
       other.reply = ['Regular reply.'];
@@ -3245,6 +3252,8 @@ describe('manual routine work', () => {
       expect(ai.requests.length - before).toBe(2);
       expect(offeredIn(ai.requests[before])).toEqual([
         'memory_search',
+        'plugin_find',
+        'plugin_suggest',
         'vault_contact',
         'vault_list',
         'vault_request',

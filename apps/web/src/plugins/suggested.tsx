@@ -160,6 +160,34 @@ export function ChooseSuggested({
   );
 }
 
+// The answer comes some seconds after Save, perhaps out of view.
+const showArrived = (section: HTMLElement | null) => section?.scrollIntoView({ block: 'nearest' });
+
+// After a save: the plugins that fit what was saved.
+export function SuggestedAfterSave({
+  suggestions,
+  assistantId,
+  intro,
+}: {
+  suggestions: PluginSuggestion[];
+  assistantId: string;
+  intro: string;
+}) {
+  const { t } = useTranslation();
+  if (suggestions.length === 0) return null;
+  return (
+    <section className="stack" ref={showArrived}>
+      <div className="stack-8">
+        <h2>{t('plugins.suggested.title')}</h2>
+        <p className="supporting" role="status">
+          {intro}
+        </p>
+      </div>
+      <SuggestedPlugins suggestions={suggestions} assistantId={assistantId} ignorable />
+    </section>
+  );
+}
+
 // Suggested plugins of an assistant that is there, each with Add, and Ignore when `ignorable`.
 export function SuggestedPlugins({
   suggestions,

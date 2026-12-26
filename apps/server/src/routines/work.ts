@@ -6,6 +6,7 @@ import { and, asc, desc, eq, or, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import { earlierPicture, IMAGES_IN_VIEW, keptPicture, pictureType, SCREENS_IN_VIEW } from '../chat/attachments';
 import { computerTools, REPEATS_BY_RESULT } from '../chat/computer-tools';
+import { cutOutput } from '../chat/cut-output';
 import { durableReply, patched, savedOnce } from '../chat/durable';
 import { fileWriteTool } from '../chat/file-tools';
 import { imageTool } from '../chat/image-tool';
@@ -39,6 +40,7 @@ import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/ope
 import { PluginsService } from '../plugins/plugins.service';
 import { ProgramsService } from '../plugins/programs.service';
 import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
+import { PluginSuggestions } from '../plugins/suggestions';
 import { kindOf } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { CONFIG, DB } from '../tokens';
@@ -113,6 +115,7 @@ export class RoutineWork {
     @Inject(RoutineAsks) private readonly asks: RoutineAsks,
     @Inject(PluginsService) private readonly plugins: PluginsService,
     @Inject(ProgramsService) private readonly programs: ProgramsService,
+    @Inject(PluginSuggestions) private readonly suggestions: PluginSuggestions,
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(ComputersService) private readonly computers: ComputersService,
     @Inject(VaultPaymentsService) private readonly payments: VaultPaymentsService,
@@ -223,6 +226,8 @@ export class RoutineWork {
     // Whether the model sees the pictures of the screen that its tools give.
     const screen = computer && (await this.ai.seesImages(ref)) && (await this.ai.toolImages(ref));
     const group = await groupToTell(this.db, task);
+    // Suggested in the assistant's own chat only, as in a reply.
+    const suggestPlugins = !task.groupId && assistant.suggestions && window >= OPEN_WORK_MIN_WINDOW;
     const [chat] = group ? await this.db.select({ name: groups.name }).from(groups).where(eq(groups.id, group)) : [];
     const system = (web: boolean) =>
       instructionsFor({
@@ -246,6 +251,7 @@ export class RoutineWork {
         pictures: web && pictures,
         computer: web && computer && (screen ? 'screen' : true),
         writeFiles: web && computer,
+        suggestPlugins: web && suggestPlugins,
         computerRestricted: this.computers.restricted,
         ...(openWork && { openWork: { canChange: false, items: openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
@@ -348,6 +354,7 @@ export class RoutineWork {
       pictures,
       computer,
       screen,
+      suggestPlugins,
       vaultAllows: vault ? await this.vault.allows(assistant.id) : [],
       outside: deliveries.length > 0,
       servers: asks && vault ? await this.serverChoices(task, roomOf(window, maxOutput), multiplier) : [],
@@ -517,6 +524,17 @@ export class RoutineWork {
               ...run,
             }),
         })),
+      ...(input.suggestPlugins &&
+        this.suggestions.tools({
+          userId: task.userId,
+          assistantId: task.assistantId,
+          reply: null,
+          fit: (text) => {
+            const fitted = cutOutput(text, Math.max(1_000, fits.maxChars()));
+            fits.used(fitted);
+            return fitted;
+          },
+        })),
       ...servers.tools,
     };
     const description = toolsTextOf(offered);
@@ -568,7 +586,8 @@ export class RoutineWork {
         started = true;
         const failed = outcome.status === 'failed' && !notAllowed(outcome);
         if (/^(browser|computer|screen|file)_/.test(name)) failedStep = failed;
-        else if (failed) failedCheck = true;
+        // A plugin that was not suggested says nothing about the task.
+        else if (failed && name !== 'plugin_suggest') failedCheck = true;
         if (outcome.status === 'done') for (const link of outcome.links ?? []) cite(link);
       },
     });
@@ -642,6 +661,15 @@ export class RoutineWork {
               summary: given.summary,
               file: given.file,
             });
+          if (given?.pluginSuggestion && !made.some((call) => call.pluginSuggestion))
+            made.push({
+              id: part.id,
+              name: 'plugin_suggest',
+              offset: 0,
+              status: 'done',
+              summary: given.summary,
+              pluginSuggestion: given.pluginSuggestion,
+            });
         } else if (part.type === 'usage') {
           finished = !part.incomplete;
           cut = Boolean(part.cut);
@@ -679,7 +707,8 @@ export class RoutineWork {
     return {
       text,
       sources,
-      tools: made,
+      // The card for a plugin comes under the report.
+      tools: made.map((call) => (call.pluginSuggestion ? { ...call, offset: text.length } : call)),
       quiet,
       end: matched && (!!dueAt || (!!task.nextCheckAt && !manual)),
       openWork: 'openWork' in input && input.openWork === true,
