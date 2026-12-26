@@ -41,7 +41,8 @@ function followKeyboard() {
   document.addEventListener(
     'touchstart',
     ({ touches, target }) => {
-      from = open && touches[0] && (target as Element).closest('.chat-scroll') ? touches[0].clientY : null;
+      const at = target as Element;
+      from = open && touches[0] && at.closest('.chat') && !at.closest('.composer, dialog') ? touches[0].clientY : null;
     },
     { passive: true },
   );
