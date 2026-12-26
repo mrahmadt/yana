@@ -708,6 +708,13 @@
       "when": 1798267026061,
       "tag": "0100_corner_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798271372005,
+      "tag": "0101_phone_places",
+      "breakpoints": true
     }
   ]
 }
