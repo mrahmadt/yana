@@ -18,7 +18,20 @@ type Desktop = Record<
   string
 >;
 type Mobile = Record<
-  'replied' | 'needsYou' | 'couldntFinish' | 'waiting' | 'reminder' | 'location' | 'signIn' | 'places' | 'repliedText',
+  | 'replied'
+  | 'unsent'
+  | 'notSnoozed'
+  | 'notSnoozedText'
+  | 'notAnswered'
+  | 'notAnsweredText'
+  | 'needsYou'
+  | 'couldntFinish'
+  | 'waiting'
+  | 'reminder'
+  | 'location'
+  | 'signIn'
+  | 'places'
+  | 'repliedText',
   string
 >;
 
@@ -48,6 +61,12 @@ export function pushWords(named: Desktop, plain: Mobile) {
     sign_in: plain.signIn,
     places_changed: plain.places,
     someone: named.someone,
+    // An answer on a notification that did not reach the server.
+    unsent: plain.unsent,
+    not_snoozed: plain.notSnoozed,
+    not_snoozed_text: plain.notSnoozedText,
+    not_answered: plain.notAnswered,
+    not_answered_text: plain.notAnsweredText,
   };
 }
 
