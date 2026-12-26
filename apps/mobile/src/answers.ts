@@ -37,6 +37,16 @@ export function answerOf(action: string, text = '', data: Record<string, unknown
   return null;
 }
 
+// A task gets the notification's data as text only; the library reads it for listeners alone.
+export function withData(response: Notifications.NotificationResponse): Notifications.NotificationResponse {
+  const { notification } = response;
+  const { request } = notification;
+  const { dataString } = request.content as { dataString?: unknown };
+  if (typeof dataString !== 'string') return response;
+  const content = { ...request.content, data: JSON.parse(dataString) as Record<string, unknown> };
+  return { ...response, notification: { ...notification, request: { ...request, content } } };
+}
+
 // Android tells the task of push.ts and the listener below of the same answer when the app is open behind another one.
 const sent = new Set<string>();
 

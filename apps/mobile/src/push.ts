@@ -4,7 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import { type Answer, followAnswers, sendAnswer, UNSENT } from './answers';
+import { type Answer, followAnswers, sendAnswer, UNSENT, withData } from './answers';
 import { textsNow } from './language';
 import { isChatPath } from './messages';
 import { newsWords, pushWords } from './news-words';
@@ -34,7 +34,7 @@ Notifications.setNotificationHandler({
 if (Platform.OS === 'android') {
   nameChannels(textsNow().mobile.news);
   TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK, async ({ data }) => {
-    if ('actionIdentifier' in data) await sendAnswer(data, tellUnsent);
+    if ('actionIdentifier' in data) await sendAnswer(withData(data), tellUnsent);
     else if ('data' in data) await show(messageOf(data.data));
   });
   followAnswers(tellUnsent);
