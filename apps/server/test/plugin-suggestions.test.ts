@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ChatMessage, ToolCall } from '@app/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PluginCatalogService } from '../src/plugins/catalog';
+import { AssistantReviews } from '../src/plugins/review';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -19,6 +20,8 @@ async function startFakeAi() {
     drafts: [] as Request[],
     script: [] as Step[],
     replies: [] as Request[],
+    // Every request is refused.
+    fail: false,
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
     response.write(
@@ -42,6 +45,12 @@ async function startFakeAi() {
     });
     request.on('end', () => {
       const parsed = JSON.parse(body) as Request;
+      if (state.fail) {
+        response.statusCode = 400;
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ error: { message: 'No such model', type: 'invalid_request_error' } }));
+        return;
+      }
       const draft = String(parsed.messages[0]?.content ?? '').includes('Reply with one JSON object');
       if (draft) state.drafts.push(parsed);
       const text = draft ? JSON.stringify(state.draft) : 'ok';
@@ -530,6 +539,208 @@ describe('a skill written in a chat', () => {
     await admin.post(`/api/chats/${chatId}/messages`, { text: '@Nora Save this as a skill' });
     await vi.waitFor(() => expect(ai.replies.length).toBeGreaterThan(answered), { timeout: 15_000, interval: 50 });
     expect(tools()).not.toContain('skill_suggest');
+  });
+});
+
+describe('the review every two weeks', () => {
+  const REVIEW = {
+    message: 'You corrected the weekly report twice. The card saves your form.',
+    skill: {
+      title: 'Weekly report',
+      name: 'weekly-form',
+      description: 'For my weekly report.',
+      instructions: 'Done, Open, Next.',
+    },
+    plugin: { id: 'tasks', reason: 'Adds your tasks.' },
+  };
+  // A zone where it is noon now, and one where it is night.
+  const zoneAt = (hour: number) => {
+    const offset = (((hour - new Date().getUTCHours()) % 24) + 24) % 24;
+    return offset === 0 ? 'UTC' : offset <= 12 ? `Etc/GMT-${offset}` : `Etc/GMT+${24 - offset}`;
+  };
+  const sql = (text: string, values: unknown[] = []) => yana.db.pool.query(text, values);
+  const sweep = () => yana.app.get(AssistantReviews).sweep(true);
+  // An assistant whose two weeks have passed, with messages of the person in them.
+  const due = async (written = 10) => {
+    const chat = await openChat();
+    await sql(
+      `update assistants set reviewed_at = now() - interval '15 days', review_at = now() - interval '1 day' where id = $1`,
+      [chat.id],
+    );
+    for (let n = 0; n < written; n++)
+      await sql(
+        `insert into messages (chat_id, role, text, created_at) values ($1, 'user', $2, now() - interval '3 days')`,
+        [chat.chatId, `Weekly report, please: notes ${n}`],
+      );
+    return chat;
+  };
+  const state = async (id: string) =>
+    (
+      await sql(
+        `select review_at > now() + interval '13 days' as waits, review_at > now() as later, review_retry as retry, reviewed_at > now() - interval '1 hour' as reviewed from assistants where id = $1`,
+        [id],
+      )
+    ).rows[0];
+  const last = async (chat: Awaited<ReturnType<typeof openChat>>) => (await chat.messages()).at(-1);
+
+  beforeEach(async () => {
+    ai.draft = REVIEW;
+    ai.fail = false;
+    await sql(`update spaces set time_zone = $1`, [zoneAt(12)]);
+    // Only the assistant of each test is due.
+    await sql(`update assistants set review_at = now() + interval '14 days'`);
+  });
+
+  it('writes one message with a card for a skill and one for a plugin, once', async () => {
+    const chat = await due();
+    await Promise.all([sweep(), sweep()]);
+    await sweep();
+    expect(ai.drafts).toHaveLength(1);
+    expect(String(ai.drafts[0]?.messages.at(-1)?.content)).toContain('Weekly report, please: notes 9');
+    const messages = await chat.messages();
+    expect(messages.filter((message) => message.routine?.kind === 'review')).toHaveLength(1);
+    const message = messages.at(-1);
+    expect(message).toMatchObject({ role: 'assistant', text: REVIEW.message, routine: { kind: 'review' } });
+    const [skill] = written(message);
+    expect(skill).toMatchObject(REVIEW.skill);
+    expect(cards(message)).toMatchObject([{ key: 'tasks', name: 'Tasks', reason: 'Adds your tasks.' }]);
+    expect(await state(chat.id)).toEqual({ waits: true, later: true, retry: false, reviewed: true });
+    // It is news in the chat, and no notification on a phone.
+    const listed = (await admin.get(`/api/spaces/${spaceId}/assistants`)).json as { id: string; unread?: boolean }[];
+    expect(JSON.stringify(listed.find((each) => each.id === chat.id))).toContain('routineSeq');
+
+    // The cards work as in a reply, for their person only.
+    expect((await decide(skill?.id, { decision: 'save' }, sara)).status).toBe(404);
+    expect((await decide(skill?.id, { decision: 'save' })).status).toBe(204);
+    expect(
+      (await pluginsNow()).find((each) => each.name === 'Weekly report' && each.assistants.includes(chat.id)),
+    ).toBeTruthy();
+    expect((await answer(cards(message)[0]?.id ?? '', 'ignore')).status).toBe(204);
+    // The assistant reads its own message and what came of it.
+    await chat.say('Thanks');
+    expect(sent()).toContain('after you looked back at this chat');
+    expect(sent()).toContain('The person saved the skill weekly-form');
+  });
+
+  it('waits for two weeks, ten messages, the day and the switch', async () => {
+    const quiet = async (chat: Awaited<ReturnType<typeof openChat>>) => {
+      await sweep();
+      expect(ai.drafts).toHaveLength(0);
+      expect((await last(chat))?.routine).toBeUndefined();
+    };
+    const few = await due(9);
+    await quiet(few);
+    const early = await due();
+    await sql(`update assistants set review_at = now() + interval '1 day' where id = $1`, [early.id]);
+    await quiet(early);
+    await sql(`update assistants set review_at = now() + interval '14 days' where id = $1`, [early.id]);
+    const night = await due();
+    await sql(`update spaces set time_zone = $1`, [zoneAt(3)]);
+    await quiet(night);
+    await sql(`update spaces set time_zone = $1`, [zoneAt(12)]);
+    await sql(`update assistants set review_at = now() + interval '14 days' where id = $1`, [night.id]);
+    const off = await due();
+    await admin.patch(`/api/assistants/${off.id}`, { suggestions: false });
+    await quiet(off);
+    // One more message, and the first one is reviewed.
+    await sql(`insert into messages (chat_id, role, text) values ($1, 'user', 'One more')`, [few.chatId]);
+    // Not in the middle of a conversation: only half an hour after its last message.
+    await quiet(few);
+    await sql(`update messages set created_at = created_at - interval '31 minutes' where chat_id = $1`, [few.chatId]);
+    await sweep();
+    expect((await last(few))?.routine).toEqual({ kind: 'review' });
+  });
+
+  it('writes nothing when the model finds nothing, or only what it may not propose', async () => {
+    const chat = await due();
+    ai.draft = { message: '', skill: null, plugin: null };
+    await sweep();
+    expect(ai.drafts).toHaveLength(1);
+    expect((await last(chat))?.routine).toBeUndefined();
+    expect(await state(chat.id)).toEqual({ waits: true, later: true, retry: false, reviewed: true });
+
+    // A plugin that is not listed, one that was ignored, a skill that was refused, one whose name is taken, a secret.
+    const other = await due();
+    await admin.post(`/api/assistants/${other.id}/plugin-suggestions/ignore`, { key: 'tasks' });
+    ai.script.push(write({ name: 'weekly-form' }), { text: 'See the card.' });
+    const [refused] = written(await other.say('Save this as a skill'));
+    expect((await decide(refused?.id, { decision: 'dismiss' })).status).toBe(204);
+    await sql(`update messages set created_at = created_at - interval '1 hour' where chat_id = $1`, [other.chatId]);
+    for (const draft of [
+      { ...REVIEW, skill: null, plugin: { id: 'made-up', reason: 'No.' } },
+      { ...REVIEW, skill: null },
+      // One part of two may not be: nothing, as the message would name a card that is not there.
+      { ...REVIEW, skill: { ...REVIEW.skill, name: 'fine-name' } },
+      { ...REVIEW, plugin: null },
+      {
+        ...REVIEW,
+        plugin: null,
+        skill: { ...REVIEW.skill, name: 'safe', instructions: 'Sign in with password: hunter2!X9' },
+      },
+      { message: '', skill: { ...REVIEW.skill, name: 'no-words' }, plugin: null },
+    ]) {
+      ai.draft = draft;
+      await sql(
+        `update assistants set reviewed_at = now() - interval '15 days', review_at = now() - interval '1 day' where id = $1`,
+        [other.id],
+      );
+      await sweep();
+      expect((await last(other))?.routine).toBeUndefined();
+    }
+    expect(String(ai.drafts.at(-1)?.messages.at(-1)?.content)).toContain('- weekly-form: Weekly report.');
+    expect(String(ai.drafts.at(-1)?.messages.at(-1)?.content)).not.toContain('- tasks: Tasks');
+  });
+
+  it('proposes a change of a skill of the person, with what it was', async () => {
+    const chat = await due();
+    const own = await admin.post('/api/plugins', {
+      name: 'My report',
+      skills: [{ name: 'my-report', description: 'For my report.', instructions: 'Done, Open, Next.' }],
+    });
+    await admin.put(`/api/plugins/${own.json.id}/assistants/${chat.id}`, {});
+    ai.draft = {
+      message: 'You added Risks twice.',
+      skill: { instructions: 'Done, Open, Next, Risks.', changes: 'my-report' },
+      // An empty part in place of null.
+      plugin: { id: '', reason: '' },
+    };
+    await sweep();
+    expect(String(ai.drafts.at(-1)?.messages.at(-1)?.content)).toContain(
+      '- my-report (yours to change): For my report.',
+    );
+    const [card] = written(await last(chat));
+    expect(card).toMatchObject({
+      title: 'My report',
+      name: 'my-report',
+      instructions: 'Done, Open, Next, Risks.',
+      changes: { pluginId: own.json.id, before: { title: 'My report', instructions: 'Done, Open, Next.' } },
+    });
+    // While that card waits, the next look proposes no second change of the skill.
+    await sql(`update messages set created_at = created_at - interval '1 hour' where chat_id = $1`, [chat.chatId]);
+    await sql(
+      `update assistants set reviewed_at = now() - interval '15 days', review_at = now() - interval '1 day' where id = $1`,
+      [chat.id],
+    );
+    await sweep();
+    expect(String(ai.drafts.at(-1)?.messages.at(-1)?.content)).toContain('- my-report: My report. For my report.');
+    expect((await chat.messages()).filter((message) => message.routine?.kind === 'review')).toHaveLength(1);
+    expect((await decide(card?.id, { decision: 'save' })).status).toBe(204);
+    expect((await pluginsNow()).find((each) => each.id === own.json.id)?.skills).toMatchObject([
+      { instructions: 'Done, Open, Next, Risks.' },
+    ]);
+  });
+
+  it('tries a failed review once more a day later, then waits for the next', async () => {
+    const chat = await due();
+    ai.fail = true;
+    await sweep();
+    expect(await state(chat.id)).toEqual({ waits: false, later: true, retry: true, reviewed: false });
+    expect((await last(chat))?.routine).toBeUndefined();
+    await sql(`update assistants set review_at = now() - interval '1 minute' where id = $1`, [chat.id]);
+    await sweep();
+    expect(await state(chat.id)).toEqual({ waits: true, later: true, retry: false, reviewed: true });
+    expect((await last(chat))?.routine).toBeUndefined();
+    ai.fail = false;
   });
 });
 
