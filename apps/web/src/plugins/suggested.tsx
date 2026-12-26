@@ -236,19 +236,17 @@ function SuggestedPlugin({
   );
 }
 
-// Right after an assistant was made: the plugins that were chosen, and any that came too late to be seen. One the person
-// has already is given at once; with nothing left to do, `onDone` runs by itself.
+// Right after an assistant was made: the plugins that were chosen. One the person has already is given at once; with
+// nothing left to do, `onDone` runs by itself.
 export function SetUpSuggested({
   assistant,
   chosen,
-  late,
   doneLabel,
   heading,
   onDone,
 }: {
   assistant: { id: string; name: string };
   chosen: PluginSuggestion[];
-  late: PluginSuggestion[];
   doneLabel: string;
   heading: (title: string, intro: string) => ReactNode;
   onDone: () => void;
@@ -269,10 +267,10 @@ export function SetUpSuggested({
     void Promise.allSettled(
       has.map((plugin) => (plugin ? actions.assign(plugin.id, assistant.id, true) : Promise.reject())),
     ).then((given) => {
-      if (late.length === 0 && given.every((each) => each.status === 'fulfilled')) onDone();
+      if (given.every((each) => each.status === 'fulfilled')) onDone();
       else setReady(true);
     });
-  }, [plugins, catalog, chosen, late, actions, assistant.id, onDone]);
+  }, [plugins, catalog, chosen, actions, assistant.id, onDone]);
   if (!ready) return <Loading label={t('pages.gettingReady')} page />;
   return (
     <div className="stack-24">
@@ -280,7 +278,7 @@ export function SetUpSuggested({
         t('plugins.suggested.setUpTitle', { name: assistant.name }),
         t('plugins.suggested.setUpText', { name: assistant.name }),
       )}
-      <SuggestedPlugins suggestions={[...chosen, ...late]} assistantId={assistant.id} />
+      <SuggestedPlugins suggestions={chosen} assistantId={assistant.id} />
       <div className="row">
         <Button variant="primary" onClick={onDone}>
           {doneLabel}
