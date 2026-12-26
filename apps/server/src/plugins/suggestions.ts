@@ -196,7 +196,6 @@ export class PluginSuggestions {
         key: pluginSuggestions.key,
         assistantId: pluginSuggestions.assistantId,
         replyId: pluginSuggestions.replyId,
-        status: pluginSuggestions.status,
       })
       .from(pluginSuggestions)
       .innerJoin(assistants, eq(assistants.id, pluginSuggestions.assistantId))
@@ -213,15 +212,13 @@ export class PluginSuggestions {
         (plugin.id === found.key || keyOf(plugin, catalog) === found.key),
     );
     if (!given) throw new ConflictException('plugins.goneOrAssistant');
-    await this.settle(found.assistantId, found.key, 'enabled');
-    return found.status === 'waiting' && found.replyId
-      ? { assistantId: found.assistantId, replyId: found.replyId }
-      : null;
+    const settled = await this.settle(found.assistantId, found.key, 'enabled');
+    return settled.includes(id) && found.replyId ? { assistantId: found.assistantId, replyId: found.replyId } : null;
   }
 
   // Every card for the plugin in the assistant's chat is answered with it.
-  private async settle(assistantId: string, key: string, status: 'enabled' | 'ignored'): Promise<void> {
-    await this.db
+  private async settle(assistantId: string, key: string, status: 'enabled' | 'ignored'): Promise<string[]> {
+    const rows = await this.db
       .update(pluginSuggestions)
       .set({ status, answeredAt: new Date() })
       .where(
@@ -230,7 +227,9 @@ export class PluginSuggestions {
           eq(pluginSuggestions.key, key),
           eq(pluginSuggestions.status, 'waiting'),
         ),
-      );
+      )
+      .returning({ id: pluginSuggestions.id });
+    return rows.map((row) => row.id);
   }
 
   // The person does not want this plugin suggested for this assistant again.

@@ -399,13 +399,8 @@ export function ChatView({
   const [acting, setActing] = useState<'send' | 'stop' | null>(null);
 
   const newest = chat.messages.findLast((message) => !message.routine);
-  // The replies after which the assistant went on by itself when a plugin of their card was enabled.
-  const wentOn = new Set<string>();
-  let cardReply: string | undefined;
-  for (const message of chat.messages) {
-    if (!message.routine) cardReply = message.id;
-    else if (message.routine.kind === 'enabled' && cardReply) wentOn.add(cardReply);
-  }
+  // The cards whose plugin was enabled and after which the assistant went on by itself.
+  const wentOn = new Set(chat.messages.flatMap(({ routine }) => (routine?.kind === 'enabled' ? [routine.cardId] : [])));
   // A look back came by itself: its cards wait until the next message of the chat.
   const unasked = (message: ChatMessage) =>
     message.routine?.kind === 'review' && (!newest || chat.messages.indexOf(newest) < chat.messages.indexOf(message));
@@ -971,7 +966,7 @@ export function ChatView({
                                                       ? latest(message)
                                                       : message === newest || unasked(message)) && !onItsWay
                                                   }
-                                                  wentOn={wentOn.has(message.id)}
+                                                  wentOn={wentOn}
                                                   onRetry={
                                                     (group ? retryable(message) : message === newest) && !chat.busy
                                                       ? () => void chat.retry(message)
@@ -1334,7 +1329,7 @@ export function Reply({
   message,
   name,
   current = false,
-  wentOn = false,
+  wentOn,
   onRetry,
   onKeepGoing,
   busy = false,
@@ -1343,8 +1338,8 @@ export function Reply({
   message: ChatMessage;
   name: string;
   current?: boolean;
-  // The assistant went on by itself after a plugin of this reply's card was enabled.
-  wentOn?: boolean;
+  // The plugin cards after which the assistant went on by itself.
+  wentOn?: Set<string>;
   onRetry?: () => void;
   onKeepGoing?: () => void;
   // A request of the chat is on its way: Keep going shows that it is.
@@ -1665,7 +1660,7 @@ export function Reply({
                   card={call.pluginSuggestion}
                   assistantId={chatAssistant}
                   run={message.routine?.kind === 'work'}
-                  went={wentOn}
+                  went={wentOn?.has(call.pluginSuggestion.id)}
                 />
               ) : call.skillSuggestion && chatAssistant ? (
                 <SkillCard key={call.skillSuggestion.id} card={call.skillSuggestion} assistantId={chatAssistant} />
