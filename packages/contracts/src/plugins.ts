@@ -45,8 +45,15 @@ export const OwnPluginSchema = z.object({
 });
 export type OwnPluginInput = z.output<typeof OwnPluginSchema>;
 
-// `files`: the paths of the files beside the skill (from GitHub).
-export type PluginSkillView = { id: string; name: string; description: string; instructions: string; files: string[] };
+// `files`: the paths of the files beside the skill (from GitHub). `lastUsedAt`: when an assistant last loaded it.
+export type PluginSkillView = {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  files: string[];
+  lastUsedAt?: string | null;
+};
 
 // What a call of a server's tool does: asks on the card, runs without asking, or the tool is not offered.
 export const TOOL_RULES = ['ask', 'allow', 'block'] as const;
@@ -388,6 +395,17 @@ export type SkillSuggestionCard = SkillDraft & { id: string; changes?: { pluginI
 // `replaced`: the assistant wrote it again on a later card. `pluginId`: the plugin a saved one is.
 export type SkillSuggestionState = { status: 'waiting' | 'saved' | 'dismissed' | 'replaced'; pluginId: string | null };
 export type SkillSuggestionStates = Record<string, SkillSuggestionState>;
+// A skill that the assistant wrote and has not used for long, which it proposes to remove on a card of its look back.
+// `since`: when it was last used, or saved. The answer is kept on the card.
+export type SkillRemovalCard = {
+  id: string;
+  pluginId: string;
+  name: string;
+  title: string;
+  since: string;
+  decision?: 'removed' | 'kept';
+};
+export const SkillRemovalAnswerSchema = z.object({ decision: z.enum(['remove', 'keep']) });
 // `plugin`: the skill as the person edited it; without it, as the card has it.
 export const SkillSuggestionAnswerSchema = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal('save'), plugin: OwnPluginSchema.optional() }),

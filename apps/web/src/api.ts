@@ -1,5 +1,6 @@
 // Calls to Yana Server. Errors carry the server's message, which is written for people, in their language.
 import type { Said } from '@app/text';
+import { directWay, fetchDirect } from './direct';
 import { i18n } from './i18n';
 import { saidText } from './i18n/said';
 
@@ -33,12 +34,13 @@ export const setupToken = {
 };
 
 // Yana Cloud closes a remote channel six minutes after its last request, and the next request waits for a new one.
-// A small read as the person begins a message opens one before Send. On the local network it costs one short answer.
+// A small read as the person begins a message opens one before Send. On the local network it costs one short answer, and
+// a message that goes straight to the server at home needs none.
 const QUIET_MS = 5 * 60_000;
 let lastRequest = Date.now();
 
 export function warmUp() {
-  if (Date.now() - lastRequest < QUIET_MS) return;
+  if (directWay('/api/chats') || Date.now() - lastRequest < QUIET_MS) return;
   lastRequest = Date.now();
   void fetch('/api/setup/status', { credentials: 'same-origin' }).catch(() => {});
 }
@@ -55,15 +57,16 @@ async function request(
   if (body !== undefined && !raw) headers['content-type'] = 'application/json';
   const token = setupToken.get();
   if (token) headers['x-setup-token'] = token;
-  lastRequest = Date.now();
-  let response: Response;
+  const init = { method, headers, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) };
+  let response: Response | null;
   try {
-    response = await fetch(path, {
-      method,
-      headers,
-      credentials: 'same-origin',
-      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
-    });
+    // The setup link's token goes only to the page's own address.
+    const way = token ? null : directWay(path);
+    response = way && (await fetchDirect(way, path, init));
+    if (!response) {
+      lastRequest = Date.now();
+      response = await fetch(path, { ...init, credentials: 'same-origin' });
+    }
   } catch {
     throw new ApiError(i18n.t('api.unreachable'), 0);
   }
