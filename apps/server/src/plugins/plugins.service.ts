@@ -26,7 +26,7 @@ import {
   pluginViewPages,
   pluginViews,
 } from '../db/schema';
-import { ForbiddenException } from '../errors';
+import { ConflictException, ForbiddenException } from '../errors';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
@@ -45,6 +45,13 @@ type SkillRows = (OwnPluginInput['skills'][number] & { files?: Record<string, st
 
 export type Clash = { skill: string; plugin: string };
 export type PluginResult = { plugin: PluginView } | { error: 'full' } | { error: 'clash'; clash: Clash };
+// A plugin as it was saved, or the refusal that the person reads.
+export function savedPlugin(result: PluginResult): PluginView {
+  if ('plugin' in result) return result.plugin;
+  if (result.error === 'full') throw new ConflictException('plugins.full', { count: PLUGINS_MAX });
+  throw new ConflictException('plugins.skillClash', result.clash);
+}
+
 export type AccountResult =
   | { plugin: PluginView }
   | { error: 'gone' | 'full' | 'firstLabel' | 'taken' | 'last' | 'signedIn' };

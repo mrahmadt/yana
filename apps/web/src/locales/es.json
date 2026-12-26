@@ -3677,6 +3677,7 @@
     "written": {
       "title": "¿Guardar la habilidad <name>{{name}}</name>?",
       "changeTitle": "¿Cambiar la habilidad <name>{{name}}</name>?",
+      "newName": "Nombre nuevo",
       "edit": "Editar",
       "dismiss": "No guardar",
       "waits": "No se guarda nada hasta que presiones «Guardar». Esto espera mientras sigues chateando.",

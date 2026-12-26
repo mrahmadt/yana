@@ -478,8 +478,13 @@ describe('a skill written in a chat', () => {
     // The same name without `changes`: refused.
     expect(await writes(chat)).toBeUndefined();
 
-    const change = await writes(chat, { instructions: 'New steps.', changes: REPORT.name });
-    expect(change?.changes).toEqual({ pluginId, before: REPORT });
+    // Only the new steps: its names and when to use it stay.
+    ai.script.push(
+      { calls: [{ name: 'skill_suggest', args: { instructions: 'New steps.', changes: REPORT.name } }] },
+      { text: 'See the card.' },
+    );
+    const [change] = written(await chat.say('Change the steps'));
+    expect(change).toMatchObject({ ...REPORT, instructions: 'New steps.', changes: { pluginId, before: REPORT } });
     expect((await decide(change?.id, { decision: 'save' })).status).toBe(204);
     const now = async () => (await pluginsNow()).find((each) => each.id === pluginId)?.skills;
     expect(await now()).toMatchObject([{ name: REPORT.name, instructions: 'New steps.' }]);

@@ -75,8 +75,10 @@ export function SkillDialog({
       skills: [{ name: shownSkillName, description: description.trim(), instructions: instructions.trim() }],
     };
     try {
-      if (draft) await draft.save(input);
-      else onSaved?.(plugin ? await actions.update(plugin.id, input) : await actions.create(input));
+      if (draft) {
+        await draft.save(input);
+        onClose();
+      } else onSaved?.(plugin ? await actions.update(plugin.id, input) : await actions.create(input));
     } catch (error) {
       setFailed(errorText(error));
       setBusy(false);

@@ -18,8 +18,8 @@ import { LineChanges } from '../plugins/line-changes';
 import { SkillDialog } from '../plugins/skill-dialog';
 import { AskEnd, AskFacts, AskShell } from './ask-shell';
 
-const whole = ({ title, name, description, instructions }: SkillDraft) =>
-  `${title}\n${name}\n${description}\n\n${instructions}`;
+const text = ({ description, instructions }: SkillDraft) => `${description}\n\n${instructions}`;
+const names = ({ title, name }: SkillDraft) => `${title} (${name})`;
 
 // A skill the assistant wrote, or a change of one, where its call would be in the reply: all of it, Save, Edit and Don't
 // save. It waits while the person keeps chatting, and once answered it is one line. It never makes "Needs you".
@@ -90,7 +90,14 @@ export function SkillCard({ card, assistantId }: { card: Card; assistantId: stri
         }
       >
         {card.changes ? (
-          <LineChanges before={whole(card.changes.before)} after={whole(card)} />
+          <>
+            {names(card) !== names(card.changes.before) && (
+              <AskFacts facts={[{ name: t('plugins.written.newName'), value: <bdi>{names(card)}</bdi> }]} />
+            )}
+            {text(card) !== text(card.changes.before) && (
+              <LineChanges before={text(card.changes.before)} after={text(card)} />
+            )}
+          </>
         ) : (
           <AskFacts
             facts={[

@@ -3599,6 +3599,7 @@
     "written": {
       "title": "Save the skill <name>{{name}}</name>?",
       "changeTitle": "Change the skill <name>{{name}}</name>?",
+      "newName": "New name",
       "edit": "Edit",
       "dismiss": "Don’t save",
       "waits": "Nothing is saved until you press Save. This waits while you keep chatting.",
