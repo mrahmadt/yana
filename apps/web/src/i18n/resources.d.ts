@@ -668,6 +668,7 @@ export default interface Resources {
         "replied": "{{name}} replied",
         "repliedInGroup": "{{name}} replied in {{group}}",
         "repliedInSomeGroup": "{{name}} replied in a group",
+        "result": "Result from {{name}}",
         "someone": "Your assistant",
         "waiting": "{{name}} is waiting for you",
         "waitingText": "A background job ended. Write to continue."
@@ -1050,6 +1051,7 @@ export default interface Resources {
         "reminder": "You have a reminder",
         "replied": "An assistant replied",
         "repliedText": "Open the chat to read it.",
+        "result": "A routine has a result",
         "signIn": "Approve a sign-in?",
         "unsent": "Your reply wasn’t sent",
         "waiting": "An assistant is waiting for you"
@@ -2638,7 +2640,7 @@ export default interface Resources {
       },
       "notifications": {
         "couldntFinish": "Couldn’t finish",
-        "couldntFinishText": "An assistant could not finish a reply.",
+        "couldntFinishText": "An assistant could not finish a reply, or a routine was paused after it failed.",
         "intro": "Yana Desktop and the phone app notify you while you are not looking at Yana. Choose what they notify you about, on every computer and phone where you use them.",
         "needsYou": "Needs you",
         "needsYouText": "An assistant waits for your answer or your approval.",
@@ -2646,6 +2648,8 @@ export default interface Resources {
         "reminderText": "A reminder arrived, at its time or at a saved place.",
         "replied": "Replies",
         "repliedText": "An assistant finished a reply.",
+        "result": "Results",
+        "resultText": "A routine has something to report.",
         "waiting": "Waiting for you",
         "waitingText": "A background job ended, and the assistant goes on when you write."
       },

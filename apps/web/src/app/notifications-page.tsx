@@ -14,6 +14,7 @@ const KEYS = {
   'couldnt-finish': 'couldntFinish',
   waiting: 'waiting',
   reminder: 'reminder',
+  result: 'result',
 } as const satisfies Record<NotificationKind, string>;
 
 // Which notifications of Yana Desktop and the phone app the person gets. Each switch applies at once.
