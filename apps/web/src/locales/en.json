@@ -1889,11 +1889,13 @@
       "needsYou": "Needs you",
       "needsYouText": "An assistant waits for your answer or your approval.",
       "couldntFinish": "Couldn’t finish",
-      "couldntFinishText": "An assistant could not finish a reply.",
+      "couldntFinishText": "An assistant could not finish a reply, or a routine was paused after it failed.",
       "waiting": "Waiting for you",
       "waitingText": "A background job ended, and the assistant goes on when you write.",
       "reminder": "Reminders",
-      "reminderText": "A reminder arrived, at its time or at a saved place."
+      "reminderText": "A reminder arrived, at its time or at a saved place.",
+      "result": "Results",
+      "resultText": "A routine has something to report."
     },
     "phone": {
       "intro": "Yana on your iPhone or Android phone.",
@@ -4108,6 +4110,7 @@
       "waiting": "{{name}} is waiting for you",
       "waitingText": "A background job ended. Write to continue.",
       "reminder": "Reminder from {{name}}",
+      "result": "Result from {{name}}",
       "someone": "Your assistant"
     }
   },
@@ -4135,6 +4138,7 @@
       "couldntFinish": "An assistant couldn’t finish",
       "waiting": "An assistant is waiting for you",
       "reminder": "You have a reminder",
+      "result": "A routine has a result",
       "location": "Share your location once?",
       "signIn": "Approve a sign-in?",
       "places": "Tap to update your places on this phone",
