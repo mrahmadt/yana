@@ -1675,7 +1675,8 @@
       "allow": "Allow this payment",
       "pay": "Pay {{total}}"
     },
-    "loadFailed": "Couldn’t load this chat"
+    "loadFailed": "Couldn’t load this chat",
+    "review": "Looking back at your recent chat"
   },
   "groups": {
     "title": "Groups",
@@ -3630,7 +3631,7 @@
       "continue": "Continue",
       "switchTitle": "Suggestions",
       "switch": "Suggest plugins and skills",
-      "switchText": "Plugins when {{name}}’s instructions change or a task needs one, and skills for ways of working you teach in the chat. Nothing is added until you say yes.",
+      "switchText": "Plugins when {{name}}’s instructions change or a task needs one, and skills for ways of working you teach in the chat. Every two weeks {{name}} also looks back at your chat for both. Nothing is added until you say yes.",
       "enableTitle": "Enable <name>{{name}}</name>?",
       "enable": "Enable",
       "enabled": "<name>{{name}}</name> is enabled. Ask again to use it.",

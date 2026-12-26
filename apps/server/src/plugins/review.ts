@@ -1,11 +1,17 @@
+import { randomUUID } from 'node:crypto';
+import type { ChatMessage } from '@app/contracts';
 import { type Personality, type SkillDraft, SUGGESTION_REASON_MAX, type ToolCall } from '@app/contracts';
-import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, inArray } from 'drizzle-orm';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
+import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, chats, messages, pluginSkills, plugins, skillSuggestions, user } from '../db/schema';
+import { kindOf } from '../quiet-errors';
+import { deliver } from '../routines/delivery';
+import { runTransaction } from '../routines/run-transaction';
 import { DB } from '../tokens';
 import { type Offered, offeredText } from './offered';
 import { PluginsService } from './plugins.service';
@@ -25,7 +31,8 @@ const MESSAGE_MAX = 500;
 export const REVIEW_MAX_OUTPUT_TOKENS = 8192;
 
 export type ReviewLine = { at: string; from: 'person' | 'you' | 'routine'; text: string; tools?: string[] };
-export type ReviewSkill = { name: string; description: string; instructions?: string };
+// `instructions` and `title` (its plugin's name): only of a skill that is the person's own, which a card can change.
+export type ReviewSkill = { name: string; description: string; instructions?: string; title?: string };
 // A skill of an earlier card: its id, and its name with when it is used.
 export type ReviewCard = { name: string; about: string };
 export type ReviewInput = {
@@ -149,8 +156,7 @@ export function parseReview(text: string, input: ReviewInput): ReviewFound | nul
       },
       target?.instructions === undefined
         ? null
-        : // The title is the plugin's name, which the save keeps when the model gives none.
-          { skill: { title: raw.title?.trim() || target.name, ...target, instructions: target.instructions } },
+        : { skill: { ...target, title: target.title ?? target.name, instructions: target.instructions } },
     );
     const taken = (name: string) =>
       name !== changes && [...input.skills, ...input.waiting].some((each) => each.name === name);
@@ -198,9 +204,29 @@ export function reviewLines(
   return lines.reverse();
 }
 
+// An assistant is reviewed this long after the last time, once the person wrote this many messages since then, and
+// during these hours of the day in its space's time zone.
+const EVERY = sql`interval '14 days'`;
+export const REVIEW_MESSAGES_MIN = 10;
+const FROM_HOUR = 9;
+const UNTIL_HOUR = 18;
+// A failed review is tried once more this much later; one that met a reply being written, this much later.
+const RETRY = sql`interval '1 day'`;
+const BUSY = sql`interval '1 hour'`;
+// How often the assistants are looked through, and how many are reviewed in one go.
+const SWEEP_MS = 60 * 60_000;
+const SWEEP_MAX = 20;
+
+type Claimed = { id: string; since: Date; retry: boolean };
+
 @Injectable()
 export class AssistantReviews {
+  private readonly logger = new Logger('Reviews');
+  private sweeping = false;
+  private swept = 0;
+
   constructor(
+    @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(DB) private readonly db: Db,
     @Inject(AiService) private readonly ai: AiService,
     @Inject(PluginsService) private readonly plugins: PluginsService,
@@ -253,8 +279,12 @@ export class AssistantReviews {
       lines.map(async ({ id, name, description }) => {
         const mine = own.find((each) => each.id === id);
         // Only a plugin of that one skill is changed from a card.
-        const alone = mine && (await this.plugins.skillNamed(assistantId, name))?.own;
-        return { name, description, ...(alone && { instructions: mine.instructions }) };
+        const named = mine && (await this.plugins.skillNamed(assistantId, name));
+        return {
+          name,
+          description,
+          ...(mine && named?.own && { instructions: mine.instructions, title: named.skill.title }),
+        };
       }),
     );
     const cards = await this.db
@@ -298,5 +328,128 @@ export class AssistantReviews {
       { kind: 'review', userId: input.userId, assistantId, chatId: input.chatId },
     );
     return parseReview(text, input);
+  }
+
+  // Reviews the assistants whose time has come, one after another. Called often; it looks once an hour (`force`: now).
+  // It never throws.
+  async sweep(force = false): Promise<void> {
+    if (this.sweeping || (!force && Date.now() - this.swept < SWEEP_MS)) return;
+    this.sweeping = true;
+    this.swept = Date.now();
+    try {
+      for (let count = 0; count < SWEEP_MAX; count++) {
+        const claimed = await this.claim();
+        if (!claimed) break;
+        await this.review(claimed);
+      }
+    } catch (error) {
+      this.logger.warn(`The reviews could not be made: ${kindOf(error)}`);
+    } finally {
+      this.sweeping = false;
+    }
+  }
+
+  // Takes one assistant whose review is due, in one step, so that two looks never review it twice. Until the review
+  // ends, it counts as failed once: a server that stops meanwhile tries again a day later.
+  private async claim(): Promise<Claimed | null> {
+    const taken = await this.db.execute<{ id: string; since: Date; retry: boolean }>(sql`
+      update assistants a set review_at = now() + ${RETRY}
+      where a.id = (
+        select due.id from assistants due
+        join spaces s on s.id = due.space_id
+        join "user" u on u.id = due.user_id
+        join chats c on c.assistant_id = due.id
+        cross join server_settings st
+        where due.suggestions and due.review_at <= now()
+          and extract(hour from now() at time zone coalesce(s.time_zone, u.time_zone, st.time_zone))
+            between ${FROM_HOUR}::int and ${UNTIL_HOUR - 1}::int
+          and not exists (select 1 from messages m where m.chat_id = c.id and m.status = 'streaming')
+          and (select count(*) from messages m
+            where m.chat_id = c.id and m.role = 'user' and m.created_at > due.reviewed_at) >= ${REVIEW_MESSAGES_MIN}::int
+        order by due.review_at
+        limit 1
+        for update of due skip locked)
+      returning a.id, a.reviewed_at as since, a.review_retry as retry`);
+    const row = taken.rows[0];
+    return row ? { id: row.id, since: new Date(row.since), retry: row.retry } : null;
+  }
+
+  private async review({ id, since, retry }: Claimed): Promise<void> {
+    const at = new Date();
+    // The next review reads the chat from this one on.
+    const done = { reviewedAt: at, reviewAt: sql`${at.toISOString()}::timestamptz + ${EVERY}`, reviewRetry: false };
+    let found: ReviewFound | null;
+    try {
+      found = await this.read(id, since);
+    } catch (error) {
+      this.logger.warn(`A review failed: ${kindOf(error)}`);
+      // Tried once more a day later, as the claim set it; after that it waits for the next review.
+      await this.db
+        .update(assistants)
+        .set(retry ? done : { reviewRetry: true })
+        .where(eq(assistants.id, id));
+      return;
+    }
+    if (!found) {
+      await this.db.update(assistants).set(done).where(eq(assistants.id, id));
+      return;
+    }
+    const { message, skill, plugin } = found;
+    const delivered = await runTransaction(this.db, async (tx) => {
+      const [assistant] = await tx.select().from(assistants).where(eq(assistants.id, id)).for('update');
+      if (!assistant) return null;
+      const [busy] = await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .innerJoin(chats, eq(chats.id, messages.chatId))
+        .where(and(eq(chats.assistantId, id), eq(messages.status, 'streaming')));
+      // Never into a reply that is being written: looked at again soon.
+      if (busy) {
+        await tx
+          .update(assistants)
+          .set({ reviewAt: sql`now() + ${BUSY}` })
+          .where(eq(assistants.id, id));
+        return null;
+      }
+      await tx.update(assistants).set(done).where(eq(assistants.id, id));
+      // Turned off, or the skill changed, while the model wrote.
+      if (!assistant.suggestions) return null;
+      const before = skill?.changes ? await this.plugins.skillNamed(id, skill.changes, tx) : null;
+      const card = (name: string, summary: string, more: Partial<ChatMessage['tools'][number]>) => ({
+        id: randomUUID(),
+        name,
+        offset: message.length,
+        status: 'done' as const,
+        summary,
+        ...more,
+      });
+      const tools = [
+        ...(skill && (!skill.changes || before?.own)
+          ? [
+              card('skill_suggest', `Suggested the skill ${skill.skill.name}`, {
+                skillSuggestion: {
+                  id: randomUUID(),
+                  ...skill.skill,
+                  ...(before && { changes: { pluginId: before.pluginId, before: before.skill } }),
+                },
+              }),
+            ]
+          : []),
+        ...(plugin
+          ? [card('plugin_suggest', `Suggested ${plugin.name}`, { pluginSuggestion: { id: randomUUID(), ...plugin } })]
+          : []),
+      ];
+      if (!tools.length) return null;
+      const event = await deliver(
+        tx,
+        { userId: assistant.userId, assistantId: id, groupId: null },
+        message,
+        { kind: 'review' },
+        [],
+        tools,
+      );
+      return { userId: assistant.userId, event };
+    });
+    if (delivered) this.events.publish(delivered.userId, delivered.event);
   }
 }
