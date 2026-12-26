@@ -1,4 +1,5 @@
 import {
+  type OwnPluginInput,
   PLUGIN_NAME_MAX,
   type PluginView,
   readSkillFile,
@@ -6,6 +7,7 @@ import {
   SKILL_INSTRUCTIONS_MAX,
   SKILL_NAME,
   SKILL_NAME_MAX,
+  type SkillDraft,
   skillNameOf,
 } from '@app/contracts';
 import { useRef, useState } from 'react';
@@ -16,19 +18,23 @@ import { Button, Field, Notice } from '../components/ui';
 import { usePluginActions } from './data';
 
 // Writes a new skill, or changes one: a plugin of the person's own with one skill. `plugin`: the one to change.
+// `draft`: one that an assistant wrote on a card, which `save` saves.
 export function SkillDialog({
   plugin,
+  draft,
   onClose,
   onSaved,
 }: {
   plugin?: PluginView;
+  draft?: { skill: SkillDraft; save: (input: OwnPluginInput) => Promise<void> };
   onClose: () => void;
-  onSaved: (plugin: PluginView) => void;
+  onSaved?: (plugin: PluginView) => void;
 }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
-  const skill = plugin?.skills[0];
-  const [name, setName] = useState(plugin?.name ?? '');
+  const skill = draft?.skill ?? plugin?.skills[0];
+  const existing = Boolean(plugin || draft);
+  const [name, setName] = useState(draft?.skill.title ?? plugin?.name ?? '');
   // The skill's own name follows the name until the person changes it.
   const [skillName, setSkillName] = useState(skill?.name ?? '');
   const [ownSkillName, setOwnSkillName] = useState(Boolean(skill));
@@ -69,7 +75,10 @@ export function SkillDialog({
       skills: [{ name: shownSkillName, description: description.trim(), instructions: instructions.trim() }],
     };
     try {
-      onSaved(plugin ? await actions.update(plugin.id, input) : await actions.create(input));
+      if (draft) {
+        await draft.save(input);
+        onClose();
+      } else onSaved?.(plugin ? await actions.update(plugin.id, input) : await actions.create(input));
     } catch (error) {
       setFailed(errorText(error));
       setBusy(false);
@@ -77,7 +86,7 @@ export function SkillDialog({
   };
 
   return (
-    <Dialog open busy={busy} title={t(plugin ? 'plugins.skill.editTitle' : 'plugins.skill.title')} onClose={onClose}>
+    <Dialog open busy={busy} title={t(existing ? 'plugins.skill.editTitle' : 'plugins.skill.title')} onClose={onClose}>
       <form
         ref={form}
         className="stack"
@@ -86,46 +95,48 @@ export function SkillDialog({
           void submit();
         }}
       >
-        <div className="card skill-file">
-          <Field
-            label={t(plugin ? 'plugins.skill.file' : 'plugins.skill.startFile')}
-            hint={t('plugins.skill.fileHint')}
-            error={fileProblem}
-          >
-            {(props) => (
-              <input
-                {...props}
-                type="file"
-                accept=".md,.txt,text/markdown,text/plain"
-                onChange={async (event) => {
-                  const file = event.target.files?.[0];
-                  if (!file) return;
-                  const read = readSkillFile(await file.text());
-                  // A file longer than a skill may be changes nothing: half a skill would be saved without a word.
-                  if (
-                    read.instructions.length > SKILL_INSTRUCTIONS_MAX ||
-                    (read.description?.length ?? 0) > SKILL_DESCRIPTION_MAX
-                  ) {
-                    setFileProblem(t('plugins.skill.fileTooLong', { count: SKILL_INSTRUCTIONS_MAX }));
-                    return;
-                  }
-                  setFileProblem(null);
-                  setInstructions(read.instructions);
-                  if (read.description) setDescription(read.description);
-                  const fileName = file.name.replace(/\.[^.]+$/, '');
-                  if (!name.trim())
-                    setName(
-                      (read.name ?? (fileName.toUpperCase() === 'SKILL' ? '' : fileName)).slice(0, PLUGIN_NAME_MAX),
-                    );
-                  if (read.name) {
-                    setOwnSkillName(true);
-                    setSkillName(read.name.slice(0, SKILL_NAME_MAX));
-                  }
-                }}
-              />
-            )}
-          </Field>
-        </div>
+        {!draft && (
+          <div className="card skill-file">
+            <Field
+              label={t(plugin ? 'plugins.skill.file' : 'plugins.skill.startFile')}
+              hint={t('plugins.skill.fileHint')}
+              error={fileProblem}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  type="file"
+                  accept=".md,.txt,text/markdown,text/plain"
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    const read = readSkillFile(await file.text());
+                    // A file longer than a skill may be changes nothing: half a skill would be saved without a word.
+                    if (
+                      read.instructions.length > SKILL_INSTRUCTIONS_MAX ||
+                      (read.description?.length ?? 0) > SKILL_DESCRIPTION_MAX
+                    ) {
+                      setFileProblem(t('plugins.skill.fileTooLong', { count: SKILL_INSTRUCTIONS_MAX }));
+                      return;
+                    }
+                    setFileProblem(null);
+                    setInstructions(read.instructions);
+                    if (read.description) setDescription(read.description);
+                    const fileName = file.name.replace(/\.[^.]+$/, '');
+                    if (!name.trim())
+                      setName(
+                        (read.name ?? (fileName.toUpperCase() === 'SKILL' ? '' : fileName)).slice(0, PLUGIN_NAME_MAX),
+                      );
+                    if (read.name) {
+                      setOwnSkillName(true);
+                      setSkillName(read.name.slice(0, SKILL_NAME_MAX));
+                    }
+                  }}
+                />
+              )}
+            </Field>
+          </div>
+        )}
         <Field label={t('plugins.skill.name')} error={missing(name)}>
           {(props) => (
             <input
@@ -190,7 +201,7 @@ export function SkillDialog({
             {t('common.cancel')}
           </Button>
           <Button variant="primary" type="submit" busy={busy}>
-            {t(plugin ? 'common.save' : 'plugins.skill.add')}
+            {t(existing ? 'common.save' : 'plugins.skill.add')}
           </Button>
         </div>
       </form>

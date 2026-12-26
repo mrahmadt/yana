@@ -239,6 +239,8 @@
     "registryUnread": "No se pudo leer {{where}}. Inténtalo de nuevo en un minuto.",
     "signInEnded": "Este inicio de sesión terminó. Vuelve a iniciar sesión.",
     "signedInNoKey": "Esta cuenta usa inicio de sesión y no tiene clave. Vuelve a iniciar sesión.",
+    "skillAnswered": "Esta tarjeta ya se respondió",
+    "skillChanged": "Esta habilidad cambió o se le quitó al asistente después de escribirse esta tarjeta. Pide al asistente que vuelva a escribir el cambio.",
     "skillClash": "La habilidad {{skill}} también está en {{plugin}}, que este asistente usa. Cambia el nombre de una de ellas o quítale primero {{plugin}} al asistente.",
     "slow": "{{server}} tardó demasiado en responder.",
     "suggestionGone": "Esta sugerencia ya no existe",

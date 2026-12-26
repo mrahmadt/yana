@@ -53,6 +53,7 @@ import { PluginsController, SignInBackController } from './plugins/plugins.contr
 import { PluginsService } from './plugins/plugins.service';
 import { ProgramsService } from './plugins/programs.service';
 import { SignInService } from './plugins/sign-in';
+import { SkillSuggestions } from './plugins/skill-suggestions';
 import { PluginSuggestions } from './plugins/suggestions';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
@@ -198,6 +199,7 @@ export class AppModule {
         ProgramsService,
         PluginCatalogService,
         PluginSuggestions,
+        SkillSuggestions,
         SignInService,
         AboutYouSuggestions,
         FactsService,

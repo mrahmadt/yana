@@ -381,6 +381,19 @@ export type PluginSuggestionStatus = 'waiting' | 'enabled' | 'ignored';
 export type PluginSuggestionStates = Record<string, PluginSuggestionStatus>;
 // `enable`: the assistant was given the plugin.
 export const PluginSuggestionAnswerSchema = z.object({ decision: z.enum(['enable', 'ignore']) });
+// A skill the assistant wrote, on a card of a reply ("skill_suggest"). `title`: its name for people. `changes`: the
+// person's own plugin whose skill it changes, and that skill as the assistant read it.
+export type SkillDraft = SkillInput & { title: string };
+export type SkillSuggestionCard = SkillDraft & { id: string; changes?: { pluginId: string; before: SkillDraft } };
+// `replaced`: the assistant wrote it again on a later card. `pluginId`: the plugin a saved one is.
+export type SkillSuggestionState = { status: 'waiting' | 'saved' | 'dismissed' | 'replaced'; pluginId: string | null };
+export type SkillSuggestionStates = Record<string, SkillSuggestionState>;
+// `plugin`: the skill as the person edited it; without it, as the card has it.
+export const SkillSuggestionAnswerSchema = z.discriminatedUnion('decision', [
+  z.object({ decision: z.literal('save'), plugin: OwnPluginSchema.optional() }),
+  z.object({ decision: z.literal('dismiss') }),
+]);
+export type SkillSuggestionAnswer = z.output<typeof SkillSuggestionAnswerSchema>;
 export const PluginIgnoreSchema = z.object({ key: z.string().min(1).max(64) });
 
 // What a view in the chat shows: the plugin and tool it is of, and what the call was given and gave. The page itself is
