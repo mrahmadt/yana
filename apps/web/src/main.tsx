@@ -19,6 +19,7 @@ import { OpenWorkPage } from './app/open-work-page';
 import { NewAssistantPage, SpaceHome } from './app/pages';
 import { PhonePage } from './app/phone-page';
 import { PlacesPage, ServerPlacesPage } from './app/places-page';
+import { ReportPage } from './app/report-page';
 import { RoutinesPage } from './app/routines-page';
 import { SavedRepliesPage } from './app/saved-replies-page';
 import {
@@ -134,6 +135,7 @@ function App() {
             <Route path="updates" element={<UpdatesPage />} />
             <Route path="usage" element={<ServerUsagePage />} />
             <Route path="about" element={<AboutPage />} />
+            <Route path="about/report" element={<ReportPage />} />
           </Route>
         </Route>
         <Route path="*" element={<NotFoundPage />} />

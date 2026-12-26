@@ -51,6 +51,10 @@ it('leads to a new version', () => {
   expect(html).not.toContain('up to date');
 });
 
+it('leads to the report of a problem', () => {
+  expect(page()).toContain('href="/settings/server/about/report"');
+});
+
 it('leaves out a fact that is not known', () => {
   expect(page({ installedAt: null })).not.toContain('Installed on');
 });

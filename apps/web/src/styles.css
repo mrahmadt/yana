@@ -2108,6 +2108,10 @@ a.row-card-row {
   text-decoration: none;
 }
 
+.debug-report {
+  white-space: pre-wrap;
+}
+
 /* The ways to share Yana (share-yana.tsx). */
 
 .share-row {

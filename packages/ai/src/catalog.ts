@@ -36,6 +36,8 @@ export type CatalogEntry = {
 export type ModelCatalog = {
   lookup(provider: string, modelId: string): CatalogEntry | undefined;
   priceOf(provider: string, modelId: string): PriceRow | undefined;
+  // Whether the file has exactly this model, or the same without a release date, so that its name is public.
+  lists(provider: string, modelId: string): boolean;
 };
 
 // A model of a source's file, under Yana's name for its provider and the provider's own model id.
@@ -148,6 +150,12 @@ export function parseModelCatalog(source: CatalogSource, json: unknown): ModelCa
         if (entry) return entry;
       }
       return undefined;
+    },
+    lists(provider, modelId) {
+      const hosts = provider === 'chatgpt' || provider === 'github-copilot' ? [provider, ...VENDORS] : [provider];
+      return hosts.some((host) =>
+        [modelId, modelId.replace(RELEASE_DATE, '')].some((id) => exact.has(keyOf(host, id))),
+      );
     },
     // The provider's own id, or the same id without a release date (claude-sonnet-5-5-20261001). Never the wider
     // model key: another offer of a similar name can have another price.

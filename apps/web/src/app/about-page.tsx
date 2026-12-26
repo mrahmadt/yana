@@ -1,6 +1,6 @@
 import { type AboutView, REPOSITORY_PUBLIC, REPOSITORY_URL, WEBSITE_URL } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, CheckCircle2, FileText, Globe, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowUpRight, Bug, CheckCircle2, ChevronRight, FileText, Globe, ShieldCheck, Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -106,6 +106,21 @@ export function About({
             {about.database}
           </Fact>
         </dl>
+      </section>
+      <section className="stack-8">
+        <h2>{t('about.help')}</h2>
+        <ul className="card row-card">
+          <li>
+            <Link className="row-card-row" to="/settings/server/about/report">
+              <Bug size={18} aria-hidden="true" />
+              <span className="grow tight">
+                <span className="label">{t('about.report')}</span>
+                <span className="supporting">{t('about.reportText')}</span>
+              </span>
+              <ChevronRight size={16} className="flip-rtl" aria-hidden="true" />
+            </Link>
+          </li>
+        </ul>
       </section>
       <section className="stack-8">
         <h2>{t('about.links')}</h2>

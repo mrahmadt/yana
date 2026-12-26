@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { AboutController } from './about/about.controller';
+import { DebugReportService } from './about/debug-report';
 import { AboutYouSuggestions } from './about-you/suggestions';
 import { AboutYouSuggestionsController } from './about-you/suggestions.controller';
 import { AiController } from './ai/ai.controller';
@@ -154,6 +155,7 @@ export class AppModule {
         ServerSettingsService,
         BackupsService,
         UpdatesService,
+        DebugReportService,
         CornerCards,
         UsageService,
         RemoteAccessService,
