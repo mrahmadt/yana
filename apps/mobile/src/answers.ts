@@ -17,9 +17,11 @@ export async function nameAnswers(texts: (typeof en)['mobile']['answers']): Prom
   await Notifications.setNotificationCategoryAsync('reply', [
     { identifier: 'reply', buttonTitle: texts.reply, textInput, options },
   ]);
+  // Android puts the three beside each other, and cuts longer ones to the same words.
+  const snooze = Platform.OS === 'android' ? texts.short : texts;
   await Notifications.setNotificationCategoryAsync(
     'snooze',
-    SNOOZE.map((choice) => ({ identifier: `snooze_${choice}`, buttonTitle: texts[choice], options })),
+    SNOOZE.map((choice) => ({ identifier: `snooze_${choice}`, buttonTitle: snooze[choice], options })),
   );
   await Notifications.setNotificationCategoryAsync('approval', [
     { identifier: 'approval_allow', buttonTitle: texts.allow, options },

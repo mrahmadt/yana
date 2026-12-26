@@ -1012,6 +1012,11 @@ export default interface Resources {
         "hint": "Your message",
         "reply": "Reply",
         "send": "Send",
+        "short": {
+          "10m": "In 10 min",
+          "1h": "In 1 hour",
+          "tomorrow": "Tomorrow"
+        },
         "tomorrow": "Snooze until tomorrow at 9:00"
       },
       "connect": {

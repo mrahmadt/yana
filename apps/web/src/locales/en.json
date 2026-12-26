@@ -4128,6 +4128,11 @@
       "10m": "Snooze for 10 minutes",
       "1h": "Snooze for 1 hour",
       "tomorrow": "Snooze until tomorrow at 9:00",
+      "short": {
+        "10m": "In 10 min",
+        "1h": "In 1 hour",
+        "tomorrow": "Tomorrow"
+      },
       "allow": "Allow once",
       "deny": "Deny"
     },
