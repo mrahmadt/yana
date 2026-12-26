@@ -4,6 +4,8 @@ import {
   PluginIgnoreSchema,
   PluginSuggestionAnswerSchema,
   type PluginSuggestionStates,
+  SkillSuggestionAnswerSchema,
+  type SkillSuggestionStates,
 } from '@app/contracts';
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
@@ -13,6 +15,7 @@ import { assistants } from '../db/schema';
 import { BadRequestException, ServiceUnavailableException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { SkillSuggestions } from '../plugins/skill-suggestions';
 import { PluginSuggestions } from '../plugins/suggestions';
 import { DB } from '../tokens';
 import { DRAFT_MAX_OUTPUT_TOKENS, draftPrompt, draftSystem, parseDraft } from './drafts';
@@ -24,6 +27,7 @@ export class AssistantsController {
     @Inject(DB) private readonly db: Db,
     @Inject(AiService) private readonly ai: AiService,
     @Inject(PluginSuggestions) private readonly suggestions: PluginSuggestions,
+    @Inject(SkillSuggestions) private readonly skills: SkillSuggestions,
   ) {}
 
   // Writing help: nothing is saved; the person keeps, edits or undoes the draft in the form. One more try when the
@@ -68,6 +72,18 @@ export class AssistantsController {
   @HttpCode(204)
   async answer(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     await this.suggestions.answer(request.user?.id ?? '', id, parseBody(PluginSuggestionAnswerSchema, body).decision);
+  }
+
+  // The same for the skills it wrote: Save, as they are or as the person edited them, or Don't save.
+  @Get(':id/skill-suggestions')
+  skillStates(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<SkillSuggestionStates> {
+    return this.skills.states(request.user?.id ?? '', id);
+  }
+
+  @Post('skill-suggestions/:id')
+  @HttpCode(204)
+  async answerSkill(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    await this.skills.answer(request.user?.id ?? '', id, parseBody(SkillSuggestionAnswerSchema, body));
   }
 
   // Ignore, on a plugin suggested after the instructions changed.

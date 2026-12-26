@@ -26,7 +26,7 @@ import {
   pluginViewPages,
   pluginViews,
 } from '../db/schema';
-import { ForbiddenException } from '../errors';
+import { ConflictException, ForbiddenException } from '../errors';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
@@ -45,6 +45,13 @@ type SkillRows = (OwnPluginInput['skills'][number] & { files?: Record<string, st
 
 export type Clash = { skill: string; plugin: string };
 export type PluginResult = { plugin: PluginView } | { error: 'full' } | { error: 'clash'; clash: Clash };
+// A plugin as it was saved, or the refusal that the person reads.
+export function savedPlugin(result: PluginResult): PluginView {
+  if ('plugin' in result) return result.plugin;
+  if (result.error === 'full') throw new ConflictException('plugins.full', { count: PLUGINS_MAX });
+  throw new ConflictException('plugins.skillClash', result.clash);
+}
+
 export type AccountResult =
   | { plugin: PluginView }
   | { error: 'gone' | 'full' | 'firstLabel' | 'taken' | 'last' | 'signedIn' };
@@ -797,8 +804,9 @@ export class PluginsService {
     userId: string,
     input: { name: string; skills: SkillRows },
     from?: { source: string; commit: string; servers: PackageServer[]; origin?: Origin },
+    db: Reader = this.db,
   ): Promise<PluginResult> {
-    return this.db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       await tx.execute(sql`select 1 from "user" where id = ${userId} for no key update`);
       const [count] = await tx
         .select({ n: sql<number>`count(*)::int` })
@@ -820,8 +828,8 @@ export class PluginsService {
 
   // Changes a plugin the person wrote. A skill keeps its id while it keeps its name. Refused when a new name is one
   // that another plugin of an assistant using this one already has. Null: no such plugin of the person's own.
-  async update(userId: string, id: string, input: OwnPluginInput): Promise<PluginResult | null> {
-    return this.db.transaction(async (tx) => {
+  async update(userId: string, id: string, input: OwnPluginInput, db: Reader = this.db): Promise<PluginResult | null> {
+    return db.transaction(async (tx) => {
       const [row] = await tx
         .select({ id: plugins.id })
         .from(plugins)
@@ -907,8 +915,9 @@ export class PluginsService {
     pluginId: string,
     assistantId: string,
     on: boolean,
+    db: Reader = this.db,
   ): Promise<{ ok: true } | { error: 'clash'; clash: Clash } | null> {
-    return this.db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       const [assistant] = await tx
         .select({ id: assistants.id })
         .from(assistants)
@@ -957,6 +966,27 @@ export class PluginsService {
       .where(eq(assistantPlugins.assistantId, assistantId))
       .orderBy(asc(pluginSkills.name), asc(pluginSkills.id));
     return rows.flatMap(({ kind, source, ...line }) => (this.blocked({ kind, source }) ? [] : [line]));
+  }
+
+  // The skill of this name that an assistant uses, and whether the person wrote it as a plugin with that skill alone.
+  async skillNamed(assistantId: string, name: string, db: Pick<Db, 'select'> = this.db) {
+    const [row] = await db
+      .select({
+        pluginId: plugins.id,
+        title: plugins.name,
+        name: pluginSkills.name,
+        description: pluginSkills.description,
+        instructions: pluginSkills.instructions,
+        own: sql<boolean>`${plugins.kind} = 'own' and (select count(*) from plugin_skills other where other.plugin_id = ${plugins.id}) = 1`,
+      })
+      .from(pluginSkills)
+      .innerJoin(plugins, eq(plugins.id, pluginSkills.pluginId))
+      .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, plugins.id))
+      .where(and(eq(assistantPlugins.assistantId, assistantId), eq(pluginSkills.name, name)))
+      .limit(1);
+    if (!row) return null;
+    const { pluginId, own, ...skill } = row;
+    return { pluginId, own, skill };
   }
 
   // One skill as an assistant loads it: only while the skill's plugin is the person's and the assistant uses it.

@@ -238,6 +238,8 @@ export default interface Resources {
       "registryUnread": "{{where}} could not be read. Try again in a minute.",
       "signInEnded": "This sign-in has ended. Sign in again.",
       "signedInNoKey": "This account signs in and has no key. Sign in again instead.",
+      "skillAnswered": "This card was already answered",
+      "skillChanged": "This skill was changed or taken from the assistant since this card was written. Ask the assistant to write the change again.",
       "skillClash": "The skill {{skill}} is also in {{plugin}}, which this assistant uses. Rename one of them, or take {{plugin}} away from the assistant first.",
       "slow": "{{server}} took too long to answer.",
       "suggestionGone": "This suggestion no longer exists",

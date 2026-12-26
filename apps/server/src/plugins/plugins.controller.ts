@@ -8,7 +8,6 @@ import {
   type GitHubList,
   type GitHubPreview,
   OwnPluginSchema,
-  PLUGINS_MAX,
   type PluginCatalog,
   type PluginProgram,
   type PluginUpdate,
@@ -73,7 +72,7 @@ import {
   signInOf,
   toolChanges,
 } from './mcp';
-import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
+import { type AccountResult, PluginsService, savedPlugin } from './plugins.service';
 import { endedOf, programProblem } from './program';
 import { ProgramsService, programPage, secretsIn } from './programs.service';
 import type { Reached } from './server-tools';
@@ -117,12 +116,6 @@ const toolView = ({ name, description, readOnly, callers }: ServerTool) => ({
   readOnly,
   ...(callers === 'views' && { onlyViews: true as const }),
 });
-
-function answer(result: PluginResult): PluginView {
-  if ('plugin' in result) return result.plugin;
-  if (result.error === 'full') throw new ConflictException('plugins.full', { count: PLUGINS_MAX });
-  throw new ConflictException('plugins.skillClash', result.clash);
-}
 
 // The signed-in person's own plugins, and which of their assistants use each. Nobody else reaches them, the admin
 // neither.
@@ -192,7 +185,7 @@ export class PluginsController {
       throw asRequestError(error);
     });
     const name = this.catalog.serverName(url) ?? read.name;
-    const added = answer(
+    const added = savedPlugin(
       await this.plugins.addServer(userOf(request), { ...read, name, serverName: read.name, address: url }),
     );
     // Used up once a server holds it.
@@ -221,7 +214,7 @@ export class PluginsController {
   @Post('programs')
   async programAdd(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
     const { read, input, address } = await this.tryProgram(userOf(request), body);
-    return answer(
+    return savedPlugin(
       await this.plugins.addServer(userOf(request), {
         ...read,
         address,
@@ -608,7 +601,7 @@ export class PluginsController {
   // A plugin the person writes.
   @Post()
   async create(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
-    return answer(await this.plugins.create(userOf(request), parseBody(OwnPluginSchema, body)));
+    return savedPlugin(await this.plugins.create(userOf(request), parseBody(OwnPluginSchema, body)));
   }
 
   // What a GitHub address holds, read at its newest commit, before it is added.
@@ -637,7 +630,7 @@ export class PluginsController {
     const input = parseBody(GitHubAddSchema, body);
     const read = await fromGitHub(input.address, (parsed) => readGitHub(parsed, input, this.gitHub));
     this.plugins.refuseBlocked({ source: read.source });
-    return answer(
+    return savedPlugin(
       await this.plugins.create(
         userOf(request),
         { name: read.name, skills: read.skills },
@@ -697,7 +690,7 @@ export class PluginsController {
     const origin = this.originOf(own.source, read.commit, only);
     const result = await this.plugins.updatePackage(userOf(request), id, read, origin);
     if (!result) throw new NotFoundException(GONE);
-    return answer(result);
+    return savedPlugin(result);
   }
 
   @Put(':id')
@@ -708,7 +701,7 @@ export class PluginsController {
   ): Promise<PluginView> {
     const result = await this.plugins.update(userOf(request), id, parseBody(OwnPluginSchema, body));
     if (!result) throw new NotFoundException(GONE);
-    return answer(result);
+    return savedPlugin(result);
   }
 
   @Delete(':id')
