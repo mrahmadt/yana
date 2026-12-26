@@ -370,6 +370,19 @@ export type CatalogPlugin = z.output<typeof CatalogPluginSchema>;
 // `plugins` null: this server has no copy of the catalog yet. `off`: the admin turned it off.
 export type PluginCatalog = { plugins: CatalogPlugin[] | null; off?: true };
 
+// A plugin that would help an assistant with what it is for, and why. `key`: the catalog's id, or the id of a plugin that
+// the person added from elsewhere.
+export type PluginSuggestion = { key: string; name: string; reason: string };
+export const SUGGESTIONS_MAX = 3;
+export const SUGGESTION_REASON_MAX = 160;
+// A suggestion on a card of a reply ("plugin_suggest"), by its id; and how each stands, by id.
+export type PluginSuggestionCard = PluginSuggestion & { id: string };
+export type PluginSuggestionStatus = 'waiting' | 'enabled' | 'ignored';
+export type PluginSuggestionStates = Record<string, PluginSuggestionStatus>;
+// `enable`: the assistant was given the plugin.
+export const PluginSuggestionAnswerSchema = z.object({ decision: z.enum(['enable', 'ignore']) });
+export const PluginIgnoreSchema = z.object({ key: z.string().min(1).max(64) });
+
 // What a view in the chat shows: the plugin and tool it is of, and what the call was given and gave. The page itself is
 // GET /api/plugins/views/:id/page.
 export type PluginViewData = {

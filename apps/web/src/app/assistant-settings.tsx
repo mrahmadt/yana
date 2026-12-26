@@ -11,12 +11,13 @@ import {
   type ModelChoices,
   type ModelRef,
   type Personality,
+  type PluginSuggestion,
   type ReadAloudView,
   type VoiceList,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Microscope, Scale, Zap } from 'lucide-react';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
@@ -31,6 +32,7 @@ import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { saidText } from '../i18n/said';
+import { SuggestedAfterSave } from '../plugins/suggested';
 import { EffortField, ModelSelect } from '../setup/step-ai';
 import { WritingHelp } from '../setup/step-assistant';
 import { useAssistantDetail } from './settings-nav';
@@ -75,8 +77,10 @@ function useSave(assistant: AssistantDetail) {
       await queryClient.invalidateQueries({ queryKey: ['assistant', assistant.id] });
       await queryClient.invalidateQueries({ queryKey: ['assistants', assistant.spaceId] });
       saved.show();
+      return true;
     } catch (cause) {
       setError(errorText(cause));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -136,7 +140,25 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
   const dirty = Object.keys(changes).length > 0;
   const space = me.spaces.find((item) => item.id === assistant.spaceId);
 
-  const submit = (event: FormEvent) => {
+  // Plugins that fit the instructions, and the text they are for.
+  const [suggested, setSuggested] = useState<{ for: string; plugins: PluginSuggestion[] }>({ for: '', plugins: [] });
+  const asked = useRef('');
+  const suggestFor = async (goal: string) => {
+    if (!goal || assistant.suggestions === false || suggested.for === goal) return;
+    asked.current = goal;
+    try {
+      const { plugins } = await api<AssistantDraft>('POST', '/api/assistants/draft', {
+        mode: 'plugins',
+        assistantId: assistant.id,
+        goal,
+      });
+      if (asked.current === goal) setSuggested({ for: goal, plugins });
+    } catch {
+      // No suggestions, then: the instructions are saved.
+    }
+  };
+
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     const next = {
       ...draft,
@@ -145,7 +167,8 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
       about: draft.about.trim(),
     };
     setDraft(next);
-    void save(changed(before, next));
+    const changes = changed(before, next);
+    if ((await save(changes)) && changes.instructions !== undefined) void suggestFor(changes.instructions);
   };
   const act = async (method: string, path: string, after?: () => void) => {
     setActionError(null);
@@ -209,9 +232,21 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
           assistant={assistant}
           draft={draft}
           change={(part) => setDraft((current) => ({ ...current, ...part }))}
+          onPlugins={(plugins, goal) => {
+            asked.current = goal;
+            setSuggested({ for: goal, plugins });
+          }}
         />
         <SaveBar {...bar} dirty={dirty} disabled={!dirty || !draft.name.trim()} />
       </form>
+
+      {suggested.for === assistant.instructions && (
+        <SuggestedAfterSave
+          suggestions={suggested.plugins}
+          assistantId={assistant.id}
+          intro={t('plugins.suggested.afterSave', { name: assistant.name })}
+        />
+      )}
 
       <DescribeFiles assistant={assistant} />
 
@@ -317,10 +352,12 @@ function InstructionsFields({
   assistant,
   draft,
   change,
+  onPlugins,
 }: {
   assistant: AssistantDetail;
   draft: { name: string; personality: Personality | null; instructions: string; about: string };
   change: (part: { instructions?: string; about?: string }) => void;
+  onPlugins: (plugins: PluginSuggestion[], instructions: string) => void;
 }) {
   const { t } = useTranslation();
   const choices = useModelChoices();
@@ -373,6 +410,8 @@ function InstructionsFields({
             onText={(instructions) => change({ instructions })}
             // The About changes only with its own button.
             onAbout={() => {}}
+            assistantId={assistant.id}
+            onPlugins={onPlugins}
           />
         )}
       </div>
@@ -613,6 +652,39 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
 // Turns the assistant's descriptions of new files on or off; the server answers with nothing to show but the change.
 export const saveDescribeFiles = (assistantId: string, describeFiles: boolean, request: typeof api = api) =>
   request('PATCH', `/api/assistants/${assistantId}`, { describeFiles });
+
+// Suggestions: whether plugins are suggested for the assistant. It applies at once.
+export function SuggestionsSwitch({ assistant }: { assistant: AssistantDetail }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const change = async (suggestions: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api('PATCH', `/api/assistants/${assistant.id}`, { suggestions });
+      await queryClient.invalidateQueries({ queryKey: ['assistant', assistant.id] });
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="stack-8">
+      <h2>{t('plugins.suggested.switchTitle')}</h2>
+      <Switch
+        label={t('plugins.suggested.switch')}
+        description={t('plugins.suggested.switchText', { name: assistant.name })}
+        checked={assistant.suggestions !== false}
+        busy={busy}
+        onChange={(on) => void change(on)}
+      />
+      {error && <Notice tone="error">{error}</Notice>}
+    </section>
+  );
+}
 
 // Files: whether the assistant writes a short description of each new file. It applies at once.
 export function DescribeFiles({ assistant }: { assistant: AssistantDetail }) {

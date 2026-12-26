@@ -266,6 +266,8 @@ export const assistants = pgTable(
       .default('keyword'),
     // Whether it writes a short description of each new file.
     describeFiles: boolean('describe_files').notNull().default(true),
+    // Whether plugins are suggested for it, after its instructions change and in its chat.
+    suggestions: boolean('suggestions').notNull().default(true),
     // The voice that reads its replies (a VoiceChoice); null: the default voice.
     voice: jsonb('voice'),
     // Whether it has a computer of its own (the computer is made at its first use).
@@ -1639,5 +1641,31 @@ export const assistantPlugins = pgTable(
   (table) => [
     primaryKey({ columns: [table.assistantId, table.pluginId] }),
     index('assistant_plugins_plugin_idx').on(table.pluginId),
+  ],
+);
+
+// A plugin suggested for an assistant, and the person's answer. `key`: the catalog's id, or the id of a plugin the person
+// added from elsewhere. One on a card of a reply names that reply and its call (a recovered reply calls again); one
+// ignored on the settings page names none. The reply's id is no reference, as an ignored one stays when its message goes.
+export const pluginSuggestions = pgTable(
+  'plugin_suggestions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    status: text('status', { enum: ['waiting', 'enabled', 'ignored'] })
+      .notNull()
+      .default('waiting'),
+    replyId: uuid('reply_id'),
+    workflowId: text('workflow_id'),
+    callId: text('call_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('plugin_suggestions_call_idx').on(table.replyId, table.workflowId, table.callId),
+    index('plugin_suggestions_assistant_idx').on(table.assistantId, table.status),
   ],
 );
