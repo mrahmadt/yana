@@ -29,6 +29,8 @@ export class DirectService implements OnApplicationShutdown {
   private changing: Promise<void> = Promise.resolve();
   // The open connections, by the local port of their way to the normal port.
   private readonly connections = new Map<number, TLSSocket>();
+  // The normal port's side of each of them. It may still hold unread requests once the connection has closed.
+  private readonly matched = new WeakSet<Socket>();
   // What each token stands for: the cookies of the session that asked for it. The oldest is first.
   private readonly tokens = new Map<string, { cookie: string; expires: number }>();
 
@@ -46,12 +48,29 @@ export class DirectService implements OnApplicationShutdown {
 
   // Only the actual socket tells that a request came the direct way, never a header.
   owns(socket: Socket): boolean {
-    return socket.remoteAddress === '127.0.0.1' && this.connections.has(socket.remotePort ?? 0);
+    if (this.matched.has(socket)) return true;
+    if (socket.remoteAddress !== '127.0.0.1' || !this.connections.has(socket.remotePort ?? 0)) return false;
+    this.matched.add(socket);
+    return true;
   }
 
-  // The address, the key's fingerprint and a new token for the session with these cookies.
+  // The address, the key's fingerprint and the token for the session with these cookies.
   access(cookie: string): DirectAccess {
     if (!this.server?.listening) return { url: null };
+    const { token, expires } = this.tokenFor(cookie);
+    return {
+      url: `https://${new URL(this.config.PUBLIC_URL).hostname}:${this.config.DIRECT_PUBLIC_PORT}`,
+      key: fingerprint(this.key),
+      token,
+      expiresAt: new Date(expires).toISOString(),
+    };
+  }
+
+  // The token that the session has while more than half its life is left, so that asking often does not push out the
+  // token of another device. Else a new one.
+  private tokenFor(cookie: string): { token: string; expires: number } {
+    for (const [token, kept] of this.tokens)
+      if (kept.cookie === cookie && kept.expires - Date.now() > TOKEN_MS / 2) return { token, expires: kept.expires };
     const token = randomBytes(32).toString('base64url');
     const expires = Date.now() + TOKEN_MS;
     this.tokens.set(token, { cookie, expires });
@@ -59,12 +78,7 @@ export class DirectService implements OnApplicationShutdown {
       if (this.tokens.size <= TOKENS_MAX) break;
       this.tokens.delete(oldest);
     }
-    return {
-      url: `https://${new URL(this.config.PUBLIC_URL).hostname}:${this.config.DIRECT_PUBLIC_PORT}`,
-      key: fingerprint(this.key),
-      token,
-      expiresAt: new Date(expires).toISOString(),
-    };
+    return { token, expires };
   }
 
   // The rules for a request that came the direct way. A request on the normal port passes as it is.
