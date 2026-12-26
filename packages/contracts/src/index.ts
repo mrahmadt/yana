@@ -232,13 +232,19 @@ export type RemoteState = {
     status: 'connected' | 'connecting' | 'off' | 'paused' | 'suspended';
     usage: CloudUsage | null;
   };
+  // The apps go straight to the server on its own network, while it uses Yana Cloud.
+  direct: boolean;
 };
 export const CloudEnabledSchema = z.object({ enabled: z.boolean() });
+export const RemoteDirectSchema = z.object({ direct: z.boolean() });
 export const CloudLinkCancelSchema = z.object({ userCode: z.string().min(1) });
 export const RemoteModeSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('local') }),
   z.object({ mode: z.literal('custom'), customUrl: z.url() }),
 ]);
+// GET /api/direct: the server's address on its own network, SHA-256 of its public key (SPKI, hex), and the token that
+// stands for the session there. No address: the direct way is off.
+export type DirectAccess = { url: null } | { url: string; key: string; token: string; expiresAt: string };
 
 // The first assistant
 
