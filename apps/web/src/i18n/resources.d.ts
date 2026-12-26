@@ -1622,6 +1622,7 @@ export default interface Resources {
         "dismiss": "Don’t save",
         "dismissed": "The skill <name>{{name}}</name> was not saved.",
         "edit": "Edit",
+        "newName": "New name",
         "open": "Open it in Plugins",
         "replaced": "A newer version of the skill <name>{{name}}</name> is on a later card.",
         "saved": "Saved the skill <name>{{name}}</name>.",

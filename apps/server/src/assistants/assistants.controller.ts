@@ -15,7 +15,6 @@ import { assistants } from '../db/schema';
 import { BadRequestException, ServiceUnavailableException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
-import { answer as savedPlugin } from '../plugins/plugins.controller';
 import { SkillSuggestions } from '../plugins/skill-suggestions';
 import { PluginSuggestions } from '../plugins/suggestions';
 import { DB } from '../tokens';
@@ -84,7 +83,7 @@ export class AssistantsController {
   @Post('skill-suggestions/:id')
   @HttpCode(204)
   async answerSkill(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    await this.skills.answer(request.user?.id ?? '', id, parseBody(SkillSuggestionAnswerSchema, body), savedPlugin);
+    await this.skills.answer(request.user?.id ?? '', id, parseBody(SkillSuggestionAnswerSchema, body));
   }
 
   // Ignore, on a plugin suggested after the instructions changed.

@@ -21,17 +21,26 @@ import { assistants, skillSuggestions } from '../db/schema';
 import { ConflictException, NotFoundException } from '../errors';
 import { looksLikeSecret } from '../memory/secret-like';
 import { DB } from '../tokens';
-import { type PluginResult, PluginsService } from './plugins.service';
+import { PluginsService, savedPlugin } from './plugins.service';
 
 const Input = z.object({
-  title: z.string().describe('Its name for the person, short, in their language, such as “Weekly report”.'),
+  title: z
+    .string()
+    .optional()
+    .describe(
+      'Its name for the person, short, in their language, such as “Weekly report”. Always give it for a new skill.',
+    ),
   name: z
     .string()
-    .describe('The same as a short id in English: lowercase words joined by hyphens, such as “weekly-report”.'),
+    .optional()
+    .describe(
+      'The same as a short id in English: lowercase words joined by hyphens, such as “weekly-report”. Always give it for a new skill.',
+    ),
   description: z
     .string()
+    .optional()
     .describe(
-      'When you should use it, in one or two sentences, in the person’s language: what they ask for, not how it is done.',
+      'When you should use it, in one or two sentences, in the person’s language: what they ask for, not how it is done. Always give it for a new skill.',
     ),
   instructions: z
     .string()
@@ -42,7 +51,7 @@ const Input = z.object({
     .string()
     .optional()
     .describe(
-      'To change one of your skills: its name in <skills>. Load it first; then give the whole new text here, not only what changed.',
+      'To change one of your skills: its name in <skills>. Load it first; then give the whole new instructions, not only what changed. Leave out title, name and description unless the person wants them changed.',
     ),
 });
 
@@ -50,11 +59,13 @@ const refused = (output: string): ToolOutcome => ({ output, status: 'failed', su
 
 // What the model reads of a card later in the chat. One that waits comes with its text, so that the person can ask for
 // changes before it is saved.
-export const skillLater = (card: SkillSuggestionCard, { status }: SkillSuggestionState) => {
+export const skillLater = (card: SkillSuggestionCard, { status, pluginId }: SkillSuggestionState) => {
   const what = card.changes ? `a change of the skill ${card.changes.before.name}` : `the skill ${card.name}`;
   return {
     waiting: `Suggested ${what} on a card; it is not saved, as the person has not answered yet. Its text: ${JSON.stringify({ title: card.title, name: card.name, description: card.description, instructions: card.instructions })}`,
-    saved: `The person saved ${what}, perhaps edited. Load it to use it.`,
+    saved: pluginId
+      ? `The person saved ${what}, perhaps edited. Load it to use it.`
+      : `The person saved ${what}, and removed the skill later.`,
     dismissed: `The person chose Don’t save for ${what}: do not suggest it again.`,
     replaced: `Suggested ${what}; a later card took its place.`,
   }[status];
@@ -65,7 +76,7 @@ const inputOf = ({ title, name, description, instructions }: SkillDraft): OwnPlu
   skills: [{ name, description, instructions }],
 });
 
-export type SkillReply = { userId: string; assistantId: string; replyId: string; workflowId: string };
+export type SkillReply = { assistantId: string; replyId: string; workflowId: string };
 
 // Skills that an assistant writes in its chat. Each is saved only when the person presses Save on its card: as a plugin
 // of the person's own with that one skill, given to that assistant.
@@ -87,29 +98,6 @@ export class SkillSuggestions {
   }
 
   private async suggest(reply: SkillReply, callId: string, input: z.output<typeof Input>): Promise<ToolOutcome> {
-    const skill: SkillDraft = {
-      title: input.title.replace(/\s+/g, ' ').trim(),
-      name: input.name.trim(),
-      description: input.description.trim(),
-      instructions: input.instructions.trim(),
-    };
-    if (!skill.title || !skill.description || !skill.instructions)
-      return refused('Not suggested: title, description and instructions must not be empty.');
-    if (!SKILL_NAME.test(skill.name) || skill.name.length > SKILL_NAME_MAX)
-      return refused(
-        `Not suggested: name must be lowercase words joined by hyphens, at most ${SKILL_NAME_MAX} characters.`,
-      );
-    for (const [part, max] of [
-      ['title', PLUGIN_NAME_MAX],
-      ['description', SKILL_DESCRIPTION_MAX],
-      ['instructions', SKILL_INSTRUCTIONS_MAX],
-    ] as const)
-      if (skill[part].length > max)
-        return refused(`Not suggested: ${part} has at most ${max} characters. Make it shorter.`);
-    if (looksLikeSecret(Object.values(skill).join('\n')))
-      return refused(
-        'Not suggested: a skill never holds a password, PIN, code or key. Leave it out, and say that the vault keeps such things.',
-      );
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select id from ${assistants} where ${assistants.id} = ${reply.assistantId} for update`);
       const card = (row: typeof skillSuggestions.$inferSelect): ToolOutcome => ({
@@ -131,6 +119,29 @@ export class SkillSuggestions {
       if (found && !found.own)
         return refused(
           `Not suggested: ${target} comes with a plugin that is not one skill the person wrote, so it cannot be changed here. A new skill with another name can add to it.`,
+        );
+      const skill: SkillDraft = {
+        title: (input.title ?? found?.skill.title ?? '').replace(/\s+/g, ' ').trim(),
+        name: (input.name ?? target ?? '').trim(),
+        description: (input.description ?? found?.skill.description ?? '').trim(),
+        instructions: input.instructions.trim(),
+      };
+      if (!skill.title || !skill.description || !skill.instructions)
+        return refused('Not suggested: title, description and instructions must not be empty.');
+      if (!SKILL_NAME.test(skill.name) || skill.name.length > SKILL_NAME_MAX)
+        return refused(
+          `Not suggested: name must be lowercase words joined by hyphens, at most ${SKILL_NAME_MAX} characters.`,
+        );
+      for (const [part, max] of [
+        ['title', PLUGIN_NAME_MAX],
+        ['description', SKILL_DESCRIPTION_MAX],
+        ['instructions', SKILL_INSTRUCTIONS_MAX],
+      ] as const)
+        if (skill[part].length > max)
+          return refused(`Not suggested: ${part} has at most ${max} characters. Make it shorter.`);
+      if (looksLikeSecret(Object.values(skill).join('\n')))
+        return refused(
+          'Not suggested: a skill never holds a password, PIN, code or key. Leave it out, and say that the vault keeps such things.',
         );
       if (skill.name !== target && (await this.plugins.skillNamed(reply.assistantId, skill.name, tx)))
         return refused(
@@ -186,12 +197,7 @@ export class SkillSuggestions {
   }
 
   // The person's answer on a card. Saving, giving it to the assistant and the answer are one step: all or nothing.
-  async answer(
-    userId: string,
-    id: string,
-    answer: SkillSuggestionAnswer,
-    refuse: (result: PluginResult) => { id: string },
-  ): Promise<void> {
+  async answer(userId: string, id: string, answer: SkillSuggestionAnswer): Promise<void> {
     await this.db.transaction(async (tx) => {
       const [found] = await tx
         .select({ row: skillSuggestions })
@@ -213,11 +219,11 @@ export class SkillSuggestions {
             throw new ConflictException('plugins.skillChanged');
           const result = await this.plugins.update(userId, row.changes.pluginId, input, tx);
           if (!result) throw new ConflictException('plugins.skillChanged');
-          pluginId = refuse(result).id;
+          pluginId = savedPlugin(result).id;
         } else {
-          pluginId = refuse(await this.plugins.create(userId, input, undefined, tx)).id;
+          pluginId = savedPlugin(await this.plugins.create(userId, input, undefined, tx)).id;
           const given = await this.plugins.assign(userId, pluginId, row.assistantId, true, tx);
-          if (given && 'error' in given) refuse(given);
+          if (given && 'error' in given) savedPlugin(given);
         }
       }
       await tx

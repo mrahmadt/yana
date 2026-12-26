@@ -1412,7 +1412,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       fit: (text) => text,
     });
     const skill = this.skillSuggestions.tool({
-      userId: chat.userId,
       assistantId: chat.assistantId,
       replyId: '',
       workflowId: '',
@@ -4562,7 +4561,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         })),
       ...(run.choices.suggestSkills && {
         skill_suggest: this.skillSuggestions.tool({
-          userId: person.id,
           assistantId: assistant.id,
           replyId: run.id,
           workflowId: run.workflowId,
