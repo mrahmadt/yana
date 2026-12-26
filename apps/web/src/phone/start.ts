@@ -1,6 +1,7 @@
 // The start of the phone app: on the chat that was open last, and with the app's own first picture until it is there.
 
 const LAST_CHAT = 'yana.lastChat';
+const PAINT_MS = 50;
 const ID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const CHAT = new RegExp(`^/s/${ID}/[ag]/${ID}/?$`, 'i');
 
@@ -25,11 +26,13 @@ export function openLastChat() {
 
 // Tells the app once nothing on the page says that it is loading.
 export function tellShown(root: HTMLElement) {
+  if (!window.yanaPhone) return window.addEventListener('yana-phone', () => tellShown(root), { once: true });
   const look = () => {
-    if (!window.yanaPhone || root.querySelector('.app-loading, .page-loading')) return;
+    if (root.querySelector('.app-loading, .page-loading')) return;
     watch.disconnect();
-    // Once it is painted. An older app does not wait for it.
-    requestAnimationFrame(() => requestAnimationFrame(() => window.yanaPhone?.call('shown').catch(() => {})));
+    // A moment to be painted. Not an animation frame: Android draws none under the app's picture. An older app does not
+    // know the call.
+    setTimeout(() => window.yanaPhone?.call('shown').catch(() => {}), PAINT_MS);
   };
   const watch = new MutationObserver(look);
   watch.observe(root, { childList: true, subtree: true });
