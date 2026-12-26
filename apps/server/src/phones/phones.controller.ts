@@ -1,15 +1,18 @@
 import {
+  PhoneApprovalSchema,
   type PhoneApprovals,
   PhoneApprovalsSchema,
   PhoneInputSchema,
   type PhoneNews,
   type PhoneRegistered,
+  PhoneReplySchema,
   type Place,
   type PlaceEventResult,
   PlaceEventSchema,
   type SignInAnswered,
   SignInAnswerSchema,
   type SignInAsk,
+  SnoozeSchema,
 } from '@app/contracts';
 import { untranslated } from '@app/text';
 import {
@@ -30,11 +33,13 @@ import {
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
+import { ChatService } from '../chat/chat.service';
 import { BadRequestException, NotFoundException, UnauthorizedException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { PlacesService } from '../places/places.service';
 import { PlaceTriggers } from '../places/triggers';
+import { ReminderSnooze } from '../routines/snooze';
 import { VaultUnlocks } from '../vault/unlock.controller';
 import { PhonesService } from './phones.service';
 import { SignIns } from './sign-ins';
@@ -63,6 +68,8 @@ export class PhoneController {
     @Inject(PlacesService) private readonly places: PlacesService,
     @Inject(PlaceTriggers) private readonly triggers: PlaceTriggers,
     @Inject(SignIns) private readonly signIns: SignIns,
+    @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(ReminderSnooze) private readonly snooze: ReminderSnooze,
   ) {}
 
   // The app's page, each time it opens.
@@ -127,6 +134,40 @@ export class PhoneController {
     if (!news) throw new NotFoundException(untranslated('This is no longer news'));
     const { chatId: _chat, assistantId: _assistant, createdAt: _created, ...words } = news;
     return words;
+  }
+
+  // The person's answer on a notification, which also counts as having seen it. In a group it answers that reply.
+  @Post('news/:id/reply')
+  @HttpCode(204)
+  @UseGuards(PhoneGuard)
+  async reply(@Req() request: PhoneRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const { text } = parseBody(PhoneReplySchema, body);
+    const userId = request.phone?.userId ?? '';
+    const { chatId, groupId, routine, attempt } = await this.phones.answered(userId, id);
+    await this.chat.send(userId, chatId, text, [], groupId && !routine ? id : undefined);
+    await this.chat.read(userId, chatId, id, attempt).catch(() => {});
+  }
+
+  @Post('news/:id/snooze')
+  @HttpCode(204)
+  @UseGuards(PhoneGuard)
+  async snoozeReminder(@Req() request: PhoneRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const { choice } = parseBody(SnoozeSchema, body);
+    const userId = request.phone?.userId ?? '';
+    const { chatId, attempt } = await this.phones.answered(userId, id);
+    await this.snooze.set(userId, chatId, id, choice);
+    await this.chat.read(userId, chatId, id, attempt).catch(() => {});
+  }
+
+  // Only the request that the notification showed, and only while it still waits as it was shown.
+  @Post('news/:id/approval')
+  @HttpCode(204)
+  @UseGuards(PhoneGuard)
+  async approve(@Req() request: PhoneRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const { approval, decision } = parseBody(PhoneApprovalSchema, body);
+    const userId = request.phone?.userId ?? '';
+    if ((await this.phones.news(userId, id))?.approval !== approval) throw new NotFoundException('chat.requestGone');
+    await this.chat.answerApproval(userId, approval, decision);
   }
 
   // The picture on an assistant's notification.

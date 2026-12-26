@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { use, useEffect, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { nameAnswers } from './answers';
 import { ConnectScreen, UnreachableScreen } from './connect-screens';
 import { offerActions, startAction } from './icon-actions';
 import { LanguageContext, shownLanguage, tellExtension, useTexts } from './language';
@@ -17,6 +18,9 @@ import { SignInScreen, useSignInAsk } from './sign-in-screen';
 
 // The app shows the server's own web screens. Its own screens are only for choosing the server.
 void SplashScreen.preventAutoHideAsync();
+SplashScreen.setOptions({ fade: true, duration: 200 });
+// A page that takes longer than this shows by itself that it is loading; one of an older server never says it is there.
+const SHOWN_MS = 3_000;
 
 type Shown = 'server' | 'enter' | 'unreachable';
 
@@ -57,13 +61,14 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   const [ask, endAsk] = useSignInAsk();
   const { server } = saved;
   const language = use(LanguageContext);
-  const { channel } = useTexts().mobile.news;
+  const { news, answers } = useTexts().mobile;
 
   // What shows notifications while the app is closed.
   useEffect(() => {
-    if (Platform.OS === 'android') nameChannel(channel);
+    if (Platform.OS === 'android') nameChannel(news.channel);
     else void tellExtension(language).catch(() => {});
-  }, [language, channel]);
+    void nameAnswers(answers).catch(() => {});
+  }, [language, news, answers]);
 
   useEffect(() => {
     if (shown !== 'server' || ask) void SplashScreen.hideAsync();
@@ -87,8 +92,9 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
             open={open}
             makesRoom={makesRoom}
             onMakesRoom={() => setMakesRoom(true)}
-            onLoaded={() => {
-              void SplashScreen.hideAsync();
+            onShown={() => void SplashScreen.hideAsync()}
+            onArrived={() => {
+              setTimeout(() => void SplashScreen.hideAsync(), SHOWN_MS);
               // The code that led there is used up.
               setOpen(null);
             }}

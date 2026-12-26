@@ -4212,7 +4212,27 @@
       "location": "¿Compartir tu ubicación una vez?",
       "signIn": "¿Aprobar un inicio de sesión?",
       "places": "Toca para actualizar tus lugares en este teléfono",
-      "repliedText": "Abre el chat para ver qué dice."
+      "repliedText": "Abre el chat para ver qué dice.",
+      "unsent": "Tu respuesta no se envió",
+      "notSnoozed": "El recordatorio no se pospuso",
+      "notSnoozedText": "Abre Yana e inténtalo de nuevo.",
+      "notAnswered": "Tu respuesta no se envió",
+      "notAnsweredText": "Abre el chat para responder."
+    },
+    "answers": {
+      "reply": "Responder",
+      "hint": "Tu mensaje",
+      "send": "Enviar",
+      "10m": "Posponer 10 minutos",
+      "1h": "Posponer 1 hora",
+      "tomorrow": "Posponer hasta mañana a las 9:00",
+      "short": {
+        "10m": "En 10 min",
+        "1h": "En 1 hora",
+        "tomorrow": "Mañana"
+      },
+      "allow": "Permitir una vez",
+      "deny": "Denegar"
     },
     "here": {
       "title": "¿Compartir tu ubicación una vez?",
