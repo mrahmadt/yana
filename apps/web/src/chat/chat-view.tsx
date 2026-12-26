@@ -398,6 +398,9 @@ export function ChatView({
   const [acting, setActing] = useState<'send' | 'stop' | null>(null);
 
   const newest = chat.messages.findLast((message) => !message.routine);
+  // A look back came by itself: its cards wait until the next message of the chat.
+  const unasked = (message: ChatMessage) =>
+    message.routine?.kind === 'review' && (!newest || chat.messages.indexOf(newest) < chat.messages.indexOf(message));
   // The reply being written, which may be above the person's newest messages: those wait for it.
   const writing = chat.messages.findLast((message) => message.role === 'assistant' && message.status === 'streaming');
   // The pictures found on the pages that the chat's loaded replies read: the only pictures a reply may show. The same
@@ -940,7 +943,10 @@ export function ChatView({
                                           <Reply
                                             message={message}
                                             name={group ? writerName(message.assistantId) : ownerName}
-                                            current={(group ? latest(message) : message === newest) && !onItsWay}
+                                            current={
+                                              (group ? latest(message) : message === newest || unasked(message)) &&
+                                              !onItsWay
+                                            }
                                             onRetry={
                                               (group ? retryable(message) : message === newest) && !chat.busy
                                                 ? () => void chat.retry(message)

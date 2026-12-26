@@ -737,6 +737,77 @@ describe('the review every two weeks', () => {
     ]);
   });
 
+  it('proposes a routine, which is saved from its card also after its first time has passed', async () => {
+    const ROUTINE = {
+      name: 'Morning ideas',
+      task: 'Give me three ideas for a post on remote work.',
+      repeat: 'weekdays',
+      time: '08:00',
+    };
+    const again = (id: string) =>
+      sql(
+        `update assistants set reviewed_at = now() - interval '15 days', review_at = now() - interval '1 day' where id = $1`,
+        [id],
+      );
+    const aged = (chatId: string) =>
+      sql(`update messages set created_at = created_at - interval '1 hour' where chat_id = $1`, [chatId]);
+    const decideRoutine = (chat: { id: string }, replyId: string, proposalId: string, decision: string, as = admin) =>
+      as.post(`/api/assistants/${chat.id}/routines/proposals/${replyId}/${proposalId}`, { decision });
+    const chat = await due();
+    // One that cannot be: nothing is written.
+    ai.draft = { message: 'You ask for ideas each morning.', routine: { ...ROUTINE, repeat: 'weekly', days: [] } };
+    await sweep();
+    expect((await last(chat))?.routine).toBeUndefined();
+    await again(chat.id);
+    ai.draft = { message: 'You ask for ideas each morning.', skill: null, plugin: null, routine: ROUTINE };
+    await sweep();
+    const message = await last(chat);
+    expect(message).toMatchObject({ routine: { kind: 'review' }, text: 'You ask for ideas each morning.' });
+    const proposal = message?.tools.find((call) => call.proposal)?.proposal;
+    expect(proposal?.after).toMatchObject({
+      name: 'Morning ideas',
+      message: ROUTINE.task,
+      schedule: { time: '08:00', repeat: { kind: 'weekdays' } },
+    });
+    // Read days later: the first time on the card has passed.
+    await sql(`update messages set tools = replace(tools::text, $2, '2026-01-01T05:00:00.000Z')::jsonb where id = $1`, [
+      message?.id,
+      proposal?.after.schedule?.next[0],
+    ]);
+    expect((await decideRoutine(chat, message?.id ?? '', proposal?.id ?? '', 'save', sara)).status).not.toBe(204);
+    const saved = await decideRoutine(chat, message?.id ?? '', proposal?.id ?? '', 'save');
+    expect(saved.status).toBeLessThan(300);
+    const { rows } = await sql(
+      `select name, enabled, date > '2026-01-01' as later from routines where assistant_id = $1`,
+      [chat.id],
+    );
+    expect(rows).toEqual([{ name: 'Morning ideas', enabled: true, later: true }]);
+
+    // The next look reads it among the routines; one that was not saved is not proposed again.
+    await aged(chat.chatId);
+    await again(chat.id);
+    ai.draft = {
+      message: 'And a quiz each evening.',
+      routine: { ...ROUTINE, name: 'Evening quiz', task: 'Five questions.' },
+    };
+    await sweep();
+    expect(String(ai.drafts.at(-1)?.messages.at(-1)?.content)).toContain('- Morning ideas: Give me three ideas');
+    const second = await last(chat);
+    const quiz = second?.tools.find((call) => call.proposal)?.proposal;
+    expect((await decideRoutine(chat, second?.id ?? '', quiz?.id ?? '', 'dismiss')).status).toBeLessThan(300);
+    await aged(chat.chatId);
+    await again(chat.id);
+    await sweep();
+    expect(String(ai.drafts.at(-1)?.messages.at(-1)?.content)).toMatch(
+      /did not save[^\n]*\n- Evening quiz: Five questions\./,
+    );
+    // A newer message of the person leaves the card behind, as in a reply.
+    const third = await last(chat);
+    const left = third?.tools.find((call) => call.proposal)?.proposal;
+    await chat.say('Thanks');
+    expect((await decideRoutine(chat, third?.id ?? '', left?.id ?? '', 'save')).status).toBe(409);
+  });
+
   it('tries a failed review once more a day later, then waits for the next', async () => {
     const chat = await due();
     ai.fail = true;
