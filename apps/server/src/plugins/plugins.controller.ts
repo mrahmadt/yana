@@ -72,7 +72,7 @@ import {
   signInOf,
   toolChanges,
 } from './mcp';
-import { type AccountResult, type Clash, PluginsService, savedPlugin } from './plugins.service';
+import { type AccountResult, PluginsService, savedPlugin } from './plugins.service';
 import { endedOf, programProblem } from './program';
 import { ProgramsService, programPage, secretsIn } from './programs.service';
 import type { Reached } from './server-tools';
