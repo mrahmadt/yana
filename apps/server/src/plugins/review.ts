@@ -224,6 +224,8 @@ const UNTIL_HOUR = 18;
 // A failed review is tried once more this much later; one that met a reply being written, this much later.
 const RETRY = sql`interval '1 day'`;
 const BUSY = sql`interval '1 hour'`;
+// Not into a conversation that is going on: only when the chat had no message for this long.
+const QUIET = sql`interval '30 minutes'`;
 // How often the assistants are looked through, and how many are reviewed in one go.
 const SWEEP_MS = 60 * 60_000;
 const SWEEP_MAX = 20;
@@ -389,7 +391,8 @@ export class AssistantReviews {
         where due.suggestions and due.review_at <= now()
           and extract(hour from now() at time zone coalesce(s.time_zone, u.time_zone, st.time_zone))
             between ${FROM_HOUR}::int and ${UNTIL_HOUR - 1}::int
-          and not exists (select 1 from messages m where m.chat_id = c.id and m.status = 'streaming')
+          and not exists (select 1 from messages m where m.chat_id = c.id
+            and (m.status = 'streaming' or m.created_at > now() - ${QUIET}))
           and (select count(*) from messages m
             where m.chat_id = c.id and m.role = 'user' and m.created_at > due.reviewed_at) >= ${REVIEW_MESSAGES_MIN}::int
         order by due.review_at
