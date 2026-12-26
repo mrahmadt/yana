@@ -284,3 +284,34 @@ describe('phones', () => {
     await vi.waitFor(async () => expect(await yana.db.db.select().from(phones)).toEqual([]), 15_000);
   }, 40_000);
 });
+
+describe('places that changed elsewhere', () => {
+  const place = (name: string) => owner.post('/api/places', { name, lat: 1, lng: 2, radiusM: 150, address: null });
+
+  it('asks the person to open the app on the phone that watches their places, once for several changes', async () => {
+    const old = await register(owner, 'old');
+    await yana.browser().get('/api/phone/places', old);
+    const second = yana.browser();
+    await second.post('/api/auth/sign-in/email', { email: 'sam@example.com', password: 'correct horse 1' });
+    const phone = await register(second, 'newest');
+    await yana.browser().get('/api/phone/places', phone);
+    await register(other, 'theirs');
+    expect((await place('Pharmacy')).status).toBe(201);
+    expect((await place('Gym')).status).toBe(201);
+    await vi.waitFor(() => expect(news()).toHaveLength(1), 15_000);
+    await settled();
+    expect(news()).toEqual([{ token: 'newest', message: { kind: 'places_changed' } }]);
+  });
+
+  it('stays quiet when the open app has read them, and for a phone that watches no places', async () => {
+    const phone = await register(owner);
+    await place('Library');
+    await settled();
+    expect(news()).toEqual([]);
+    await yana.browser().get('/api/phone/places', phone);
+    await place('Office');
+    await yana.browser().get('/api/phone/places', phone);
+    await settled();
+    expect(news()).toEqual([]);
+  });
+});

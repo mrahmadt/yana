@@ -102,6 +102,22 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     return newest?.id === id;
   }
 
+  // The phone reads the places that it watches.
+  async readsPlaces(id: string): Promise<void> {
+    await this.db.update(phones).set({ placesReadAt: new Date() }).where(eq(phones.id, id));
+  }
+
+  // The person's places changed, as on their computer. An open app has read them by now; else the phone that watches them
+  // asks the person to open it.
+  private tellPlaces(userId: string) {
+    const changed = new Date();
+    this.later(`places ${userId}`, async () => {
+      for (const phone of await this.reachable(userId))
+        if (phone.placesReadAt && phone.placesReadAt < changed && (await this.isNewest(phone)))
+          void this.push(phone, { kind: 'places_changed' });
+    });
+  }
+
   // Whether the person uses the app on a phone.
   async has(userId: string): Promise<boolean> {
     return (await this.db.$count(phones, and(eq(phones.userId, userId), gt(phones.seenAt, IDLE)))) > 0;
@@ -211,6 +227,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   private heard(userId: string, event: ChatEvent) {
     if (event.type === 'read' || event.type === 'groups' || event.type === 'reset')
       this.later(`badge ${userId}`, () => this.tellBadge(userId));
+    else if (event.type === 'places') this.tellPlaces(userId);
     else if (event.type === 'tool') {
       const mark = this.writing.get(event.messageId);
       if (!mark || mark.attempt !== event.attempt || (event.call.status !== 'waiting' && !event.call.approval)) return;

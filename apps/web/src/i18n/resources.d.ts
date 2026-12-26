@@ -1026,6 +1026,7 @@ export default interface Resources {
         "couldntFinish": "An assistant couldn’t finish",
         "location": "Share your location once?",
         "needsYou": "An assistant needs you",
+        "places": "Tap to update your places on this phone",
         "reminder": "You have a reminder",
         "replied": "An assistant replied",
         "repliedText": "Open the chat to read it.",

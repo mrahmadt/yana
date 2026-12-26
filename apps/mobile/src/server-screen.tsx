@@ -68,10 +68,10 @@ export function ServerScreen({
     return () => listener.remove();
   }, []);
 
-  // An assistant may have saved a place meanwhile, also for a routine that starts there.
+  // A place may have been saved meanwhile, by an assistant or on a computer, also for a routine that starts there.
   useEffect(() => {
     const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'background') void followPlaces({ again: false }).catch(() => {});
+      if (state !== 'inactive') void followPlaces({ again: false }).catch(() => {});
     });
     return () => listener.remove();
   }, []);
