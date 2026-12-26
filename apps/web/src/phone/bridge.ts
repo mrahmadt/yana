@@ -50,9 +50,16 @@ export type PhoneCalls = {
   keyboard: { args: true; answer: null };
   // What holding the app's icon offers. The page opens at `path`.
   'icon-actions': { args: IconAction[]; answer: null };
+  // The direct way at home (direct.ts). From now on the web view accepts, at exactly this address, a certificate with
+  // exactly this key, and no longer the one it was told before; null: none. The app answers null also when it ignores
+  // an address that is not a private one: the page's check then fails. It rejects only when it does not know the call.
+  direct: { args: DirectPin | null; answer: null };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };
 };
+// `url`: https, the host and the port, without a slash at the end. `key`: SHA-256 of the certificate's public key (SPKI),
+// 64 lowercase hex digits.
+export type DirectPin = { url: string; key: string };
 export type IconAction = { id: 'chat' | 'dictate'; title: string; subtitle?: string; path: string };
 export type VoiceProblem = 'denied' | 'unavailable' | 'failed';
 // How much of the page the keyboard covers, in points, and how long it takes to get there, in milliseconds.

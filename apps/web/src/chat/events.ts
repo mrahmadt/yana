@@ -1,5 +1,6 @@
 import type { ChatEvent } from '@app/contracts';
 import { remotePause } from '../api';
+import { ANSWER_MS, directFailed, directWay, followDirect, sendDirect, type Way } from '../direct';
 import { SseParser } from './sse';
 
 // What happens in the person's chats, as the server tells it (GET /api/events). One stream serves every page of the
@@ -18,6 +19,11 @@ type Listener = {
 const RETRY_MS = 2000;
 // The server ends a stream after some minutes, to check the session again. The next one follows at once.
 const NEXT_MS = 250;
+// The server writes at least every 20 seconds. A direct stream that is silent for longer than two of them has lost the
+// server, as when the phone left the house.
+const SILENT_MS = 45_000;
+
+const PATH = '/api/events';
 
 const listeners = new Set<Listener>();
 let close: (() => void) | null = null;
@@ -28,16 +34,20 @@ function connect(): () => void {
   // Once a stream of this subscription was open, later ones are renewals, which Yana Cloud may start on an idle channel.
   // Only a hint: the server checks every stream, and each one still begins with a refresh.
   let renewing = false;
+  // The stream that is open or being opened, and the direct way when it takes that.
   let controller: AbortController | undefined;
+  let way: Way | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const later = (ms: number) => {
+    controller = undefined;
     if (!closed) timer = setTimeout(() => void read(), ms);
   };
 
   type Pause = { message: string; resetAt: number | null };
   function pause(previous: Pause) {
     const { message, resetAt } = previous;
+    controller = undefined;
     let waiting = true;
     const retry = () => {
       if (closed || !waiting) return;
@@ -65,28 +75,50 @@ function connect(): () => void {
       const { resetAt } = previous;
       pause(resetAt !== null && resetAt <= Date.now() ? { ...previous, resetAt: Date.now() + RETRY_MS } : previous);
     };
-    controller = new AbortController();
+    const own = new AbortController();
+    controller = own;
+    const over = () => closed || controller !== own;
+    const direct = directWay(PATH);
+    way = direct;
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    const endAfter = (ms: number) => {
+      clearTimeout(silence);
+      if (direct) silence = setTimeout(() => own.abort(), ms);
+    };
+    // Turning the direct way off opens the next stream by itself (`follow`), unless a newer check has passed meanwhile.
+    const lost = (used: Way) => {
+      clearTimeout(silence);
+      if (over()) return;
+      open = false;
+      directFailed(used);
+      if (!over()) later(NEXT_MS);
+    };
+    const init: RequestInit = {
+      headers: { accept: 'text/event-stream', 'chat-revision': '1', ...(renewing && { 'chat-reconnect': '1' }) },
+      cache: 'no-store',
+      signal: own.signal,
+    };
     let response: Response;
+    endAfter(ANSWER_MS);
     try {
-      response = await fetch('/api/events', {
-        headers: { accept: 'text/event-stream', 'chat-revision': '1', ...(renewing && { 'chat-reconnect': '1' }) },
-        credentials: 'same-origin',
-        cache: 'no-store',
-        signal: controller.signal,
-      });
+      response = await (direct ? sendDirect(direct, PATH, init) : fetch(PATH, { ...init, credentials: 'same-origin' }));
     } catch {
-      return unavailable();
+      if (direct) return lost(direct);
+      return over() ? undefined : unavailable();
     }
-    if (closed) return;
+    if (over()) return clearTimeout(silence);
+    // Only the page's own address tells whether the person is still signed in, or why there is no stream.
+    if (direct && !(response.ok && response.body)) return lost(direct);
     // A long pause can outlast the sign-in. Let the app check it and any two-step requirement again.
     if (response.status === 401 || response.status === 403) {
+      stop();
       if (close === stop) close = null;
       for (const listener of listeners) listener.onAuthRequired?.();
       return;
     }
     if (response.status === 503) {
       const data = await response.json().catch(() => null);
-      if (closed) return;
+      if (over()) return;
       const reason = remotePause(response, data?.error);
       if (reason)
         return pause({ message: reason.message, resetAt: reason.retryMs ? Date.now() + reason.retryMs : null });
@@ -104,8 +136,9 @@ function connect(): () => void {
     const parser = new SseParser();
     try {
       for (;;) {
+        endAfter(SILENT_MS);
         const { value, done } = await reader.read();
-        if (done || closed) break;
+        if (done || over()) break;
         for (const data of parser.push(value)) {
           let event: ChatEvent;
           try {
@@ -120,15 +153,27 @@ function connect(): () => void {
       }
     } catch {
       // The connection broke: the next one takes over.
+      if (direct) return lost(direct);
     }
-    if (closed) return;
+    clearTimeout(silence);
+    if (over()) return;
     open = false;
     later(NEXT_MS);
   }
 
+  // The direct way turned on or off: the stream moves at once. The next one begins with a refresh, as after any break.
+  const follow = () => {
+    if (!controller || Boolean(directWay(PATH)) === Boolean(way)) return;
+    open = false;
+    controller.abort();
+    void read();
+  };
+  const unfollow = followDirect(follow);
+
   const stop = () => {
     closed = true;
     open = false;
+    unfollow();
     clearTimeout(timer);
     controller?.abort();
   };

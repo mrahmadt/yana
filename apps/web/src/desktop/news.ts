@@ -1,6 +1,7 @@
 import { type NotificationKind, preview } from '@app/contracts';
 import { i18n } from '../i18n';
 import { isolate } from '../i18n/format';
+import type { DirectPin } from '../phone/bridge';
 
 // System notifications in Yana Desktop: a reply finished, an assistant needs the person, it could not finish,
 // (`waiting`) it goes on only when the person writes, or a reminder arrived. Only while the person is not looking at
@@ -15,7 +16,11 @@ declare global {
   interface Window {
     // Given by Yana Desktop to the server's pages: shows a system notification; true when it was clicked (Yana is
     // then in front), false when it went away.
-    yanaShell?: { notify(note: ShellNote): Promise<boolean> };
+    // `direct`: the same as the phone app's call (phone/bridge.ts). An older Yana Desktop does not have it.
+    yanaShell?: {
+      notify(note: ShellNote): Promise<boolean>;
+      direct?(pin: DirectPin | null): Promise<null>;
+    };
   }
 }
 
