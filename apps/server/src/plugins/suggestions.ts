@@ -151,6 +151,12 @@ export class PluginSuggestions {
     });
   }
 
+  // The plugins whose card in the assistant's chat still waits for an answer.
+  async waiting(assistantId: string): Promise<Set<string>> {
+    const cards = await this.cards(this.db, assistantId);
+    return new Set(cards.flatMap(({ row }) => (row.status === 'waiting' ? [row.key] : [])));
+  }
+
   // The cards of an assistant that still have their message.
   private cards(db: Pick<Db, 'select'>, assistantId: string) {
     return db

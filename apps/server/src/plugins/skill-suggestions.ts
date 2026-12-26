@@ -75,6 +75,36 @@ const inputOf = ({ title, name, description, instructions }: SkillDraft): OwnPlu
   skills: [{ name, description, instructions }],
 });
 
+// A skill as a model wrote it, within what a skill may be; or why not. `found`: the skill it changes, whose names and
+// description stay where the model gave none.
+export function skillDraftOf(
+  input: { title?: string; name?: string; description?: string; instructions: string },
+  found: { skill: SkillDraft } | null,
+): { skill: SkillDraft } | { refused: string } {
+  const skill: SkillDraft = {
+    title: (input.title?.trim() || found?.skill.title || '').replace(/\s+/g, ' '),
+    name: input.name?.trim() || found?.skill.name || '',
+    description: input.description?.trim() || found?.skill.description || '',
+    instructions: input.instructions.trim(),
+  };
+  if (!skill.title || !skill.description || !skill.instructions)
+    return { refused: 'title, description and instructions must not be empty.' };
+  if (!SKILL_NAME.test(skill.name) || skill.name.length > SKILL_NAME_MAX)
+    return { refused: `name must be lowercase words joined by hyphens, at most ${SKILL_NAME_MAX} characters.` };
+  for (const [part, max] of [
+    ['title', PLUGIN_NAME_MAX],
+    ['description', SKILL_DESCRIPTION_MAX],
+    ['instructions', SKILL_INSTRUCTIONS_MAX],
+  ] as const)
+    if (skill[part].length > max) return { refused: `${part} has at most ${max} characters. Make it shorter.` };
+  if (looksLikeSecret(Object.values(skill).join('\n')))
+    return {
+      refused:
+        'a skill never holds a password, PIN, code or key. Leave it out, and say that the vault keeps such things.',
+    };
+  return { skill };
+}
+
 export type SkillReply = { assistantId: string; replyId: string; workflowId: string };
 
 // Skills that an assistant writes in its chat. Each is saved only when the person presses Save on its card: as a plugin
@@ -119,29 +149,9 @@ export class SkillSuggestions {
         return refused(
           `Not suggested: ${target} comes with a plugin that is not one skill the person wrote, so it cannot be changed here. A new skill with another name can add to it.`,
         );
-      const skill: SkillDraft = {
-        title: (input.title?.trim() || found?.skill.title || '').replace(/\s+/g, ' '),
-        name: input.name?.trim() || target || '',
-        description: input.description?.trim() || found?.skill.description || '',
-        instructions: input.instructions.trim(),
-      };
-      if (!skill.title || !skill.description || !skill.instructions)
-        return refused('Not suggested: title, description and instructions must not be empty.');
-      if (!SKILL_NAME.test(skill.name) || skill.name.length > SKILL_NAME_MAX)
-        return refused(
-          `Not suggested: name must be lowercase words joined by hyphens, at most ${SKILL_NAME_MAX} characters.`,
-        );
-      for (const [part, max] of [
-        ['title', PLUGIN_NAME_MAX],
-        ['description', SKILL_DESCRIPTION_MAX],
-        ['instructions', SKILL_INSTRUCTIONS_MAX],
-      ] as const)
-        if (skill[part].length > max)
-          return refused(`Not suggested: ${part} has at most ${max} characters. Make it shorter.`);
-      if (looksLikeSecret(Object.values(skill).join('\n')))
-        return refused(
-          'Not suggested: a skill never holds a password, PIN, code or key. Leave it out, and say that the vault keeps such things.',
-        );
+      const checked = skillDraftOf(input, found);
+      if ('refused' in checked) return refused(`Not suggested: ${checked.refused}`);
+      const { skill } = checked;
       if (skill.name !== target && (await this.plugins.skillNamed(reply.assistantId, skill.name, tx)))
         return refused(
           `Not suggested: you already have a skill named ${skill.name}. To change it, load it and set changes to its name; for another one, use another name.`,

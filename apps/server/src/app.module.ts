@@ -52,6 +52,7 @@ import { PluginCatalogService } from './plugins/catalog';
 import { PluginsController, SignInBackController } from './plugins/plugins.controller';
 import { PluginsService } from './plugins/plugins.service';
 import { ProgramsService } from './plugins/programs.service';
+import { AssistantReviews } from './plugins/review';
 import { SignInService } from './plugins/sign-in';
 import { SkillSuggestions } from './plugins/skill-suggestions';
 import { PluginSuggestions } from './plugins/suggestions';
@@ -200,6 +201,7 @@ export class AppModule {
         PluginCatalogService,
         PluginSuggestions,
         SkillSuggestions,
+        AssistantReviews,
         SignInService,
         AboutYouSuggestions,
         FactsService,

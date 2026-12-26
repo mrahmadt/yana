@@ -48,6 +48,7 @@ import {
   FolderSearch,
   Globe,
   Hand,
+  History,
   ImageIcon,
   KeyRound,
   ListChecks,
@@ -1581,6 +1582,12 @@ export function Reply({
           />
           <li className="tool-line-query supporting">{video.failed}</li>
         </ul>
+      )}
+      {message.routine?.kind === 'review' && (
+        <p className="message-note">
+          <History size={16} aria-hidden="true" />
+          <span className="reminder-text">{t('chat.review')}</span>
+        </p>
       )}
       {message.routine?.kind === 'work' && (
         <p className="message-note">
