@@ -327,6 +327,8 @@ describe('a plugin suggested in a chat', () => {
     expect(sent()).toContain('Plugins you do not have:');
     // It may also ask whether work is to come again by itself.
     expect(sent()).toContain('One exception to the direct request');
+    // And for a routine it looks for the plugin that its work needs.
+    expect(sent()).toContain('Before propose, think of what the future work must reach');
 
     await admin.patch(`/api/assistants/${chat.id}`, { suggestions: false });
     await chat.say('Hello');
@@ -334,6 +336,7 @@ describe('a plugin suggested in a chat', () => {
     expect(tools()).not.toContain('plugin_suggest');
     expect(sent()).not.toContain('Plugins you do not have:');
     expect(sent()).not.toContain('One exception to the direct request');
+    expect(sent()).not.toContain('Before propose, think');
     expect(sent()).toContain('Use routine only on a direct request');
   });
 

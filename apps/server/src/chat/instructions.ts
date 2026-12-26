@@ -2,7 +2,13 @@ import { type ChatTurn, type ImageRef, imageTokens, type PdfRef } from '@app/ai'
 import type { ChatMessage, Personality, RoutineMessage } from '@app/contracts';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
 import { type SkillList, skillsBlock } from '../plugins/skills';
-import { GROUP_ROUTINE_GUIDE, PLACE_ROUTINE_GUIDE, ROUTINE_GUIDE, ROUTINE_OFFER_GUIDE } from '../routines/tool';
+import {
+  GROUP_ROUTINE_GUIDE,
+  PLACE_ROUTINE_GUIDE,
+  ROUTINE_GUIDE,
+  ROUTINE_OFFER_GUIDE,
+  ROUTINE_PLUGIN_GUIDE,
+} from '../routines/tool';
 import { VAULT_GUIDE, VAULT_WORK_ASKS_GUIDE, VAULT_WORK_GUIDE } from '../vault/tools';
 import { pdfResult, photoResult } from './attachments';
 import { computerGuide, computerRunGuide } from './computer-tools';
@@ -501,6 +507,7 @@ export function instructionsFor(input: {
         : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted),
     input.routines ? (input.group ? `${ROUTINE_GUIDE}\n${GROUP_ROUTINE_GUIDE}` : ROUTINE_GUIDE) : '',
     input.routines && input.offerRoutines && !input.group ? ROUTINE_OFFER_GUIDE : '',
+    input.routines && input.suggestPlugins && !input.work && !input.group ? ROUTINE_PLUGIN_GUIDE : '',
     input.routines && input.places ? PLACE_ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
     input.suggestPlugins ? (input.work ? PLUGINS_WORK_GUIDE : PLUGINS_GUIDE) : '',
