@@ -50,11 +50,7 @@ export function PlacesPage() {
   const [editing, setEditing] = useState<Place | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Place | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const phone = usePhone();
-  const refresh = () => {
-    void phone?.call('places-changed').catch(() => {});
-    return queryClient.invalidateQueries({ queryKey: ['places'] });
-  };
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['places'] });
 
   return (
     <SettingsPage
