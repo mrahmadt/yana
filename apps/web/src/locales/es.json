@@ -3722,7 +3722,7 @@
       "switchText": "Plugins cuando cambien las instrucciones de {{name}} o una tarea necesite uno, habilidades para las formas de trabajar que enseñes en el chat y rutinas para el trabajo que pidas una y otra vez. Cada dos semanas, {{name}} también repasa tu chat en busca de las tres cosas. No se agrega nada hasta que digas que sí.",
       "enableTitle": "¿Activar <name>{{name}}</name>?",
       "enable": "Activar",
-      "enabled": "<name>{{name}}</name> está activado. Repite tu petición para usarlo.",
+      "enabled": "<name>{{name}}</name> está activado.",
       "waits": "No se agrega nada hasta que presiones «Activar». Esto espera mientras sigues chateando.",
       "ignoredName": "Ignoraste <name>{{name}}</name>. No se volverá a sugerir para este asistente.",
       "forRoutine": "Encajan con la rutina que acabas de guardar. No se agrega nada hasta que presiones «Agregar».",
