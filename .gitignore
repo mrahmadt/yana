@@ -13,3 +13,6 @@ dist/
 apps/mobile/android/
 apps/mobile/ios/
 .expo/
+
+# Yana Desktop: packaged apps
+apps/desktop/release/

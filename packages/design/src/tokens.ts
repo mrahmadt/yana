@@ -28,7 +28,13 @@ export type ColorRole =
   | 'warning'
   | 'warning-soft'
   | 'information'
-  | 'information-soft';
+  | 'information-soft'
+  | 'github'
+  | 'on-github'
+  | 'linkedin'
+  | 'facebook'
+  | 'reddit'
+  | 'whatsapp';
 
 export type Theme = 'light' | 'dark';
 
@@ -60,6 +66,13 @@ export const colors: Record<Theme, Record<ColorRole, string>> = {
     'warning-soft': '#fdf1dc',
     information: '#15324c',
     'information-soft': '#e8f1f6',
+    // The marks of other sites, in their own colors; WhatsApp's green is darker, to be seen on white.
+    github: '#24292f',
+    'on-github': '#ffffff',
+    linkedin: '#0a66c2',
+    facebook: '#0866ff',
+    reddit: '#ff4500',
+    whatsapp: '#1a9c4e',
   },
   dark: {
     canvas: '#111e29',
@@ -88,6 +101,13 @@ export const colors: Record<Theme, Record<ColorRole, string>> = {
     'warning-soft': '#3a2c10',
     information: '#b5d5f2',
     'information-soft': '#16314d',
+    // LinkedIn's and Facebook's blues are lighter, to be seen on dark.
+    github: '#f6f8fa',
+    'on-github': '#24292f',
+    linkedin: '#70b5f9',
+    facebook: '#4c8dff',
+    reddit: '#ff4500',
+    whatsapp: '#25d366',
   },
 };
 
@@ -131,6 +151,8 @@ export const width = {
   form: 640,
   reading: 720,
   wide: 1120,
+  // The card over the corner of a page.
+  'corner-card': 500,
 } as const;
 
 export const radius = {
@@ -170,7 +192,8 @@ export type ButtonVariant =
   | 'quiet'
   | 'danger'
   | 'danger-quiet'
-  | 'danger-outline';
+  | 'danger-outline'
+  | 'github';
 export type ButtonState = 'rest' | 'hover' | 'pressed';
 
 // Touch screens use `pressed` and have no hover. Which variant to use where is set in docs/design/clarity.md.
@@ -217,6 +240,20 @@ export const buttons: Record<ButtonVariant, Record<ButtonState, ButtonLook>> = {
     rest: { fill: 'panel', ink: 'danger', border: 'control-border' },
     hover: { fill: 'danger-soft', ink: 'danger', border: 'control-border' },
     pressed: { fill: 'danger-soft', ink: 'danger', border: 'control-border' },
+  },
+  // GitHub's own look, only for the link to star Yana there.
+  github: {
+    rest: { fill: 'github', ink: 'on-github', border: 'github' },
+    hover: {
+      fill: { mix: ['github', 'on-github'], percent: 90 },
+      ink: 'on-github',
+      border: { mix: ['github', 'on-github'], percent: 90 },
+    },
+    pressed: {
+      fill: { mix: ['github', 'on-github'], percent: 82 },
+      ink: 'on-github',
+      border: { mix: ['github', 'on-github'], percent: 82 },
+    },
   },
 };
 

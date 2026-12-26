@@ -46,6 +46,13 @@ export function say<K extends TextKey>(key: K, ...[given]: ValuesOf<K>): Said {
 // The English of a text.
 export const text = <K extends TextKey>(key: K, ...values: ValuesOf<K>): string => say(key, ...values).message;
 
+// Whether a key is one of these texts.
+export function hasText(key: string): boolean {
+  const [section = '', name = '', more] = key.split('.');
+  const names = Object.hasOwn(texts, section) ? texts[section] : undefined;
+  return more === undefined && !!names && (Object.hasOwn(names, name) || Object.hasOwn(names, `${name}_other`));
+}
+
 // The English of a text for a schema's message. A schema's problem holds only a sentence, so its key is remembered here
 // for the answer (`saidOf`).
 const problems = new Map<string, Said>();
