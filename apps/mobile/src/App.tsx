@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { use, useEffect, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { nameAnswers } from './answers';
 import { ConnectScreen, UnreachableScreen } from './connect-screens';
 import { offerActions, startAction } from './icon-actions';
 import { LanguageContext, shownLanguage, tellExtension, useTexts } from './language';
@@ -57,13 +58,14 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   const [ask, endAsk] = useSignInAsk();
   const { server } = saved;
   const language = use(LanguageContext);
-  const { channel } = useTexts().mobile.news;
+  const { news, answers } = useTexts().mobile;
 
   // What shows notifications while the app is closed.
   useEffect(() => {
-    if (Platform.OS === 'android') nameChannel(channel);
+    if (Platform.OS === 'android') nameChannel(news.channel);
     else void tellExtension(language).catch(() => {});
-  }, [language, channel]);
+    void nameAnswers(answers).catch(() => {});
+  }, [language, news, answers]);
 
   useEffect(() => {
     if (shown !== 'server' || ask) void SplashScreen.hideAsync();
