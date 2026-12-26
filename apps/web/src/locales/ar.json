@@ -1044,6 +1044,7 @@
           "subscription": "لدي اشتراك مدفوع <more>· تسجيل الدخول، دون مفتاح</more>",
           "apiKey": "لدي مفتاح API <more>· الدفع حسب الاستخدام</more>"
         },
+        "claudePlan": "لديك اشتراك Claude؟ يتصل Claude بمفتاح API. تتضمن اشتراكات Max وUltra وTeam رصيد API شهريًا لذلك. <connect>ربط Anthropic</connect>",
         "more": "خادمي الخاص ومزوّدون آخرون",
         "getKey": "الحصول على مفتاح من {{name}} ↗",
         "keyKept": "يُحفظ المفتاح مشفّرًا على هذا الخادم.",
