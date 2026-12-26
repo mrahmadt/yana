@@ -1,6 +1,7 @@
 import type { Location, PhoneInput, PhoneRegistered } from '@app/contracts';
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from '../api';
+import { startTouch } from './touch';
 
 // What the phone app gives the server's page (apps/mobile/src/page-script.ts). Undefined in a browser and in Yana
 // Desktop.
@@ -39,10 +40,17 @@ export type PhoneCalls = {
   'voice-languages': { args: undefined; answer: { languages: string[]; own: string } };
   // iPhone: whether a swipe from the screen's edge goes one page back. True until the page says otherwise.
   'back-swipe': { args: boolean; answer: null };
+  // A small tap that the hand feels.
+  haptic: { args: 'light' | 'medium' | 'select' | 'success'; answer: null };
+  // iPhone: the page makes room for the keyboard by itself, told by the event `yana-keyboard`. Otherwise the app makes
+  // the page smaller.
+  keyboard: { args: true; answer: null };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };
 };
 export type VoiceProblem = 'denied' | 'unavailable' | 'failed';
+// How much of the page the keyboard covers, in points, and how long it takes to get there, in milliseconds.
+export type KeyboardNews = { height: number; duration: number };
 // `level`: how loud it is, about 0 to 1. `ended`: the phone stopped listening by itself.
 export type VoiceNews = { level: number } | { ended: true };
 // `precise`: the exact location, without which a place of 150 m is missed.
@@ -54,6 +62,7 @@ declare global {
   }
   interface WindowEventMap {
     'yana-voice': CustomEvent<VoiceNews>;
+    'yana-keyboard': CustomEvent<KeyboardNews>;
   }
 }
 
@@ -66,7 +75,9 @@ const subscribe = (changed: () => void) => {
 // Says on the page that it runs in the phone app, for what only looks or moves differently there (styles.css).
 export function markPhone() {
   const mark = () => {
-    if (window.yanaPhone) document.documentElement.dataset.phone = window.yanaPhone.platform;
+    if (!window.yanaPhone || document.documentElement.dataset.phone) return;
+    document.documentElement.dataset.phone = window.yanaPhone.platform;
+    startTouch();
   };
   mark();
   window.addEventListener('yana-phone', mark);

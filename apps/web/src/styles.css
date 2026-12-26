@@ -8828,3 +8828,96 @@ fieldset:disabled .row-card-row {
     background-color: transparent;
   }
 }
+
+/* Fingers in the phone app (phone/touch.ts). */
+:root[data-phone] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root[data-phone]
+  :is(button, summary, label, [role="tab"], .sidebar, .mobile-bar, .chat-head, .page-tabs, .dialog-header, .menu),
+:root[data-phone] .message[data-hold]:not([data-selecting]),
+:root[data-phone] .message[data-hold] .reply-actions {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root[data-phone] :is(input, textarea, [contenteditable]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:root[data-phone]:not([data-keys])
+  :focus-visible:not(input, textarea, select, [contenteditable]) {
+  outline: none;
+}
+
+.held-reply {
+  display: contents;
+}
+
+/* On an iPhone a page that is shorter than the screen gives a little under the finger too. */
+:root[data-phone="ios"] .page-area {
+  position: relative;
+}
+
+:root[data-phone="ios"] .page-area::after {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: calc(100% + 1px);
+  content: "";
+  pointer-events: none;
+}
+
+/* The page makes room for the iPhone's keyboard, at the keyboard's pace. */
+:root[data-phone="ios"] {
+  scroll-padding-block-end: calc(var(--keyboard, 0px) + var(--space-24));
+}
+
+:root[data-phone="ios"] .app {
+  block-size: calc(100dvh - var(--keyboard, 0px));
+  transition: block-size var(--keyboard-time, 0ms) cubic-bezier(0.38, 0.7, 0.125, 1);
+}
+
+:root[data-phone="ios"] body:not(:has(.app)) {
+  padding-block-end: var(--keyboard, 0px);
+}
+
+@media (max-width: 47.99rem) {
+  :root[data-phone="ios"] .dialog[open] {
+    inset-block-end: var(--keyboard, 0px);
+    max-block-size: calc(100dvh - var(--space-48) - var(--keyboard, 0px));
+    transition:
+      inset-block-end var(--keyboard-time, 0ms) cubic-bezier(0.38, 0.7, 0.125, 1),
+      max-block-size var(--keyboard-time, 0ms) cubic-bezier(0.38, 0.7, 0.125, 1);
+  }
+}
+
+/* A row that is swiped shows its action beside it (phone/row-swipe.ts). */
+[data-swipe] {
+  position: relative;
+}
+
+[data-swipe]::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: calc(-1 * var(--swiped, 0px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--swiped, 0px);
+  overflow: hidden;
+  background: var(--color-subtle);
+  color: var(--color-danger);
+  content: attr(data-swipe);
+  font-weight: var(--text-label-weight);
+  white-space: nowrap;
+}
+
+[data-swipe][data-armed]::after {
+  background: var(--button-danger-rest-fill);
+  color: var(--button-danger-rest-ink);
+}

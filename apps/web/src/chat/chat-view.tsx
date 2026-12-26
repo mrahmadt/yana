@@ -71,6 +71,7 @@ import {
   Server,
   Square,
   SquareTerminal,
+  TextSelect,
   Volume2,
   X,
 } from 'lucide-react';
@@ -90,6 +91,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText, warmUp } from '../api';
@@ -123,6 +125,9 @@ import {
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { formatDate, isolate } from '../i18n/format';
 import { lineText, saidText } from '../i18n/said';
+import { selectText, useHold } from '../phone/hold';
+import { MenuBox } from '../phone/sheet';
+import { haptic } from '../phone/touch';
 import { PutInBox } from '../plugins/put-in-box';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
@@ -711,6 +716,7 @@ export function ChatView({
     const files = ready;
     const kept = attached.filter((item) => item.file !== null);
     atEnd.current = true;
+    haptic('light');
     // The box empties at once, for the next message. A message that was not sent comes back with its files, unless
     // something was written or attached meanwhile. Refused files are not sent, and go.
     setDraft('');
@@ -1869,6 +1875,59 @@ function Starters({ away, onChoose }: { away: boolean; onChoose: (text: string) 
   );
 }
 
+// In the phone app, what holding a reply opens: the actions under it, with their names.
+function HeldReply({ items }: { items: { label: string; icon: ReactNode; onSelect: () => void }[] }) {
+  const { t } = useTranslation();
+  const [held, setHeld] = useState(false);
+  const inside = useRef<HTMLSpanElement>(null);
+  const id = useId();
+  useHold(inside, () => setHeld(true));
+  useEffect(() => {
+    if (held) inside.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [held]);
+  const choices = [
+    ...items,
+    {
+      label: t('chat.selectText'),
+      icon: <TextSelect size={16} aria-hidden="true" />,
+      onSelect: () => {
+        const message = inside.current?.closest<HTMLElement>('.message');
+        if (message) selectText(message);
+      },
+    },
+  ];
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the menu from any item inside it.
+    <span
+      ref={inside}
+      className="held-reply"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') setHeld(false);
+      }}
+    >
+      {held && (
+        <MenuBox id={id} onClose={() => setHeld(false)}>
+          {choices.map(({ label, icon, onSelect }) => (
+            <button
+              key={label}
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                flushSync(() => setHeld(false));
+                onSelect();
+              }}
+            >
+              {icon}
+              {label}
+            </button>
+          ))}
+        </MenuBox>
+      )}
+    </span>
+  );
+}
+
 // Under a reply that has ended: copy it, save it, read it aloud, and when it was written.
 function ReplyActions({
   message,
@@ -1923,6 +1982,7 @@ function ReplyActions({
       if (savedId) await removeSavedReply(client, scope, savedId);
       else await saveReply(client, scope, message);
       announce(savedId ? t('savedReplies.removed') : t('savedReplies.saved'));
+      haptic('success');
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         setSaveError(savedId ? t('savedReplies.openToRemove') : t('savedReplies.changed'));
@@ -1931,18 +1991,53 @@ function ReplyActions({
       setSaving(false);
     }
   };
+  const copy = async () => {
+    if (!(await copyText(message.text))) return;
+    setCopied(true);
+    announce(t('chat.copied'));
+    haptic('success');
+  };
+  const speaks = readAloud && speakable(message.text) !== '';
   return (
     <div className="reply-actions">
+      <HeldReply
+        items={[
+          { label: t('chat.copyReply'), icon: <Copy size={16} aria-hidden="true" />, onSelect: () => void copy() },
+          ...(speaks
+            ? [
+                reading
+                  ? {
+                      label: t('chat.stopReading'),
+                      icon: <Square size={16} aria-hidden="true" />,
+                      onSelect: readAloud.stop,
+                    }
+                  : {
+                      label: t('chat.readAloud'),
+                      icon: <Volume2 size={16} aria-hidden="true" />,
+                      onSelect: () => readAloud.start(message, voice),
+                    },
+              ]
+            : []),
+          ...(scope && savedId !== undefined
+            ? [{ label: action, icon: <Bookmark size={16} aria-hidden="true" />, onSelect: () => void toggle() }]
+            : []),
+          ...(reply
+            ? [
+                {
+                  label: reply.label,
+                  icon: <ReplyIcon size={16} className="flip-rtl" aria-hidden="true" />,
+                  onSelect: reply.start,
+                },
+              ]
+            : []),
+        ]}
+      />
       <button
         type="button"
         className={`icon-button ${copied ? 'on' : ''}`}
         aria-label={copied ? t('chat.copied') : t('chat.copyReply')}
         title={copied ? t('chat.copied') : t('chat.copyReply')}
-        onClick={async () => {
-          if (!(await copyText(message.text))) return;
-          setCopied(true);
-          announce(t('chat.copied'));
-        }}
+        onClick={() => void copy()}
       >
         {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
       </button>
@@ -1975,8 +2070,7 @@ function ReplyActions({
           )}
         </button>
       )}
-      {readAloud &&
-        speakable(message.text) !== '' &&
+      {speaks &&
         (reading ? (
           <>
             <button
