@@ -1601,6 +1601,7 @@
     "showMore_other": "عرض المزيد ({{count}})",
     "copied": "تم النسخ",
     "copyReply": "نسخ الرد",
+    "selectText": "تحديد النص",
     "stopReading": "إيقاف القراءة",
     "readAloud": "القراءة بصوت عالٍ",
     "couldNotRead": "تعذّرت القراءة بصوت عالٍ",

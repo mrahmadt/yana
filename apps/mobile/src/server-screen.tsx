@@ -1,10 +1,12 @@
 import Constants from 'expo-constants';
 import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
+import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
 import { shareAsync } from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Linking, Platform } from 'react-native';
+import { Alert, AppState, BackHandler, Dimensions, Keyboard, Linking, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { LANGUAGES, type Language } from '../../../packages/contracts/src/languages';
 import { linkTarget } from '../../desktop/src/rules';
@@ -29,6 +31,8 @@ export function ServerScreen({
   onChangeServer,
   onTheme,
   onLanguage,
+  makesRoom,
+  onMakesRoom,
 }: {
   server: string;
   // The page to begin with: where a QR code led.
@@ -38,6 +42,9 @@ export function ServerScreen({
   onChangeServer: () => void;
   onTheme: (theme: 'light' | 'dark' | null) => void;
   onLanguage: (language: Language) => void;
+  // iPhone: the page makes room for the keyboard by itself. A page from before that does not say so.
+  makesRoom: boolean;
+  onMakesRoom: () => void;
 }) {
   const { colors } = useLook();
   const web = useRef<WebView<object>>(null);
@@ -88,6 +95,25 @@ export function ServerScreen({
       web.current?.injectJavaScript(`window.dispatchEvent(${event}); true;`);
     }, []),
   );
+
+  const { bottom } = useSafeAreaInsets();
+  useEffect(() => {
+    if (!makesRoom) return;
+    const tell = (height: number, duration: number) => {
+      const event = `new CustomEvent('yana-keyboard', { detail: ${JSON.stringify({ height, duration })} })`;
+      web.current?.injectJavaScript(`window.dispatchEvent(${event}); true;`);
+    };
+    const listeners = [
+      Keyboard.addListener('keyboardWillChangeFrame', ({ endCoordinates, duration }) => {
+        // The page ends above the phone's bottom edge already.
+        tell(Math.max(0, Dimensions.get('screen').height - endCoordinates.screenY - bottom), duration);
+      }),
+      Keyboard.addListener('keyboardWillHide', ({ duration }) => tell(0, duration)),
+    ];
+    return () => {
+      for (const listener of listeners) listener.remove();
+    };
+  }, [makesRoom, bottom]);
 
   const outside = (address: string) => {
     if (linkTarget(address, server) !== 'refuse') void Linking.openURL(address).catch(() => {});
@@ -151,6 +177,10 @@ export function ServerScreen({
         return speechLanguages();
       case 'back-swipe':
         return setBackSwipe(args !== false);
+      case 'haptic':
+        return tap(args);
+      case 'keyboard':
+        return onMakesRoom();
       case 'settings':
         return Linking.openSettings();
       case 'change-server':
@@ -212,6 +242,8 @@ export function ServerScreen({
         setSupportMultipleWindows={false}
         allowsBackForwardNavigationGestures={backSwipe}
         hideKeyboardAccessoryView
+        // The web view would move the page for the keyboard as well, and the page jumps.
+        removeIosKeyboardObserver
         overScrollMode="never"
         bounces={false}
       />
@@ -219,6 +251,15 @@ export function ServerScreen({
     </>
   );
 }
+
+// Not every phone can, and then nothing happens.
+const tap = (kind: unknown) =>
+  (kind === 'select'
+    ? Haptics.selectionAsync()
+    : kind === 'success'
+      ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      : Haptics.impactAsync(Haptics.ImpactFeedbackStyle[kind === 'medium' ? 'Medium' : 'Light'])
+  ).catch(() => {});
 
 let downloads = 0;
 let sharing: Promise<void> = Promise.resolve();

@@ -1469,6 +1469,7 @@
     "showMore_other": "Show {{count}} more",
     "copied": "Copied",
     "copyReply": "Copy reply",
+    "selectText": "Select text",
     "stopReading": "Stop reading",
     "readAloud": "Read aloud",
     "couldNotRead": "Couldn’t read aloud",
