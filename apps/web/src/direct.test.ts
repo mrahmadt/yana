@@ -182,6 +182,45 @@ describe('the check', () => {
     recheckDirect();
     await wait(1000);
     expect(asked()).toBe(1);
+    // Once more for all that asked meanwhile, and then no more.
+    await wait(MINUTE);
+    expect(asked()).toBe(2);
+  });
+
+  it('runs once more when the person came back home during one, and takes the newer result', async () => {
+    home = (_path, init) => silence(init);
+    stubPage(phone());
+    const { startDirect, directWay } = await open();
+    stop = startDirect();
+    await wait(1000);
+    home = () => Response.json({ ok: true });
+    page.window.dispatchEvent(new Event('online'));
+    await wait(500);
+    expect(asked()).toBe(2);
+    expect(directWay('/api/me')).not.toBeNull();
+    await wait(4 * MINUTE);
+    expect(asked()).toBe(2);
+  });
+
+  it('runs once more when the person left home during one, and never uses the older result', async () => {
+    const { directWay } = await atHome();
+    let pinged = () => {};
+    home = () =>
+      new Promise((resolve) => {
+        pinged = () => resolve(Response.json({ ok: true }));
+      });
+    page.window.dispatchEvent(new Event('online'));
+    await wait();
+    page.window.dispatchEvent(new Event('online'));
+    home = (_path, init) => silence(init);
+    pinged();
+    await wait();
+    expect(asked()).toBe(2);
+    expect(directWay('/api/me')).toBeNull();
+    await wait(1500);
+    expect(directWay('/api/me')).toBeNull();
+    await wait(4 * MINUTE);
+    expect(asked()).toBe(2);
   });
 
   it('runs again when the page is seen again, and until it has ended requests take the page’s address', async () => {
@@ -283,6 +322,52 @@ describe('a request on the direct way', () => {
     expect(directWay('/api/me')).toBeNull();
   });
 
+  it('that sends after a quiet time tries the way first, and goes through the page’s address when it is gone', async () => {
+    const { api, directWay } = await atHome();
+    await wait(5001);
+    home = (_path, init) => silence(init);
+    const answers = [api('POST', '/api/chats/1/messages', {}), api('POST', '/api/chats/2/messages', {})];
+    await wait(1499);
+    expect(sent().some((url) => url.includes('messages'))).toBe(false);
+    await wait(1);
+    await expect(Promise.all(answers)).resolves.toEqual([{ by: 'cloud' }, { by: 'cloud' }]);
+    expect(sent().filter((url) => url.includes('messages'))).toEqual([
+      '/api/chats/1/messages',
+      '/api/chats/2/messages',
+    ]);
+    expect(directWay('/api/me')).toBeNull();
+  });
+
+  it('that sends after a quiet time goes straight, once, when the way still works', async () => {
+    const { api } = await atHome();
+    await wait(5001);
+    await expect(api('POST', '/api/chats/1/messages', {})).resolves.toEqual({ by: 'home' });
+    expect(sent()).toEqual([`${HOME}/api/direct/ping`, `${HOME}/api/chats/1/messages`]);
+  });
+
+  it('that sends soon after another answer does not try the way first', async () => {
+    const { api } = await atHome();
+    await wait(MINUTE);
+    await api('GET', '/api/me');
+    await wait(5000);
+    await api('POST', '/api/chats/1/messages', {});
+    expect(sent()).toEqual([`${HOME}/api/me`, `${HOME}/api/chats/1/messages`]);
+  });
+
+  it('that is being sent when the way dies is shown as failed, and not sent again', async () => {
+    const { api } = await atHome();
+    let die = () => {};
+    home = () =>
+      new Promise((_, reject) => {
+        die = () => reject(new TypeError('Load failed'));
+      });
+    const answer = expect(api('POST', '/api/chats/1/messages', {})).rejects.toMatchObject({ status: 0 });
+    await wait(MINUTE);
+    die();
+    await answer;
+    expect(sent()).toEqual([`${HOME}/api/chats/1/messages`]);
+  });
+
   it('that sends has no time limit: the server may work on it for minutes', async () => {
     const { api } = await atHome();
     home = () => new Promise((resolve) => setTimeout(() => resolve(Response.json({ by: 'home' })), 3 * MINUTE));
@@ -359,6 +444,7 @@ it('needs no small read before a message that goes straight to the server', asyn
   warmUp();
   expect(calls).toEqual([]);
   // Once the way is off, the time since the last request through the page's address counts, not the direct one.
+  await api('GET', '/api/me');
   home = broken;
   await api('POST', '/api/chats/1/read', {}).catch(() => {});
   calls = [];

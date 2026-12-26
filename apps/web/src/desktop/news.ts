@@ -16,7 +16,8 @@ declare global {
   interface Window {
     // Given by Yana Desktop to the server's pages: shows a system notification; true when it was clicked (Yana is
     // then in front), false when it went away.
-    // `direct`: the same as the phone app's call (phone/bridge.ts). An older Yana Desktop does not have it.
+    // `direct`: the same as the phone app's call (phone/bridge.ts): it always answers, once the certificate is accepted.
+    // An older Yana Desktop does not have it.
     yanaShell?: {
       notify(note: ShellNote): Promise<boolean>;
       direct?(pin: DirectPin | null): Promise<null>;
