@@ -14,6 +14,14 @@ export const swipeOpensMenu = (path: string, search = '') =>
   (path === '/' || MENU_PAGES.test(path) || SETTINGS_PAGES.test(path)) &&
   !(path.endsWith('/saved-replies') && new URLSearchParams(search).has('reply'));
 
+// How deep a page is, for the move between two pages (phone/moves.ts): the pages people move between are 0, the
+// settings menu as a page of its own is 1 and its pages 2; a page under any of them is one deeper.
+export function pageDepth(path: string, search = ''): number {
+  if (/^\/settings\/?$/.test(path)) return 1;
+  if (path.startsWith('/settings/')) return SETTINGS_PAGES.test(path) ? 2 : 3;
+  return swipeOpensMenu(path, search) ? 0 : 1;
+}
+
 // `shown`: how much of the menu shows, 0 to 1. `speed`: in screen points a millisecond, towards open. A flick decides
 // by its direction, a slow swipe by where it ends.
 export const staysOpen = (shown: number, speed: number) => (Math.abs(speed) > 0.3 ? speed > 0 : shown > 0.5);
@@ -60,6 +68,8 @@ export function useMenuSwipe(menu: RefObject<HTMLElement | null>, opens: boolean
     const show = (shown: number) => {
       const found = parts();
       if (!found) return;
+      // The finger moves it: not the drawer's own slide (styles.css).
+      found.side.parentElement?.setAttribute('data-dragged', '');
       found.side.style.transform = shift(shown);
       if (found.backdrop) found.backdrop.style.opacity = String(shown);
     };
@@ -83,6 +93,9 @@ export function useMenuSwipe(menu: RefObject<HTMLElement | null>, opens: boolean
       if (!open) flushSync(() => set.current(false));
       clear();
       for (const move of moves) move?.cancel();
+      // The menu is where it belongs: the page takes that in first, or the drawer's own slide would play as well.
+      void found.side.offsetWidth;
+      found.side.parentElement?.removeAttribute('data-dragged');
       resting = false;
     };
 
@@ -114,6 +127,7 @@ export function useMenuSwipe(menu: RefObject<HTMLElement | null>, opens: boolean
         swipe.moving = true;
         if (swipe.from === 0) {
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          menu.current?.parentElement?.setAttribute('data-dragged', '');
           flushSync(() => set.current(true));
         }
       }

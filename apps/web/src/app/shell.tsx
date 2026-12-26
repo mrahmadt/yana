@@ -58,6 +58,9 @@ export function AppShell() {
     }
   }, [space, settingsMode, location.pathname]);
 
+  // The drawer belongs to the page it was opened on: coming back to that page does not open it again.
+  useEffect(() => setDrawer((page) => (page === location.pathname ? page : null)), [location.pathname]);
+
   if (status.isPending || session.pending) return <AppLoading />;
   if (status.data?.state === 'needs-admin') return <NeedsSetupLink />;
   if (!session.user && session.failed) return <Unreachable onRetry={session.refetch} />;
@@ -101,19 +104,21 @@ export function AppShell() {
       <a className="skip-link button" href="#main">
         {t('shell.skip')}
       </a>
-      {open && <div className="drawer-backdrop" aria-hidden="true" onClick={() => setDrawer(null)} />}
+      <div className={`drawer-backdrop ${open ? 'open' : ''}`} aria-hidden="true" onClick={() => setDrawer(null)} />
       <aside
         ref={menu}
         className={`sidebar ${open ? 'open' : ''} ${menuPage ? 'whole' : ''}`}
         onClick={(event) => {
-          if ((event.target as Element).closest('a[href]')) setDrawer(null);
+          // To another page the drawer closes by itself, with the page it is on.
+          const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
+          if (link?.pathname === location.pathname) setDrawer(null);
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') setDrawer(null);
         }}
       >
-        {open && (
-          <div className="row spread">
+        {!menuPage && (
+          <div className="row spread drawer-close">
             <span />
             <button
               type="button"
