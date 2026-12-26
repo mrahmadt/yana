@@ -31,7 +31,8 @@ export const PhoneReplySchema = z.strictObject({ text: z.string().trim().min(1).
 // POST /api/phone/news/:id/approval.
 export const PhoneApprovalSchema = z.strictObject({ approval: z.uuid(), decision: z.enum(['allow', 'deny']) });
 
-// How much of a request a notification shows whole on every phone.
+// How much of a request a notification shows whole on every phone. An iPhone cuts a longer text at 256 UTF-16 units,
+// without a sign that it did.
 const REQUEST_CHARS = 240;
 const REQUEST_LINES = 6;
 // What a request may hold to be answered with yes or no alone. Any other card, such as one for a payment, a code or a
@@ -46,7 +47,7 @@ export function requestOf(tools: ToolCall[]): { id: string; text: string } | nul
   if (Object.entries(approval).some(([key, value]) => value !== undefined && !PLAIN.has(key))) return null;
   const action = approval.action.charAt(0).toLocaleUpperCase() + approval.action.slice(1);
   const text = [action, ...linesOf(approval.detail ?? '')].join('\n').trim();
-  const fits = Array.from(text).length <= REQUEST_CHARS && text.split('\n').length <= REQUEST_LINES;
+  const fits = text.length <= REQUEST_CHARS && text.split('\n').length <= REQUEST_LINES;
   return fits ? { id: approval.id, text } : null;
 }
 
