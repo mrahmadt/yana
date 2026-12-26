@@ -3370,6 +3370,13 @@ export default interface Resources {
       "title": "Share",
       "words": "I use Yana, an open source AI assistant that runs on my own server."
     },
+    "shareTo": {
+      "failed": "Yana couldn’t read what you shared. Share it again.",
+      "intro": "Choose who gets it. You can add a message before you send it.",
+      "loading": "Loading what you shared",
+      "title": "Share to Yana",
+      "tooLarge": "{{name}} is larger than 10 MB, so you can’t share it to Yana."
+    },
     "shell": {
       "checkAccess": "Check remote access again",
       "closeMenu": "Close the menu",

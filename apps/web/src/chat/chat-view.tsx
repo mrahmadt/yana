@@ -129,6 +129,7 @@ import { formatDate, isolate } from '../i18n/format';
 import { lineText, saidText } from '../i18n/said';
 import { selectText, useHold } from '../phone/hold';
 import { DICTATE } from '../phone/icon-actions';
+import { takeShared } from '../phone/shared';
 import { MenuBox } from '../phone/sheet';
 import { haptic } from '../phone/touch';
 import { PutInBox } from '../plugins/put-in-box';
@@ -507,6 +508,15 @@ export function ChatView({
     putOnMessage({ id: waiting.id, name: waiting.name, kind: waiting.kind });
     navigate(location.pathname, { replace: true, state: null });
   }, [location.state]);
+
+  // From another app, through the phone's share sheet: it waits in the box as well.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the chat opens.
+  useEffect(() => {
+    const shared = takeShared(owner?.id);
+    if (!shared) return;
+    if (shared.text) setDraft((old) => (old.trim() ? `${old.trimEnd()}\n${shared.text}` : shared.text));
+    void attach(shared.files);
+  }, [owner?.id]);
 
   // From the app's icon: the chat listens at once. The address does not keep it, so that going back is quiet.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page is opened to speak.
