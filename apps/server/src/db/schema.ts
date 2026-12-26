@@ -15,6 +15,7 @@ import type {
   RoutineFailure,
   RoutineMessage,
   ServerQuestion,
+  SkillDraft,
 } from '@app/contracts';
 import type { TextValues } from '@app/text';
 import { sql } from 'drizzle-orm';
@@ -1675,5 +1676,35 @@ export const pluginSuggestions = pgTable(
   (table) => [
     uniqueIndex('plugin_suggestions_call_idx').on(table.replyId, table.workflowId, table.callId),
     index('plugin_suggestions_assistant_idx').on(table.assistantId, table.status),
+  ],
+);
+
+// A skill the assistant wrote on a card of a reply, and the person's answer. `skill`: as the card shows it; `changes`: the
+// plugin whose skill it changes, and that skill as it was. `pluginId`: the plugin it was saved as.
+export const skillSuggestions = pgTable(
+  'skill_suggestions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    replyId: uuid('reply_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    workflowId: text('workflow_id').notNull(),
+    callId: text('call_id').notNull(),
+    skill: jsonb('skill').$type<SkillDraft>().notNull(),
+    changes: jsonb('changes').$type<{ pluginId: string; before: SkillDraft }>(),
+    status: text('status', { enum: ['waiting', 'saved', 'dismissed', 'replaced'] })
+      .notNull()
+      .default('waiting'),
+    pluginId: uuid('plugin_id').references(() => plugins.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('skill_suggestions_reply_idx').on(table.replyId),
+    index('skill_suggestions_assistant_idx').on(table.assistantId, table.status),
+    index('skill_suggestions_plugin_idx').on(table.pluginId),
   ],
 );

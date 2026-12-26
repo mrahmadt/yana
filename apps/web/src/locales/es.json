@@ -3675,6 +3675,20 @@
       "required": "Completa este campo.",
       "startFile": "Empezar desde un archivo"
     },
+    "written": {
+      "title": "¿Guardar la habilidad <name>{{name}}</name>?",
+      "changeTitle": "¿Cambiar la habilidad <name>{{name}}</name>?",
+      "newName": "Nombre nuevo",
+      "edit": "Editar",
+      "dismiss": "No guardar",
+      "waits": "No se guarda nada hasta que presiones «Guardar». Esto espera mientras sigues chateando.",
+      "showAll": "Mostrar todo",
+      "showLess": "Mostrar menos",
+      "saved": "Se guardó la habilidad <name>{{name}}</name>.",
+      "dismissed": "No se guardó la habilidad <name>{{name}}</name>.",
+      "replaced": "Hay una versión más reciente de la habilidad <name>{{name}}</name> en una tarjeta posterior.",
+      "open": "Abrirla en Plugins"
+    },
     "suggested": {
       "title": "Plugins que pueden ayudar",
       "choose": "Puedes omitir esto. Lo que elijas se prepara después de crear el asistente.",
@@ -3692,8 +3706,8 @@
       "toChat": "Continuar al chat",
       "continue": "Continuar",
       "switchTitle": "Sugerencias",
-      "switch": "Sugerir plugins",
-      "switchText": "Cuando cambien las instrucciones de {{name}} o una tarea del chat necesite uno. No se agrega nada hasta que digas que sí.",
+      "switch": "Sugerir plugins y habilidades",
+      "switchText": "Plugins cuando cambien las instrucciones de {{name}} o una tarea necesite uno, y habilidades para las formas de trabajar que enseñes en el chat. No se agrega nada hasta que digas que sí.",
       "enableTitle": "¿Activar <name>{{name}}</name>?",
       "enable": "Activar",
       "enabled": "<name>{{name}}</name> está activado. Repite tu petición para usarlo.",

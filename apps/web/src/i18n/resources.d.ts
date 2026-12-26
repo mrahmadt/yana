@@ -1538,8 +1538,8 @@ export default interface Resources {
         "ignoredName": "Ignored <name>{{name}}</name>. It won’t be suggested for this assistant again.",
         "setUpText": "{{name}} is ready. Add the plugins you want now, or later in Plugins.",
         "setUpTitle": "Set up {{name}}’s plugins",
-        "switch": "Suggest plugins",
-        "switchText": "When {{name}}’s instructions change, or a task in the chat needs one. Nothing is added until you say yes.",
+        "switch": "Suggest plugins and skills",
+        "switchText": "Plugins when {{name}}’s instructions change or a task needs one, and skills for ways of working you teach in the chat. Nothing is added until you say yes.",
         "switchTitle": "Suggestions",
         "title": "Plugins that can help",
         "toChat": "Continue to the chat",
@@ -1618,6 +1618,20 @@ export default interface Resources {
         "linkTitle": "Open this link?",
         "open": "Open",
         "title": "{{tool}} of {{name}}"
+      },
+      "written": {
+        "changeTitle": "Change the skill <name>{{name}}</name>?",
+        "dismiss": "Don’t save",
+        "dismissed": "The skill <name>{{name}}</name> was not saved.",
+        "edit": "Edit",
+        "newName": "New name",
+        "open": "Open it in Plugins",
+        "replaced": "A newer version of the skill <name>{{name}}</name> is on a later card.",
+        "saved": "Saved the skill <name>{{name}}</name>.",
+        "showAll": "Show all",
+        "showLess": "Show less",
+        "title": "Save the skill <name>{{name}}</name>?",
+        "waits": "Nothing is saved until you press Save. This waits while you keep chatting."
       },
       "yours": {
         "none": "You have no plugin yet.",

@@ -43,6 +43,7 @@ export type ToolOutcome = {
   proposal?: ToolCall['proposal'];
   aboutYou?: ToolCall['aboutYou'];
   pluginSuggestion?: ToolCall['pluginSuggestion'];
+  skillSuggestion?: ToolCall['skillSuggestion'];
   computer?: ToolCall['computer'];
   computerFile?: ToolCall['computerFile'];
   computerOffer?: true;
