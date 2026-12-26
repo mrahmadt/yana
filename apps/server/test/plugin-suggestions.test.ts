@@ -401,7 +401,12 @@ const written = (message?: ChatMessage) =>
 const decide = (id: string | undefined, body: Record<string, unknown>, as = admin) =>
   as.post(`/api/assistants/skill-suggestions/${id}`, body);
 const pluginsNow = async () =>
-  (await admin.get('/api/plugins')).json as { id: string; name: string; assistants: string[]; skills: unknown[] }[];
+  (await admin.get('/api/plugins')).json as {
+    id: string;
+    name: string;
+    assistants: string[];
+    skills: { lastUsedAt?: string | null }[];
+  }[];
 
 describe('a skill written in a chat', () => {
   const standing = async (id: string) => (await admin.get(`/api/assistants/${id}/skill-suggestions`)).json;
@@ -427,12 +432,16 @@ describe('a skill written in a chat', () => {
     );
     expect(saved).toHaveLength(1);
     expect(saved[0]?.assistants).toEqual([chat.id]);
+    expect(saved[0]?.skills[0]?.lastUsedAt).toBeNull();
     expect(await standing(chat.id)).toEqual({ [card?.id ?? '']: { status: 'saved', pluginId: saved[0]?.id } });
 
     ai.script.push({ calls: [{ name: 'load_skill', args: { name: REPORT.name } }] }, { text: 'Done.' });
     await chat.say('My weekly report, please');
     expect(sent()).toContain('The person saved the skill weekly-digest');
     expect(sent()).toContain('2. Open');
+    // The plugin's page shows when it was last used.
+    const used = (await pluginsNow()).find((plugin) => plugin.id === saved[0]?.id)?.skills[0]?.lastUsedAt;
+    expect(Date.now() - Date.parse(used ?? '')).toBeLessThan(60_000);
   });
 
   it('is saved as the person edited it, and not saved nor lost when its name is taken', async () => {

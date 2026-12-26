@@ -1509,6 +1509,8 @@ export const pluginSkills = pgTable(
     description: text('description').notNull(),
     instructions: text('instructions').notNull(),
     files: jsonb('files').$type<Record<string, string>>().notNull().default({}),
+    // When an assistant last loaded it in a reply. Null: not since this was first recorded.
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   },
   (table) => [uniqueIndex('plugin_skills_plugin_name_idx').on(table.pluginId, table.name)],
 );

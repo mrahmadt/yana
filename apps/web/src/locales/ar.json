@@ -3869,6 +3869,7 @@
     "includes": {
       "title": "ما تتضمنه",
       "instructions": "التعليمات",
+      "used": "آخر استخدام {{date}}",
       "unused": "أجزاء لا يستخدمها Yana: {{parts}}.",
       "files_zero": "لا توجد ملفات",
       "files_one": "ملف واحد",

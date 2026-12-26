@@ -1319,7 +1319,8 @@ export default interface Resources {
         "files_other": "{{count}} files",
         "instructions": "Instructions",
         "title": "What it includes",
-        "unused": "Parts that Yana does not use: {{parts}}."
+        "unused": "Parts that Yana does not use: {{parts}}.",
+        "used": "Last used {{date}}"
       },
       "intro": "Extra skills and services for your assistants.",
       "list": {

@@ -45,8 +45,15 @@ export const OwnPluginSchema = z.object({
 });
 export type OwnPluginInput = z.output<typeof OwnPluginSchema>;
 
-// `files`: the paths of the files beside the skill (from GitHub).
-export type PluginSkillView = { id: string; name: string; description: string; instructions: string; files: string[] };
+// `files`: the paths of the files beside the skill (from GitHub). `lastUsedAt`: when an assistant last loaded it.
+export type PluginSkillView = {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  files: string[];
+  lastUsedAt?: string | null;
+};
 
 // What a call of a server's tool does: asks on the card, runs without asking, or the tool is not offered.
 export const TOOL_RULES = ['ask', 'allow', 'block'] as const;
