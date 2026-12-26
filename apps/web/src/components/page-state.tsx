@@ -1,8 +1,9 @@
 import { CloudOff, type LucideIcon, SearchX } from 'lucide-react';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { ApiError, errorText } from '../api';
+import { lastChat } from '../phone/start';
 import { Button } from './ui';
 
 // In place of a page's content when there is none to show: what is so, one line about it, and what to do next.
@@ -41,6 +42,8 @@ export function PageState({
 // Something the address names is not there, or not the person's.
 export function Gone({ title, text, whole = true }: { title: ReactNode; text?: ReactNode; whole?: boolean }) {
   const { t } = useTranslation();
+  // The phone app does not start on it again.
+  useEffect(() => lastChat.forget(location.pathname), []);
   return (
     <PageState icon={SearchX} title={title} text={text ?? t('pageState.gone')} whole={whole}>
       <Link className="button primary" to="/">

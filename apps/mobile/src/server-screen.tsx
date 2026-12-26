@@ -31,12 +31,15 @@ import { pathOf, pushToken } from './push';
 import { unlock } from './sign-in-screen';
 import { Downloading } from './ui';
 
+const ANSWER_MS = 10_000;
+
 // The web screens of the person's own server. The view stays on that server; any other link opens in the phone's
 // browser, and what the page may ask of the app is the list in `onMessage`.
 export function ServerScreen({
   server,
   open,
-  onLoaded,
+  onArrived,
+  onShown,
   onUnreachable,
   onChangeServer,
   onTheme,
@@ -47,7 +50,10 @@ export function ServerScreen({
   server: string;
   // The page to begin with: where a QR code or the app's icon led.
   open: string | null;
-  onLoaded: () => void;
+  // The server answered with its page.
+  onArrived: () => void;
+  // The page has something to show, not only that it is loading.
+  onShown: () => void;
   onUnreachable: () => void;
   onChangeServer: () => void;
   onTheme: (theme: 'light' | 'dark' | null) => void;
@@ -62,6 +68,33 @@ export function ServerScreen({
   const [arriving, setArriving] = useState(0);
   const [backSwipe, setBackSwipe] = useState(true);
   const [key] = useState(randomUUID);
+  // An address that nothing answers at, such as one at home from elsewhere, keeps a web view waiting for a minute.
+  const arrived = useRef(false);
+  const arrive = () => {
+    if (arrived.current) return;
+    arrived.current = true;
+    onArrived();
+  };
+  const unreachable = useRef(onUnreachable);
+  unreachable.current = onUnreachable;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    // Counted while the person looks: an answer on a notification starts the app behind the others, and it sleeps there.
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!arrived.current && AppState.currentState === 'active') unreachable.current();
+      }, ANSWER_MS);
+    };
+    wait();
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') wait();
+    });
+    return () => {
+      clearTimeout(timer);
+      listener.remove();
+    };
+  }, []);
   const { fontScale } = useWindowDimensions();
   const textSize = Platform.OS === 'ios' ? fontScale : null;
   const script = useMemo(() => {
@@ -210,6 +243,8 @@ export function ServerScreen({
         return onMakesRoom();
       case 'icon-actions':
         return offerActions(readIconActions(args));
+      case 'shown':
+        return onShown();
       case 'settings':
         return Linking.openSettings();
       case 'change-server':
@@ -233,6 +268,7 @@ export function ServerScreen({
           if (linkTarget(event.nativeEvent.url, server) !== 'yana') return;
           const message = readMessage(event.nativeEvent.data, key);
           if (!message) return;
+          arrive();
           run(message.name, message.args).then(
             (value) => answer(message.id, true, value),
             (error: unknown) => answer(message.id, false, error instanceof Error ? error.message : String(error)),
@@ -243,7 +279,8 @@ export function ServerScreen({
           setBackSwipe(true);
           void dictation.cancel().catch(() => {});
         }}
-        onLoadEnd={onLoaded}
+        // Also after an error, which then has a code: nothing arrived, and the page to open is still wanted.
+        onLoadEnd={({ nativeEvent }) => 'code' in nativeEvent || arrive()}
         onNavigationStateChange={(state) => {
           canGoBack.current = state.canGoBack;
         }}
