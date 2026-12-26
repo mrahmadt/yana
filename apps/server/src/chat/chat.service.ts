@@ -4853,6 +4853,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         computerOffer: withTools && run.choices?.noComputer === 'off' && (usedComputer ? 'used' : true),
         computerRestricted: this.computers.restricted,
         routines: withTools && Boolean(run.choices?.reminderAt),
+        // With the plugins it may suggest: in its own chat, with Suggestions on.
+        offerRoutines: Boolean(run.choices?.suggestPlugins),
         places: withTools && Boolean(run.choices?.places),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         suggestPlugins: Boolean(run.choices?.suggestPlugins) && withTools,
