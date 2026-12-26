@@ -2016,23 +2016,37 @@ p.vault-mono[dir],
   position: fixed;
   inset: 0;
   z-index: 30;
+  display: none;
+}
+
+.drawer-backdrop.open {
+  display: block;
+}
+
+.drawer-close {
+  display: none;
 }
 
 @media (max-width: 47.99rem) {
   .app > .sidebar {
-    display: none;
-  }
-
-  .app > .sidebar.open {
     position: fixed;
     inset-block: 0;
     inset-inline-start: 0;
     z-index: 40;
+    display: none;
+  }
+
+  .app > .sidebar.open {
+    display: flex;
+  }
+
+  .drawer-close {
     display: flex;
   }
 
   /* The settings menu as a page of its own. */
   .app > .sidebar.whole {
+    position: static;
     display: flex;
     flex: 1;
     max-inline-size: none;
@@ -2049,6 +2063,135 @@ p.vault-mono[dir],
     gap: var(--space-8);
     padding: var(--space-8) var(--space-12);
     border-block-end: 1px solid var(--color-separator);
+  }
+}
+
+/* The way that pages and the drawer move: turned around where people read from right to left. */
+html {
+  --page-way: 1;
+}
+
+html[dir="rtl"] {
+  --page-way: -1;
+}
+
+/* In the phone app the drawer slides, in and out. A finger that moves it (menu-swipe.ts) sets `data-dragged`. */
+@media (max-width: 47.99rem) and (prefers-reduced-motion: no-preference) {
+  [data-phone] .app > .sidebar:not(.whole) {
+    transition:
+      transform 0.3s cubic-bezier(0.32, 0.72, 0, 1),
+      display 0.3s allow-discrete;
+  }
+
+  [data-phone] .app > .sidebar:not(.whole, .open) {
+    transform: translateX(calc(-100% * var(--page-way)));
+  }
+
+  [data-phone] .drawer-backdrop {
+    opacity: 0;
+    transition:
+      opacity 0.3s ease-out,
+      display 0.3s allow-discrete;
+  }
+
+  [data-phone] .drawer-backdrop.open {
+    opacity: 1;
+  }
+
+  @starting-style {
+    [data-phone] .app > .sidebar.open:not(.whole) {
+      transform: translateX(calc(-100% * var(--page-way)));
+    }
+
+    [data-phone] .drawer-backdrop.open {
+      opacity: 0;
+    }
+  }
+
+  [data-phone] .app[data-dragged] > .sidebar,
+  [data-phone] .app[data-dragged] > .drawer-backdrop,
+  /* While a page slides in, an open drawer leaves with the page it was on. */
+    :root:active-view-transition
+    .app
+    > .sidebar,
+  :root:active-view-transition .app > .drawer-backdrop {
+    transition: none;
+  }
+}
+
+/* In the phone app a deeper page slides in over the one before, and away again on the way back (phone/moves.ts). */
+html[data-move="none"]::view-transition-group(root),
+html[data-move="none"]::view-transition-old(root),
+html[data-move="none"]::view-transition-new(root) {
+  animation: none;
+}
+
+/* Behind the page that goes under: it gets a little darker. */
+html[data-move="forward"]::view-transition,
+html[data-move="back"]::view-transition {
+  background: var(--color-ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-move]:not([data-theme="light"])::view-transition {
+    background: var(--color-canvas);
+  }
+}
+
+html[data-move][data-theme="dark"]::view-transition {
+  background: var(--color-canvas);
+}
+
+html[data-move="forward"]::view-transition-old(root),
+html[data-move="forward"]::view-transition-new(root),
+html[data-move="back"]::view-transition-old(root),
+html[data-move="back"]::view-transition-new(root) {
+  animation-duration: 0.4s;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+
+html[data-move="forward"]::view-transition-old(root) {
+  animation-name: page-under-out;
+}
+
+html[data-move="forward"]::view-transition-new(root) {
+  animation-name: page-over-in;
+}
+
+html[data-move="back"]::view-transition-old(root) {
+  z-index: 1;
+  animation-name: page-over-out;
+}
+
+html[data-move="back"]::view-transition-new(root) {
+  animation-name: page-under-in;
+}
+
+@keyframes page-over-in {
+  from {
+    transform: translateX(calc(100% * var(--page-way)));
+  }
+}
+
+@keyframes page-over-out {
+  to {
+    transform: translateX(calc(100% * var(--page-way)));
+  }
+}
+
+@keyframes page-under-out {
+  to {
+    opacity: 0.88;
+    transform: translateX(calc(-30% * var(--page-way)));
+  }
+}
+
+@keyframes page-under-in {
+  from {
+    opacity: 0.88;
+    transform: translateX(calc(-30% * var(--page-way)));
   }
 }
 

@@ -63,6 +63,15 @@ const subscribe = (changed: () => void) => {
   return () => window.removeEventListener('yana-phone', changed);
 };
 
+// Says on the page that it runs in the phone app, for what only looks or moves differently there (styles.css).
+export function markPhone() {
+  const mark = () => {
+    if (window.yanaPhone) document.documentElement.dataset.phone = window.yanaPhone.platform;
+  };
+  mark();
+  window.addEventListener('yana-phone', mark);
+}
+
 export function usePhone(): PhoneBridge | undefined {
   return useSyncExternalStore(
     subscribe,
