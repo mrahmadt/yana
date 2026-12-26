@@ -1,0 +1,54 @@
+diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
+index 209b85525f0ceadae168b7575de00eafe4dba1d0..c148272ab014d2ae5c3fa46caba0e6af7e71462b 100644
+--- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
++++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
+@@ -147,6 +147,9 @@ public class RNCWebViewClient extends WebViewClient {
+         super.onReceivedHttpAuthRequest(view, handler, host, realm);
+     }
+ 
++    // Set by apps/mobile/modules/home-direct: whether a certificate is the one of the person's own server at home.
++    public static volatile java.util.function.BiPredicate<WebView, SslError> acceptsCertificate = null;
++
+     @Override
+     public void onReceivedSslError(final WebView webView, final SslErrorHandler handler, final SslError error) {
+         // onReceivedSslError is called for most requests, per Android docs: https://developer.android.com/reference/android/webkit/WebViewClient#onReceivedSslError(android.webkit.WebView,%2520android.webkit.SslErrorHandler,%2520android.net.http.SslError)
+@@ -156,6 +159,11 @@ public class RNCWebViewClient extends WebViewClient {
+         String topWindowUrl = webView.getUrl();
+         String failingUrl = error.getUrl();
+ 
++        if (acceptsCertificate != null && acceptsCertificate.test(webView, error)) {
++            handler.proceed();
++            return;
++        }
++
+         // Cancel request after obtaining top-level URL.
+         // If request is cancelled before obtaining top-level URL, undesired behavior may occur.
+         // Undesired behavior: Return value of WebView.getUrl() may be the current URL instead of the failing URL.
+diff --git a/apple/RNCWebViewImpl.m b/apple/RNCWebViewImpl.m
+index 38904266dc37b006274104f4680778ffbfece369..e07ea75de76a74023607dd1a974d9517571579ab 100644
+--- a/apple/RNCWebViewImpl.m
++++ b/apple/RNCWebViewImpl.m
+@@ -25,6 +25,11 @@ static NSDictionary* customCertificatesForHost;
+ 
+ NSString *const CUSTOM_SELECTOR = @"_CUSTOM_SELECTOR_";
+ 
++// In apps/mobile/modules/home-direct: whether a certificate is the one of the person's own server at home.
++@protocol HomeDirectPin
+++ (BOOL)accepts:(NSURLProtectionSpace *)space page:(nullable NSURL *)page;
++@end
++
+ #if TARGET_OS_IOS
+ // runtime trick to remove WKWebView keyboard default toolbar
+ // see: http://stackoverflow.com/questions/19033292/ios-7-uiwebview-keyboard-issue/19042279#19042279
+@@ -1167,6 +1172,11 @@ RCTAutoInsetsProtocol>
+   didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge
+                   completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition disposition, NSURLCredential * _Nullable))completionHandler
+ {
++  Class<HomeDirectPin> homeDirectPin = NSClassFromString(@"HomeDirectPin");
++  if ([homeDirectPin accepts:challenge.protectionSpace page:webView.URL]) {
++    completionHandler(NSURLSessionAuthChallengeUseCredential, [NSURLCredential credentialForTrust:challenge.protectionSpace.serverTrust]);
++    return;
++  }
+   NSString* host = nil;
+   if (webView.URL != nil) {
+     host = webView.URL.host;
