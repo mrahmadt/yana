@@ -8848,8 +8848,7 @@ fieldset:disabled .row-card-row {
   user-select: text;
 }
 
-:root[data-phone]:not([data-keys])
-  :focus-visible:not(input, textarea, select, [contenteditable]) {
+:root[data-phone]:not([data-keys]) :focus-visible:not(input, textarea, select, [contenteditable]) {
   outline: none;
 }
 
