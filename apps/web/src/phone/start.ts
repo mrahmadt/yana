@@ -10,6 +10,10 @@ export const lastChat = {
   see: (pathname: string) => {
     if (window.yanaPhone && CHAT.test(pathname)) localStorage.setItem(LAST_CHAT, pathname);
   },
+  path: () => {
+    const path = localStorage.getItem(LAST_CHAT);
+    return path && CHAT.test(path) ? path : null;
+  },
   // Its assistant or group is gone.
   forget: (pathname: string) => {
     if (localStorage.getItem(LAST_CHAT) === pathname) localStorage.removeItem(LAST_CHAT);
@@ -19,9 +23,8 @@ export const lastChat = {
 // Before the router reads the address. The app asks for the server's first page, unless a notification, a code or the
 // app's icon led to another one.
 export function openLastChat() {
-  const path = localStorage.getItem(LAST_CHAT);
-  if (window.yanaPhone && location.pathname === '/' && !location.search && path && CHAT.test(path))
-    history.replaceState(null, '', path);
+  const path = lastChat.path();
+  if (window.yanaPhone && location.pathname === '/' && !location.search && path) history.replaceState(null, '', path);
 }
 
 // Tells the app once nothing on the page says that it is loading.
