@@ -314,6 +314,45 @@ describe('a plugin suggested in a chat', () => {
     expect(sent()).toContain('The person enabled the plugin Meeting notes for you');
   });
 
+  it('goes on with what was asked after Enable on the newest reply’s card, and only then', async () => {
+    const chat = await openChat();
+    const own: string = (
+      await admin.post('/api/plugins', {
+        name: 'Trip notes',
+        skills: [{ name: 'trip-notes', description: 'Write trip notes.', instructions: 'Write them.' }],
+      })
+    ).json.id;
+    ai.script.push({ calls: [suggest(own)] }, { text: 'Trip notes would let me do that.' });
+    const [card] = cards(await chat.say('Write my trip notes'));
+    await admin.put(`/api/plugins/${own}/assistants/${chat.id}`, {});
+    ai.script.push({ text: 'Here are your trip notes.' });
+    expect((await answer(card?.id ?? '', 'enable')).status).toBe(204);
+    // A reply comes by itself, after a notice that the pages do not show.
+    await vi.waitFor(
+      async () =>
+        expect((await chat.messages()).at(-1)).toMatchObject({ status: 'complete', text: 'Here are your trip notes.' }),
+      20_000,
+    );
+    const messages = await chat.messages();
+    expect(messages.at(-2)).toMatchObject({ routine: { kind: 'enabled', name: 'Trip notes' }, text: '' });
+    expect(sent()).toContain('the person pressed Enable on your card');
+    expect(sent()).toContain('Write my trip notes');
+    // A second press starts nothing more.
+    expect((await answer(card?.id ?? '', 'enable')).status).toBe(204);
+    expect(await chat.messages()).toHaveLength(messages.length);
+
+    // A card of an older reply: the chat moved on, and nothing starts.
+    const other = await openChat();
+    ai.script.push({ calls: [suggest(own)] }, { text: 'Trip notes would let me do that.' });
+    const [old] = cards(await other.say('Write my trip notes'));
+    ai.script.push({ text: 'Fine.' });
+    await other.say('Never mind');
+    const before = (await other.messages()).length;
+    await admin.put(`/api/plugins/${own}/assistants/${other.id}`, {});
+    expect((await answer(old?.id ?? '', 'enable')).status).toBe(204);
+    expect(await other.messages()).toHaveLength(before);
+  });
+
   it('is not offered again after Ignore, and not at all with Suggestions off', async () => {
     const chat = await openChat();
     ai.script.push({ calls: [suggest('mail')] }, { text: 'See the card.' });
@@ -838,11 +877,14 @@ describe('the review every two weeks', () => {
       const plugin = (await pluginsNow()).find((each) => each.name === `Form ${name}`);
       return { chat, pluginId: plugin?.id ?? '' };
     };
-    const unusedFor = (pluginId: string, days: number) =>
-      sql(`update plugin_skills set last_used_at = now() - make_interval(days => $2) where plugin_id = $1`, [
+    // Not used, and not changed either, for so many days.
+    const unusedFor = async (pluginId: string, days: number) => {
+      await sql(`update plugin_skills set last_used_at = now() - make_interval(days => $2) where plugin_id = $1`, [
         pluginId,
         days,
       ]);
+      await sql(`update plugins set updated_at = now() - make_interval(days => $2) where id = $1`, [pluginId, days]);
+    };
 
     const { chat, pluginId } = await withSkill('old-form');
     // Used a month ago: it is not in the list, and a removal that the model names anyway is nothing.
