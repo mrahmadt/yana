@@ -1772,6 +1772,13 @@
       "body": "Se eliminan los mensajes y archivos del grupo. Sus asistentes se quedan, con su memoria y sus propios chats. Las respuestas guardadas se quedan en el espacio."
     }
   },
+  "shareTo": {
+    "title": "Compartir con Yana",
+    "intro": "Elige quién lo recibe. Puedes añadir un mensaje antes de enviarlo.",
+    "loading": "Cargando lo que compartiste",
+    "failed": "Yana no pudo leer lo que compartiste. Compártelo de nuevo.",
+    "tooLarge": "{{name}} ocupa más de 10 MB, así que no puedes compartirlo con Yana."
+  },
   "savedReplies": {
     "title": "Respuestas guardadas",
     "save": "Guardar respuesta",

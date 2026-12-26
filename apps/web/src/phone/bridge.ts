@@ -57,9 +57,15 @@ export type PhoneCalls = {
   direct: { args: DirectPin | null; answer: null };
   // The first page is there: the app takes its own first picture away.
   shown: { args: undefined; answer: null };
+  // What another app shared to Yana: the list, the content of one file of it by its place there (base64), and that it is
+  // no longer needed.
+  shared: { args: undefined; answer: SharedItem[] };
+  'shared-file': { args: number; answer: string };
+  'shared-done': { args: undefined; answer: null };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };
 };
+export type SharedItem = { text: string } | { file: { name: string; type: string; size: number } };
 // `url`: https, the host and the port, without a slash at the end. `key`: SHA-256 of the certificate's public key (SPKI),
 // 64 lowercase hex digits.
 export type DirectPin = { url: string; key: string };
