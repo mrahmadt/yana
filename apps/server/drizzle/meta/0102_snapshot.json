@@ -1,5 +1,5 @@
 {
-  "id": "b470d0a5-3d32-4388-b5c5-41012c7e30c2",
+  "id": "35f19fd9-4241-4cec-b73b-dd52f6c14263",
   "prevId": "77603928-ba09-4dd1-aae8-3247794a778b",
   "version": "7",
   "dialect": "postgresql",
@@ -1121,27 +1121,6 @@
         },
         "always_on": {
           "name": "always_on",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "reviewed_at": {
-          "name": "reviewed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "review_at": {
-          "name": "review_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now() + interval '14 days'"
-        },
-        "review_retry": {
-          "name": "review_retry",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -3836,6 +3815,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "places_read_at": {
+          "name": "places_read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "seen_at": {
           "name": "seen_at",

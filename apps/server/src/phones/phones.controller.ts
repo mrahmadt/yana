@@ -144,7 +144,9 @@ export class PhoneController {
   @UseGuards(PhoneGuard)
   async watched(@Req() request: PhoneRequest): Promise<Place[]> {
     const { phone } = request;
-    return phone && (await this.phones.isNewest(phone)) ? this.places.list(phone.userId) : [];
+    if (!phone || !(await this.phones.isNewest(phone))) return [];
+    await this.phones.readsPlaces(phone.id);
+    return this.places.list(phone.userId);
   }
 
   // The phone arrived at or left one of them.

@@ -57,6 +57,22 @@ function followKeyboard() {
   );
 }
 
+// Past this, the screens no longer fit a phone.
+const TEXT_MAX = 1.6;
+const TEXT_MIN = 0.85;
+// The gaps between things and the controls stay as they are, which leaves the room to the text.
+const KEPT = ['--control-height', '--control-touch-target', '--space-16', '--space-24', '--space-32', '--space-48'];
+
+// The text of the page in the size chosen in the iPhone's settings.
+function followTextSize() {
+  const { style } = document.documentElement;
+  const size = Math.min(TEXT_MAX, Math.max(TEXT_MIN, window.yanaPhone?.textSize ?? 1));
+  style.fontSize = `${size * 100}%`;
+  for (const name of KEPT) style.removeProperty(name);
+  const usual = getComputedStyle(document.documentElement);
+  for (const name of KEPT) style.setProperty(name, `calc(${usual.getPropertyValue(name)} / ${size})`);
+}
+
 export function startTouch() {
   const page = document.documentElement;
   for (const sheet of document.styleSheets)
@@ -67,6 +83,8 @@ export function startTouch() {
   });
   document.addEventListener('touchstart', () => delete page.dataset.keys, { passive: true });
   if (window.yanaPhone?.platform === 'ios') {
+    followTextSize();
+    window.addEventListener('yana-text-size', followTextSize);
     followKeyboard();
     window.yanaPhone.call('keyboard', true).catch(() => {});
   }

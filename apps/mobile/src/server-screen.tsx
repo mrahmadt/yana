@@ -5,15 +5,25 @@ import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
 import { shareAsync } from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Dimensions, Keyboard, Linking, Platform } from 'react-native';
+import {
+  Alert,
+  AppState,
+  BackHandler,
+  Dimensions,
+  Keyboard,
+  Linking,
+  Platform,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { LANGUAGES, type Language } from '../../../packages/contracts/src/languages';
 import { linkTarget } from '../../desktop/src/rules';
 import { speechLanguages, useDictation } from './dictation';
+import { offerActions, onAction } from './icon-actions';
 import { textsNow } from './language';
 import { useLook } from './look';
-import { readDownload, readFile, readMessage } from './messages';
+import { readDownload, readFile, readIconActions, readMessage } from './messages';
 import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
@@ -35,7 +45,7 @@ export function ServerScreen({
   onMakesRoom,
 }: {
   server: string;
-  // The page to begin with: where a QR code led.
+  // The page to begin with: where a QR code or the app's icon led.
   open: string | null;
   onLoaded: () => void;
   onUnreachable: () => void;
@@ -51,11 +61,20 @@ export function ServerScreen({
   const canGoBack = useRef(false);
   const [arriving, setArriving] = useState(0);
   const [backSwipe, setBackSwipe] = useState(true);
-  const { key, script } = useMemo(() => {
-    const key = randomUUID();
+  const [key] = useState(randomUUID);
+  const { fontScale } = useWindowDimensions();
+  const textSize = Platform.OS === 'ios' ? fontScale : null;
+  const script = useMemo(() => {
     const version = Constants.expoConfig?.version ?? '';
-    return { key, script: pageScript({ key, platform: Platform.OS, version }) };
-  }, []);
+    return pageScript({ key, platform: Platform.OS, version, textSize });
+  }, [key, textSize]);
+  // The person changed it in the phone's settings: the page that is open follows.
+  useEffect(() => {
+    if (textSize === null) return;
+    web.current?.injectJavaScript(
+      `if (window.yanaPhone) { window.yanaPhone.textSize = ${textSize}; window.dispatchEvent(new Event('yana-text-size')); } true;`,
+    );
+  }, [textSize]);
 
   useEffect(() => {
     // The page says whether it closed something; if not, one page back, and from the first page out of the app.
@@ -68,12 +87,16 @@ export function ServerScreen({
     return () => listener.remove();
   }, []);
 
-  // An assistant may have saved a place meanwhile, also for a routine that starts there.
+  // A place may have been saved meanwhile, by an assistant or on a computer, also for a routine that starts there.
   useEffect(() => {
     const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'background') void followPlaces({ again: false }).catch(() => {});
+      if (state !== 'inactive') void followPlaces({ again: false }).catch(() => {});
     });
     return () => listener.remove();
+  }, []);
+
+  const go = useCallback((path: string) => {
+    web.current?.injectJavaScript(`window.yanaPhone && window.yanaPhone.go(${JSON.stringify(path)}); true;`);
   }, []);
 
   // A tapped notification opens its chat: as the first page when it started the app.
@@ -86,8 +109,12 @@ export function ServerScreen({
     if (!tapped || tapped.notification.request.identifier === opened.current) return;
     opened.current = tapped.notification.request.identifier;
     const path = pathOf(tapped);
-    if (path) web.current?.injectJavaScript(`window.yanaPhone && window.yanaPhone.go(${JSON.stringify(path)}); true;`);
-  }, [tapped]);
+    if (path) go(path);
+  }, [tapped, go]);
+  useEffect(() => {
+    const listener = onAction(go);
+    return () => listener.remove();
+  }, [go]);
 
   const dictation = useDictation(
     useCallback((news) => {
@@ -181,6 +208,8 @@ export function ServerScreen({
         return tap(args);
       case 'keyboard':
         return onMakesRoom();
+      case 'icon-actions':
+        return offerActions(readIconActions(args));
       case 'settings':
         return Linking.openSettings();
       case 'change-server':
