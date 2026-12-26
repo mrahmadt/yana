@@ -131,6 +131,17 @@ const config: ExpoConfig = {
       // Only for recording what a person dictates: nothing plays or records while the app is closed.
       { microphonePermission: reasons.microphone, enableBackgroundPlayback: false, enableBackgroundRecording: false },
     ],
+    [
+      'expo-quick-actions',
+      {
+        androidIcons: Object.fromEntries(
+          ['chat', 'dictate'].map((name) => [
+            `action_${name}`,
+            { foregroundImage: `./assets/action-${name}.png`, backgroundColor: clarity.colors.light.canvas },
+          ]),
+        ),
+      },
+    ],
     ['expo-local-authentication', { faceIDPermission: reasons.faceId }],
     'expo-secure-store',
     [

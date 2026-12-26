@@ -5,6 +5,7 @@ import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { textsNow } from './language';
+import { isChatPath } from './messages';
 import { newsWords, pushWords } from './news-words';
 import { askServer, type Phone, readPhone } from './phone';
 
@@ -134,5 +135,5 @@ export async function pushToken(server: string): Promise<string | null> {
 // Where in Yana a tapped notification leads.
 export function pathOf(response: Notifications.NotificationResponse): string | null {
   const { path } = response.notification.request.content.data ?? {};
-  return typeof path === 'string' && path.startsWith('/s/') ? path : null;
+  return isChatPath(path) ? path : null;
 }
