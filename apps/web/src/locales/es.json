@@ -3690,7 +3690,12 @@
       "continue": "Continuar",
       "switchTitle": "Sugerencias",
       "switch": "Sugerir plugins",
-      "switchText": "Cuando cambien las instrucciones de {{name}} o una tarea del chat necesite uno. No se agrega nada hasta que digas que sí."
+      "switchText": "Cuando cambien las instrucciones de {{name}} o una tarea del chat necesite uno. No se agrega nada hasta que digas que sí.",
+      "enableTitle": "¿Activar <name>{{name}}</name>?",
+      "enable": "Activar",
+      "enabled": "<name>{{name}}</name> está activado. Pídelo de nuevo para usarlo.",
+      "waits": "No se agrega nada hasta que presiones «Activar». Esto espera mientras sigues chateando.",
+      "ignoredName": "Ignoraste <name>{{name}}</name>. No se volverá a sugerir para este asistente."
     },
     "ofAssistant": {
       "intro": "Los plugins que usa {{name}}.",

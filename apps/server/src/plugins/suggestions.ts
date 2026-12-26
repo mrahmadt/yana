@@ -1,13 +1,48 @@
+import { type PluginSuggestionStates, type PluginSuggestionStatus, SUGGESTION_REASON_MAX } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { type RunTool, type ToolOutcome, toolLine } from '../chat/tools';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
-import { assistants, pluginSuggestions } from '../db/schema';
-import { NotFoundException } from '../errors';
+import { assistants, messages, pluginSuggestions } from '../db/schema';
+import { ConflictException, NotFoundException } from '../errors';
 import { DB } from '../tokens';
 import { PluginCatalogService } from './catalog';
-import { type Offered, offeredOf } from './offered';
+import { keyOf, type Offered, offeredOf, offeredText } from './offered';
 import { PluginsService } from './plugins.service';
+
+const FindInput = z.object({ need: z.string().describe('What you need it for, in a few words.') });
+const SuggestInput = z.object({
+  plugin: z.string().describe('Its id, exactly as plugin_find gives it.'),
+  reason: z
+    .string()
+    .describe(
+      'What it would let you do for the person now, in one short sentence of at most 100 characters, in their language.',
+    ),
+});
+
+// A card that still waits after this long is far up in the chat: the plugin may be suggested again.
+const WAITING = sql`now() - interval '1 day'`;
+
+const refused = (output: string): ToolOutcome => ({ output, status: 'failed', summary: 'No plugin suggested' });
+
+// What the model reads of a card later in the chat.
+export const suggestedLater = (name: string, status: PluginSuggestionStatus = 'waiting') =>
+  ({
+    waiting: `Suggested the plugin ${name}; the person has not answered yet.`,
+    enabled: `The person enabled the plugin ${name} for you: use it from now on.`,
+    ignored: `The person chose Ignore for the plugin ${name}: do not suggest it again.`,
+  })[status];
+
+export type SuggestingReply = {
+  userId: string;
+  assistantId: string;
+  replyId: string;
+  workflowId: string;
+  // Cuts a text to the reply's room for outside material, and counts it.
+  fit: (text: string) => string;
+};
 
 // Plugins that would help an assistant: which ones may be suggested, and what the person answered.
 @Injectable()
@@ -37,9 +72,134 @@ export class PluginSuggestions {
     });
   }
 
+  // The tools of a reply in the person's own chat with the assistant.
+  tools(reply: SuggestingReply): Record<string, RunTool> {
+    return {
+      plugin_find: {
+        description:
+          'Read which plugins could be added for you: each with its id, its name and what it does. “(added)”: the person has it already, only you do not.',
+        input: FindInput,
+        pending: 'Looking for a plugin…',
+        run: async () => {
+          const offered = await this.offered(reply.userId, reply.assistantId);
+          return {
+            output: offered.length
+              ? reply.fit(
+                  `${offeredText(offered)}\n\nSuggest one with plugin_suggest only if it fits what the person asked for.`,
+                )
+              : 'There is no plugin to suggest.',
+            status: 'done',
+            ...toolLine('toolLines.lookedForPlugin'),
+          };
+        },
+      },
+      plugin_suggest: {
+        description:
+          'Suggest one plugin of plugin_find to the person, on a card in your reply. Nothing is added until they press Enable, and you cannot use it in this reply.',
+        input: SuggestInput,
+        pending: 'Suggesting a plugin…',
+        run: async (raw, { callId }) => {
+          const { plugin, reason } = SuggestInput.parse(raw);
+          return this.suggest(reply, callId ?? '', plugin.trim(), reason);
+        },
+      },
+    };
+  }
+
+  private async suggest(reply: SuggestingReply, callId: string, key: string, why: string): Promise<ToolOutcome> {
+    const found = (await this.offered(reply.userId, reply.assistantId)).find((each) => each.key === key);
+    if (!found)
+      return refused(
+        'Not suggested: plugin_find does not list this id. The person may have ignored it, or you have it already. Do not suggest it again.',
+      );
+    const reason = [...why.replace(/\s+/g, ' ').trim()].slice(0, SUGGESTION_REASON_MAX).join('');
+    const card = (id: string): ToolOutcome => ({
+      output: 'Suggested on a card; nothing is added until the person presses Enable. Do not ask again in words.',
+      status: 'done',
+      summary: `Suggested ${found.name}`,
+      pluginSuggestion: { id, key, name: found.name, reason },
+    });
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`select id from ${assistants} where ${assistants.id} = ${reply.assistantId} for update`);
+      // The cards of this assistant that still have their reply.
+      const cards = await tx
+        .select({ row: pluginSuggestions, recent: gt(pluginSuggestions.createdAt, WAITING).mapWith(Boolean) })
+        .from(pluginSuggestions)
+        .innerJoin(messages, eq(messages.id, pluginSuggestions.replyId))
+        .where(eq(pluginSuggestions.assistantId, reply.assistantId));
+      const ofReply = cards.filter(({ row }) => row.replyId === reply.replyId);
+      // A recovered reply calls again: the same card.
+      const same = ofReply.find(({ row }) => row.workflowId === reply.workflowId && row.callId === callId);
+      if (same) return card(same.row.id);
+      if (ofReply.length > 0) return refused('Not suggested: a reply has one card for a plugin at most.');
+      if (cards.some(({ row, recent }) => row.key === key && row.status === 'waiting' && recent))
+        return refused(
+          `Not suggested again: a card for ${found.name} already waits in this chat. Say that they can press Enable there.`,
+        );
+      const [saved] = await tx
+        .insert(pluginSuggestions)
+        .values({ assistantId: reply.assistantId, key, replyId: reply.replyId, workflowId: reply.workflowId, callId })
+        .returning({ id: pluginSuggestions.id });
+      if (!saved) throw new Error('The suggestion was not saved');
+      return card(saved.id);
+    });
+  }
+
+  // How the cards of an assistant's chat stand, by id.
+  async states(userId: string, assistantId: string): Promise<PluginSuggestionStates> {
+    await this.own(userId, assistantId);
+    return this.statesWhere(eq(pluginSuggestions.assistantId, assistantId));
+  }
+
+  async statesOf(ids: string[]): Promise<PluginSuggestionStates> {
+    return ids.length ? this.statesWhere(inArray(pluginSuggestions.id, ids)) : {};
+  }
+
+  private async statesWhere(where: ReturnType<typeof eq>): Promise<PluginSuggestionStates> {
+    const rows = await this.db
+      .select({ id: pluginSuggestions.id, status: pluginSuggestions.status })
+      .from(pluginSuggestions)
+      .where(where);
+    return Object.fromEntries(rows.map((row) => [row.id, row.status]));
+  }
+
+  // The person's answer on a card. Enabled only once the assistant has the plugin, which the page gives it first.
+  async answer(userId: string, id: string, decision: 'enable' | 'ignore'): Promise<void> {
+    const [found] = await this.db
+      .select({ key: pluginSuggestions.key, assistantId: pluginSuggestions.assistantId })
+      .from(pluginSuggestions)
+      .innerJoin(assistants, eq(assistants.id, pluginSuggestions.assistantId))
+      .where(and(eq(pluginSuggestions.id, id), eq(assistants.userId, userId)));
+    if (!found) throw new NotFoundException('plugins.suggestionGone');
+    if (decision === 'ignore') return this.ignore(userId, found.assistantId, found.key);
+    const catalog = this.catalog.listed();
+    const given = (await this.plugins.list(userId)).some(
+      (plugin) =>
+        plugin.assistants.includes(found.assistantId) &&
+        (plugin.id === found.key || keyOf(plugin, catalog) === found.key),
+    );
+    if (!given) throw new ConflictException('plugins.goneOrAssistant');
+    await this.settle(found.assistantId, found.key, 'enabled');
+  }
+
+  // Every card for the plugin in the assistant's chat is answered with it.
+  private async settle(assistantId: string, key: string, status: 'enabled' | 'ignored'): Promise<void> {
+    await this.db
+      .update(pluginSuggestions)
+      .set({ status, answeredAt: new Date() })
+      .where(
+        and(
+          eq(pluginSuggestions.assistantId, assistantId),
+          eq(pluginSuggestions.key, key),
+          eq(pluginSuggestions.status, 'waiting'),
+        ),
+      );
+  }
+
   // The person does not want this plugin suggested for this assistant again.
   async ignore(userId: string, assistantId: string, key: string): Promise<void> {
     await this.own(userId, assistantId);
+    await this.settle(assistantId, key, 'ignored');
     if ((await this.ignored(assistantId)).has(key)) return;
     await this.db.insert(pluginSuggestions).values({ assistantId, key, status: 'ignored', answeredAt: new Date() });
   }
