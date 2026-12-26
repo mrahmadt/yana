@@ -6,6 +6,7 @@ import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, StyleSheet, useCol
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { nameAnswers } from './answers';
 import { ConnectScreen, UnreachableScreen } from './connect-screens';
+import { acceptHome } from './home-direct';
 import { offerActions, startAction } from './icon-actions';
 import { LanguageContext, shownLanguage, tellExtension, useTexts } from './language';
 import { LockScreen, useLock } from './lock-screen';
@@ -135,6 +136,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
                 void forgetPhone();
                 void forgetPlaces().catch(() => {});
                 void offerActions([]);
+                void acceptHome(null);
                 // A notification of the old server has no page here.
                 Notifications.clearLastNotificationResponse();
               }
