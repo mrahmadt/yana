@@ -93,7 +93,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
             makesRoom={makesRoom}
             onMakesRoom={() => setMakesRoom(true)}
             onShown={() => void SplashScreen.hideAsync()}
-            onLoaded={() => {
+            onArrived={() => {
               setTimeout(() => void SplashScreen.hideAsync(), SHOWN_MS);
               // The code that led there is used up.
               setOpen(null);
