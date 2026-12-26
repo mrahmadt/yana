@@ -216,7 +216,7 @@ Icons come from one family, Lucide, on every platform.
 | Page state | `PageState` in `apps/web/src/components/page-state.tsx`. In place of a page's content when there is none: an icon, what is so, one line about it and one button to go on. `LoadProblem` for content that could not be read, always with Try again; `Gone` for something that was deleted or an address that Yana does not have. Never a notice alone at the top of an empty page. |
 | Loading | `Loading` in `apps/web/src/components/loading.tsx`. Nothing for 300 ms, then a skeleton of the content's shape (chat, rows or form) with a shimmer; on a whole page still waiting after 1 s, the Working kite (the assistant's own when known) and words for what it waits for. An action the person started shows `Waiting`: a small Working kite and specific words. |
 | Refreshing | Content that stays on screen while it reloads keeps showing and gets a thin line moving under the page header instead of a skeleton. Build it with the first screen that refreshes this way. |
-| Dialog and sheet | Title, content, actions, close or back, safe scrolling, focus kept inside and returned on close. |
+| Dialog and sheet | Title, content, actions, close or back, safe scrolling, focus kept inside and returned on close. In the phone app dialogs and row menus are sheets: from the bottom, with a grip, and pulled down to close beside their Close button. |
 | Confirmation | `ConfirmDialog` names the action and its consequence, with a distinct Cancel. Use solid `danger` for a loss (the default) and `primary` for an action that keeps the person’s data. |
 | Table | Stable headings, aligned values, a narrow-screen alternative or contained horizontal scroll. |
 
