@@ -172,7 +172,7 @@ import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
 import { RoutineCard } from './routine-card';
 import { SaveSecretDialog, SecretCaught } from './secret-catch';
-import { SkillCard } from './skill-card';
+import { SkillCard, SkillRemovalCard } from './skill-card';
 import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
 import { useVoiceTyping, VoiceBar } from './voice-typing';
@@ -1637,6 +1637,8 @@ export function Reply({
                 />
               ) : call.skillSuggestion && chatAssistant ? (
                 <SkillCard key={call.skillSuggestion.id} card={call.skillSuggestion} assistantId={chatAssistant} />
+              ) : call.skillRemoval ? (
+                <SkillRemovalCard key={call.skillRemoval.id} card={call.skillRemoval} messageId={message.id} />
               ) : call.ask?.question ? (
                 // Stopped or failed, the reply asked no one.
                 message.status === 'stopped' || message.status === 'failed' ? null : (

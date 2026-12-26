@@ -1579,6 +1579,15 @@ export default interface Resources {
         "reads": "Say they only read",
         "search": "Search {{count}} tools"
       },
+      "unused": {
+        "keep": "Keep",
+        "kept": "Kept the skill <name>{{name}}</name>.",
+        "remove": "Remove",
+        "removed": "Removed the skill <name>{{name}}</name>.",
+        "since": "Not used since",
+        "title": "Remove the skill <name>{{name}}</name>?",
+        "waits": "Nothing is removed until you press Remove. This waits while you keep chatting."
+      },
       "update": {
         "action": "Update",
         "check": "Check for update",

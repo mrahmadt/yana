@@ -2,7 +2,7 @@ import { problem, type TextValues } from '@app/text';
 import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
-import type { PluginSuggestionCard, SkillSuggestionCard } from './plugins';
+import type { PluginSuggestionCard, SkillRemovalCard, SkillSuggestionCard } from './plugins';
 import type { ServerQuestion } from './questions';
 import type { RoutineFailure, RoutineProposal, RoutineSchedule } from './routines';
 import type { UsageTotals } from './usage';
@@ -162,6 +162,7 @@ export type ToolCall = {
   pluginSuggestion?: PluginSuggestionCard;
   // A skill the assistant wrote (`skill_suggest`): its card. How it stands: `GET /api/assistants/:id/skill-suggestions`.
   skillSuggestion?: SkillSuggestionCard;
+  skillRemoval?: SkillRemovalCard;
   // A call of the main assistant that asked another assistant of its space: who, and its answer once it came.
   // `direct`: the person asked it, with "@Name" at the start of their message; `left`: the person chose not to wait
   // for it (Answer now); `background`: it runs in the background (its id, for Stop, and how far it is), and its answer
@@ -619,15 +620,16 @@ function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
         ? next.tools.length > current.tools.length
         : current.continuable && !next.continuable;
     const kept = withEndedAsks(later ? next : current, later ? current : next);
-    const answered = (later ? current : next).tools.find((call) => call.proposal?.decision);
-    if (
-      !answered ||
-      !kept.tools.some((call) => call.proposal?.id === answered.proposal?.id && !call.proposal?.decision)
-    )
-      return kept;
+    // A card that is answered on its message (a routine's, a skill's removal) stays answered, whichever copy is kept.
+    const card = (call: ToolCall) => call.proposal ?? call.skillRemoval;
+    const answered = (later ? current : next).tools.filter((call) => card(call)?.decision);
+    if (!answered.length) return kept;
     return {
       ...kept,
-      tools: kept.tools.map((call) => (call.proposal?.id === answered.proposal?.id ? answered : call)),
+      tools: kept.tools.map((call) => {
+        const open = card(call);
+        return (open && !open.decision && answered.find((each) => card(each)?.id === open.id)) || call;
+      }),
     };
   }
   if (current.status !== 'streaming') return current;

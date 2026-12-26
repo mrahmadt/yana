@@ -3692,6 +3692,15 @@
       "replaced": "Hay una versión más reciente de la habilidad <name>{{name}}</name> en una tarjeta posterior.",
       "open": "Abrirla en Plugins"
     },
+    "unused": {
+      "title": "¿Quitar la habilidad <name>{{name}}</name>?",
+      "since": "Sin usar desde",
+      "waits": "No se quita nada hasta que presiones «Quitar». Esto espera mientras sigues chateando.",
+      "remove": "Quitar",
+      "keep": "Conservar",
+      "removed": "Se quitó la habilidad <name>{{name}}</name>.",
+      "kept": "Se conservó la habilidad <name>{{name}}</name>."
+    },
     "suggested": {
       "title": "Plugins que pueden ayudar",
       "choose": "Puedes omitir esto. Lo que elijas se prepara después de crear el asistente.",
