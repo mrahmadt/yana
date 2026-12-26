@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { parseModelCatalog } from '@app/ai';
 import { type DebugReport, DebugReportSchema, debugReportText } from '@app/contracts';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -27,7 +28,7 @@ const report = async () => (await admin.get(API)).json as DebugReport;
 const failing = (over: object = {}) =>
   Object.assign(
     new Error(
-      `Failed query ${secret('error-message')}\n    at x (/app/apps/server/src/${secret('error-place')}.ts:1:1)`,
+      `Failed query ${secret('error-message')}\n    at x (${join(import.meta.dirname, '..')}/src/${secret('error-place')}.ts:1:1)`,
     ),
     over,
   );

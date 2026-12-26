@@ -106,7 +106,9 @@ export class DebugReportService {
 
   private async machine(): Promise<DebugReport['server']> {
     const { os, processor } = system();
-    const disk = await statfs(this.config.FILES_DIR).catch(() => null);
+    const disk = await statfs(this.config.FILES_DIR)
+      .catch(() => statfs('/'))
+      .catch(() => null);
     const database = await databaseVersion(this.db);
     return {
       os: oneOf(['Linux', 'macOS', 'Windows'], os),
