@@ -23,5 +23,5 @@ RUN chmod 644 /usr/share/keyrings/postgresql.asc && . /etc/os-release \
 # the machine, whose owner ./install.sh sets.
 RUN mkdir -p /data/files /data/backups && chown 1000:1000 /data/files /data/backups
 USER 1000:1000
-EXPOSE 3000
+EXPOSE 3000 3443
 CMD ["node", "dist/main.js"]

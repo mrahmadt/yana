@@ -12,6 +12,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { fromNodeHeaders } from 'better-auth/node';
 import { createWebSocketStream, type WebSocket, WebSocketServer } from 'ws';
 import type { Auth } from '../auth';
+import { DirectService } from '../remote/direct.service';
 import { AUTH } from '../tokens';
 import { ComputersService } from './computers.service';
 
@@ -41,6 +42,7 @@ export class ScreenService implements OnApplicationBootstrap, BeforeApplicationS
     @Inject(HttpAdapterHost) private readonly adapter: HttpAdapterHost,
     @Inject(AUTH) private readonly auth: Auth,
     @Inject(ComputersService) private readonly computers: ComputersService,
+    @Inject(DirectService) private readonly direct: DirectService,
   ) {}
 
   onApplicationBootstrap() {
@@ -49,6 +51,8 @@ export class ScreenService implements OnApplicationBootstrap, BeforeApplicationS
       socket.on('error', () => socket.destroy());
       // No other upgrade is served here.
       if (!req.url?.startsWith(`${SCREEN_PATH}?`)) return socket.destroy();
+      // The rules of the direct way are for requests, and an upgrade passes them by: the screen stays on Yana Cloud.
+      if (this.direct.owns(socket)) return socket.destroy();
       void this.upgrade(req, socket, head).catch((error) => {
         this.logger.warn(`Screen view failed: ${error instanceof Error ? error.message : error}`);
         socket.destroy();

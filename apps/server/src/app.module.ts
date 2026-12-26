@@ -56,6 +56,8 @@ import { AssistantReviews } from './plugins/review';
 import { SignInService } from './plugins/sign-in';
 import { SkillSuggestions } from './plugins/skill-suggestions';
 import { PluginSuggestions } from './plugins/suggestions';
+import { DirectController } from './remote/direct.controller';
+import { DirectService } from './remote/direct.service';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { RoutineActivityController } from './routines/activity.controller';
@@ -106,6 +108,7 @@ export class AppModule {
         AboutController,
         AnalyticsController,
         RemoteAccessController,
+        DirectController,
         AssistantsController,
         AppController,
         ApprovalsController,
@@ -166,6 +169,7 @@ export class AppModule {
         AnalyticsService,
         UsageService,
         RemoteAccessService,
+        DirectService,
         ChatEvents,
         PageWatches,
         PluginChecks,

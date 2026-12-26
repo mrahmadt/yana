@@ -158,6 +158,9 @@ while :; do
     for file in $FILES; do put "/release/$file" "$file" || ready=no; done
     if [ "$ready" = yes ] && start && keep step done; then continue; fi
     docker compose logs --no-color --tail 30 server
+    # Said here: the ./install.sh that follows this log is the earlier version's.
+    say "When it says above that port 3443 is in use, add a line with a free port to .env, such as"
+    say "YANA_DIRECT_PORT=3444, and update again."
     keep step back || stuck "the Yana folder cannot be written"
     ;;
   back)
