@@ -4,7 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import { followAnswers, sendAnswer, UNSENT } from './answers';
+import { type Answer, followAnswers, sendAnswer, UNSENT } from './answers';
 import { textsNow } from './language';
 import { isChatPath } from './messages';
 import { newsWords, pushWords } from './news-words';
@@ -14,6 +14,8 @@ import { askServer, type Phone, readPhone } from './phone';
 // server never has the phone's own.
 const RELAY = 'https://push.yana-assistants.com/v1/register';
 const CHANNEL = 'news';
+// Requests that are answered on the notification. Not on a locked screen, where Android would let anyone answer.
+const REQUESTS = 'requests';
 const TASK = 'yana-news';
 // Without a token in this time the server still gets to know the phone, for its places; the next time tries again.
 const TOKEN_MS = 10_000;
@@ -30,7 +32,7 @@ Notifications.setNotificationHandler({
 // Android: a push is data only, and the app writes the notification. On iOS the notification extension does
 // (plugins/notification-service), as iOS does not start the app for a push.
 if (Platform.OS === 'android') {
-  nameChannel(textsNow().mobile.news.channel);
+  nameChannels(textsNow().mobile.news);
   TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK, async ({ data }) => {
     if ('actionIdentifier' in data) await sendAnswer(data, tellUnsent);
     else if ('data' in data) await show(messageOf(data.data));
@@ -39,11 +41,14 @@ if (Platform.OS === 'android') {
   void Notifications.registerTaskAsync(TASK).catch(() => {});
 }
 
-// The name of Yana's notifications in Android's settings. Given again, it changes.
-export function nameChannel(name: string): void {
-  void Notifications.setNotificationChannelAsync(CHANNEL, {
-    name,
-    importance: Notifications.AndroidImportance.HIGH,
+// The names of Yana's notifications in Android's settings. Given again, they change.
+export function nameChannels({ channel, requests }: { channel: string; requests: string }): void {
+  const importance = Notifications.AndroidImportance.HIGH;
+  void Notifications.setNotificationChannelAsync(CHANNEL, { name: channel, importance });
+  void Notifications.setNotificationChannelAsync(REQUESTS, {
+    name: requests,
+    importance,
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.SECRET,
   });
 }
 
@@ -90,25 +95,30 @@ async function show(push: Push | null) {
     // With the assistant's picture; the small icon is always Yana's (app.config.ts).
     content: {
       ...text,
-      data: { path: news?.path, message: push.message },
+      data: { path: news?.path, message: push.message, approval: news?.approval },
       ...(news?.answers && { categoryIdentifier: news.answers }),
       ...(image && { image }),
     },
-    trigger: { channelId: CHANNEL },
+    trigger: { channelId: news?.answers === 'approval' ? REQUESTS : CHANNEL },
   });
 }
 
-// With what the person wrote, so that it is not lost, and the same buttons to try again.
-async function tellUnsent({ request }: Notifications.Notification, reply: string | null) {
+// With what the person wrote, so that it is not lost, and the same buttons to try again. A request is answered in the
+// chat then: it may have ended, and its words are no longer here to read.
+async function tellUnsent({ request }: Notifications.Notification, { kind, body }: Answer) {
   const { data, categoryIdentifier } = request.content;
-  const { unsent, notSnoozed, notSnoozedText } = textsNow().mobile.news;
+  const words = textsNow().mobile.news;
+  const text = {
+    reply: { title: words.unsent, body: String(body.text) },
+    snooze: { title: words.notSnoozed, body: words.notSnoozedText },
+    approval: { title: words.notAnswered, body: words.notAnsweredText },
+  }[kind];
   await Notifications.scheduleNotificationAsync({
     identifier: `${UNSENT}-${Date.now()}`,
     content: {
-      title: reply === null ? notSnoozed : unsent,
-      body: reply ?? notSnoozedText,
+      ...text,
       data: data ?? {},
-      ...(categoryIdentifier && { categoryIdentifier }),
+      ...(kind !== 'approval' && categoryIdentifier && { categoryIdentifier }),
     },
     trigger: { channelId: CHANNEL },
   });

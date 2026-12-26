@@ -68,6 +68,7 @@ final class NotificationService: UNNotificationServiceExtension {
     // Read by the app when the notification is tapped (src/push.ts).
     var body = content?.userInfo["body"] as? [String: Any] ?? [:]
     body["path"] = news.path
+    body["approval"] = news.approval
     content?.userInfo["body"] = body
   }
 
@@ -126,6 +127,7 @@ private struct News: Decodable {
   let text: String
   let path: String
   let answers: String?
+  let approval: String?
 }
 
 // What the app saved with expo-secure-store in the keychain group that both share.

@@ -3,7 +3,7 @@ import { AppState, Platform } from 'react-native';
 import type en from '../../web/src/locales/en.json';
 import { askServer, readPhone } from './phone';
 
-// Answering on a notification: Reply to an assistant, and Snooze on a reminder.
+// Answering on a notification: Reply to an assistant, Snooze on a reminder, and yes or no to a request.
 
 const SNOOZE = ['10m', '1h', 'tomorrow'] as const;
 export const UNSENT = 'unsent';
@@ -21,6 +21,20 @@ export async function nameAnswers(texts: (typeof en)['mobile']['answers']): Prom
     'snooze',
     SNOOZE.map((choice) => ({ identifier: `snooze_${choice}`, buttonTitle: texts[choice], options })),
   );
+  await Notifications.setNotificationCategoryAsync('approval', [
+    { identifier: 'approval_allow', buttonTitle: texts.allow, options },
+    { identifier: 'approval_deny', buttonTitle: texts.deny, options: { ...options, isDestructive: true } },
+  ]);
+}
+
+export type Answer = { kind: 'reply' | 'snooze' | 'approval'; body: Record<string, unknown> };
+
+export function answerOf(action: string, text = '', data: Record<string, unknown> | null = null): Answer | null {
+  if (action === 'reply') return { kind: 'reply', body: { text } };
+  const [kind, choice] = action.split('_');
+  if (kind === 'snooze') return { kind, body: { choice } };
+  if (kind === 'approval') return { kind, body: { approval: data?.approval, decision: choice } };
+  return null;
 }
 
 // Android tells the task of push.ts and the listener below of the same answer when the app is open behind another one.
@@ -29,10 +43,10 @@ const sent = new Set<string>();
 // Android only: on iOS modules/notification-answers sends it, as no JavaScript runs while the app is closed.
 export async function sendAnswer(
   { actionIdentifier, userText, notification }: Notifications.NotificationResponse,
-  tellUnsent: (about: Notifications.Notification, reply: string | null) => Promise<unknown>,
+  tellUnsent: (about: Notifications.Notification, answer: Answer) => Promise<unknown>,
 ): Promise<void> {
-  const reply = actionIdentifier === 'reply' ? (userText ?? '') : null;
-  if (reply === null && !actionIdentifier.startsWith('snooze_')) return;
+  const answer = answerOf(actionIdentifier, userText, notification.request.content.data);
+  if (!answer) return;
   const { identifier, content } = notification.request;
   const key = `${identifier} ${notification.date} ${actionIdentifier}`;
   if (sent.has(key)) return;
@@ -40,12 +54,9 @@ export async function sendAnswer(
   try {
     const phone = await readPhone();
     if (!phone) throw new Error('No server');
-    const path = `/api/phone/news/${content.data?.message}`;
-    if (reply === null)
-      await askServer(phone, 'POST', `${path}/snooze`, { choice: actionIdentifier.slice('snooze_'.length) });
-    else await askServer(phone, 'POST', `${path}/reply`, { text: reply });
+    await askServer(phone, 'POST', `/api/phone/news/${content.data?.message}/${answer.kind}`, answer.body);
   } catch {
-    await tellUnsent(notification, reply);
+    await tellUnsent(notification, answer);
   }
   await Notifications.dismissNotificationAsync(identifier);
 }
