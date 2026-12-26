@@ -4,6 +4,7 @@ import { clarity } from '../../packages/design/generated/clarity.native.ts';
 import ar from '../web/src/locales/ar.json';
 import en from '../web/src/locales/en.json';
 import es from '../web/src/locales/es.json';
+import { withHiddenRecents } from './plugins/hide-recents.ts';
 import { withNotificationService } from './plugins/notification-service.ts';
 import { pushWords } from './src/news-words.ts';
 
@@ -175,4 +176,4 @@ const config: ExpoConfig = {
   ],
 };
 
-export default withNotificationService(config, { words: pushTexts });
+export default withHiddenRecents(withNotificationService(config, { words: pushTexts }));

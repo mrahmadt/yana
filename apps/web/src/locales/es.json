@@ -1969,6 +1969,8 @@
       "approvePasswordHint": "Para confirmar que eres tú.",
       "approveNoLock": "Este teléfono no tiene bloqueo de pantalla. Primero configura Face ID, una huella o un código en la configuración del teléfono.",
       "approveOld": "Actualiza la app de Yana para aprobar inicios de sesión en este teléfono.",
+      "lock": "Bloquear Yana",
+      "lockText": "Yana pide Face ID, una huella o el código del teléfono al abrirla y otra vez después de un minuto fuera. Las notificaciones siguen como están.",
       "local": "Puede que esta dirección solo funcione en esta computadora o en tu red doméstica. Para un teléfono que está en otro lugar, abre esta página en la dirección pública del servidor.",
       "server": "Servidor",
       "changeServer": "Cambiar de servidor",
@@ -4255,6 +4257,11 @@
       "denied": "Este teléfono no permite que Yana use tu ubicación. Permítelo en la configuración del teléfono.",
       "failed": "No se pudo encontrar tu ubicación. Inténtalo de nuevo."
     },
+    "lock": {
+      "title": "Yana está bloqueada",
+      "open": "Desbloquear",
+      "unlock": "Desbloquear Yana"
+    },
     "signIn": {
       "title": "¿Aprobar este inicio de sesión?",
       "text": "Alguien ingresó tu contraseña en otro dispositivo.",
@@ -4287,7 +4294,7 @@
       "location": "Yana usa tu ubicación cuando guardas el lugar donde estás o cuando lo permites para una solicitud.",
       "locationAlways": "Yana detecta cuándo llegas a un lugar que guardaste o sales de él, también con la app cerrada, para iniciar las rutinas que creaste para ese lugar.",
       "photos": "Yana guarda una imagen en tus fotos cuando tú lo eliges.",
-      "faceId": "Yana usa Face ID para comprobar que eres tú quien aprueba un inicio de sesión."
+      "faceId": "Yana usa Face ID para comprobar que eres tú quien la abre o aprueba un inicio de sesión."
     }
   }
 }
