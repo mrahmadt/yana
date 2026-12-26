@@ -113,6 +113,9 @@ function Page({
   );
 }
 
+// The plugins come some seconds after Save, below its bar.
+const showArrived = (section: HTMLElement | null) => section?.scrollIntoView({ block: 'nearest' });
+
 // Profile: its look, name, personality and voice, what it does and how; whether it is the main assistant; deleting it.
 export const AssistantProfilePage = withAssistant(function Profile({ assistant }) {
   const { t } = useTranslation();
@@ -240,11 +243,13 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
         <SaveBar {...bar} dirty={dirty} disabled={!dirty || !draft.name.trim()} />
       </form>
 
-      {suggested.plugins.length > 0 && (
-        <section className="stack">
+      {suggested.plugins.length > 0 && suggested.for === assistant.instructions && (
+        <section className="stack" ref={showArrived}>
           <div className="stack-8">
             <h2>{t('plugins.suggested.title')}</h2>
-            <p className="supporting">{t('plugins.suggested.afterSave', { name: assistant.name })}</p>
+            <p className="supporting" role="status">
+              {t('plugins.suggested.afterSave', { name: assistant.name })}
+            </p>
           </div>
           <SuggestedPlugins suggestions={suggested.plugins} assistantId={assistant.id} ignorable />
         </section>

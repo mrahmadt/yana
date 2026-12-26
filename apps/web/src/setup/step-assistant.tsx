@@ -55,7 +55,7 @@ export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
     queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
   });
   // What to set up for the assistant once it is saved.
-  const [setUp, setSetUp] = useState<ChosenPlugins & { assistant: Saved }>();
+  const [setUp, setSetUp] = useState<{ chosen: PluginSuggestion[]; assistant: Saved }>();
   if (setUp)
     return (
       <SetUpSuggested
@@ -78,12 +78,10 @@ export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
       save={(body) => api('PUT', '/api/setup/assistant', body)}
       intro={t('setup.assistant.intro')}
       submitLabel={saved.data?.assistant ? t('setup.assistant.saveAndContinue') : t('setup.assistant.create')}
-      onNext={async (plugins) => {
+      onNext={async (chosen) => {
         const assistant =
-          plugins.chosen.length + plugins.late.length > 0
-            ? (await api<{ assistant: Saved | null }>('GET', '/api/setup/assistant')).assistant
-            : null;
-        if (assistant) setSetUp({ ...plugins, assistant });
+          chosen.length > 0 ? (await api<{ assistant: Saved | null }>('GET', '/api/setup/assistant')).assistant : null;
+        if (assistant) setSetUp({ chosen, assistant });
         else onNext();
       }}
       onBack={onBack}
@@ -92,13 +90,10 @@ export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
   );
 }
 
-// The suggested plugins to set up once the assistant is there: those the person chose, and those that came as it was
-// saved, which they have not seen.
-export type ChosenPlugins = { chosen: PluginSuggestion[]; late: PluginSuggestion[] };
-
 // Meeting a new assistant: a start to pick and what it helps with, and beside them the assistant as it takes shape.
 // `others`: the space's assistants, when it is made in the app and not in the first-time setup. Then no name is
 // suggested, so that it does not take the name of one the space has, and Create is with the assistant itself.
+// `onNext` gets the suggested plugins that the person chose, to set up now that the assistant is there.
 export function MeetForm({
   saved,
   aiReady,
@@ -110,7 +105,7 @@ export function MeetForm({
   onBack,
   onLater,
 }: Omit<StepProps, 'onNext'> & {
-  onNext: (plugins: ChosenPlugins) => void | Promise<void>;
+  onNext: (chosen: PluginSuggestion[]) => void | Promise<void>;
   saved: Saved | null;
   aiReady: boolean;
   save: (body: FirstAssistant) => Promise<unknown>;
@@ -142,11 +137,6 @@ export function MeetForm({
   const [aboutBusy, setAboutBusy] = useState<string | null>(null);
   // Plugins that fit the text, which come with its About; and those the person chose.
   const [suggested, setSuggested] = useState<PluginSuggestion[]>([]);
-  const newest = useRef(suggested);
-  const suggest = (plugins: PluginSuggestion[]) => {
-    newest.current = plugins;
-    setSuggested(plugins);
-  };
   const [chosen, setChosen] = useState<PluginSuggestion[]>([]);
   // The text whose plugins were last asked for alone.
   const askedFor = useRef('');
@@ -168,7 +158,7 @@ export function MeetForm({
         askedFor.current = goal;
         void api<AssistantDraft>('POST', '/api/assistants/draft', { mode: 'plugins', goal, assistantId: saved?.id })
           .then((draft) => {
-            if (askedFor.current === goal) suggest(draft.plugins);
+            if (askedFor.current === goal) setSuggested(draft.plugins);
           })
           .catch(() => {});
       }
@@ -187,7 +177,7 @@ export function MeetForm({
       .then((draft) => {
         if (writing.current?.for === goal) {
           setAiAbout({ for: goal, about: draft.about });
-          suggest(draft.plugins);
+          setSuggested(draft.plugins);
         }
         return draft.about;
       })
@@ -235,8 +225,7 @@ export function MeetForm({
         instructions: instructions.trim(),
         about: (about ?? (await writeAbout()) ?? '').trim(),
       });
-      const seen = [...suggested, ...chosen];
-      await onNext({ chosen, late: newest.current.filter(({ key }) => !seen.some((each) => each.key === key)) });
+      await onNext(chosen);
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -313,7 +302,10 @@ export function MeetForm({
                 onText={setInstructions}
                 assistantId={saved?.id}
                 onAbout={(value, written) => setAiAbout({ for: written, about: value })}
-                onPlugins={suggest}
+                onPlugins={(plugins, written) => {
+                  askedFor.current = written;
+                  setSuggested(plugins);
+                }}
               />
             )}
           </div>
