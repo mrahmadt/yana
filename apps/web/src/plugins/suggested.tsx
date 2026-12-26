@@ -27,6 +27,7 @@ export function EnableSuggestion({
   variant = 'tonal',
   disabled,
   onEnabled,
+  onError,
 }: {
   suggestion: { key: string; name: string };
   assistantId: string;
@@ -37,13 +38,16 @@ export function EnableSuggestion({
   variant?: 'primary' | 'tonal';
   disabled?: boolean;
   onEnabled?: () => void | Promise<void>;
+  // Where the line of a refusal goes; without it, under the button.
+  onError?: (line: string | null) => void;
 }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
   const { plugin, entry, ready } = useSuggested(suggestion);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [line, setLine] = useState<string | null>(null);
+  const setError = onError ?? setLine;
   const give = async (id: string) => {
     setBusy(true);
     setError(null);
@@ -68,10 +72,9 @@ export function EnableSuggestion({
       >
         {label}
       </Button>
-      {gone && <p className="supporting">{t('plugins.suggested.gone')}</p>}
-      {error && (
+      {line && (
         <p className="field-error" role="alert">
-          {error}
+          {line}
         </p>
       )}
       {adding && entry && (
@@ -113,8 +116,9 @@ export function SuggestionText({
 // What connecting a suggested plugin takes.
 export function SuggestionNeeds({ suggestion }: { suggestion: { key: string } }) {
   const { t } = useTranslation();
-  const { plugin, entry } = useSuggested(suggestion);
+  const { plugin, entry, ready } = useSuggested(suggestion);
   if (plugin) return <span className="supporting">{t('plugins.suggested.have')}</span>;
+  if (ready && !entry) return <span className="supporting">{t('plugins.suggested.gone')}</span>;
   if (!entry || !('server' in entry)) return null;
   return <span className="supporting">{t(`plugins.catalog.needs.${entry.signIn.kind}`)}</span>;
 }

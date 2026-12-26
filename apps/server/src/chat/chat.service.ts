@@ -4911,7 +4911,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ? undefined
       : run.tools.find((call) => call.pluginSuggestion && initialCallIds.includes(call.id));
     const pluginKept =
-      keptPlugin && `A card for a plugin from the earlier attempt stays in this reply: ${outcome(keptPlugin)}`;
+      keptPlugin &&
+      `A card for a plugin from the earlier attempt stays in this reply: ${outcome(keptPlugin)} Do not suggest again in this reply.`;
     const block = [
       legacyRecall || (advanced && group) ? newBlock(recalled) : '',
       retry,

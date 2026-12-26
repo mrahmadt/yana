@@ -72,6 +72,7 @@ export function PluginCard({ card, assistantId }: { card: Card; assistantId: str
             variant="primary"
             disabled={busy}
             onEnabled={() => answer('enable')}
+            onError={setError}
           />
           <Button busy={busy} onClick={() => void ignore()}>
             {t('plugins.suggested.ignore')}
