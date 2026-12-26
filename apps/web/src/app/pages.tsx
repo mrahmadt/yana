@@ -1,13 +1,14 @@
 import type { AiDefaultsView, AssistantView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext } from 'react-router';
 import { api } from '../api';
 import { Loading } from '../components/loading';
 import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
-import { MeetForm } from '../setup/step-assistant';
+import { SetUpSuggested } from '../plugins/suggested';
+import { type ChosenPlugins, MeetForm } from '../setup/step-assistant';
 import { useAssistants } from './data';
 import type { ShellContext } from './shell';
 import { FirstSpace } from './shell';
@@ -44,7 +45,19 @@ export function NewAssistantPage() {
   });
   const assistants = useAssistants(space?.id);
   const created = useRef<AssistantView | null>(null);
+  const [setUp, setSetUp] = useState<ChosenPlugins & { assistant: AssistantView }>();
   if (!space) return <FirstSpace />;
+  if (setUp)
+    return (
+      <div className="page">
+        <SetUpSuggested
+          {...setUp}
+          doneLabel={t('plugins.suggested.toChat')}
+          heading={(title, intro) => <PageHead title={title} intro={intro} />}
+          onDone={() => navigate(`/s/${space.id}/a/${setUp.assistant.id}`)}
+        />
+      </div>
+    );
   if (defaults.isPending || assistants.isPending) return <Loading label={t('pages.gettingReady')} page />;
   return (
     <div className="page meet-page stack-24">
@@ -57,7 +70,11 @@ export function NewAssistantPage() {
           created.current = await api<AssistantView>('POST', `/api/spaces/${space.id}/assistants`, body);
           await queryClient.invalidateQueries({ queryKey: ['assistants', space.id] });
         }}
-        onNext={() => created.current && navigate(`/s/${space.id}/a/${created.current.id}`)}
+        onNext={(plugins) => {
+          if (!created.current) return;
+          if (plugins.chosen.length + plugins.late.length > 0) setSetUp({ ...plugins, assistant: created.current });
+          else navigate(`/s/${space.id}/a/${created.current.id}`);
+        }}
         onBack={() => navigate(-1)}
       />
     </div>
