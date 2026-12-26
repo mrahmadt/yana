@@ -3478,7 +3478,7 @@ export default interface Resources {
         "learn": "Learning from chats",
         "memory-save": "Saving notes",
         "reply": "Replies",
-        "review": "Reviews every two weeks",
+        "review": "Looking back at chats",
         "routine": "Routine runs",
         "select": "Choosing who answers in a group",
         "summary": "Chat summaries",

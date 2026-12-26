@@ -665,6 +665,8 @@ describe('the review every two weeks', () => {
     for (const draft of [
       { ...REVIEW, skill: null, plugin: { id: 'made-up', reason: 'No.' } },
       { ...REVIEW, skill: null },
+      // One part of two may not be: nothing, as the message would name a card that is not there.
+      { ...REVIEW, skill: { ...REVIEW.skill, name: 'fine-name' } },
       { ...REVIEW, plugin: null },
       {
         ...REVIEW,
@@ -708,6 +710,14 @@ describe('the review every two weeks', () => {
       instructions: 'Done, Open, Next, Risks.',
       changes: { pluginId: own.json.id, before: { title: 'My report', instructions: 'Done, Open, Next.' } },
     });
+    // While that card waits, the next look proposes no second change of the skill.
+    await sql(
+      `update assistants set reviewed_at = now() - interval '15 days', review_at = now() - interval '1 day' where id = $1`,
+      [chat.id],
+    );
+    await sweep();
+    expect(String(ai.drafts.at(-1)?.messages.at(-1)?.content)).toContain('- my-report: My report. For my report.');
+    expect((await chat.messages()).filter((message) => message.routine?.kind === 'review')).toHaveLength(1);
     expect((await decide(card?.id, { decision: 'save' })).status).toBe(204);
     expect((await pluginsNow()).find((each) => each.id === own.json.id)?.skills).toMatchObject([
       { instructions: 'Done, Open, Next, Risks.' },

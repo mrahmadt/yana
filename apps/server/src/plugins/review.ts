@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import type { ChatMessage } from '@app/contracts';
 import { type Personality, type SkillDraft, SUGGESTION_REASON_MAX, type ToolCall } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, chats, messages, pluginSkills, plugins, skillSuggestions, user } from '../db/schema';
+import { OPEN_WORK_MIN_WINDOW } from '../open-work/open-work.service';
 import { kindOf } from '../quiet-errors';
 import { deliver } from '../routines/delivery';
 import { runTransaction } from '../routines/run-transaction';
@@ -24,11 +25,17 @@ import { PluginSuggestions } from './suggestions';
 // How much of the chat one review reads: the newest messages first, each cut, within this many characters in all
 // (about 30,000 tokens).
 const CHAT_MAX = 100_000;
+// With a small window, this many characters of chat for each token of it: under half the window, also in Arabic.
+const CHARS_PER_WINDOW_TOKEN = 1.5;
 const PERSON_MAX = 3_000;
 const REPLY_MAX = 1_200;
 const MESSAGES_MAX = 600;
 const MESSAGE_MAX = 500;
 export const REVIEW_MAX_OUTPUT_TOKENS = 8192;
+// A model that reads this much and writes a whole skill takes its time.
+const REVIEW_TIMEOUT_MS = 180_000;
+// A skill of the person's own with more text than this is listed without it, and so is not changed by a review.
+const OWN_SKILL_MAX = 8_000;
 
 export type ReviewLine = { at: string; from: 'person' | 'you' | 'routine'; text: string; tools?: string[] };
 // `instructions` and `title` (its plugin's name): only of a skill that is the person's own, which a card can change.
@@ -127,7 +134,7 @@ const Raw = z.object({
 const flat = (text: string, max: number) => [...text.replace(/\s+/g, ' ').trim()].slice(0, max).join('');
 
 // What a model's answer proposes, or null for nothing: only a skill that may be saved, as in the chat, and a plugin that
-// was offered. A message without a card, and a card without a message, are nothing.
+// was offered. A message without a card, a card without a message, and an answer with a part that may not be, are nothing.
 export function parseReview(text: string, input: ReviewInput): ReviewFound | null {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
@@ -159,7 +166,8 @@ export function parseReview(text: string, input: ReviewInput): ReviewFound | nul
         : { skill: { ...target, title: target.title ?? target.name, instructions: target.instructions } },
     );
     const taken = (name: string) =>
-      name !== changes && [...input.skills, ...input.waiting].some((each) => each.name === name);
+      input.waiting.some((each) => each.name === name) ||
+      (name !== changes && input.skills.some((each) => each.name === name));
     if (
       'skill' in checked &&
       // A change only of a skill that is the person's own, and that says something new.
@@ -173,15 +181,17 @@ export function parseReview(text: string, input: ReviewInput): ReviewFound | nul
   const offered = plugin && input.offered.find((each) => each.key === plugin.id.trim());
   const reason = plugin ? flat(plugin.reason, SUGGESTION_REASON_MAX) : '';
   if (offered && reason) found.plugin = { key: offered.key, name: offered.name, reason };
+  // The message speaks of what the model proposed: with a part of it refused here, it would name a card that is not there.
+  if (Boolean(raw) !== Boolean(found.skill) || Boolean(plugin) !== Boolean(found.plugin)) return null;
   return found.skill || found.plugin ? found : null;
 }
 
-// The chat as a review reads it: the newest messages that fit, oldest first.
+// The chat as a review reads it: the newest messages that fit in `room` characters, oldest first.
 export function reviewLines(
   rows: { role: 'user' | 'assistant'; text: string; routine: unknown; tools: unknown; createdAt: Date }[],
+  room = CHAT_MAX,
 ): ReviewLine[] {
   const lines: ReviewLine[] = [];
-  let room = CHAT_MAX;
   // Newest first.
   for (const row of rows) {
     const kind = (row.routine as { kind?: string } | null)?.kind;
@@ -234,7 +244,11 @@ export class AssistantReviews {
   ) {}
 
   // What a review of the assistant's chat since `since` reads, or null when the assistant or its chat is gone.
-  async input(assistantId: string, since: Date): Promise<(ReviewInput & { userId: string; chatId: string }) | null> {
+  async input(
+    assistantId: string,
+    since: Date,
+    room = CHAT_MAX,
+  ): Promise<(ReviewInput & { userId: string; chatId: string }) | null> {
     const [row] = await this.db
       .select({ assistant: assistants, person: user.name, chatId: chats.id })
       .from(assistants)
@@ -283,7 +297,9 @@ export class AssistantReviews {
         return {
           name,
           description,
-          ...(mine && named?.own && { instructions: mine.instructions, title: named.skill.title }),
+          ...(mine &&
+            named?.own &&
+            mine.instructions.length <= OWN_SKILL_MAX && { instructions: mine.instructions, title: named.skill.title }),
         };
       }),
     );
@@ -313,18 +329,27 @@ export class AssistantReviews {
       offered: (await this.suggestions.offered(assistant.userId, assistantId)).filter(({ key }) => !waiting.has(key)),
       refused: cardsOf('dismissed'),
       waiting: cardsOf('waiting'),
-      chat: reviewLines(rows),
+      chat: reviewLines(rows, room),
     };
   }
 
   // Asks the assistant's own model. Null: nothing worth saying, or no model. It throws when the model fails.
   async read(assistantId: string, since: Date): Promise<ReviewFound | null> {
-    const input = await this.input(assistantId, since);
     const { reply } = await this.ai.assistantModels(assistantId);
-    if (!input || !reply || !input.chat.some((line) => line.from === 'person')) return null;
+    if (!reply) return null;
+    // As the chat's own suggestions: only a model whose window holds it. A small one reads less of the chat.
+    const { window } = await this.ai.windowOf(reply);
+    if (window < OPEN_WORK_MIN_WINDOW) return null;
+    const input = await this.input(assistantId, since, Math.min(CHAT_MAX, Math.floor(window * CHARS_PER_WINDOW_TOKEN)));
+    if (!input?.chat.some((line) => line.from === 'person')) return null;
     const { text } = await this.ai.generate(
       reply,
-      { system: reviewSystem(input), prompt: reviewPrompt(input), maxOutputTokens: REVIEW_MAX_OUTPUT_TOKENS },
+      {
+        system: reviewSystem(input),
+        prompt: reviewPrompt(input),
+        maxOutputTokens: REVIEW_MAX_OUTPUT_TOKENS,
+        timeoutMs: REVIEW_TIMEOUT_MS,
+      },
       { kind: 'review', userId: input.userId, assistantId, chatId: input.chatId },
     );
     return parseReview(text, input);
@@ -350,7 +375,7 @@ export class AssistantReviews {
   }
 
   // Takes one assistant whose review is due, in one step, so that two looks never review it twice. Until the review
-  // ends, it counts as failed once: a server that stops meanwhile tries again a day later.
+  // ends, its next time is a day later: a server that stops meanwhile tries again then.
   private async claim(): Promise<Claimed | null> {
     const taken = await this.db.execute<{ id: string; since: Date; retry: boolean }>(sql`
       update assistants a set review_at = now() + ${RETRY}
@@ -378,9 +403,11 @@ export class AssistantReviews {
     const at = new Date();
     // The next review reads the chat from this one on.
     const done = { reviewedAt: at, reviewAt: sql`${at.toISOString()}::timestamptz + ${EVERY}`, reviewRetry: false };
-    let found: ReviewFound | null;
     try {
-      found = await this.read(id, since);
+      const found = await this.read(id, since);
+      const delivered = found && (await this.write(id, found, done));
+      if (!found) await this.db.update(assistants).set(done).where(eq(assistants.id, id));
+      if (delivered) this.events.publish(delivered.userId, delivered.event);
     } catch (error) {
       this.logger.warn(`A review failed: ${kindOf(error)}`);
       // Tried once more a day later, as the claim set it; after that it waits for the next review.
@@ -388,14 +415,16 @@ export class AssistantReviews {
         .update(assistants)
         .set(retry ? done : { reviewRetry: true })
         .where(eq(assistants.id, id));
-      return;
     }
-    if (!found) {
-      await this.db.update(assistants).set(done).where(eq(assistants.id, id));
-      return;
-    }
-    const { message, skill, plugin } = found;
-    const delivered = await runTransaction(this.db, async (tx) => {
+  }
+
+  // The message with its cards, in one step with the review's end. Null when there is nothing to write after all.
+  private async write(
+    id: string,
+    { message, skill, plugin }: ReviewFound,
+    done: { reviewedAt: Date; reviewAt: SQL; reviewRetry: boolean },
+  ) {
+    return runTransaction(this.db, async (tx) => {
       const [assistant] = await tx.select().from(assistants).where(eq(assistants.id, id)).for('update');
       if (!assistant) return null;
       const [busy] = await tx
@@ -439,7 +468,8 @@ export class AssistantReviews {
           ? [card('plugin_suggest', `Suggested ${plugin.name}`, { pluginSuggestion: { id: randomUUID(), ...plugin } })]
           : []),
       ];
-      if (!tools.length) return null;
+      // The message names each card: with one gone meanwhile, nothing is written.
+      if (tools.length < (skill ? 1 : 0) + (plugin ? 1 : 0)) return null;
       const event = await deliver(
         tx,
         { userId: assistant.userId, assistantId: id, groupId: null },
@@ -450,6 +480,5 @@ export class AssistantReviews {
       );
       return { userId: assistant.userId, event };
     });
-    if (delivered) this.events.publish(delivered.userId, delivered.event);
   }
 }
