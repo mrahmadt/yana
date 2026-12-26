@@ -310,11 +310,17 @@ describe('a plugin suggested in a chat', () => {
     await admin.put(`/api/plugins/${own}/assistants/${chat.id}`, {});
     expect((await answer(id, 'enable')).status).toBe(204);
     expect(await chat.states()).toEqual({ [id]: 'enabled' });
+    // The assistant goes on by itself.
+    await vi.waitFor(async () => {
+      const [notice, reply] = (await chat.messages()).slice(-2);
+      expect(notice?.routine?.kind).toBe('enabled');
+      expect(reply?.status).toBe('complete');
+    }, 20_000);
     await chat.say('Use it');
     expect(sent()).toContain('The person enabled the plugin Meeting notes for you');
   });
 
-  it('goes on with what was asked after Enable on the newest reply’s card, and only then', async () => {
+  it('goes on with what was asked after Enable on a card, also an older one, once', async () => {
     const chat = await openChat();
     const own: string = (
       await admin.post('/api/plugins', {
@@ -341,16 +347,38 @@ describe('a plugin suggested in a chat', () => {
     expect((await answer(card?.id ?? '', 'enable')).status).toBe(204);
     expect(await chat.messages()).toHaveLength(messages.length);
 
-    // A card of an older reply: the chat moved on, and nothing starts.
+    // The same for a card of an older reply; pressed in two windows at once, it starts one reply.
     const other = await openChat();
     ai.script.push({ calls: [suggest(own)] }, { text: 'Trip notes would let me do that.' });
     const [old] = cards(await other.say('Write my trip notes'));
-    ai.script.push({ text: 'Fine.' });
-    await other.say('Never mind');
+    ai.script.push({ text: 'It is sunny.' });
+    await other.say('And the weather?');
     const before = (await other.messages()).length;
     await admin.put(`/api/plugins/${own}/assistants/${other.id}`, {});
-    expect((await answer(old?.id ?? '', 'enable')).status).toBe(204);
-    expect(await other.messages()).toHaveLength(before);
+    ai.script.push({ text: 'The older trip notes.' });
+    const both = await Promise.all([answer(old?.id ?? '', 'enable'), answer(old?.id ?? '', 'enable')]);
+    expect(both.map((each) => each.status)).toEqual([204, 204]);
+    await vi.waitFor(
+      async () =>
+        expect((await other.messages()).at(-1)).toMatchObject({ status: 'complete', text: 'The older trip notes.' }),
+      20_000,
+    );
+    const after = await other.messages();
+    expect(after).toHaveLength(before + 2);
+    expect(after.at(-2)?.routine).toMatchObject({ kind: 'enabled', cardId: old?.id, name: 'Trip notes' });
+
+    // Not when the newest reply did not end well: Try again comes first.
+    const third = await openChat();
+    ai.script.push({ calls: [suggest(own)] }, { text: 'Trip notes would let me do that.' });
+    const [left] = cards(await third.say('Write my trip notes'));
+    await yana.db.pool.query(
+      `update messages set status = 'failed' where id = (select id from messages where chat_id = $1 order by seq desc limit 1)`,
+      [third.chatId],
+    );
+    const count = (await third.messages()).length;
+    await admin.put(`/api/plugins/${own}/assistants/${third.id}`, {});
+    expect((await answer(left?.id ?? '', 'enable')).status).toBe(204);
+    expect(await third.messages()).toHaveLength(count);
   });
 
   it('is not offered again after Ignore, and not at all with Suggestions off', async () => {

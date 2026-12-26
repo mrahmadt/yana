@@ -1036,6 +1036,11 @@ export default interface Resources {
         "title": "Share your location once?"
       },
       "localNetwork": "Also check Settings › Apps › Yana › Local Network on this iPhone, and turn it on.",
+      "lock": {
+        "open": "Unlock",
+        "title": "Yana is locked",
+        "unlock": "Unlock Yana"
+      },
       "logo": "Yana",
       "news": {
         "channel": "News from your assistants",
@@ -1057,7 +1062,7 @@ export default interface Resources {
       "openSettings": "Open Settings",
       "permissions": {
         "camera": "Yana uses the camera to scan your server’s QR code and to take photos that you send to an assistant.",
-        "faceId": "Yana uses Face ID to make sure it is you who approves a sign-in.",
+        "faceId": "Yana uses Face ID to make sure it is you who opens it or approves a sign-in.",
         "localNetwork": "Yana connects to your Yana server on your network.",
         "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
         "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
@@ -2747,6 +2752,8 @@ export default interface Resources {
         "connectTitle": "Connect your phone",
         "intro": "Yana on your iPhone or Android phone.",
         "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
+        "lock": "Lock Yana",
+        "lockText": "Yana asks for Face ID, a fingerprint or the phone’s passcode when you open it, and again after a minute away. Notifications stay as they are.",
         "privacy": "Privacy Policy",
         "qrLoading": "Making a QR code…",
         "qrTitle": "QR code to connect a phone",

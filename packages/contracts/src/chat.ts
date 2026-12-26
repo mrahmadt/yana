@@ -295,10 +295,13 @@ export type RoutineMessage =
       direct?: true;
     }
   | {
-      // The person pressed Enable on a plugin's card of the chat's newest reply. The message's text is empty, and the
-      // pages do not show it: the card says it. The assistant's follow-up answers this notice.
+      // The person pressed Enable on a plugin's card of a reply, which may be an older one. The message's text is empty,
+      // and the pages do not show it: the card says it. The assistant's follow-up answers this notice. `reason`: what
+      // the card said that the plugin is for.
       kind: 'enabled';
+      cardId: string;
       name: string;
+      reason: string;
     }
   | {
       // In the main assistant's chat: an ask that ran in the background has ended. The message's text is the answer,

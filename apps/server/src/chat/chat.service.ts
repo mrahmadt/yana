@@ -1653,9 +1653,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return true;
   }
 
-  // Enable was pressed on a plugin's card of the chat's newest reply: the assistant goes on with what was asked, by a
-  // notice and its follow-up, as after a background job. Not for a card of an older reply (the chat moved on), nor of a
-  // message that came by itself, nor while a routine's card of that reply waits, which a newer reply would leave behind.
+  // Enable was pressed on a plugin's card of a reply, also an older one: the assistant goes on with what was asked, by a
+  // notice and its follow-up, as after a background job. Not for a card of a message that came by itself, nor when the
+  // chat's newest message is no finished reply, nor while a routine's card of that one waits, which a newer reply would
+  // leave behind.
   async pluginEnabled(userId: string, assistantId: string, replyId: string, cardId: string): Promise<void> {
     const client = await this.pool.connect();
     let rows: MessageRow[] = [];
@@ -1676,19 +1677,26 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .orderBy(desc(messages.seq))
             .limit(1)
         : [];
-      const tools = (newest?.tools ?? []) as ToolCall[];
-      const name = tools.find((call) => call.pluginSuggestion?.id === cardId)?.pluginSuggestion?.name;
+      const [asked] = own
+        ? await tx
+            .select({ tools: messages.tools })
+            .from(messages)
+            .where(and(eq(messages.id, replyId), eq(messages.chatId, own.id), isNull(messages.routine)))
+        : [];
+      const card = ((asked?.tools ?? []) as ToolCall[]).find((call) => call.pluginSuggestion?.id === cardId);
+      const { name, reason } = card?.pluginSuggestion ?? {};
       if (
         own?.assistantId &&
-        newest?.id === replyId &&
+        newest?.role === 'assistant' &&
         newest.status === 'complete' &&
         // Keep going comes first: no notice that nothing would answer.
         !newest.continuable &&
         name &&
-        !tools.some((call) => call.proposal && !call.proposal.decision)
+        reason !== undefined &&
+        !(newest.tools as ToolCall[]).some((call) => call.proposal && !call.proposal.decision)
       ) {
         chat = { ...own, assistantId: own.assistantId };
-        rows = await this.addNotice(tx, client, chat, '', { kind: 'enabled', name });
+        rows = await this.addNotice(tx, client, chat, '', { kind: 'enabled', cardId, name, reason });
       }
       await client.query('commit');
     } catch (error) {
