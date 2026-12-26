@@ -366,7 +366,7 @@ describe('file_from_computer', () => {
     expect(folders()).toBe(before);
   });
 
-  it('is not offered in a group', async () => {
+  it('saves a file in the Files of the group where the assistant answers', async () => {
     const [other] = (await owner.get(`/api/spaces/${spaceId}/assistants`)).json.filter(
       (each: { id: string }) => each.id !== assistant,
     );
@@ -374,10 +374,15 @@ describe('file_from_computer', () => {
       name: 'Trip',
       assistantIds: [assistant, other.id],
     });
-    await say(group.json.chatId, { text: '@Nora Hello' }, `/api/groups/${group.json.id}/chat`);
-    expect(offered()).toContain('file_write');
-    expect(offered()).not.toContain('file_from_computer');
-    expect(lastAsked()).toContain('files cannot be made');
+    const own = await list();
+    computer.files.set('/home/yana/plan.csv', Buffer.from('day,place\n1,Oslo\n'));
+    ai.script = [{ name: 'file_from_computer', args: { path: 'plan.csv', description: 'The plan of the trip' } }];
+    const reply = await say(group.json.chatId, { text: '@Nora Send the plan' }, `/api/groups/${group.json.id}/chat`);
+    expect(offered()).toContain('file_from_computer');
+    expect(reply.tools[0]).toMatchObject({ status: 'done', file: { name: 'plan.csv' } });
+    const files = (await owner.get(`/api/groups/${group.json.id}/files`)).json as FileView[];
+    expect(files.map((file) => file.name)).toEqual(['plan.csv']);
+    expect(await list()).toEqual(own);
   });
 
   it('takes from the person what Yana cannot read, for the assistant to open on its computer', async () => {

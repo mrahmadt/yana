@@ -1,5 +1,11 @@
-import { type AssistantDraft, AssistantDraftInputSchema } from '@app/contracts';
-import { Body, Controller, Inject, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  type AssistantDraft,
+  AssistantDraftInputSchema,
+  PluginIgnoreSchema,
+  PluginSuggestionAnswerSchema,
+  type PluginSuggestionStates,
+} from '@app/contracts';
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
@@ -7,6 +13,7 @@ import { assistants } from '../db/schema';
 import { BadRequestException, ServiceUnavailableException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { PluginSuggestions } from '../plugins/suggestions';
 import { DB } from '../tokens';
 import { DRAFT_MAX_OUTPUT_TOKENS, draftPrompt, draftSystem, parseDraft } from './drafts';
 
@@ -16,6 +23,7 @@ export class AssistantsController {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(AiService) private readonly ai: AiService,
+    @Inject(PluginSuggestions) private readonly suggestions: PluginSuggestions,
   ) {}
 
   // Writing help: nothing is saved; the person keeps, edits or undoes the draft in the form. One more try when the
@@ -23,22 +31,49 @@ export class AssistantsController {
   @Post('draft')
   async draft(@Req() request: AuthedRequest, @Body() body: unknown): Promise<AssistantDraft> {
     const input = parseBody(AssistantDraftInputSchema, body);
-    const others = await this.db
-      .select({ name: assistants.name, about: assistants.about })
-      .from(assistants)
-      .where(eq(assistants.userId, request.user?.id ?? ''))
-      .limit(20);
+    const userId = request.user?.id ?? '';
+    const alone = input.mode === 'plugins';
+    const offered = alone || input.suggest ? await this.suggestions.offered(userId, input.assistantId) : [];
+    if (alone && offered.length === 0)
+      return { instructions: '', ideas: [], questions: [], tips: [], about: '', plugins: [] };
+    const others = alone
+      ? []
+      : await this.db
+          .select({ name: assistants.name, about: assistants.about })
+          .from(assistants)
+          .where(eq(assistants.userId, userId))
+          .limit(20);
     const call = {
-      system: draftSystem(input.mode),
-      prompt: draftPrompt(input, others),
+      system: draftSystem(input.mode, offered.length > 0),
+      prompt: draftPrompt(input, others, offered),
       maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
     };
     for (let attempt = 0; attempt < 2; attempt++) {
       const text = await this.ai.replyWithDefault(call, { kind: 'draft', userId: request.user?.id });
       if (text === null) throw new BadRequestException('assistants.connectAiFirst');
-      const draft = parseDraft(input.mode, text);
+      const draft = parseDraft(input.mode, text, offered);
       if (draft) return draft;
     }
     throw new ServiceUnavailableException('assistants.draftFailed');
+  }
+
+  // How the cards for plugins in its chat stand.
+  @Get(':id/plugin-suggestions')
+  states(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<PluginSuggestionStates> {
+    return this.suggestions.states(request.user?.id ?? '', id);
+  }
+
+  // Enable (once the plugin was given) or Ignore on a card.
+  @Post('plugin-suggestions/:id')
+  @HttpCode(204)
+  async answer(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    await this.suggestions.answer(request.user?.id ?? '', id, parseBody(PluginSuggestionAnswerSchema, body).decision);
+  }
+
+  // Ignore, on a plugin suggested after the instructions changed.
+  @Post(':id/plugin-suggestions/ignore')
+  @HttpCode(204)
+  async ignore(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    await this.suggestions.ignore(request.user?.id ?? '', id, parseBody(PluginIgnoreSchema, body).key);
   }
 }

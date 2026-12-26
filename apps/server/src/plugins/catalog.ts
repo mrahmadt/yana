@@ -101,6 +101,11 @@ export class PluginCatalogService implements OnApplicationShutdown {
     return { plugins: this.file?.plugins ?? null };
   }
 
+  // What Browse shows now, from memory: nothing is downloaded.
+  listed(): CatalogPlugin[] {
+    return this.off ? [] : (this.file?.plugins ?? []);
+  }
+
   private all(): CatalogPlugin[] {
     return this.file ? [...this.file.plugins, ...this.file.hidden] : [];
   }
@@ -118,6 +123,14 @@ export class PluginCatalogService implements OnApplicationShutdown {
   // What the catalog calls the server at an address: Google's own server for Maps calls itself "StatelessServer".
   serverName(address: string): string | undefined {
     return this.server(address)?.name;
+  }
+
+  // The catalog's name for a plugin, by its server's address or its package's; `other` for one it does not have.
+  idOf({ server, source }: { server?: string; source?: string }): string {
+    const found = server
+      ? this.server(server)
+      : source && this.all().find((plugin) => 'github' in plugin && plugin.github.address === source);
+    return found ? found.id : 'other';
   }
 
   // The commit and folder the catalog gives for a package's address, while the catalog is on.

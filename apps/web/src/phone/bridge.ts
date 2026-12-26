@@ -37,6 +37,8 @@ export type PhoneCalls = {
   'voice-cancel': { args: undefined; answer: null };
   // The languages that the phone's speech service knows, and the one it listens for by itself.
   'voice-languages': { args: undefined; answer: { languages: string[]; own: string } };
+  // iPhone: whether a swipe from the screen's edge goes one page back. True until the page says otherwise.
+  'back-swipe': { args: boolean; answer: null };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };
 };
@@ -60,6 +62,15 @@ const subscribe = (changed: () => void) => {
   window.addEventListener('yana-phone', changed);
   return () => window.removeEventListener('yana-phone', changed);
 };
+
+// Says on the page that it runs in the phone app, for what only looks or moves differently there (styles.css).
+export function markPhone() {
+  const mark = () => {
+    if (window.yanaPhone) document.documentElement.dataset.phone = window.yanaPhone.platform;
+  };
+  mark();
+  window.addEventListener('yana-phone', mark);
+}
 
 export function usePhone(): PhoneBridge | undefined {
   return useSyncExternalStore(

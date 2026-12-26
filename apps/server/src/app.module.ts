@@ -4,6 +4,8 @@ import { AboutYouSuggestionsController } from './about-you/suggestions.controlle
 import { AiController } from './ai/ai.controller';
 import { AiService } from './ai/ai.service';
 import { ModelCatalogService } from './ai/model-catalog';
+import { AnalyticsController } from './analytics/analytics.controller';
+import { AnalyticsService } from './analytics/analytics.service';
 import { AskWork } from './asks/ask';
 import { BackgroundAsks } from './asks/background';
 import { AssistantsController } from './assistants/assistants.controller';
@@ -47,6 +49,7 @@ import { PluginsController, SignInBackController } from './plugins/plugins.contr
 import { PluginsService } from './plugins/plugins.service';
 import { ProgramsService } from './plugins/programs.service';
 import { SignInService } from './plugins/sign-in';
+import { PluginSuggestions } from './plugins/suggestions';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { RoutineActivityController } from './routines/activity.controller';
@@ -93,6 +96,7 @@ export class AppModule {
         ServerSettingsController,
         BackupsController,
         UpdatesController,
+        AnalyticsController,
         RemoteAccessController,
         AssistantsController,
         AppController,
@@ -149,6 +153,7 @@ export class AppModule {
         ServerSettingsService,
         BackupsService,
         UpdatesService,
+        AnalyticsService,
         UsageService,
         RemoteAccessService,
         ChatEvents,
@@ -184,6 +189,7 @@ export class AppModule {
         PluginsService,
         ProgramsService,
         PluginCatalogService,
+        PluginSuggestions,
         SignInService,
         AboutYouSuggestions,
         FactsService,
