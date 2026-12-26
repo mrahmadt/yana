@@ -86,6 +86,7 @@ export const SERVER_PAGES: Page[] = [
   { path: 'updates', label: 'settings.pages.server.updates', icon: RefreshCw },
   { path: 'usage', label: 'settings.pages.server.usage', icon: ChartColumn },
   { path: 'analytics', label: 'settings.pages.server.analytics', icon: ChartPie },
+  { path: 'about', label: 'settings.pages.server.about', icon: Info },
 ];
 
 // What a group's settings apply to, in the interface's language.
