@@ -118,7 +118,7 @@ const toolView = ({ name, description, readOnly, callers }: ServerTool) => ({
   ...(callers === 'views' && { onlyViews: true as const }),
 });
 
-function answer(result: PluginResult): PluginView {
+export function answer(result: PluginResult): PluginView {
   if ('plugin' in result) return result.plugin;
   if (result.error === 'full') throw new ConflictException('plugins.full', { count: PLUGINS_MAX });
   throw new ConflictException('plugins.skillClash', result.clash);
