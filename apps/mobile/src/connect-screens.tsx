@@ -1,7 +1,7 @@
 import { clarity } from '@app/design/native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Keyboard, Linking, Platform, TextInput, View } from 'react-native';
+import { AppState, BackHandler, Keyboard, Linking, Platform, TextInput, View } from 'react-native';
 import { type ConnectProblem, checkServer } from '../../desktop/src/connect';
 import { phoneFetcher } from './fetcher';
 import { useTexts } from './language';
@@ -187,6 +187,8 @@ function ScanScreen({
   );
 }
 
+const AGAIN_MS = 5_000;
+
 export function UnreachableScreen({
   server,
   onRetry,
@@ -204,6 +206,24 @@ export function UnreachableScreen({
     setBusy(false);
     if (result.ok) onRetry();
   };
+  // Goes on by itself once the server answers again, as after the phone found its network.
+  const newest = useRef(onRetry);
+  newest.current = onRetry;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let left = false;
+    const look = async () => {
+      const result = AppState.currentState === 'active' ? await checkServer(server, phoneFetcher) : null;
+      if (left) return;
+      if (result?.ok) newest.current();
+      else timer = setTimeout(() => void look(), AGAIN_MS);
+    };
+    timer = setTimeout(() => void look(), AGAIN_MS);
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
+  }, [server]);
   return (
     <Frame title={desktop.unreachable.title} text={server}>
       <Words>{mobile.unreachableText}</Words>
