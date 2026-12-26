@@ -3,7 +3,8 @@ import { flushSync } from 'react-dom';
 
 // In the phone app a dialog and a menu are a sheet: it comes up from the bottom, a finger can pull it down to close it,
 // and it slides away when it closes. The looks and the way in are in styles.css (`data-phone`).
-export const showsSheets = () => Boolean(window.yanaPhone) && window.matchMedia('(max-width: 47.99rem)').matches;
+export const showsSheets = () =>
+  typeof window !== 'undefined' && Boolean(window.yanaPhone) && window.matchMedia('(max-width: 47.99rem)').matches;
 
 const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const START_PX = 6;
