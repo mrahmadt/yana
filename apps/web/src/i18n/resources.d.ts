@@ -571,6 +571,7 @@ export default interface Resources {
         "send": "Send anyway",
         "title": "This looks like a password or a key"
       },
+      "selectText": "Select text",
       "send": "Send",
       "showEarlier": "Show earlier messages",
       "showMore_one": "Show {{count}} more",
