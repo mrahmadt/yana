@@ -81,6 +81,7 @@ function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; mod
                         {watch.url}
                       </bdi>
                       {watch.says && <span className="supporting">{t('routines.page.saysNow')}</span>}
+                      <span className="supporting">{t('routines.steps.pageHint')}</span>
                     </span>
                   ),
                 },
@@ -96,6 +97,7 @@ function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; mod
                       {check.found !== undefined && (
                         <span className="supporting">{t('routines.plugin.found', { count: check.found })}</span>
                       )}
+                      <span className="supporting">{t('routines.steps.pluginHint')}</span>
                     </span>
                   ),
                 },
