@@ -8,9 +8,8 @@ type Place = { pathname: string; search: string };
 // back, as the screens of an app do. Pages side by side (an assistant's tabs, two chats) change at once. The router
 // makes the two pictures (a view transition); styles.css moves them by `data-move` on the page.
 
-// How near the edge the iPhone's own back swipe begins, and how long after it the page it led to may arrive.
+// How near the edge the iPhone's own back swipe begins.
 const EDGE_PX = 40;
-const AFTER_SWIPE_MS = 1000;
 
 const moveBetween = (from: Place, to: Place) => {
   const deeper = pageDepth(to.pathname, to.search) - pageDepth(from.pathname, from.search);
@@ -26,29 +25,30 @@ export function withMoves(create: () => Router): Router {
     !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // The iPhone moves the pages itself during its back swipe: a second move after it would be one too many. The page
-  // sees such a swipe as a touch that begins at the edge and is taken away from it.
+  // sees such a swipe as a touch that begins at the edge and is taken away from it, and goes back when the finger has
+  // let go. Which edge it is goes by the phone's language, not by the page's.
   let atEdge = false;
-  let swipedAt = Number.NEGATIVE_INFINITY;
+  let swiped = false;
   document.addEventListener(
     'touchstart',
     ({ touches }) => {
       const x = touches[0]?.clientX ?? Number.NaN;
-      atEdge = touches.length === 1 && (page.dir === 'rtl' ? window.innerWidth - x : x) <= EDGE_PX;
+      atEdge = touches.length === 1 && Math.min(x, window.innerWidth - x) <= EDGE_PX;
+      swiped = false;
     },
     { passive: true },
   );
   document.addEventListener('touchcancel', () => {
-    if (atEdge) swipedAt = performance.now();
+    swiped = atEdge && window.yanaPhone?.platform === 'ios';
     atEdge = false;
   });
   document.addEventListener('touchend', () => {
     atEdge = false;
   });
-  const swiped = () => window.yanaPhone?.platform === 'ios' && performance.now() - swipedAt < AFTER_SWIPE_MS;
 
   // Back and forward in the history: the address is already the new one, the router still has the old one.
   window.addEventListener('popstate', () => {
-    page.dataset.move = moving() && !swiped() ? moveBetween(router.state.location, window.location) : 'none';
+    page.dataset.move = moving() && !swiped ? moveBetween(router.state.location, window.location) : 'none';
   });
 
   const router = create();
