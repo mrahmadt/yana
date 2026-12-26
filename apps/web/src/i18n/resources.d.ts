@@ -2237,6 +2237,25 @@ export default interface Resources {
         "spacePlaceholder": "For example: I lead the product team of six people. Our weekly planning is on Sunday.",
         "undo": "Undo"
       },
+      "analytics": {
+        "intro": "Help improve Yana by sharing how this server is used.",
+        "loading": "Loading analytics…",
+        "neverSent": "No report has been sent yet.",
+        "report": "The report as it is now",
+        "send": "Send anonymous analytics",
+        "sendText": "Once a month, this server sends a short report to Yana Cloud. It needs no Yana Cloud account.",
+        "sent": "Last report: {{month}}.",
+        "what": {
+          "calls": "How many AI calls were made in the last 30 days and for what, as ranges",
+          "country": "Yana Cloud adds the country the report comes from. It does not keep the server’s address or the time.",
+          "counts": "How many people, spaces, assistants, groups, routines and phones there are, as ranges such as 2-5",
+          "features": "Which features are on, and the languages of the interface",
+          "names": "The AI providers, models and plugins in use. Only public names are sent; your own are “other”",
+          "never": "Never sent: names of people, assistants or this server, email addresses, messages, instructions, files, web addresses and keys.",
+          "server": "The version of Yana, and the server’s processor, memory and free disk space",
+          "title": "What is sent"
+        }
+      },
       "anotherAssistant": "Another assistant",
       "anotherSpace": "Another space",
       "assistantsIn": "Assistants in {{name}}",
@@ -2556,6 +2575,7 @@ export default interface Resources {
         "server": {
           "about": "About",
           "ai": "AI and voice",
+          "analytics": "Analytics",
           "backups": "Backups",
           "computers": "Computer settings",
           "details": "Server details",
@@ -3026,6 +3046,8 @@ export default interface Resources {
           "warning": "Needs attention"
         },
         "server": {
+          "analytics": "Send anonymous analytics to help improve Yana",
+          "analyticsHint": "Once a month, for example the AI providers and plugins in use, the size of the server and the number of assistants. No names, messages or files. In Settings, Analytics, you can see what is sent and change this.",
           "name": "Server name",
           "nameHint": "People see this name when they sign in.",
           "submit": "Save and continue",

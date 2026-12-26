@@ -280,6 +280,7 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
         event.type === 'notices' ||
         event.type === 'computer' ||
         event.type === 'location' ||
+        event.type === 'places' ||
         event.type === 'groups' ||
         event.type === 'group-files' ||
         event.chatId !== state.chatId

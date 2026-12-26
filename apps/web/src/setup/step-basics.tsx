@@ -2,7 +2,7 @@ import type { SetupProgress, SystemCheck } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, MessageCircle, Server, Sparkles, XCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useId, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText, setupToken } from '../api';
 import { authClient, authErrorText } from '../auth';
@@ -351,6 +351,8 @@ export function ServerStep({ progress, onNext, onBack }: StepProps & { progress:
   const { t } = useTranslation();
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [name, setName] = useState(progress.serverName);
+  const [analytics, setAnalytics] = useState(progress.analytics);
+  const analyticsHint = useId();
   const [timeZone, setTimeZone] = useState(progress.steps.server === 'done' ? progress.timeZone : browserZone);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -364,7 +366,7 @@ export function ServerStep({ progress, onNext, onBack }: StepProps & { progress:
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', '/api/setup/server', { name: name.trim(), timeZone });
+      await api('PUT', '/api/setup/server', { name: name.trim(), timeZone, analytics });
       onNext();
     } catch (cause) {
       setError(errorText(cause));
@@ -404,6 +406,20 @@ export function ServerStep({ progress, onNext, onBack }: StepProps & { progress:
             </select>
           )}
         </Field>
+      </div>
+      <div className="stack-8">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={analytics}
+            aria-describedby={analyticsHint}
+            onChange={(event) => setAnalytics(event.target.checked)}
+          />
+          <span>{t('setup.basics.server.analytics')}</span>
+        </label>
+        <p className="supporting" id={analyticsHint}>
+          {t('setup.basics.server.analyticsHint')}
+        </p>
       </div>
       <StepFooter onBack={onBack}>
         <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>

@@ -691,8 +691,15 @@
     {
       "idx": 98,
       "version": "7",
-      "when": 1798240846258,
-      "tag": "0098_corner_cards",
+      "when": 1798239573662,
+      "tag": "0098_analytics",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1798244239780,
+      "tag": "0099_corner_cards",
       "breakpoints": true
     }
   ]

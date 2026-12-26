@@ -185,6 +185,8 @@ export const serverSettings = pgTable('server_settings', {
   backups: jsonb('backups'),
   // Updates of Yana: the last check, the newest release, and until when the mark in the menus is hidden.
   updates: jsonb('updates'),
+  // Anonymous analytics: whether they are on (null: off), the month of the last report, and when the next one is due.
+  analytics: jsonb('analytics'),
   updatedAt: timestamp('updated_at')
     .defaultNow()
     .$onUpdate(() => new Date())

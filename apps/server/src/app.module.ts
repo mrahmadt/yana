@@ -6,6 +6,8 @@ import { AboutYouSuggestionsController } from './about-you/suggestions.controlle
 import { AiController } from './ai/ai.controller';
 import { AiService } from './ai/ai.service';
 import { ModelCatalogService } from './ai/model-catalog';
+import { AnalyticsController } from './analytics/analytics.controller';
+import { AnalyticsService } from './analytics/analytics.service';
 import { AskWork } from './asks/ask';
 import { BackgroundAsks } from './asks/background';
 import { AssistantsController } from './assistants/assistants.controller';
@@ -99,6 +101,7 @@ export class AppModule {
         UpdatesController,
         CornerCardsController,
         AboutController,
+        AnalyticsController,
         RemoteAccessController,
         AssistantsController,
         AppController,
@@ -157,6 +160,7 @@ export class AppModule {
         UpdatesService,
         DebugReportService,
         CornerCards,
+        AnalyticsService,
         UsageService,
         RemoteAccessService,
         ChatEvents,
