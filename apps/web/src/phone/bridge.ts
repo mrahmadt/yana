@@ -50,6 +50,8 @@ export type PhoneCalls = {
   keyboard: { args: true; answer: null };
   // What holding the app's icon offers. The page opens at `path`.
   'icon-actions': { args: IconAction[]; answer: null };
+  // The first page is there: the app takes its own first picture away.
+  shown: { args: undefined; answer: null };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };
 };
