@@ -4019,7 +4019,7 @@
     "tooLarge": "Archivos acepta hasta 100 MB. Descárgalo en su lugar."
   },
   "cards": {
-    "updateText": "Este servidor tiene Yana {{version}}. Mira las novedades e instálala desde Configuración.",
+    "updateText": "Este servidor tiene Yana {{version}}. Mira las novedades e instala la actualización desde Configuración.",
     "seeUpdate": "Ver la actualización",
     "support": "Ayuda a que más personas conozcan Yana",
     "supportText": "Yana es de código abierto. Una estrella en GitHub o una publicación sobre el proyecto lo ayuda a crecer y a seguir mejorando."
