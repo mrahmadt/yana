@@ -106,8 +106,6 @@ export function AppShell() {
       </a>
       <div className={`drawer-backdrop ${open ? 'open' : ''}`} aria-hidden="true" onClick={() => setDrawer(null)} />
       <aside
-        // A page of its own does not turn into a drawer that slides away.
-        key={menuPage ? 'page' : 'drawer'}
         ref={menu}
         className={`sidebar ${open ? 'open' : ''} ${menuPage ? 'whole' : ''}`}
         onClick={(event) => {
@@ -119,8 +117,8 @@ export function AppShell() {
           if (event.key === 'Escape') setDrawer(null);
         }}
       >
-        {open && (
-          <div className="row spread">
+        {!menuPage && (
+          <div className="row spread drawer-close">
             <span />
             <button
               type="button"

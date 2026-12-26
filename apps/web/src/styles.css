@@ -2023,6 +2023,10 @@ p.vault-mono[dir],
   display: block;
 }
 
+.drawer-close {
+  display: none;
+}
+
 @media (max-width: 47.99rem) {
   .app > .sidebar {
     position: fixed;
@@ -2033,6 +2037,10 @@ p.vault-mono[dir],
   }
 
   .app > .sidebar.open {
+    display: flex;
+  }
+
+  .drawer-close {
     display: flex;
   }
 
@@ -2103,7 +2111,9 @@ html[dir="rtl"] {
   [data-phone] .app[data-dragged] > .sidebar,
   [data-phone] .app[data-dragged] > .drawer-backdrop,
   /* While a page slides in, an open drawer leaves with the page it was on. */
-  :root:active-view-transition .app > .sidebar,
+    :root:active-view-transition
+    .app
+    > .sidebar,
   :root:active-view-transition .app > .drawer-backdrop {
     transition: none;
   }
@@ -2119,7 +2129,17 @@ html[data-move="none"]::view-transition-new(root) {
 /* Behind the page that goes under: it gets a little darker. */
 html[data-move="forward"]::view-transition,
 html[data-move="back"]::view-transition {
-  background: black;
+  background: var(--color-ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-move]:not([data-theme="light"])::view-transition {
+    background: var(--color-canvas);
+  }
+}
+
+html[data-move][data-theme="dark"]::view-transition {
+  background: var(--color-canvas);
 }
 
 html[data-move="forward"]::view-transition-old(root),
