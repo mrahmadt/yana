@@ -300,7 +300,7 @@ describe('places that changed elsewhere', () => {
     expect((await place('Gym')).status).toBe(201);
     await vi.waitFor(() => expect(news()).toHaveLength(1), 15_000);
     await settled();
-    expect(news()).toEqual([{ token: 'newest', message: { kind: 'places_changed' } }]);
+    expect(news()).toEqual([{ token: 'newest', message: { kind: 'places_changed', id: expect.any(String) } }]);
   });
 
   it('stays quiet when the open app has read them, and for a phone that watches no places', async () => {
