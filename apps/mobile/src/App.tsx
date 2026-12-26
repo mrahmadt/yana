@@ -87,62 +87,66 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   return (
     // The app's own direction, as the phone may be in another language. The page in the web view has its own.
     <View style={{ flex: 1, backgroundColor: canvas, direction: language === 'ar' ? 'rtl' : 'ltr', ...edges }}>
-      {shown === 'server' && server ? (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={!makesRoom}>
-          <ServerScreen
+      {/* Android's screen reader stays out of what the lock covers; the iPhone's knows it from the cover itself. */}
+      <View style={{ flex: 1 }} importantForAccessibility={locked || covered ? 'no-hide-descendants' : 'auto'}>
+        {shown === 'server' && server ? (
+          <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={!makesRoom}>
+            <ServerScreen
+              server={server}
+              open={open}
+              makesRoom={makesRoom}
+              onMakesRoom={() => setMakesRoom(true)}
+              onShown={() => void SplashScreen.hideAsync()}
+              onArrived={() => {
+                setTimeout(() => void SplashScreen.hideAsync(), SHOWN_MS);
+                // The code that led there is used up.
+                setOpen(null);
+              }}
+              onUnreachable={() => setShown('unreachable')}
+              onChangeServer={() => {
+                setCanCancel(true);
+                setShown('enter');
+              }}
+              onTheme={(theme) => {
+                if (theme !== saved.theme) onSave({ theme });
+              }}
+              lock={saved.lock}
+              onLock={(lock) => onSave({ lock })}
+              locked={locked}
+              onLanguage={(language) => {
+                if (language !== saved.language) onSave({ language });
+              }}
+            />
+          </KeyboardAvoidingView>
+        ) : shown === 'unreachable' && server ? (
+          <UnreachableScreen
             server={server}
-            open={open}
-            makesRoom={makesRoom}
-            onMakesRoom={() => setMakesRoom(true)}
-            onShown={() => void SplashScreen.hideAsync()}
-            onArrived={() => {
-              setTimeout(() => void SplashScreen.hideAsync(), SHOWN_MS);
-              // The code that led there is used up.
-              setOpen(null);
-            }}
-            onUnreachable={() => setShown('unreachable')}
-            onChangeServer={() => {
-              setCanCancel(true);
+            onRetry={() => setShown('server')}
+            onChange={() => {
+              setCanCancel(false);
               setShown('enter');
             }}
-            onTheme={(theme) => {
-              if (theme !== saved.theme) onSave({ theme });
-            }}
-            lock={saved.lock}
-            onLock={(lock) => onSave({ lock })}
-            onLanguage={(language) => {
-              if (language !== saved.language) onSave({ language });
-            }}
           />
-        </KeyboardAvoidingView>
-      ) : shown === 'unreachable' && server ? (
-        <UnreachableScreen
-          server={server}
-          onRetry={() => setShown('server')}
-          onChange={() => {
-            setCanCancel(false);
-            setShown('enter');
-          }}
-        />
-      ) : (
-        <ConnectScreen
-          current={server}
-          onConnect={(next, page) => {
-            if (next !== server) {
-              void forgetPhone();
-              void forgetPlaces().catch(() => {});
-              void offerActions([]);
-              // A notification of the old server has no page here.
-              Notifications.clearLastNotificationResponse();
-            }
-            onSave({ server: next });
-            setMakesRoom(false);
-            setOpen(page);
-            setShown('server');
-          }}
-          onCancel={server ? () => setShown(canCancel ? 'server' : 'unreachable') : undefined}
-        />
-      )}
+        ) : (
+          <ConnectScreen
+            current={server}
+            onConnect={(next, page) => {
+              if (next !== server) {
+                void forgetPhone();
+                void forgetPlaces().catch(() => {});
+                void offerActions([]);
+                // A notification of the old server has no page here.
+                Notifications.clearLastNotificationResponse();
+              }
+              onSave({ server: next });
+              setMakesRoom(false);
+              setOpen(page);
+              setShown('server');
+            }}
+            onCancel={server ? () => setShown(canCancel ? 'server' : 'unreachable') : undefined}
+          />
+        )}
+      </View>
       {ask && !locked && (
         <View style={[StyleSheet.absoluteFill, edges, { backgroundColor: canvas }]} accessibilityViewIsModal>
           <SignInScreen key={ask.id} ask={ask} onDone={endAsk} />

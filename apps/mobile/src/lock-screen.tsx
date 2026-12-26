@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Keyboard } from 'react-native';
+import { AppState, BackHandler } from 'react-native';
 import { useTexts } from './language';
 import { follow } from './lock';
 import { unlock } from './sign-in-screen';
@@ -20,10 +20,7 @@ export function useLock(on: boolean): { locked: boolean; covered: boolean; open:
     const listener = AppState.addEventListener('change', (phase) => {
       const next = follow(left, phase, Date.now());
       left = next.left;
-      if (next.lock) {
-        Keyboard.dismiss();
-        setLocked(true);
-      }
+      if (next.lock) setLocked(true);
       setCovered(phase !== 'active');
     });
     return () => listener.remove();

@@ -46,6 +46,7 @@ export function ServerScreen({
   onTheme,
   lock,
   onLock,
+  locked,
   onLanguage,
   makesRoom,
   onMakesRoom,
@@ -62,6 +63,8 @@ export function ServerScreen({
   onTheme: (theme: 'light' | 'dark' | null) => void;
   lock: boolean;
   onLock: (on: boolean) => void;
+  // The lock stands over the page now.
+  locked: boolean;
   onLanguage: (language: Language) => void;
   // iPhone: the page makes room for the keyboard by itself. A page from before that does not say so.
   makesRoom: boolean;
@@ -170,6 +173,16 @@ export function ServerScreen({
     }, []),
   );
 
+  // Under the lock nothing is typed or said: the page lets go of the keyboard, and voice typing from the app's icon
+  // begins once the person has unlocked.
+  const opened = useRef<(() => void)[]>([]);
+  const isLocked = useRef(locked);
+  useEffect(() => {
+    isLocked.current = locked;
+    if (locked) web.current?.injectJavaScript('document.activeElement?.blur(); true;');
+    else for (const go of opened.current.splice(0)) go();
+  }, [locked]);
+
   const { bottom } = useSafeAreaInsets();
   useEffect(() => {
     if (!makesRoom) return;
@@ -249,6 +262,7 @@ export function ServerScreen({
         return { problem };
       }
       case 'voice-start':
+        if (isLocked.current) await new Promise<void>((resolve) => opened.current.push(resolve));
         return dictation.start(args as Parameters<typeof dictation.start>[0]);
       case 'voice-finish':
         return dictation.finish();
