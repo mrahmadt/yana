@@ -20,6 +20,7 @@ import { WebView } from 'react-native-webview';
 import { LANGUAGES, type Language } from '../../../packages/contracts/src/languages';
 import { linkTarget } from '../../desktop/src/rules';
 import { speechLanguages, useDictation } from './dictation';
+import { acceptHome, onNetwork } from './home-direct';
 import { offerActions, onAction } from './icon-actions';
 import { textsNow } from './language';
 import { useLook } from './look';
@@ -157,6 +158,14 @@ export function ServerScreen({
     return () => listener.remove();
   }, [go]);
 
+  // Which way to the server is best has to be found out again (apps/web/src/direct.ts).
+  useEffect(() => {
+    const listener = onNetwork(() => {
+      web.current?.injectJavaScript(`window.dispatchEvent(new Event('online')); true;`);
+    });
+    return () => listener?.remove();
+  }, []);
+
   // Shared from another app while this one was open behind it.
   useEffect(() => {
     newShare();
@@ -278,6 +287,8 @@ export function ServerScreen({
         return onMakesRoom();
       case 'icon-actions':
         return offerActions(readIconActions(args));
+      case 'direct':
+        return acceptHome(args);
       case 'shown':
         return onShown();
       case 'shared':
