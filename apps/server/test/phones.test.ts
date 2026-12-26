@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ChatService } from '../src/chat/chat.service';
 import { ChatEvents } from '../src/chat/events';
 import { assistants, chats, messages, phones } from '../src/db/schema';
+import { deliver } from '../src/routines/delivery';
 import { ReminderSnooze } from '../src/routines/snooze';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -263,6 +264,100 @@ describe('phones', () => {
     expect(news()).toHaveLength(3);
     await owner.put('/api/me/notifications', { off: [] });
   }, 60_000);
+
+  it('tells a routine’s result until it is seen, and a failure only when it paused the routine', async () => {
+    const phone = await register(owner);
+    // As a finished run and a failed one do.
+    const came = async (text: string, routine: Parameters<typeof deliver>[3]) => {
+      const event = await yana.db.db.transaction((tx) =>
+        deliver(tx, { userId: chat.userId, assistantId: assistant, groupId: null }, text, routine),
+      );
+      yana.app.get(ChatEvents).publish(chat.userId, event);
+      return event.message.id;
+    };
+    const work = { kind: 'work', name: 'Prices', timeZone: 'UTC' } as const;
+    const failure = {
+      kind: 'failure',
+      assistantId: assistant,
+      routineId: assistant,
+      name: 'Prices',
+      timeZone: 'UTC',
+      reason: 'interrupted',
+    } as const;
+    const result = await came('The price **dropped** to $449.', work);
+    await vi.waitFor(() => expect(news()).toHaveLength(1), 15_000);
+    expect(news()[0]?.message).toEqual({
+      kind: 'result',
+      id: result,
+      thread: chat.id,
+      badge: 1,
+      ids: { message: result, assistant },
+    });
+    const words = () => yana.browser().get(`/api/phone/news/${result}`, phone);
+    expect((await words()).json).toEqual({
+      kind: 'result',
+      name: 'Nora',
+      group: null,
+      text: 'The price dropped to $449.',
+      path: `/s/${space}/a/${assistant}`,
+      answers: 'reply',
+    });
+    await owner.post(`/api/chats/${chat.id}/read`, { messageId: result, attempt: 1 });
+    expect((await words()).status).toBe(404);
+
+    const seen = await came('Seen at once.', work);
+    await owner.post(`/api/chats/${chat.id}/read`, { messageId: seen, attempt: 1 });
+    await came('', { ...failure, paused: false });
+    await settled();
+    expect(news()).toHaveLength(1);
+    const paused = await came('', { ...failure, paused: true });
+    await vi.waitFor(() => expect(news()).toHaveLength(2), 15_000);
+    expect(news()[1]?.message).toMatchObject({ kind: 'couldnt_finish', id: paused });
+
+    await owner.put('/api/me/notifications', { off: ['result'] });
+    await came('Quiet.', work);
+    await settled();
+    expect(news()).toHaveLength(2);
+    await owner.put('/api/me/notifications', { off: [] });
+  }, 60_000);
+
+  it('takes an answer to a routine’s result from its notification, in a private chat and in a group', async () => {
+    const phone = await register(owner);
+    const send = vi.spyOn(yana.app.get(ChatService), 'send').mockResolvedValue({} as never);
+    const second = await owner.post(`/api/spaces/${space}/assistants`, {
+      name: 'Prices',
+      personality: 'calm',
+      kite: null,
+      instructions: '',
+      about: '',
+    });
+    const group = (
+      await owner.post(`/api/spaces/${space}/groups`, { name: 'Shopping', assistantIds: [assistant, second.json.id] })
+    ).json;
+    for (const groupId of [null, group.id]) {
+      send.mockClear();
+      const { message, chatId } = await yana.db.db.transaction((tx) =>
+        // A report that is only a block of code has no words for the notification.
+        deliver(tx, { userId: chat.userId, assistantId: second.json.id, groupId }, '```\n$449\n```', {
+          kind: 'work',
+          name: 'Prices',
+          timeZone: 'UTC',
+        }),
+      );
+      const asked = `/api/phone/news/${message.id}`;
+      expect((await yana.browser().get(asked, phone)).json).toMatchObject({
+        kind: 'result',
+        name: 'Prices',
+        group: groupId && 'Shopping',
+        text: '',
+        answers: 'reply',
+      });
+      expect((await yana.browser().post(`${asked}/reply`, { text: 'Buy it' }, phone)).status).toBe(204);
+      expect(send).toHaveBeenCalledExactlyOnceWith(chat.userId, chatId, 'Buy it', [], undefined);
+      expect((await yana.browser().get(asked, phone)).status).toBe(404);
+    }
+    send.mockRestore();
+  });
 
   it('takes an answer to a reply from its notification, only from the person’s own phone', async () => {
     const phone = await register(owner);
