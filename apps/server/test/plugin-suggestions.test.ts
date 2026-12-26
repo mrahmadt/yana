@@ -697,7 +697,8 @@ describe('the review every two weeks', () => {
     ai.draft = {
       message: 'You added Risks twice.',
       skill: { instructions: 'Done, Open, Next, Risks.', changes: 'my-report' },
-      plugin: null,
+      // An empty part in place of null.
+      plugin: { id: '', reason: '' },
     };
     await sweep();
     expect(String(ai.drafts.at(-1)?.messages.at(-1)?.content)).toContain(

@@ -25,8 +25,8 @@ import { PluginSuggestions } from './suggestions';
 // How much of the chat one review reads: the newest messages first, each cut, within this many characters in all
 // (about 30,000 tokens).
 const CHAT_MAX = 100_000;
-// With a small window, this many characters of chat for each token of it: under half the window, also in Arabic.
-const CHARS_PER_WINDOW_TOKEN = 1.5;
+// With a small window, this many characters of chat for each token of it: about half the window, also in Arabic.
+const CHARS_PER_WINDOW_TOKEN = 1;
 const PERSON_MAX = 3_000;
 const REPLY_MAX = 1_200;
 const MESSAGES_MAX = 600;
@@ -150,7 +150,8 @@ export function parseReview(text: string, input: ReviewInput): ReviewFound | nul
   const message = [...(parsed.data.message ?? '').replace(/\r\n?/g, '\n').trim()].slice(0, MESSAGE_MAX).join('');
   if (!message) return null;
   const found: ReviewFound = { message };
-  const raw = parsed.data.skill;
+  // An empty part is no part: some models write one in place of null.
+  const raw = parsed.data.skill?.instructions.trim() ? parsed.data.skill : null;
   if (raw) {
     const changes = raw.changes?.trim() || undefined;
     const target = changes ? input.skills.find((skill) => skill.name === changes) : undefined;
@@ -177,7 +178,7 @@ export function parseReview(text: string, input: ReviewInput): ReviewFound | nul
     )
       found.skill = { skill: checked.skill, ...(changes && { changes }) };
   }
-  const plugin = parsed.data.plugin;
+  const plugin = parsed.data.plugin?.id.trim() ? parsed.data.plugin : null;
   const offered = plugin && input.offered.find((each) => each.key === plugin.id.trim());
   const reason = plugin ? flat(plugin.reason, SUGGESTION_REASON_MAX) : '';
   if (offered && reason) found.plugin = { key: offered.key, name: offered.name, reason };
