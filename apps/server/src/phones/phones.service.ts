@@ -34,6 +34,8 @@ const IDLE = sql`now() - interval '60 days'`;
 const SETTLE_MS = 4_000;
 // A reminder rings also when it was seen, but only as it comes: not for a change to it later.
 const REMINDER_FRESH_MS = 60_000;
+// What came by itself and is no longer news once seen.
+const UNTIL_SEEN = new Set<RoutineMessage['kind']>(['job', 'work', 'failure']);
 // When the relay does not answer, or Apple or Google is busy.
 const RETRY_MS = [5_000, 30_000];
 
@@ -189,7 +191,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     const message = { ...row.message, tools: row.message.tools as ToolCall[] };
     const read = { seq: chat.readSeq, attempt: chat.readAttempt, routineSeq: chat.readRoutineSeq };
     const kind = message.routine
-      ? message.seq > chat.readRoutineSeq || message.routine.kind !== 'job'
+      ? message.seq > chat.readRoutineSeq || !UNTIL_SEEN.has(message.routine.kind)
         ? newsOfRoutine(message.routine, message.tools)
         : null
       : needsYouOf(message)
@@ -206,9 +208,10 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       kind,
       name: assistant?.name ?? null,
       group: group?.name ?? null,
-      text: kind === 'replied' || kind === 'reminder' ? preview(message.text) : (request?.text ?? ''),
+      text:
+        kind === 'replied' || kind === 'reminder' || kind === 'result' ? preview(message.text) : (request?.text ?? ''),
       path: `/s/${place.spaceId}/${group ? 'g' : 'a'}/${place.id}`,
-      ...(kind === 'replied' && { answers: 'reply' as const }),
+      ...((kind === 'replied' || kind === 'result') && { answers: 'reply' as const }),
       ...(kind === 'reminder' && { answers: 'snooze' as const }),
       ...(request && { answers: 'approval' as const, approval: request.id }),
       chatId: chat.id,
@@ -371,11 +374,14 @@ const markOf = (message: ChatMessage): ReplyMark => ({
 });
 
 // As Yana Desktop: a routine's question that waits for an answer, and a background job after which the assistant goes
-// on only when the person writes; and a reminder, until a snooze changes it: it is told when it is sent again. A video
-// that is ready, or could not be made, is told as a reply is.
+// on only when the person writes; and a reminder, until a snooze changes it: it is told when it is sent again. A
+// task's report is its result; a failure is told only when it paused the routine, which then stays quiet. A video that
+// is ready, or could not be made, is told as a reply is.
 function newsOfRoutine(routine: RoutineMessage, tools: ChatMessage['tools']): NotificationKind | null {
   if (routine.kind === 'job') return routine.waits ? 'waiting' : null;
   if (routine.kind === 'reminder') return routine.revision ? null : 'reminder';
+  if (routine.kind === 'work') return 'result';
+  if (routine.kind === 'failure') return routine.paused ? 'couldnt-finish' : null;
   if (routine.kind === 'video') return routine.failed ? 'couldnt-finish' : 'replied';
   return routine.kind === 'asks' && tools[0]?.status === 'waiting' ? 'needs-you' : null;
 }

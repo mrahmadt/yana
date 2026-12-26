@@ -1926,11 +1926,13 @@
       "needsYou": "Te necesita",
       "needsYouText": "Un asistente espera tu respuesta o tu aprobación.",
       "couldntFinish": "No pudo terminar",
-      "couldntFinishText": "Un asistente no pudo terminar una respuesta.",
+      "couldntFinishText": "Un asistente no pudo terminar una respuesta, o una rutina se pausó tras fallar.",
       "waiting": "Te espera",
       "waitingText": "Terminó un trabajo en segundo plano, y el asistente sigue cuando escribas.",
       "reminder": "Recordatorios",
-      "reminderText": "Llegó un recordatorio, a su hora o en un lugar guardado."
+      "reminderText": "Llegó un recordatorio, a su hora o en un lugar guardado.",
+      "result": "Resultados",
+      "resultText": "Una rutina tiene algo que contarte."
     },
     "phone": {
       "intro": "Yana en tu iPhone o teléfono Android.",
@@ -4191,6 +4193,7 @@
       "waiting": "{{name}} te espera",
       "waitingText": "Terminó un trabajo en segundo plano. Escribe para continuar.",
       "reminder": "Recordatorio de {{name}}",
+      "result": "Resultado de {{name}}",
       "someone": "Tu asistente"
     }
   },
@@ -4218,6 +4221,7 @@
       "couldntFinish": "Un asistente no pudo terminar",
       "waiting": "Un asistente te espera",
       "reminder": "Tienes un recordatorio",
+      "result": "Una rutina tiene un resultado",
       "location": "¿Compartir tu ubicación una vez?",
       "signIn": "¿Aprobar un inicio de sesión?",
       "places": "Toca para actualizar tus lugares en este teléfono",

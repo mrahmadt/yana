@@ -14,6 +14,7 @@ type Desktop = Record<
   | 'waiting'
   | 'waitingText'
   | 'reminder'
+  | 'result'
   | 'someone',
   string
 >;
@@ -28,6 +29,7 @@ type Mobile = Record<
   | 'couldntFinish'
   | 'waiting'
   | 'reminder'
+  | 'result'
   | 'location'
   | 'signIn'
   | 'places'
@@ -57,6 +59,10 @@ export function pushWords(named: Desktop, plain: Mobile) {
     reminder_by: named.reminder,
     reminder_in_group: named.reminder,
     reminder_text: plain.repliedText,
+    result: plain.result,
+    result_by: named.result,
+    result_in_group: named.result,
+    result_text: plain.repliedText,
     location: plain.location,
     sign_in: plain.signIn,
     places_changed: plain.places,
@@ -76,6 +82,7 @@ const WORD_KEYS = {
   'couldnt-finish': 'couldnt_finish',
   waiting: 'waiting',
   reminder: 'reminder',
+  result: 'result',
 } as const satisfies Record<PhoneNews['kind'], string>;
 
 // Puts values into a text. In an Arabic one each keeps its own order, between two invisible marks, as `isolate` does
