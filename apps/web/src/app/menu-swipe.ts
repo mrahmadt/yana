@@ -104,7 +104,14 @@ export function useMenuSwipe(menu: RefObject<HTMLElement | null>, opens: boolean
       const side = menu.current;
       if (swipe?.moving) return;
       swipe = null;
-      if (!touch || !side || event.touches.length > 1 || resting || document.querySelector('dialog[open]')) return;
+      if (
+        !touch ||
+        !side ||
+        event.touches.length > 1 ||
+        resting ||
+        document.querySelector('dialog[open], .sheet-scrim')
+      )
+        return;
       const open = side.classList.contains('open');
       const fromEdge = toStart() === 1 ? touch.clientX : window.innerWidth - touch.clientX;
       const wide = getComputedStyle(side).display !== 'none' && !open;
