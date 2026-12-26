@@ -44,6 +44,8 @@ export function ServerScreen({
   onUnreachable,
   onChangeServer,
   onTheme,
+  lock,
+  onLock,
   onLanguage,
   makesRoom,
   onMakesRoom,
@@ -58,6 +60,8 @@ export function ServerScreen({
   onUnreachable: () => void;
   onChangeServer: () => void;
   onTheme: (theme: 'light' | 'dark' | null) => void;
+  lock: boolean;
+  onLock: (on: boolean) => void;
   onLanguage: (language: Language) => void;
   // iPhone: the page makes room for the keyboard by itself. A page from before that does not say so.
   makesRoom: boolean;
@@ -237,6 +241,13 @@ export function ServerScreen({
         return here();
       case 'approve-allow':
         return { problem: await unlock(textsNow().mobile.signIn.turnOn) };
+      case 'lock':
+        return { on: lock };
+      case 'lock-set': {
+        const problem = await unlock(textsNow().mobile.lock.unlock);
+        if (!problem) onLock(args === true);
+        return { problem };
+      }
       case 'voice-start':
         return dictation.start(args as Parameters<typeof dictation.start>[0]);
       case 'voice-finish':
