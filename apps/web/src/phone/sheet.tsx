@@ -30,6 +30,8 @@ function slideAway(box: HTMLElement) {
     field.value = from.value;
     field.checked = from.checked;
   });
+  // A page in a frame would load, and run, once more.
+  for (const frame of copy.querySelectorAll('iframe')) frame.remove();
   scrim.className = 'sheet-scrim leaving';
   scrim.popover = 'manual';
   scrim.inert = true;
@@ -60,6 +62,8 @@ export function SheetGrip({ onClose }: { onClose: (() => void) | undefined }) {
       const [touch] = touches;
       pull = null;
       if (!touch || touches.length > 1 || gone || !close.current) return;
+      // A menu inside a dialog is a sheet of its own.
+      if ((target as Element).closest('.dialog, .menu') !== box) return;
       if (touch.clientY - box.getBoundingClientRect().top > TOP_PX) {
         // Below the top the finger scrolls first, and what is being filled in is not thrown away by a slip.
         if (box.querySelector('input, textarea, select, [contenteditable]')) return;
