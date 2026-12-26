@@ -109,6 +109,7 @@ const assistantDetail = (row: AssistantRow, view: AssistantView): AssistantDetai
   effortLevel: row.effortLevel,
   chatSearch: row.chatSearch,
   describeFiles: row.describeFiles,
+  suggestions: row.suggestions,
   computer: row.computer,
   computerSize: row.computerSize,
   alwaysOn: row.alwaysOn,

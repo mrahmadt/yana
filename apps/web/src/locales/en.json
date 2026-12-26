@@ -3595,6 +3595,33 @@
       "required": "Fill this in.",
       "startFile": "Start from a file"
     },
+    "suggested": {
+      "title": "Plugins that can help",
+      "choose": "You can skip this. What you choose is set up after you create the assistant.",
+      "afterSave": "They fit what {{name}} does now. Nothing is added until you press Add.",
+      "have": "You already have this plugin",
+      "gone": "This plugin is no longer available.",
+      "add": "Add",
+      "addLabel": "Add {{name}}",
+      "added": "Added",
+      "ignore": "Ignore",
+      "ignoreLabel": "Ignore {{name}}",
+      "ignored": "Ignored. It won’t be suggested for this assistant again.",
+      "setUpTitle": "Set up {{name}}’s plugins",
+      "setUpText": "{{name}} is ready. Add the plugins you want now, or later in Plugins.",
+      "toChat": "Continue to the chat",
+      "continue": "Continue",
+      "switchTitle": "Suggestions",
+      "switch": "Suggest plugins",
+      "switchText": "When {{name}}’s instructions change, or a task in the chat needs one. Nothing is added until you say yes.",
+      "enableTitle": "Enable <name>{{name}}</name>?",
+      "enable": "Enable",
+      "enabled": "<name>{{name}}</name> is enabled. Ask again to use it.",
+      "waits": "Nothing is added until you press Enable. This waits while you keep chatting.",
+      "ignoredName": "Ignored <name>{{name}}</name>. It won’t be suggested for this assistant again.",
+      "forRoutine": "They fit the routine you just saved. Nothing is added until you press Add.",
+      "enabledRun": "<name>{{name}}</name> is enabled. The next run of this routine can use it."
+    },
     "ofAssistant": {
       "intro": "The plugins {{name}} uses.",
       "open": "Open Plugins"

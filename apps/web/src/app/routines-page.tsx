@@ -1,4 +1,5 @@
 import {
+  type AssistantDraft,
   isPageFailure,
   isToolFailure,
   MESSAGE_MAX,
@@ -6,6 +7,7 @@ import {
   PAGE_CHECK,
   type PlaceRoutine,
   type PlaceRoutineInput,
+  type PluginSuggestion,
   type ReminderInput,
   ROUTINE_LIMIT,
   type Routine,
@@ -61,6 +63,7 @@ import { PageHead } from '../components/page-head';
 import { Gone, isGone, LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { commaList, formatDate, formatNumber } from '../i18n/format';
+import { SuggestedAfterSave } from '../plugins/suggested';
 import { ModelFields } from '../setup/step-ai';
 import {
   AtPlaceForm,
@@ -404,6 +407,26 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       { replace: true },
     );
   }, [wanted, found, list.data, setParams]);
+  // Plugins that fit a task as it was last saved.
+  const [suggested, setSuggested] = useState<{ id: string; plugins: PluginSuggestion[] } | null>(null);
+  const saves = useRef(0);
+  const suggestFor = async (saved: Routine | PlaceRoutine, before?: string) => {
+    if (saved.kind !== 'work' || saved.message === before || saved.group || assistant.data?.suggestions === false)
+      return;
+    saves.current += 1;
+    const save = saves.current;
+    setSuggested(null);
+    try {
+      const { plugins } = await api<AssistantDraft>('POST', '/api/assistants/draft', {
+        mode: 'plugins',
+        assistantId,
+        goal: saved.message,
+      });
+      if (saves.current === save) setSuggested({ id: saved.id, plugins });
+    } catch {
+      // No suggestions, then: the routine is saved.
+    }
+  };
   const failure = assistant.error ?? list.error;
   const retry = () => {
     void assistant.refetch();
@@ -529,7 +552,9 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
     setError(null);
     setFailedId(undefined);
     try {
+      const old = [...routines, ...atPlaces].find((row) => row.id === id);
       const saved = await api<Routine | PlaceRoutine | undefined>(method, id ? `${base}/${id}` : base, data);
+      if (saved && method !== 'PATCH') void suggestFor(saved, old?.message);
       // Keep the confirmed write even if the following refresh fails.
       await client.cancelQueries({ queryKey });
       client.setQueryData<RoutinesView>(queryKey, (view) => {
@@ -658,6 +683,13 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
           </Notice>
         )}
         {!editing && !editingAtPlace && !deleting && !failedId && problem}
+        {suggested && listed(suggested.id) && (
+          <SuggestedAfterSave
+            suggestions={suggested.plugins}
+            assistantId={assistantId}
+            intro={t('plugins.suggested.forRoutine')}
+          />
+        )}
         {total === 0 ? (
           <section className="stack-8 centered routines-empty">
             <CalendarPlus className="routines-empty-icon" size={32} aria-hidden="true" />
