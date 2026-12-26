@@ -1653,6 +1653,51 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return true;
   }
 
+  // Enable was pressed on a plugin's card of the chat's newest reply: the assistant goes on with what was asked, by a
+  // notice and its follow-up, as after a background job. Not for a card of an older reply (the chat moved on), nor of a
+  // message that came by itself, nor while a routine's card of that reply waits, which a newer reply would leave behind.
+  async pluginEnabled(userId: string, assistantId: string, replyId: string, cardId: string): Promise<void> {
+    const client = await this.pool.connect();
+    let rows: MessageRow[] = [];
+    let chat: ChatRow | undefined;
+    try {
+      await client.query('begin');
+      const tx = drizzle(client, { schema });
+      const [own] = await tx
+        .select()
+        .from(chats)
+        .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)))
+        .for('update');
+      const [newest] = own
+        ? await tx
+            .select()
+            .from(messages)
+            .where(and(eq(messages.chatId, own.id), isNull(messages.routine)))
+            .orderBy(desc(messages.seq))
+            .limit(1)
+        : [];
+      const tools = (newest?.tools ?? []) as ToolCall[];
+      const name = tools.find((call) => call.pluginSuggestion?.id === cardId)?.pluginSuggestion?.name;
+      if (
+        own?.assistantId &&
+        newest?.id === replyId &&
+        newest.status === 'complete' &&
+        name &&
+        !tools.some((call) => call.proposal && !call.proposal.decision)
+      ) {
+        chat = { ...own, assistantId: own.assistantId };
+        rows = await this.addNotice(tx, client, chat, '', { kind: 'enabled', name });
+      }
+      await client.query('commit');
+    } catch (error) {
+      await client.query('rollback').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    if (chat) await this.publishEnded(chat, rows);
+  }
+
   // The chat that a job or a video of a reply belongs to, locked: a group's while the assistant is in it, else the
   // assistant's own.
   private async startedIn(tx: Pick<Db, 'select' | 'insert'>, row: Started): Promise<ChatRow | undefined> {

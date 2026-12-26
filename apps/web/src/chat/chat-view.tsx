@@ -1353,6 +1353,8 @@ export function Reply({
   const madeHere = madeIn(message);
   const openFile = useContext(OpenFile);
   const chatAssistant = useContext(ChatAssistant);
+  // The notice that a plugin was enabled is for the assistant: the card above says it to the person.
+  if (message.routine?.kind === 'enabled') return null;
   if (message.routine?.kind === 'vault') {
     const { spaceId, itemId, title, expires, document } = message.routine;
     return (

@@ -185,14 +185,27 @@ export class PluginSuggestions {
   }
 
   // The person's answer on a card. Enabled only once the assistant has the plugin, which the page gives it first.
-  async answer(userId: string, id: string, decision: 'enable' | 'ignore'): Promise<void> {
+  // It returns the card's reply when Enable answered a card that waited: the assistant may go on from there.
+  async answer(
+    userId: string,
+    id: string,
+    decision: 'enable' | 'ignore',
+  ): Promise<{ assistantId: string; replyId: string } | null> {
     const [found] = await this.db
-      .select({ key: pluginSuggestions.key, assistantId: pluginSuggestions.assistantId })
+      .select({
+        key: pluginSuggestions.key,
+        assistantId: pluginSuggestions.assistantId,
+        replyId: pluginSuggestions.replyId,
+        status: pluginSuggestions.status,
+      })
       .from(pluginSuggestions)
       .innerJoin(assistants, eq(assistants.id, pluginSuggestions.assistantId))
       .where(and(eq(pluginSuggestions.id, id), eq(assistants.userId, userId)));
     if (!found) throw new NotFoundException('plugins.suggestionGone');
-    if (decision === 'ignore') return this.ignore(userId, found.assistantId, found.key);
+    if (decision === 'ignore') {
+      await this.ignore(userId, found.assistantId, found.key);
+      return null;
+    }
     const catalog = this.catalog.listed();
     const given = (await this.plugins.list(userId)).some(
       (plugin) =>
@@ -201,6 +214,9 @@ export class PluginSuggestions {
     );
     if (!given) throw new ConflictException('plugins.goneOrAssistant');
     await this.settle(found.assistantId, found.key, 'enabled');
+    return found.status === 'waiting' && found.replyId
+      ? { assistantId: found.assistantId, replyId: found.replyId }
+      : null;
   }
 
   // Every card for the plugin in the assistant's chat is answered with it.

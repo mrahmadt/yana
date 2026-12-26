@@ -295,6 +295,12 @@ export type RoutineMessage =
       direct?: true;
     }
   | {
+      // The person pressed Enable on a plugin's card of the chat's newest reply. The message's text is empty, and the
+      // pages do not show it: the card says it. The assistant's follow-up answers this notice.
+      kind: 'enabled';
+      name: string;
+    }
+  | {
       // In the main assistant's chat: an ask that ran in the background has ended. The message's text is the answer,
       // empty when there is none (`failed` says why). The main assistant's follow-up answers this notice.
       kind: 'answered';
