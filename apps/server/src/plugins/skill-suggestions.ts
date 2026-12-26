@@ -120,9 +120,9 @@ export class SkillSuggestions {
           `Not suggested: ${target} comes with a plugin that is not one skill the person wrote, so it cannot be changed here. A new skill with another name can add to it.`,
         );
       const skill: SkillDraft = {
-        title: (input.title ?? found?.skill.title ?? '').replace(/\s+/g, ' ').trim(),
-        name: (input.name ?? target ?? '').trim(),
-        description: (input.description ?? found?.skill.description ?? '').trim(),
+        title: (input.title?.trim() || found?.skill.title || '').replace(/\s+/g, ' '),
+        name: input.name?.trim() || target || '',
+        description: input.description?.trim() || found?.skill.description || '',
         instructions: input.instructions.trim(),
       };
       if (!skill.title || !skill.description || !skill.instructions)
