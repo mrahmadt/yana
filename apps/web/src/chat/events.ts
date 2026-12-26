@@ -1,6 +1,6 @@
 import type { ChatEvent } from '@app/contracts';
 import { remotePause } from '../api';
-import { ANSWER_MS, directFailed, directWay, followDirect, sendDirect, type Way } from '../direct';
+import { ANSWER_MS, directFailed, directWay, followDirect, heardDirect, sendDirect, type Way } from '../direct';
 import { SseParser } from './sse';
 
 // What happens in the person's chats, as the server tells it (GET /api/events). One stream serves every page of the
@@ -139,6 +139,7 @@ function connect(): () => void {
         endAfter(SILENT_MS);
         const { value, done } = await reader.read();
         if (done || over()) break;
+        if (direct) heardDirect();
         for (const data of parser.push(value)) {
           let event: ChatEvent;
           try {

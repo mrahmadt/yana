@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { api } from '../api';
 import { directWay, startDirect } from '../direct';
 import { listenToChats } from './events';
 
@@ -16,6 +17,7 @@ let access: () => Response;
 // Another answer than a stream, for the next requests.
 let answer: ((by: Stream['by']) => Response | undefined) | null;
 let stops: (() => void)[];
+let pings: number;
 
 const wait = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 const ways = () => streams.map(({ by }) => by);
@@ -59,15 +61,21 @@ beforeEach(() => {
   streams = [];
   log = [];
   stops = [];
+  pings = 0;
   answer = null;
   access = () =>
     Response.json({ url: HOME, key: 'a', token: 'token', expiresAt: new Date(Date.now() + 43_200_000).toISOString() });
   const yanaPhone = { call: async () => null };
+  vi.stubGlobal('sessionStorage', { getItem: () => null });
   vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { protocol: 'https:' }, yanaPhone }));
   vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url === '/api/direct') return access();
-    if (url.endsWith('/api/direct/ping')) return Response.json({ ok: true });
+    if (url.endsWith('/api/direct/ping')) {
+      pings++;
+      return Response.json({ ok: true });
+    }
+    if (!url.endsWith('/api/events')) return Response.json({});
     const by = url.startsWith(HOME) ? 'home' : 'cloud';
     return answer?.(by) ?? stream(by, init);
   });
@@ -145,6 +153,18 @@ it('notices a stream that has gone silent', async () => {
   // The page's own address keeps its stream however silent it is.
   await wait(4 * 60_000);
   expect(ways()).toHaveLength(2);
+});
+
+it('counts as news of the server, so that a message sent soon after needs no check first', async () => {
+  await atHome();
+  await wait(20_000);
+  last().write({ type: 'ping' });
+  await wait(5000);
+  await api('POST', '/api/chats/1/messages', {});
+  expect(pings).toBe(1);
+  await wait(5001);
+  await api('POST', '/api/chats/1/messages', {});
+  expect(pings).toBe(2);
 });
 
 it('gives the direct stream 15 seconds to begin', async () => {

@@ -51,8 +51,9 @@ export type PhoneCalls = {
   // What holding the app's icon offers. The page opens at `path`.
   'icon-actions': { args: IconAction[]; answer: null };
   // The direct way at home (direct.ts). From now on the web view accepts, at exactly this address, a certificate with
-  // exactly this key, and no longer the one it was told before; null: none. The app answers null also when it ignores
-  // an address that is not a private one: the page's check then fails. It rejects only when it does not know the call.
+  // exactly this key, and no longer the one it was told before; null: none. The app always answers, and only once this
+  // is in force: the page connects right after. It answers null also when it ignores an address that is not a private
+  // one: the page's check then fails. It rejects only when it does not know the call.
   direct: { args: DirectPin | null; answer: null };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };

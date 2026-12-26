@@ -18,12 +18,16 @@ const PING_MS = 1500;
 // Until the answer of a read begins. A send has no limit: some take minutes (a plugin's review, a chat made shorter),
 // and one that is cut off while the server works would look failed and be sent twice.
 export const ANSWER_MS = 15_000;
+// After this long without anything from the server, a send tries the way first: away from home it would hang for minutes.
+const QUIET_MS = 5000;
 
 let way: Way | null = null;
 // The network may have changed: requests take the page's own address until the check has ended.
 let doubted = false;
 // False once the app has said that it does not know the call: an older version.
 let appKnows = true;
+// When something last came by the direct way.
+let heardAt = 0;
 let again = () => {};
 const followers = new Set<() => void>();
 
@@ -50,12 +54,19 @@ export function directFailed(used: Way) {
   if (used === way) set(null);
 }
 
-export const sendDirect = ({ url, token }: Way, path: string, init: RequestInit = {}) =>
-  fetch(url + path, {
+export function heardDirect() {
+  heardAt = Date.now();
+}
+
+export async function sendDirect({ url, token }: Way, path: string, init: RequestInit = {}): Promise<Response> {
+  const response = await fetch(url + path, {
     ...init,
     headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${token}` },
     credentials: 'omit',
   });
+  heardDirect();
+  return response;
+}
 
 async function within<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const limit = new AbortController();
@@ -67,10 +78,21 @@ async function within<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): 
   }
 }
 
+const works = (tried: Way) =>
+  within(PING_MS, (signal) => sendDirect(tried, '/api/direct/ping', { signal })).then(
+    (ping) => ping.ok,
+    () => false,
+  );
+
 // The answer by the direct way, or null when the page's own address is to be asked. Throws when a send failed: the
 // server may have done it, so it is never sent again by itself.
 export async function fetchDirect(used: Way, path: string, init: RequestInit): Promise<Response | null> {
   const read = init.method === 'GET';
+  // Nothing is sent yet, so the page's own address can still take it.
+  if (!read && Date.now() - heardAt > QUIET_MS && !(await works(used))) {
+    directFailed(used);
+    return null;
+  }
   try {
     const response = await (read
       ? within(ANSWER_MS, (signal) => sendDirect(used, path, { ...init, signal }))
@@ -100,6 +122,8 @@ export const recheckDirect = () => again();
 export function startDirect(): () => void {
   let stopped = false;
   let checking = false;
+  // A check was asked for while another ran, whose result may be from before the network changed.
+  let asked = false;
   let renewAt = 0;
 
   async function find(tell: (pin: DirectPin | null) => Promise<null>): Promise<Way | null> {
@@ -117,16 +141,19 @@ export function startDirect(): () => void {
     }
     if (access.url === null || stopped) return null;
     const found = { url: access.url, token: access.token };
-    const ping = await within(PING_MS, (signal) => sendDirect(found, '/api/direct/ping', { signal }));
     renewAt = Date.parse(access.expiresAt) - RENEW_BEFORE_MS;
-    return ping.ok ? found : null;
+    return (await works(found)) ? found : null;
   }
 
   async function check() {
     const tell = tellApp();
     if (checking || !appKnows || !tell || window.location.protocol !== 'https:') return;
     checking = true;
-    const found = await find(tell).catch(() => null);
+    let found: Way | null;
+    do {
+      asked = false;
+      found = await find(tell).catch(() => null);
+    } while (asked && appKnows && !stopped);
     checking = false;
     if (stopped) return;
     doubted = false;
@@ -135,6 +162,7 @@ export function startDirect(): () => void {
 
   const recheck = () => {
     doubted = way !== null;
+    asked = checking;
     void check();
   };
   const seen = () => {
