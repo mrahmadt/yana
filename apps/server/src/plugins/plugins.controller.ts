@@ -8,7 +8,6 @@ import {
   type GitHubList,
   type GitHubPreview,
   OwnPluginSchema,
-  PLUGINS_MAX,
   type PluginCatalog,
   type PluginProgram,
   type PluginUpdate,
@@ -73,7 +72,7 @@ import {
   signInOf,
   toolChanges,
 } from './mcp';
-import { type AccountResult, type Clash, type PluginResult, PluginsService, savedPlugin } from './plugins.service';
+import { type AccountResult, type Clash, PluginsService, savedPlugin } from './plugins.service';
 import { endedOf, programProblem } from './program';
 import { ProgramsService, programPage, secretsIn } from './programs.service';
 import type { Reached } from './server-tools';
