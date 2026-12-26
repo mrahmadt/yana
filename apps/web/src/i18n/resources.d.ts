@@ -2803,6 +2803,7 @@ export default interface Resources {
           "apiKeyOptional": "API key (if the server needs one)",
           "back": "Back",
           "checking": "Checking the connection and reading its models…",
+          "claudePlan": "Have a Claude plan? Claude connects with an API key. Max, Ultra and Team plans include monthly API credits for it. <connect>Connect Anthropic</connect>",
           "connect": "Connect",
           "connectTo": "Connect {{name}}",
           "getKey": "Get a key from {{name}} ↗",

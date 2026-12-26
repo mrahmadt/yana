@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { staysOpen, swipeOpensMenu } from './menu-swipe';
+import { pageDepth, staysOpen, swipeOpensMenu } from './menu-swipe';
 
 it.each([
   '/',
@@ -36,4 +36,14 @@ it('goes by a flick’s direction, and a slow swipe’s end', () => {
   expect(staysOpen(0.8, -0.8)).toBe(false);
   expect(staysOpen(0.6, 0.1)).toBe(true);
   expect(staysOpen(0.4, 0)).toBe(false);
+});
+
+it('knows how deep a page is', () => {
+  expect(pageDepth('/s/1/a/2')).toBe(0);
+  expect(pageDepth('/s/1/a/2/routines')).toBe(0);
+  expect(pageDepth('/s/1/plugins/4')).toBe(1);
+  expect(pageDepth('/s/1/saved-replies', '?reply=7')).toBe(1);
+  expect(pageDepth('/settings')).toBe(1);
+  expect(pageDepth('/settings/account/phone')).toBe(2);
+  expect(pageDepth('/settings/space/1/vault/5')).toBe(3);
 });

@@ -45,6 +45,8 @@ import { ConnectPhonePage } from './pages/connect-phone';
 import { CrashPage } from './pages/crash';
 import { SignInPage } from './pages/sign-in';
 import { SignOutPage } from './pages/sign-out';
+import { markPhone } from './phone/bridge';
+import { withMoves } from './phone/moves';
 import { AssistantPluginsPage } from './plugins/assistant-plugins';
 import { PluginPage } from './plugins/plugin-page';
 import { PluginSettingsPage } from './plugins/plugin-settings';
@@ -147,8 +149,9 @@ function App() {
 }
 
 // One route holds the whole app: leaving a form with unsaved changes can only be held in a router made this way.
-const router = createBrowserRouter([{ path: '*', element: <App />, errorElement: <CrashPage /> }]);
+const router = withMoves(() => createBrowserRouter([{ path: '*', element: <App />, errorElement: <CrashPage /> }]));
 
+markPhone();
 await startI18n();
 createRoot(root).render(
   <StrictMode>

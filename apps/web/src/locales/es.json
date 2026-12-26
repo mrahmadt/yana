@@ -978,6 +978,7 @@
           "subscription": "Pago una suscripción <more>· inicias sesión, sin clave</more>",
           "apiKey": "Tengo una clave de API <more>· pagas lo que usas</more>"
         },
+        "claudePlan": "¿Tienes una suscripción de Claude? Claude se conecta con una clave de API. Las suscripciones Max, Ultra y Team incluyen créditos mensuales de API para ello. <connect>Conectar Anthropic</connect>",
         "more": "Mi propio servidor y más proveedores",
         "getKey": "Obtener una clave de {{name}} ↗",
         "keyKept": "La clave se guarda cifrada en este servidor.",
