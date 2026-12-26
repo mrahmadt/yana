@@ -11,4 +11,5 @@ allowBuilds:
   ssh2: false
 patchedDependencies:
   expo-quick-actions@6.0.2: patches/expo-quick-actions@6.0.2.patch
+  react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
 saveExact: true

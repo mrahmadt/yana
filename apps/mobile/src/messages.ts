@@ -59,6 +59,29 @@ export function fileName(name: string): string {
   return safe.slice(0, 120 - ending.length) + ending;
 }
 
+// The one certificate that the web view is to accept, for the direct way at home (DirectPin in
+// apps/web/src/phone/bridge.ts).
+export type HomePin = { host: string; port: number; key: string };
+
+// Null for no pin, and for anything but an address of a home network: the page may not make the app trust a certificate
+// on the internet.
+export function readPin(args: unknown): HomePin | null {
+  if (typeof args !== 'object' || args === null) return null;
+  const { url, key } = args as Record<string, unknown>;
+  if (typeof url !== 'string' || typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return null;
+  const [, host = '', port] = /^https:\/\/([a-z0-9.-]+):([1-9]\d{0,4})$/.exec(url) ?? [];
+  return isPrivate(host) && Number(port) <= 65_535 ? { host, port: Number(port), key } : null;
+}
+
+function isPrivate(host: string): boolean {
+  if (/^([a-z0-9-]+\.)+local$/.test(host)) return true;
+  const parts = host.split('.').map(Number);
+  // Written the one usual way: 010 or 0xa is another number to the web view.
+  if (parts.length !== 4 || parts.join('.') !== host || parts.some((part) => !(part >= 0 && part <= 255))) return false;
+  const [a, b = 0] = parts;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+
 // As `PHONE_LINK_PATH` of the contracts, from which the app takes types only.
 const LINK_PATH = '/connect-phone';
 
