@@ -172,6 +172,11 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     // Not when a snooze changes it: it is told when it is sent again.
     if (routine.kind === 'reminder' && !routine.revision && seq > (known.get(event.assistantId)?.routineSeq ?? 0))
       tellAbout(queryClient, event.assistantId, 'reminder', text, id);
+    // A routine's task has something to report, or its failures paused the routine.
+    if (seq > (known.get(event.assistantId)?.routineSeq ?? 0)) {
+      if (routine.kind === 'work') tellAbout(queryClient, event.assistantId, 'result', text, id);
+      if (routine.kind === 'failure' && routine.paused) tellAbout(queryClient, event.assistantId, 'couldnt-finish');
+    }
     // The assistant replied to job after job by itself, and goes on only when the person writes.
     if (routine.kind === 'job' && routine.waits && seq > (known.get(event.assistantId)?.routineSeq ?? 0))
       tellAbout(queryClient, event.assistantId, 'waiting');
@@ -275,6 +280,8 @@ function followGroupReply(
 // reminder or an answered card, is not told again.
 function newsOfRoutine({ routine, tools }: ChatMessage): News | null {
   if (routine?.kind === 'reminder') return routine.revision ? null : 'reminder';
+  if (routine?.kind === 'work') return 'result';
+  if (routine?.kind === 'failure') return routine.paused ? 'couldnt-finish' : null;
   if (routine?.kind === 'job') return routine.waits ? 'waiting' : null;
   if (routine?.kind === 'video') return routine.failed ? 'couldnt-finish' : 'replied';
   return routine?.kind === 'asks' && tools[0]?.status === 'waiting' ? 'needs-you' : null;
@@ -298,7 +305,7 @@ function tellOfGroup(
       group: { id: groupId, name: group?.name ?? null },
       news,
       text,
-      ...(news === 'reminder' && { reminderId: id }),
+      ...((news === 'reminder' || news === 'result') && { messageId: id }),
       picture: pictureOf(writer),
     },
     notificationsOff(queryClient),
@@ -315,7 +322,7 @@ function notificationsOff(queryClient: QueryClient): News[] {
 }
 
 // A system notification in Yana Desktop, with the assistant's name and where its chat is.
-function tellAbout(queryClient: QueryClient, assistantId: string, news: News, text?: string, reminderId?: string) {
+function tellAbout(queryClient: QueryClient, assistantId: string, news: News, text?: string, messageId?: string) {
   const assistant = listed(queryClient, assistantId) ?? named.get(assistantId);
   void tellNews(
     {
@@ -324,7 +331,7 @@ function tellAbout(queryClient: QueryClient, assistantId: string, news: News, te
       name: assistant?.name ?? null,
       news,
       text,
-      ...(reminderId && { reminderId }),
+      ...(messageId && { messageId }),
       picture: pictureOf(assistant),
     },
     notificationsOff(queryClient),
