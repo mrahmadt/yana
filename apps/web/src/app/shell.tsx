@@ -7,6 +7,7 @@ import { Navigate, Outlet, useLocation, useOutletContext, useParams } from 'reac
 import type { AccessPause } from '../chat/events';
 import { AuthFrame } from '../components/auth-frame';
 import { AppLoading, Button, Logo, Notice } from '../components/ui';
+import { startDirect } from '../direct';
 import { useSession, useSetupStatus } from '../hooks';
 import { NeedsSetupLink } from '../pages/home';
 import { PhoneRegistration } from '../phone/bridge';
@@ -103,6 +104,7 @@ export function AppShell() {
   return (
     <div className="app">
       <ActivityFeed onPause={setPause} />
+      <DirectWay key={me.data.user.id} />
       <PhoneRegistration />
       <IconActions spaceId={space?.id} />
       <LocationQuestion />
@@ -165,6 +167,12 @@ export function AppShell() {
       </div>
     </div>
   );
+}
+
+// The direct way at home, for as long as this person is let in.
+function DirectWay() {
+  useEffect(startDirect, []);
+  return null;
 }
 
 const narrow = () => window.matchMedia('(max-width: 47.99rem)');
