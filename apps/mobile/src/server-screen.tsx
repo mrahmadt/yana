@@ -78,8 +78,22 @@ export function ServerScreen({
   const unreachable = useRef(onUnreachable);
   unreachable.current = onUnreachable;
   useEffect(() => {
-    const timer = setTimeout(() => arrived.current || unreachable.current(), ANSWER_MS);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout>;
+    // Counted while the person looks: an answer on a notification starts the app behind the others, and it sleeps there.
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!arrived.current && AppState.currentState === 'active') unreachable.current();
+      }, ANSWER_MS);
+    };
+    wait();
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') wait();
+    });
+    return () => {
+      clearTimeout(timer);
+      listener.remove();
+    };
   }, []);
   const { fontScale } = useWindowDimensions();
   const textSize = Platform.OS === 'ios' ? fontScale : null;
@@ -265,7 +279,8 @@ export function ServerScreen({
           setBackSwipe(true);
           void dictation.cancel().catch(() => {});
         }}
-        onLoadEnd={arrive}
+        // Also after an error, which then has a code: nothing arrived, and the page to open is still wanted.
+        onLoadEnd={({ nativeEvent }) => 'code' in nativeEvent || arrive()}
         onNavigationStateChange={(state) => {
           canGoBack.current = state.canGoBack;
         }}
