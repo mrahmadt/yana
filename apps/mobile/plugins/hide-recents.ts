@@ -8,7 +8,7 @@ const CODE = `
   private fun hideRecents() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     val saved = java.io.File(filesDir, "yana.json")
-    val lock = saved.exists() && org.json.JSONObject(saved.readText()).optBoolean("lock")
+    val lock = runCatching { org.json.JSONObject(saved.readText()).optBoolean("lock") }.getOrDefault(false)
     setRecentsScreenshotEnabled(!lock)
   }
 
