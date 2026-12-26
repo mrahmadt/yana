@@ -3595,6 +3595,19 @@
       "required": "Fill this in.",
       "startFile": "Start from a file"
     },
+    "written": {
+      "title": "Save the skill <name>{{name}}</name>?",
+      "changeTitle": "Change the skill <name>{{name}}</name>?",
+      "edit": "Edit",
+      "dismiss": "Don’t save",
+      "waits": "Nothing is saved until you press Save. This waits while you keep chatting.",
+      "showAll": "Show all",
+      "showLess": "Show less",
+      "saved": "Saved the skill <name>{{name}}</name>.",
+      "dismissed": "The skill <name>{{name}}</name> was not saved.",
+      "replaced": "A newer version of the skill <name>{{name}}</name> is on a later card.",
+      "open": "Open it in Plugins"
+    },
     "suggested": {
       "title": "Plugins that can help",
       "choose": "You can skip this. What you choose is set up after you create the assistant.",
@@ -3612,8 +3625,8 @@
       "toChat": "Continue to the chat",
       "continue": "Continue",
       "switchTitle": "Suggestions",
-      "switch": "Suggest plugins",
-      "switchText": "When {{name}}’s instructions change, or a task in the chat needs one. Nothing is added until you say yes.",
+      "switch": "Suggest plugins and skills",
+      "switchText": "Plugins when {{name}}’s instructions change or a task needs one, and skills for ways of working you teach in the chat. Nothing is added until you say yes.",
       "enableTitle": "Enable <name>{{name}}</name>?",
       "enable": "Enable",
       "enabled": "<name>{{name}}</name> is enabled. Ask again to use it.",

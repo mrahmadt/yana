@@ -369,11 +369,174 @@ describe('a plugin suggested in a chat', () => {
     expect(tools()).not.toContain('plugin_suggest');
     expect(sent()).not.toContain('Plugins you do not have:');
   });
+});
 
-  // Last: it restarts the server.
-  it('stays one card when the reply is recovered after a restart', async () => {
+const REPORT = {
+  title: 'Weekly report',
+  name: 'weekly-digest',
+  description: 'When I ask for my weekly report.',
+  instructions: '1. Done\n2. Open\n3. Next',
+};
+const write = (skill: Partial<typeof REPORT> & { changes?: string } = {}) => ({
+  calls: [{ name: 'skill_suggest', args: { ...REPORT, ...skill } }],
+});
+const written = (message?: ChatMessage) =>
+  (message?.tools ?? []).flatMap((call: ToolCall) => call.skillSuggestion ?? []);
+const decide = (id: string | undefined, body: Record<string, unknown>, as = admin) =>
+  as.post(`/api/assistants/skill-suggestions/${id}`, body);
+const pluginsNow = async () =>
+  (await admin.get('/api/plugins')).json as { id: string; name: string; assistants: string[]; skills: unknown[] }[];
+
+describe('a skill written in a chat', () => {
+  const standing = async (id: string) => (await admin.get(`/api/assistants/${id}/skill-suggestions`)).json;
+  const writes = async (chat: Awaited<ReturnType<typeof openChat>>, skill?: Parameters<typeof write>[0]) => {
+    ai.script.push(write(skill), { text: 'See the card.' });
+    return written(await chat.say('Save this as a skill'))[0];
+  };
+
+  it('is saved only on Save, once, for that assistant, and works in the next message', async () => {
     const chat = await openChat();
-    ai.script.push({ calls: [suggest('mail')] }, { calls: [{ name: 'practice_action', args: {} }] }, { text: 'Done.' });
+    const before = (await pluginsNow()).length;
+    const card = await writes(chat);
+    expect(card).toMatchObject(REPORT);
+    expect(await pluginsNow()).toHaveLength(before);
+    expect(await standing(chat.id)).toEqual({ [card?.id ?? '']: { status: 'waiting', pluginId: null } });
+
+    expect((await decide(card?.id, { decision: 'save' }, sara)).status).toBe(404);
+    expect((await sara.get(`/api/assistants/${chat.id}/skill-suggestions`)).status).toBe(404);
+    const answers = await Promise.all([1, 2].map(() => decide(card?.id, { decision: 'save' })));
+    expect(answers.map((each) => each.status).sort()).toEqual([204, 409]);
+    const saved = (await pluginsNow()).filter(
+      (plugin) => plugin.name === REPORT.title && plugin.assistants[0] === chat.id,
+    );
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.assistants).toEqual([chat.id]);
+    expect(await standing(chat.id)).toEqual({ [card?.id ?? '']: { status: 'saved', pluginId: saved[0]?.id } });
+
+    ai.script.push({ calls: [{ name: 'load_skill', args: { name: REPORT.name } }] }, { text: 'Done.' });
+    await chat.say('My weekly report, please');
+    expect(sent()).toContain('The person saved the skill weekly-digest');
+    expect(sent()).toContain('2. Open');
+  });
+
+  it('is saved as the person edited it, and not saved nor lost when its name is taken', async () => {
+    const chat = await openChat();
+    const card = await writes(chat, { name: 'taken-later' });
+    const own = await admin.post('/api/plugins', {
+      name: 'Taken',
+      skills: [{ name: 'taken-later', description: 'Other.', instructions: 'Other.' }],
+    });
+    await admin.put(`/api/plugins/${own.json.id}/assistants/${chat.id}`, {});
+    const before = (await pluginsNow()).length;
+    expect((await decide(card?.id, { decision: 'save' })).status).toBe(409);
+    expect(await pluginsNow()).toHaveLength(before);
+    expect(await standing(chat.id)).toMatchObject({ [card?.id ?? '']: { status: 'waiting' } });
+
+    const plugin = { name: 'Mine', skills: [{ name: 'my-own', description: 'When asked.', instructions: 'My text.' }] };
+    expect((await decide(card?.id, { decision: 'save', plugin })).status).toBe(204);
+    expect((await pluginsNow()).find((each) => each.name === 'Mine')).toMatchObject({ assistants: [chat.id] });
+  });
+
+  it('is refused when it cannot be saved, or holds a secret; one card in a reply', async () => {
+    const chat = await openChat();
+    const several = (...skills: Parameters<typeof write>[0][]) => ({
+      calls: skills.flatMap((skill) => write(skill).calls),
+    });
+    ai.script.push(
+      several({ name: 'Not A Name' }, { instructions: ' ' }, { description: 'x'.repeat(1_025) }),
+      several(
+        { instructions: 'Sign in with password: hunter2!X9' },
+        { changes: 'nothing-here' },
+        {},
+        { name: 'a-second' },
+      ),
+      { text: 'See the card.' },
+    );
+    const ended = await chat.say('Save this as a skill');
+    expect(ended.tools.map((call) => call.status)).toEqual([...Array(5).fill('failed'), 'done', 'failed']);
+    expect(written(ended)).toHaveLength(1);
+
+    // Written again while the first waits: the newer card takes its place, and the model reads what waits.
+    const newer = await writes(chat, { instructions: 'Shorter.' });
+    expect(sent()).toContain('it is not saved, as the person has not answered yet');
+    const [older] = written(ended);
+    expect(await standing(chat.id)).toMatchObject({
+      [older?.id ?? '']: { status: 'replaced' },
+      [newer?.id ?? '']: { status: 'waiting' },
+    });
+    expect((await decide(older?.id, { decision: 'save' })).status).toBe(409);
+    expect((await decide(newer?.id, { decision: 'dismiss' })).status).toBe(204);
+    await chat.say('Hello');
+    expect(sent()).toContain('do not suggest it again');
+  });
+
+  it('changes a skill of the person, unless it changed meanwhile or is part of a larger plugin', async () => {
+    const chat = await openChat();
+    const card = await writes(chat);
+    await decide(card?.id, { decision: 'save' });
+    const pluginId = (await standing(chat.id))[card?.id ?? ''].pluginId;
+    // The same name without `changes`: refused.
+    expect(await writes(chat)).toBeUndefined();
+
+    const change = await writes(chat, { instructions: 'New steps.', changes: REPORT.name });
+    expect(change?.changes).toEqual({ pluginId, before: REPORT });
+    expect((await decide(change?.id, { decision: 'save' })).status).toBe(204);
+    const now = async () => (await pluginsNow()).find((each) => each.id === pluginId)?.skills;
+    expect(await now()).toMatchObject([{ name: REPORT.name, instructions: 'New steps.' }]);
+
+    const late = await writes(chat, { instructions: 'Newer steps.', changes: REPORT.name });
+    await admin.put(`/api/plugins/${pluginId}`, {
+      name: REPORT.title,
+      skills: [{ name: REPORT.name, description: 'By hand.', instructions: 'By hand.' }],
+    });
+    expect((await decide(late?.id, { decision: 'save' })).status).toBe(409);
+    expect(await now()).toMatchObject([{ instructions: 'By hand.' }]);
+
+    const pair = await admin.post('/api/plugins', {
+      name: 'Pair',
+      skills: ['pair-one', 'pair-two'].map((name) => ({ name, description: 'Pair.', instructions: 'Pair.' })),
+    });
+    await admin.put(`/api/plugins/${pair.json.id}/assistants/${chat.id}`, {});
+    expect(await writes(chat, { name: 'pair-one', changes: 'pair-one' })).toBeUndefined();
+  });
+
+  it('is offered only when asked with Suggestions off, and never in a routine or a group', async () => {
+    const chat = await openChat();
+    await chat.say('Hello');
+    expect(sent()).toContain('Offer one yourself');
+    await admin.patch(`/api/assistants/${chat.id}`, { suggestions: false });
+    await chat.say('Hello');
+    expect(tools()).toContain('skill_suggest');
+    expect(sent()).toContain('do not offer one yourself');
+
+    await admin.patch(`/api/assistants/${chat.id}`, { suggestions: true });
+    const path = `/api/assistants/${chat.id}/routines`;
+    const routine = (await admin.post(path, { kind: 'work', name: 'Digest', message: 'Sum up.' })).json.id;
+    const before = ai.replies.length;
+    await admin.post(`${path}/${routine}/runs`);
+    await vi.waitFor(() => expect(ai.replies.length).toBeGreaterThan(before), { timeout: 15_000, interval: 50 });
+    expect(tools()).toContain('plugin_suggest');
+    expect(tools()).not.toContain('skill_suggest');
+
+    const assistantIds = [chat.id, await newAssistant()];
+    const group = (await admin.post(`/api/spaces/${spaceId}/groups`, { name: 'Team', assistantIds })).json.id;
+    const { chatId } = (await admin.get(`/api/groups/${group}/chat`)).json;
+    const answered = ai.replies.length;
+    await admin.post(`/api/chats/${chatId}/messages`, { text: '@Nora Save this as a skill' });
+    await vi.waitFor(() => expect(ai.replies.length).toBeGreaterThan(answered), { timeout: 15_000, interval: 50 });
+    expect(tools()).not.toContain('skill_suggest');
+  });
+});
+
+describe('after a restart', () => {
+  // Last: it restarts the server.
+  it('a card stays one when the reply is recovered after a restart', async () => {
+    const chat = await openChat();
+    ai.script.push(
+      { calls: [suggest('mail'), ...write().calls] },
+      { calls: [{ name: 'practice_action', args: {} }] },
+      { text: 'Done.' },
+    );
     const replyId = await chat.send('Read my mail, then try an approval');
     const waiting = () =>
       vi.waitFor(
@@ -390,6 +553,7 @@ describe('a plugin suggested in a chat', () => {
     expect((await admin.post(`/api/approvals/${approval.id}`, { decision: 'allow' })).status).toBe(204);
     const ended = await chat.ended(replyId);
     expect(cards(ended)).toHaveLength(1);
+    expect(written(ended)).toHaveLength(1);
     expect(await chat.states()).toEqual({ [cards(ended)[0]?.id ?? '']: 'waiting' });
   });
 });

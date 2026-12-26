@@ -3011,6 +3011,17 @@ html[data-move="back"]::view-transition-new(root) {
   white-space: pre-wrap;
 }
 
+.skill-text {
+  display: block;
+}
+
+.skill-text.folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
+}
+
 .message-note {
   display: flex;
   align-items: center;

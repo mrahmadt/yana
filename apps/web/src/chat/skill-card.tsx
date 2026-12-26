@@ -1,0 +1,145 @@
+import type {
+  SkillSuggestionCard as Card,
+  OwnPluginInput,
+  SkillDraft,
+  SkillSuggestionAnswer,
+  SkillSuggestionStates,
+} from '@app/contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { GraduationCap } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+import { Link, useParams } from 'react-router';
+import { api, errorText } from '../api';
+import { TextToggle } from '../components/overlay';
+import { Button } from '../components/ui';
+import { usePlugins } from '../plugins/data';
+import { LineChanges } from '../plugins/line-changes';
+import { SkillDialog } from '../plugins/skill-dialog';
+import { AskEnd, AskFacts, AskShell } from './ask-shell';
+
+const whole = ({ title, name, description, instructions }: SkillDraft) =>
+  `${title}\n${name}\n${description}\n\n${instructions}`;
+
+// A skill the assistant wrote, or a change of one, where its call would be in the reply: all of it, Save, Edit and Don't
+// save. It waits while the person keeps chatting, and once answered it is one line. It never makes "Needs you".
+export function SkillCard({ card, assistantId }: { card: Card; assistantId: string }) {
+  const { t } = useTranslation();
+  const { spaceId } = useParams();
+  const queryClient = useQueryClient();
+  const titleId = useId();
+  const queryKey = ['assistant', assistantId, 'skill-suggestions'];
+  const states = useQuery({
+    queryKey,
+    queryFn: () => api<SkillSuggestionStates>('GET', `/api/assistants/${assistantId}/skill-suggestions`),
+  });
+  const plugins = usePlugins();
+  const [busy, setBusy] = useState<'save' | 'dismiss' | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const answer = async (body: SkillSuggestionAnswer) => {
+    try {
+      await api('POST', `/api/assistants/skill-suggestions/${card.id}`, body);
+    } finally {
+      // Also when it failed: it may have been answered in another window.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({ queryKey: ['plugins'] }),
+      ]);
+    }
+  };
+  const press = async (decision: 'save' | 'dismiss') => {
+    setBusy(decision);
+    setError(null);
+    try {
+      await answer({ decision });
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (states.isPending) return null;
+  const { status, pluginId } = states.data?.[card.id] ?? { status: 'waiting', pluginId: null };
+  if (status !== 'waiting') {
+    const saved = plugins.data?.find((plugin) => plugin.id === pluginId);
+    return (
+      <li className="tool-line">
+        <span role="status">
+          <Trans
+            i18nKey={`plugins.written.${status}`}
+            values={{ name: saved?.name ?? card.title }}
+            components={{ name: <bdi /> }}
+          />{' '}
+          {saved && <Link to={`/s/${spaceId}/plugins/${saved.id}`}>{t('plugins.written.open')}</Link>}
+        </span>
+      </li>
+    );
+  }
+  return (
+    <li className="tool-line approval">
+      <AskShell
+        id={titleId}
+        icon={GraduationCap}
+        title={
+          <Trans
+            i18nKey={card.changes ? 'plugins.written.changeTitle' : 'plugins.written.title'}
+            values={{ name: card.changes?.before.title ?? card.title }}
+            components={{ name: <bdi /> }}
+          />
+        }
+      >
+        {card.changes ? (
+          <LineChanges before={whole(card.changes.before)} after={whole(card)} />
+        ) : (
+          <AskFacts
+            facts={[
+              { name: t('plugins.skill.when'), value: <span dir="auto">{card.description}</span> },
+              { name: t('plugins.skill.instructions'), value: <Instructions text={card.instructions} /> },
+            ]}
+          />
+        )}
+        <AskEnd error={error} notes={[t('plugins.written.waits')]}>
+          <Button variant="primary" busy={busy === 'save'} disabled={busy !== null} onClick={() => void press('save')}>
+            {t('common.save')}
+          </Button>
+          <Button disabled={busy !== null} onClick={() => setEditing(true)}>
+            {t('plugins.written.edit')}
+          </Button>
+          <Button busy={busy === 'dismiss'} disabled={busy !== null} onClick={() => void press('dismiss')}>
+            {t('plugins.written.dismiss')}
+          </Button>
+        </AskEnd>
+      </AskShell>
+      {editing && (
+        <SkillDialog
+          draft={{ skill: card, save: (plugin: OwnPluginInput) => answer({ decision: 'save', plugin }) }}
+          onClose={() => setEditing(false)}
+        />
+      )}
+    </li>
+  );
+}
+
+// As written, folded when long.
+function Instructions({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const long = text.length > 600 || text.split('\n').length > 10;
+  return (
+    <>
+      <span id={id} className={`reminder-text skill-text${long && !open ? ' folded' : ''}`} dir="auto">
+        {text}
+      </span>
+      {long && (
+        <TextToggle
+          label={t(open ? 'plugins.written.showLess' : 'plugins.written.showAll')}
+          expanded={open}
+          controls={id}
+          onClick={() => setOpen(!open)}
+        />
+      )}
+    </>
+  );
+}
