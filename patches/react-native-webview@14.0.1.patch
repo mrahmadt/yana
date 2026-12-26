@@ -1,24 +1,68 @@
 diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
-index 209b85525f0ceadae168b7575de00eafe4dba1d0..c148272ab014d2ae5c3fa46caba0e6af7e71462b 100644
+index 209b85525f0ceadae168b7575de00eafe4dba1d0..9e317ab15ae08375be313126a5735df45602f468 100644
 --- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
 +++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
-@@ -147,6 +147,9 @@ public class RNCWebViewClient extends WebViewClient {
+@@ -1,6 +1,7 @@
+ package com.reactnativecommunity.webview;
+ 
+ import android.graphics.Bitmap;
++import android.net.Uri;
+ import android.net.http.SslError;
+ import android.os.Build;
+ import android.os.SystemClock;
+@@ -32,6 +33,9 @@ import com.reactnativecommunity.webview.events.TopRenderProcessGoneEvent;
+ import com.reactnativecommunity.webview.events.TopShouldStartLoadWithRequestEvent;
+ import android.webkit.CookieManager;
+ 
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.security.cert.X509Certificate;
+ import java.util.concurrent.atomic.AtomicReference;
+ 
+ public class RNCWebViewClient extends WebViewClient {
+@@ -147,6 +151,25 @@ public class RNCWebViewClient extends WebViewClient {
          super.onReceivedHttpAuthRequest(view, handler, host, realm);
      }
  
-+    // Set by apps/mobile/modules/home-direct: whether a certificate is the one of the person's own server at home.
-+    public static volatile java.util.function.BiPredicate<WebView, SslError> acceptsCertificate = null;
++    // The person's own server at home, whose certificate it made itself: its address, and SHA-256 of its public key.
++    // Set and read on the main thread only.
++    private static @Nullable String homeHost = null;
++    private static int homePort = 0;
++    private static @Nullable byte[] homeKey = null;
++
++    // Null: none.
++    public static void setHome(@Nullable String host, int port, @Nullable byte[] key) {
++        homeHost = host;
++        homePort = port;
++        homeKey = key;
++    }
++
++    private static boolean isHome(String url) {
++        Uri uri = Uri.parse(url);
++        int port = uri.getPort() == -1 ? 443 : uri.getPort();
++        return homeHost != null && homeHost.equals(uri.getHost()) && homePort == port;
++    }
 +
      @Override
      public void onReceivedSslError(final WebView webView, final SslErrorHandler handler, final SslError error) {
          // onReceivedSslError is called for most requests, per Android docs: https://developer.android.com/reference/android/webkit/WebViewClient#onReceivedSslError(android.webkit.WebView,%2520android.webkit.SslErrorHandler,%2520android.net.http.SslError)
-@@ -156,6 +159,11 @@ public class RNCWebViewClient extends WebViewClient {
+@@ -156,6 +179,21 @@ public class RNCWebViewClient extends WebViewClient {
          String topWindowUrl = webView.getUrl();
          String failingUrl = error.getUrl();
  
-+        if (acceptsCertificate != null && acceptsCertificate.test(webView, error)) {
-+            handler.proceed();
-+            return;
++        // Goes on only at the address of the person's own server at home, only with the certificate of its key, and never
++        // for a page that the view itself opens. Before Android 10 the certificate cannot be read.
++        if (Build.VERSION.SDK_INT >= 29 && isHome(failingUrl) && topWindowUrl != null && !isHome(topWindowUrl)) {
++            X509Certificate certificate = error.getCertificate().getX509Certificate();
++            try {
++                if (certificate != null && MessageDigest.isEqual(homeKey,
++                        MessageDigest.getInstance("SHA-256").digest(certificate.getPublicKey().getEncoded()))) {
++                    handler.proceed();
++                    return;
++                }
++            } catch (NoSuchAlgorithmException e) {
++                // Every Android has it; without it the certificate is refused.
++            }
 +        }
 +
          // Cancel request after obtaining top-level URL.
