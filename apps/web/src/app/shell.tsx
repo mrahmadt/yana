@@ -12,6 +12,7 @@ import { NeedsSetupLink } from '../pages/home';
 import { PhoneRegistration } from '../phone/bridge';
 import { IconActions } from '../phone/icon-actions';
 import { LocationQuestion } from '../phone/location-question';
+import { lastChat } from '../phone/start';
 import { TwoStepStep } from '../setup/step-basics';
 import { ActivityFeed } from './activity';
 import { CornerCards } from './corner-card';
@@ -57,6 +58,7 @@ export function AppShell() {
     if (space && !settingsMode) {
       lastSpace.set(space.id);
       settingsReturn.set(location.pathname);
+      lastChat.see(location.pathname);
     }
   }, [space, settingsMode, location.pathname]);
 

@@ -176,7 +176,9 @@ if grep -qE '^COMPOSE_PROFILES=.*computers' .env && ! docker compose "$get" comp
   say "The computers' image could not be made ready (see above). Yana starts without computers; run ./install.sh again later."
   export COMPOSE_PROFILES=
 fi
-docker compose up -d --build
+docker compose up -d --build || fail "Yana did not start (see above). When it says that a port is in use:
+Port 3443: add a line with a free port to .env, such as YANA_DIRECT_PORT=3444, and run ./install.sh again.
+Port $port: run ./install.sh again, answer no to keeping the settings, and give another port."
 
 # The server runs as user 1000 in its container. Docker makes a new backup folder for root, and without root it maps
 # users, so the owner is set from inside.

@@ -17,6 +17,7 @@ import { BadRequestException } from '../errors';
 import { SettingsStore } from '../settings/settings-store';
 import { SetupService } from '../setup/setup.service';
 import { CONFIG } from '../tokens';
+import { DirectService } from './direct.service';
 
 const CREDENTIAL = 'cloud.credential';
 
@@ -24,6 +25,8 @@ type StoredRemote = {
   mode: 'local' | 'cloud' | 'custom';
   customUrl?: string | null;
   cloud?: { installationId: string; publicUrl: string; tunnelUrl: string } | null;
+  // Missing means true: only an admin's false turns the direct way off, and every change of the settings keeps it.
+  direct?: boolean;
 };
 
 type CloudView = { enabled: boolean; usage: CloudUsage } | null;
@@ -56,6 +59,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(SetupService) private readonly setup: SetupService,
+    @Inject(DirectService) private readonly direct: DirectService,
   ) {}
 
   trustedOrigins(): string[] {
@@ -84,12 +88,13 @@ export class RemoteAccessService implements OnApplicationShutdown {
   // Called at start: opens the tunnel again when this server uses Yana Cloud.
   async start(): Promise<void> {
     const stored = await this.stored();
-    this.remember(stored);
+    await this.apply(stored);
     if (stored.mode === 'cloud' && stored.cloud) await this.connect(stored.cloud.tunnelUrl);
   }
 
-  private remember(stored: StoredRemote) {
+  private async apply(stored: StoredRemote, replyPort?: number) {
     this.origins = [stored.cloud?.publicUrl, stored.customUrl].filter((value): value is string => Boolean(value));
+    await this.direct.set(stored.mode === 'cloud' && stored.cloud != null && stored.direct !== false, replyPort);
   }
 
   async state(): Promise<RemoteState> {
@@ -126,7 +131,16 @@ export class RemoteAccessService implements OnApplicationShutdown {
         pollAfterMs: this.link.pollAfterMs,
       },
       cloud,
+      direct: stored.direct !== false,
     };
+  }
+
+  // Whether the apps may go straight to this server at home. Kept while another way is in use.
+  async setDirect(direct: boolean, replyPort?: number): Promise<RemoteState> {
+    const stored = { ...(await this.stored()), direct };
+    await this.settings.update({ remote: stored });
+    await this.apply(stored, replyPort);
+    return this.state();
   }
 
   // What Yana Cloud says of this server's link, null when Cloud cannot be reached.
@@ -194,7 +208,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
         tunnelUrl: result.tunnelUrl,
       };
       await this.settings.setSecret(CREDENTIAL, result.credential);
-      await this.save({ mode: 'cloud', customUrl: (await this.stored()).customUrl ?? null, cloud });
+      await this.save({ ...(await this.stored()), mode: 'cloud', cloud });
       await this.connect(cloud.tunnelUrl);
     } finally {
       this.link = null;
@@ -232,7 +246,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
 
   async useLocal(replyPort?: number): Promise<RemoteState> {
     await this.leaveCloud(replyPort);
-    await this.save({ ...(await this.stored()), mode: 'local' });
+    await this.save({ ...(await this.stored()), mode: 'local' }, replyPort);
     return this.state();
   }
 
@@ -240,7 +254,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
     const url = new URL(customUrl);
     if (url.protocol !== 'https:') throw new BadRequestException('remote.enterHttps');
     await this.leaveCloud(replyPort);
-    await this.save({ ...(await this.stored()), mode: 'custom', customUrl: url.origin });
+    await this.save({ ...(await this.stored()), mode: 'custom', customUrl: url.origin }, replyPort);
     return this.state();
   }
 
@@ -275,21 +289,16 @@ export class RemoteAccessService implements OnApplicationShutdown {
   private async forget(replyPort?: number): Promise<RemoteState> {
     await this.disconnect(replyPort);
     await this.settings.setSecret(CREDENTIAL, null);
-    const stored = await this.stored();
-    await this.settings.update({
-      remote: {
-        mode: stored.mode === 'cloud' ? 'local' : stored.mode,
-        customUrl: stored.customUrl ?? null,
-        cloud: null,
-      },
-    });
-    this.remember({ ...stored, cloud: null });
+    const before = await this.stored();
+    const stored: StoredRemote = { ...before, mode: before.mode === 'cloud' ? 'local' : before.mode, cloud: null };
+    await this.settings.update({ remote: stored });
+    await this.apply(stored, replyPort);
     return this.state();
   }
 
-  private async save(stored: StoredRemote) {
+  private async save(stored: StoredRemote, replyPort?: number) {
     await this.settings.update({ remote: stored });
-    this.remember(stored);
+    await this.apply(stored, replyPort);
     await this.setup.mark('remote', 'done');
   }
 

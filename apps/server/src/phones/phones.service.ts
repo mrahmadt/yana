@@ -15,6 +15,7 @@ import {
   preview,
   type ReplyMark,
   type RoutineMessage,
+  requestOf,
   type ToolCall,
 } from '@app/contracts';
 import { type BeforeApplicationShutdown, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
@@ -24,6 +25,7 @@ import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, chats, groups, messages, phones, spaces, user } from '../db/schema';
+import { NotFoundException } from '../errors';
 import { CONFIG, DB } from '../tokens';
 
 // A phone on which the app was not opened for this long gets no more notifications and its secret no more answers.
@@ -199,16 +201,31 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
           : null;
     const place = group ?? assistant;
     if (!kind || !place) return null;
+    const request = kind === 'needs-you' ? requestOf(message.tools) : null;
     return {
       kind,
       name: assistant?.name ?? null,
       group: group?.name ?? null,
-      text: kind === 'replied' || kind === 'reminder' ? preview(message.text) : '',
+      text: kind === 'replied' || kind === 'reminder' ? preview(message.text) : (request?.text ?? ''),
       path: `/s/${place.spaceId}/${group ? 'g' : 'a'}/${place.id}`,
+      ...(kind === 'replied' && { answers: 'reply' as const }),
+      ...(kind === 'reminder' && { answers: 'snooze' as const }),
+      ...(request && { answers: 'approval' as const, approval: request.id }),
       chatId: chat.id,
       assistantId: assistant?.id ?? null,
       createdAt: message.createdAt,
     };
+  }
+
+  // The message that a notification is about, for an answer to it: also when it was seen meanwhile.
+  async answered(userId: string, messageId: string) {
+    const [message] = await this.db
+      .select({ chatId: chats.id, groupId: chats.groupId, attempt: messages.attempt, routine: messages.routine })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(and(eq(messages.id, messageId), eq(chats.userId, userId), eq(messages.role, 'assistant')));
+    if (!message) throw new NotFoundException('chat.replyNotThere');
+    return message;
   }
 
   // How the assistant looks, for its notifications: its photo, or its kite as the phone can draw it.
