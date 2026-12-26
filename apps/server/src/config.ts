@@ -21,6 +21,10 @@ const ConfigSchema = z.object({
         .map((item) => new URL(item).origin),
     ),
   PORT: z.coerce.number().int().positive().default(3000),
+  // The port with the server's own certificate, for the apps at home (remote/direct.service.ts), and the port of the
+  // machine that leads to it.
+  DIRECT_PORT: z.coerce.number().int().positive().default(3443),
+  DIRECT_PUBLIC_PORT: z.coerce.number().int().positive().default(3443),
   // The name the installer asked for. Onboarding shows it and the admin can change it there.
   SERVER_NAME: z.string().trim().max(80).default('Yana'),
   YANA_CLOUD_URL: z.url().default('https://cloud.yana-assistants.com'),

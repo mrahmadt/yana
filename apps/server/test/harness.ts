@@ -36,6 +36,8 @@ export async function startYana(options: Partial<Config> = {}) {
     PUBLIC_URL,
     EXTRA_ORIGINS: [],
     PORT: 3999,
+    DIRECT_PORT: 3998,
+    DIRECT_PUBLIC_PORT: 3998,
     SERVER_NAME: 'Test Yana',
     YANA_CLOUD_URL: 'http://cloud.invalid',
     YANA_PUSH_URL: 'http://push.invalid',
