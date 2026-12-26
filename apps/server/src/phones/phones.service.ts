@@ -114,7 +114,8 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     this.later(`places ${userId}`, async () => {
       for (const phone of await this.reachable(userId))
         if (phone.placesReadAt && phone.placesReadAt < changed && (await this.isNewest(phone)))
-          void this.push(phone, { kind: 'places_changed' });
+          // One id, so that a later one takes the place of one that is still there.
+          void this.push(phone, { kind: 'places_changed', id: phone.id });
     });
   }
 
