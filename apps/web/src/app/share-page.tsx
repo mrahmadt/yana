@@ -52,7 +52,7 @@ export function SharePage() {
     setGiving(true);
     try {
       const read: File[] = [];
-      for (const file of fitting) read.push(await readShared(file, await phone.call('shared-file', file.index)));
+      for (const file of fitting) read.push(readShared(file, await phone.call('shared-file', file.index)));
       giveShared(ownerId, { text, files: read });
       navigate(to, { replace: true });
     } catch {
