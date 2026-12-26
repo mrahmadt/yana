@@ -31,6 +31,9 @@ export type PhoneCalls = {
   here: { args: undefined; answer: Location | { problem: 'denied' | 'failed' } };
   // Before the phone may approve sign-ins: the person unlocks it once with Face ID, a fingerprint or its passcode.
   'approve-allow': { args: undefined; answer: { problem: 'no-lock' | 'cancelled' | null } };
+  // The app's own lock: whether Yana asks for Face ID when it opens. Changing it asks the person first.
+  lock: { args: undefined; answer: { on: boolean } };
+  'lock-set': { args: boolean; answer: { problem: 'no-lock' | 'cancelled' | null } };
   // Voice typing. `device`: the phone's own speech service, which gives the words; `model`: a recording (M4A, base64)
   // for the server's model. While it listens the app sends the event `yana-voice` with a VoiceNews.
   'voice-start': {

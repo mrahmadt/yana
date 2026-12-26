@@ -45,6 +45,9 @@ export function ServerScreen({
   onUnreachable,
   onChangeServer,
   onTheme,
+  lock,
+  onLock,
+  locked,
   onLanguage,
   makesRoom,
   onMakesRoom,
@@ -59,6 +62,10 @@ export function ServerScreen({
   onUnreachable: () => void;
   onChangeServer: () => void;
   onTheme: (theme: 'light' | 'dark' | null) => void;
+  lock: boolean;
+  onLock: (on: boolean) => void;
+  // The lock stands over the page now.
+  locked: boolean;
   onLanguage: (language: Language) => void;
   // iPhone: the page makes room for the keyboard by itself. A page from before that does not say so.
   makesRoom: boolean;
@@ -175,6 +182,16 @@ export function ServerScreen({
     }, []),
   );
 
+  // Under the lock nothing is typed or said: the page lets go of the keyboard, and voice typing from the app's icon
+  // begins once the person has unlocked.
+  const waiting = useRef<(() => void)[]>([]);
+  const isLocked = useRef(locked);
+  useEffect(() => {
+    isLocked.current = locked;
+    if (locked) web.current?.injectJavaScript('document.activeElement?.blur(); true;');
+    else for (const begin of waiting.current.splice(0)) begin();
+  }, [locked]);
+
   const { bottom } = useSafeAreaInsets();
   useEffect(() => {
     if (!makesRoom) return;
@@ -246,7 +263,15 @@ export function ServerScreen({
         return here();
       case 'approve-allow':
         return { problem: await unlock(textsNow().mobile.signIn.turnOn) };
+      case 'lock':
+        return { on: lock };
+      case 'lock-set': {
+        const problem = await unlock(textsNow().mobile.lock.unlock);
+        if (!problem) onLock(args === true);
+        return { problem };
+      }
       case 'voice-start':
+        if (isLocked.current) await new Promise<void>((resolve) => waiting.current.push(resolve));
         return dictation.start(args as Parameters<typeof dictation.start>[0]);
       case 'voice-finish':
         return dictation.finish();
