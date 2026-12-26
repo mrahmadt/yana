@@ -4,7 +4,18 @@ import type { Platform } from 'react-native';
 // apps/web/src/phone/bridge.ts) and does what a browser does and a web view does not: downloads, new windows, telling
 // the app which look and language the page has. Written as text because the app is compiled and has no source to send. It can run
 // more than once in a page (react-native-webview does not promise the early run on Android): only the first counts.
-export function pageScript({ key, platform, version }: { key: string; platform: typeof Platform.OS; version: string }) {
+export function pageScript({
+  key,
+  platform,
+  version,
+  textSize,
+}: {
+  key: string;
+  platform: typeof Platform.OS;
+  version: string;
+  // Null on Android, whose web view follows the phone's text size by itself.
+  textSize: number | null;
+}) {
   return `(function () {
   if (window.top !== window || window.yanaPhone || !window.ReactNativeWebView) return;
   var key = ${JSON.stringify(key)}, last = 0, waiting = {};
@@ -14,6 +25,7 @@ export function pageScript({ key, platform, version }: { key: string; platform: 
   window.yanaPhone = {
     platform: ${JSON.stringify(platform)},
     version: ${JSON.stringify(version)},
+    textSize: ${textSize ?? 'undefined'},
     call: function (name, args) {
       return new Promise(function (resolve, reject) {
         var id = ++last;

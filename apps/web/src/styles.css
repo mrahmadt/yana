@@ -143,7 +143,7 @@ a {
 .skip-link {
   position: absolute;
   inset-inline-start: var(--space-8);
-  inset-block-start: calc(-1 * var(--space-48));
+  inset-block-start: calc(-2 * var(--space-48));
 }
 
 .skip-link:focus {
@@ -9090,4 +9090,17 @@ fieldset:disabled .row-card-row {
 [data-swipe][data-armed]::after {
   background: var(--button-danger-rest-fill);
   color: var(--button-danger-rest-ink);
+}
+
+/* Large text: the name keeps its place beside the picture, and is cut short instead. */
+@container chat-head (width < 18rem) {
+  :root[data-phone] .chat-title {
+    order: 0;
+    flex-basis: 0;
+    text-align: start;
+  }
+
+  :root[data-phone] .chat-subtitle {
+    justify-content: flex-start;
+  }
 }

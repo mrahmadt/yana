@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fileName, readCode, readDownload, readFile, readMessage } from './messages';
+import { fileName, readCode, readDownload, readFile, readIconActions, readMessage } from './messages';
 
 it('takes only messages that carry the key of the page', () => {
   const message = JSON.stringify({ key: 'k', id: 1, name: 'change-server', args: null });
@@ -23,6 +23,16 @@ it('takes a download only with a link of the server', () => {
   expect(readDownload({ name: '../film.mp4', link })).toEqual({ name: '_film.mp4', link });
   expect(readDownload({ name: 'film.mp4', link: `${link}/../x` })).toBeNull();
   expect(readDownload({ link })).toBeNull();
+});
+
+it('offers on the icon only pages of a space', () => {
+  const chat = { id: 'chat', title: 'Nora', path: '/s/1/a/2' };
+  const dictate = { id: 'dictate', title: 'Speak', subtitle: 'Nora', path: '/s/1/a/2?dictate' };
+  expect(readIconActions([chat, dictate, { ...chat, path: 'https://example.com' }, { ...chat, id: 'other' }])).toEqual([
+    chat,
+    dictate,
+  ]);
+  expect(readIconActions(null)).toEqual([]);
 });
 
 it('a QR code gives the server, and the page that signs the phone in', () => {
