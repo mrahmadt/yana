@@ -1529,7 +1529,7 @@ export default interface Resources {
         "continue": "Continue",
         "enable": "Enable",
         "enableTitle": "Enable <name>{{name}}</name>?",
-        "enabled": "<name>{{name}}</name> is enabled. Ask again to use it.",
+        "enabled": "<name>{{name}}</name> is enabled.",
         "enabledRun": "<name>{{name}}</name> is enabled. The next run of this routine can use it.",
         "forRoutine": "They fit the routine you just saved. Nothing is added until you press Add.",
         "gone": "This plugin is no longer available.",
