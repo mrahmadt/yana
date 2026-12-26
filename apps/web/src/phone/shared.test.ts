@@ -20,6 +20,6 @@ it('writes a link once when the text has it too', () => {
 });
 
 it('makes a file of the content', async () => {
-  const file = await readShared({ name: 'note.txt', type: 'text/plain' }, btoa('Bring water'));
+  const file = readShared({ name: 'note.txt', type: 'text/plain' }, btoa('Bring water'));
   expect([file.name, await file.text()]).toEqual(['note.txt', 'Bring water']);
 });
