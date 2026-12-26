@@ -18,6 +18,7 @@ import { hasText } from '@app/text';
 import { Inject, Injectable } from '@nestjs/common';
 import { count, desc, eq } from 'drizzle-orm';
 import { ModelCatalogService } from '../ai/model-catalog';
+import { rangeOf } from '../analytics/report';
 import { BackupsService } from '../backups/backups.service';
 import type { Config } from '../config';
 import type { Db } from '../db';
@@ -42,15 +43,6 @@ import { databaseVersion, system } from './machine';
 
 const GB = 1024 ** 3;
 const SHOWN = 20;
-const LIMITS = [0, 1, 5, 10, 25, 50, 100];
-
-// The range that holds a number: 0, 1, 2-5, 6-10 and so on.
-export function rangeOf(value: number): string {
-  const at = LIMITS.findIndex((limit) => value <= limit);
-  if (at === -1) return '101+';
-  const from = at === 0 ? 0 : (LIMITS[at - 1] ?? 0) + 1;
-  return from === LIMITS[at] ? `${from}` : `${from}-${LIMITS[at]}`;
-}
 
 // The value when it is one of a fixed list, else `other`: what is stored is never copied into a report as it is.
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | 'other' =>

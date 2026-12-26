@@ -1,5 +1,5 @@
 {
-  "id": "19935a36-bf68-4cba-980a-b3dd73d9c61d",
+  "id": "a588d8bd-64b2-415c-8efe-7e4ce35e3467",
   "prevId": "75156044-f06e-4827-87b4-bec5fe34723f",
   "version": "7",
   "dialect": "postgresql",
@@ -6157,6 +6157,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "analytics": {
+          "name": "analytics",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp",
@@ -6728,31 +6734,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'ask'"
-        },
-        "update_card_closed": {
-          "name": "update_card_closed",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "support_closed_at": {
-          "name": "support_closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "support_closed_version": {
-          "name": "support_closed_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "supported": {
-          "name": "supported",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {},

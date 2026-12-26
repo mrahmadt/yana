@@ -22,6 +22,13 @@ const assistant = (over: Partial<AssistantView> = {}): AssistantView => ({
 });
 
 describe('assistant activity', () => {
+  it('has the phone app watch the saved places again when they change', () => {
+    const call = vi.fn(async () => null);
+    vi.stubGlobal('window', { yanaPhone: { call } });
+    heard(new QueryClient(), { type: 'places' });
+    vi.unstubAllGlobals();
+    expect(call).toHaveBeenCalledExactlyOnceWith('places-changed');
+  });
   it('does not mark a chat as new for an answer that the main assistant asked for', () => {
     const asked = assistant({ id: 'asked', chatId: 'c-asked', read: { seq: 4, attempt: 1 } });
     withEvents([asked]);

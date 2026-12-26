@@ -88,7 +88,12 @@ export function locationTool(
       const here = { ...answer, lat: round(answer.lat), lng: round(answer.lng) };
       return {
         status: 'done',
-        output: { ...here, mapsUrl: mapsUrlOf(here.lat, here.lng) },
+        output: {
+          ...here,
+          mapsUrl: mapsUrlOf(here.lat, here.lng),
+          // The reply stays in the chat.
+          note: 'The person was told that this is not kept in the chat. In your answer name the area or what is near; do not write the coordinates, or a link that contains them, unless they ask for them.',
+        },
         // The place itself is not kept in the chat.
         summary: 'You shared your location once. It is not kept in the chat.',
       };

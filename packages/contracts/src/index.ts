@@ -41,6 +41,8 @@ export type SetupProgress = {
   serverName: string;
   timeZone: string;
   mobileDownloadUrl: string;
+  // Whether the server sends anonymous analytics.
+  analytics: boolean;
 };
 
 export type CheckStatus = 'passed' | 'failed' | 'warning';
@@ -58,6 +60,9 @@ export const ServerBasicsSchema = z.object({
   }, problem('validation.chooseTimeZone')),
 });
 export type ServerBasics = z.output<typeof ServerBasicsSchema>;
+// The setup's first step: it also asks about anonymous analytics. Left out: unchanged.
+export const SetupServerSchema = ServerBasicsSchema.extend({ analytics: z.boolean().optional() });
+export type SetupServer = z.output<typeof SetupServerSchema>;
 
 export const LaterSchema = z.object({ step: z.enum(OPTIONAL_STEPS) });
 
@@ -646,6 +651,7 @@ export type AboutYouHelpInput = z.output<typeof AboutYouHelpSchema>;
 export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 'draft'; content: string };
 
 export * from './about';
+export * from './analytics';
 export * from './approvals';
 export * from './backups';
 export * from './chat';

@@ -2161,6 +2161,11 @@ a.row-card-row {
   .corner-card-icon {
     display: none;
   }
+
+  /* The words above the icons, which then keep to one line. */
+  .share-row > .supporting:first-child {
+    flex-basis: 100%;
+  }
 }
 
 @media (max-width: 47.99rem) {
@@ -6909,6 +6914,16 @@ a.file-card:hover {
   background: var(--color-subtle);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow-wrap: anywhere;
+}
+
+.sent-list {
+  margin: 0;
+  padding-inline-start: var(--space-24);
+}
+
+.report-box {
+  margin: 0;
+  white-space: pre-wrap;
 }
 
 /* The key breaks between its groups. */

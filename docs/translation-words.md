@@ -76,6 +76,7 @@ before changing `ar.json` or `es.json`; add a word here when a new feature bring
 | effort | مستوى الجهد | nivel de esfuerzo |
 | web search | البحث في الويب | búsqueda web |
 | usage | الاستخدام | uso |
+| analytics (anonymous) | تحليلات (مجهولة الهوية) | análisis (anónimos) |
 | limit | حد | límite |
 | notifications | الإشعارات | notificaciones |
 | places / location | الأماكن / الموقع | lugares / ubicación |
