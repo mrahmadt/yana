@@ -14,8 +14,6 @@ import { askServer, type Phone, readPhone } from './phone';
 // server never has the phone's own.
 const RELAY = 'https://push.yana-assistants.com/v1/register';
 const CHANNEL = 'news';
-// Requests that are answered on the notification. Not on a locked screen, where Android would let anyone answer.
-const REQUESTS = 'requests';
 const TASK = 'yana-news';
 // Without a token in this time the server still gets to know the phone, for its places; the next time tries again.
 const TOKEN_MS = 10_000;
@@ -32,7 +30,7 @@ Notifications.setNotificationHandler({
 // Android: a push is data only, and the app writes the notification. On iOS the notification extension does
 // (plugins/notification-service), as iOS does not start the app for a push.
 if (Platform.OS === 'android') {
-  nameChannels(textsNow().mobile.news);
+  nameChannel(textsNow().mobile.news.channel);
   TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK, async ({ data }) => {
     if ('actionIdentifier' in data) await sendAnswer(withData(data), tellUnsent);
     else if ('data' in data) await show(messageOf(data.data));
@@ -41,14 +39,11 @@ if (Platform.OS === 'android') {
   void Notifications.registerTaskAsync(TASK).catch(() => {});
 }
 
-// The names of Yana's notifications in Android's settings. Given again, they change.
-export function nameChannels({ channel, requests }: { channel: string; requests: string }): void {
-  const importance = Notifications.AndroidImportance.HIGH;
-  void Notifications.setNotificationChannelAsync(CHANNEL, { name: channel, importance });
-  void Notifications.setNotificationChannelAsync(REQUESTS, {
-    name: requests,
-    importance,
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility.SECRET,
+// The name of Yana's notifications in Android's settings. Given again, it changes.
+export function nameChannel(name: string): void {
+  void Notifications.setNotificationChannelAsync(CHANNEL, {
+    name,
+    importance: Notifications.AndroidImportance.HIGH,
   });
 }
 
@@ -95,30 +90,29 @@ async function show(push: Push | null) {
     // With the assistant's picture; the small icon is always Yana's (app.config.ts).
     content: {
       ...text,
-      data: { path: news?.path, message: push.message, approval: news?.approval },
-      ...(news?.answers && { categoryIdentifier: news.answers }),
+      data: { path: news?.path, message: push.message },
+      // Not for a request: Android shows the buttons beside its first line only, before the person can read the rest.
+      ...(news?.answers && news.answers !== 'approval' && { categoryIdentifier: news.answers }),
       ...(image && { image }),
     },
-    trigger: { channelId: news?.answers === 'approval' ? REQUESTS : CHANNEL },
+    trigger: { channelId: CHANNEL },
   });
 }
 
-// With what the person wrote, so that it is not lost, and the same buttons to try again. A request is answered in the
-// chat then: it may have ended, and its words are no longer here to read.
+// With what the person wrote, so that it is not lost, and the same buttons to try again.
 async function tellUnsent({ request }: Notifications.Notification, { kind, body }: Answer) {
   const { data, categoryIdentifier } = request.content;
   const words = textsNow().mobile.news;
-  const text = {
-    reply: { title: words.unsent, body: String(body.text) },
-    snooze: { title: words.notSnoozed, body: words.notSnoozedText },
-    approval: { title: words.notAnswered, body: words.notAnsweredText },
-  }[kind];
+  const text =
+    kind === 'reply'
+      ? { title: words.unsent, body: String(body.text) }
+      : { title: words.notSnoozed, body: words.notSnoozedText };
   await Notifications.scheduleNotificationAsync({
     identifier: `${UNSENT}-${Date.now()}`,
     content: {
       ...text,
       data: data ?? {},
-      ...(kind !== 'approval' && categoryIdentifier && { categoryIdentifier }),
+      ...(categoryIdentifier && { categoryIdentifier }),
     },
     trigger: { channelId: CHANNEL },
   });

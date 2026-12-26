@@ -11,7 +11,7 @@ import { LanguageContext, shownLanguage, tellExtension, useTexts } from './langu
 import { ThemeContext } from './look';
 import { forgetPhone } from './phone';
 import { forgetPlaces } from './places';
-import { nameChannels } from './push';
+import { nameChannel } from './push';
 import { ServerScreen } from './server-screen';
 import { readSaved, type Saved, save } from './settings';
 import { SignInScreen, useSignInAsk } from './sign-in-screen';
@@ -62,7 +62,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
 
   // What shows notifications while the app is closed.
   useEffect(() => {
-    if (Platform.OS === 'android') nameChannels(news);
+    if (Platform.OS === 'android') nameChannel(news.channel);
     else void tellExtension(language).catch(() => {});
     void nameAnswers(answers).catch(() => {});
   }, [language, news, answers]);

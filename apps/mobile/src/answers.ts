@@ -3,7 +3,7 @@ import { AppState, Platform } from 'react-native';
 import type en from '../../web/src/locales/en.json';
 import { askServer, readPhone } from './phone';
 
-// Answering on a notification: Reply to an assistant, Snooze on a reminder, and yes or no to a request.
+// Answering on a notification: Reply to an assistant, Snooze on a reminder, and, on an iPhone, yes or no to a request.
 
 const SNOOZE = ['10m', '1h', 'tomorrow'] as const;
 export const UNSENT = 'unsent';
@@ -27,14 +27,12 @@ export async function nameAnswers(texts: (typeof en)['mobile']['answers']): Prom
   ]);
 }
 
-export type Answer = { kind: 'reply' | 'snooze' | 'approval'; body: Record<string, unknown> };
+export type Answer = { kind: 'reply' | 'snooze'; body: Record<string, unknown> };
 
-export function answerOf(action: string, text = '', data: Record<string, unknown> | null = null): Answer | null {
+export function answerOf(action: string, text = ''): Answer | null {
   if (action === 'reply') return { kind: 'reply', body: { text } };
   const [kind, choice] = action.split('_');
-  if (kind === 'snooze') return { kind, body: { choice } };
-  if (kind === 'approval') return { kind, body: { approval: data?.approval, decision: choice } };
-  return null;
+  return kind === 'snooze' ? { kind, body: { choice } } : null;
 }
 
 // A task gets the notification's data as text only; the library reads it for listeners alone.
@@ -55,7 +53,7 @@ export async function sendAnswer(
   { actionIdentifier, userText, notification }: Notifications.NotificationResponse,
   tellUnsent: (about: Notifications.Notification, answer: Answer) => Promise<unknown>,
 ): Promise<void> {
-  const answer = answerOf(actionIdentifier, userText, notification.request.content.data);
+  const answer = answerOf(actionIdentifier, userText);
   if (!answer) return;
   const { identifier, content } = notification.request;
   const key = `${identifier} ${notification.date} ${actionIdentifier}`;
