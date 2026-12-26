@@ -1096,6 +1096,8 @@
         "useLocal": "At home? Use the local address",
         "usageTitle": "Cloud usage",
         "usage": "{{used}} of {{limit}} used · Resets {{date}} UTC",
+        "direct": "Connect directly at home",
+        "directText": "On this server’s network, the Yana apps skip Yana Cloud. It’s faster and doesn’t count toward your Cloud usage.",
         "manage": "Manage connection",
         "turnOn": "Turn on remote access",
         "turnOffWarning": "Turning off remote access disconnects phones and computers using the remote address. Keep the local address handy.",

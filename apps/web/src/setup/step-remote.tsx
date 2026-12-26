@@ -12,7 +12,8 @@ import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { LoadProblem } from '../components/page-state';
 import { SaveBar } from '../components/save-bar';
-import { Button, Field, Notice } from '../components/ui';
+import { Button, Field, Notice, Switch } from '../components/ui';
+import { recheckDirect } from '../direct';
 import { formatBytes, formatDate } from '../i18n/format';
 import { StepFooter, type StepProps } from './footer';
 
@@ -174,7 +175,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings, justSaved = fa
   return (
     <div className="stack-24">
       {showConnected ? (
-        <Connected state={state} busy={busy} call={call} onChange={() => setChanging(true)} />
+        <Connected state={state} busy={busy} call={call} inSettings={inSettings} onChange={() => setChanging(true)} />
       ) : (
         <>
           {inSettings ? (
@@ -418,11 +419,13 @@ function Connected({
   state,
   busy,
   call,
+  inSettings,
   onChange,
 }: {
   state: RemoteState;
   busy: string | null;
   call: Call;
+  inSettings?: boolean;
   onChange: () => void;
 }) {
   const { t } = useTranslation();
@@ -504,6 +507,18 @@ function Connected({
             })}
           </p>
         </section>
+      )}
+
+      {inSettings && (
+        <Switch
+          label={t('setup.remote.connected.direct')}
+          description={t('setup.remote.connected.directText')}
+          checked={state.direct}
+          busy={busy === 'direct'}
+          onChange={async (direct) => {
+            if (await call('direct', 'PUT', '/api/remote/direct', { direct })) recheckDirect();
+          }}
+        />
       )}
 
       <Disclosure label={t('setup.remote.connected.manage')}>
