@@ -4,7 +4,7 @@ import Security
 import UIKit
 import UserNotifications
 
-// Sends a reply or a snooze from a notification to the person's server. iOS starts the app for it without its screens,
+// Sends a reply, a snooze or a yes or no from a notification to the person's server. iOS starts the app for it without its screens,
 // where no JavaScript runs. Android does the same in src/answers.ts; the buttons of both are made there.
 public final class NotificationAnswers: ExpoAppDelegateSubscriber, NotificationDelegate {
   public func application(
@@ -18,17 +18,21 @@ public final class NotificationAnswers: ExpoAppDelegateSubscriber, NotificationD
   // False: not one of these, and expo-notifications goes on with it.
   public func didReceive(_ response: UNNotificationResponse, completionHandler: @escaping () -> Void) -> Bool {
     let content = response.notification.request.content
+    let about = content.userInfo["body"] as? [String: Any]
     let answer: (path: String, body: [String: String])
     if response.actionIdentifier == "reply", let text = (response as? UNTextInputNotificationResponse)?.userText {
       answer = ("reply", ["text": text])
     } else if response.actionIdentifier.hasPrefix("snooze_") {
       answer = ("snooze", ["choice": String(response.actionIdentifier.dropFirst("snooze_".count))])
+    } else if response.actionIdentifier.hasPrefix("approval_") {
+      let decision = String(response.actionIdentifier.dropFirst("approval_".count))
+      answer = ("approval", ["approval": about?["approval"] as? String ?? "", "decision": decision])
     } else {
       return false
     }
-    let ids = (content.userInfo["body"] as? [String: Any])?["ids"] as? [String: String]
+    let ids = about?["ids"] as? [String: String]
     send(answer.path, answer.body, about: ids?["message"]) { sent in
-      if !sent { self.tellUnsent(content, reply: answer.body["text"]) }
+      if !sent { self.tellUnsent(content, answer.path, reply: answer.body["text"]) }
       completionHandler()
     }
     return true
@@ -62,13 +66,15 @@ public final class NotificationAnswers: ExpoAppDelegateSubscriber, NotificationD
     }.resume()
   }
 
-  // With what the person wrote, so that it is not lost, and the same buttons to try again.
-  private func tellUnsent(_ about: UNNotificationContent, reply: String?) {
+  // With what the person wrote, so that it is not lost, and the same buttons to try again. A request is answered in the
+  // chat then: it may have ended, and its words are no longer here to read.
+  private func tellUnsent(_ about: UNNotificationContent, _ answer: String, reply: String?) {
+    let key = ["reply": "unsent", "snooze": "not_snoozed"][answer] ?? "not_answered"
     let content = UNMutableNotificationContent()
-    content.title = words(reply == nil ? "not_snoozed" : "unsent")
-    content.body = reply ?? words("not_snoozed_text")
+    content.title = words(key)
+    content.body = reply ?? words("\(key)_text")
     content.userInfo = about.userInfo
-    content.categoryIdentifier = about.categoryIdentifier
+    if answer != "approval" { content.categoryIdentifier = about.categoryIdentifier }
     content.threadIdentifier = about.threadIdentifier
     content.sound = .default
     UNUserNotificationCenter.current().add(

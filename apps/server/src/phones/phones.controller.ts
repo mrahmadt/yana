@@ -1,4 +1,5 @@
 import {
+  PhoneApprovalSchema,
   type PhoneApprovals,
   PhoneApprovalsSchema,
   PhoneInputSchema,
@@ -156,6 +157,17 @@ export class PhoneController {
     const { chatId, attempt } = await this.phones.answered(userId, id);
     await this.snooze.set(userId, chatId, id, choice);
     await this.chat.read(userId, chatId, id, attempt).catch(() => {});
+  }
+
+  // Only the request that the notification showed, and only while it still waits as it was shown.
+  @Post('news/:id/approval')
+  @HttpCode(204)
+  @UseGuards(PhoneGuard)
+  async approve(@Req() request: PhoneRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const { approval, decision } = parseBody(PhoneApprovalSchema, body);
+    const userId = request.phone?.userId ?? '';
+    if ((await this.phones.news(userId, id))?.approval !== approval) throw new NotFoundException('chat.requestGone');
+    await this.chat.answerApproval(userId, approval, decision);
   }
 
   // The picture on an assistant's notification.

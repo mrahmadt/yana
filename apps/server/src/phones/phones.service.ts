@@ -15,6 +15,7 @@ import {
   preview,
   type ReplyMark,
   type RoutineMessage,
+  requestOf,
   type ToolCall,
 } from '@app/contracts';
 import { type BeforeApplicationShutdown, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
@@ -200,14 +201,16 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
           : null;
     const place = group ?? assistant;
     if (!kind || !place) return null;
+    const request = kind === 'needs-you' ? requestOf(message.tools) : null;
     return {
       kind,
       name: assistant?.name ?? null,
       group: group?.name ?? null,
-      text: kind === 'replied' || kind === 'reminder' ? preview(message.text) : '',
+      text: kind === 'replied' || kind === 'reminder' ? preview(message.text) : (request?.text ?? ''),
       path: `/s/${place.spaceId}/${group ? 'g' : 'a'}/${place.id}`,
       ...(kind === 'replied' && { answers: 'reply' as const }),
       ...(kind === 'reminder' && { answers: 'snooze' as const }),
+      ...(request && { answers: 'approval' as const, approval: request.id }),
       chatId: chat.id,
       assistantId: assistant?.id ?? null,
       createdAt: message.createdAt,

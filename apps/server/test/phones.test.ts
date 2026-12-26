@@ -289,6 +289,31 @@ describe('phones', () => {
     send.mockRestore();
   });
 
+  it('answers only the request that the notification showed', async () => {
+    const phone = await register(owner);
+    const answer = vi.spyOn(yana.app.get(ChatService), 'answerApproval').mockResolvedValue();
+    const approval = { id: crypto.randomUUID(), action: 'send an email', detail: 'To Mira' };
+    const call = { id: 'c1', name: 'mail__send', offset: 0, status: 'waiting', summary: 'Waiting', approval };
+    const [row] = await yana.db.db
+      .insert(messages)
+      .values({ chatId: chat.id, role: 'assistant', status: 'streaming', tools: [call] })
+      .returning();
+    const path = `/api/phone/news/${row?.id}`;
+    expect((await yana.browser().get(path, phone)).json).toMatchObject({
+      kind: 'needs-you',
+      text: 'Send an email\nTo Mira',
+      answers: 'approval',
+      approval: approval.id,
+    });
+    const say = (body: object) => yana.browser().post(`${path}/approval`, body, phone);
+    expect((await say({ approval: crypto.randomUUID(), decision: 'allow' })).status).toBe(404);
+    expect((await say({ approval: approval.id, decision: 'always' })).status).toBe(400);
+    expect(answer).not.toHaveBeenCalled();
+    expect((await say({ approval: approval.id, decision: 'allow' })).status).toBe(204);
+    expect(answer).toHaveBeenCalledExactlyOnceWith(chat.userId, approval.id, 'allow');
+    answer.mockRestore();
+  });
+
   it('snoozes a reminder from its notification', async () => {
     const phone = await register(owner);
     const saved = await owner.post(`/api/assistants/${assistant}/routines`, {

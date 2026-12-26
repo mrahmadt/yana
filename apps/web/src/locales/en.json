@@ -4117,7 +4117,10 @@
       "repliedText": "Open the chat to read it.",
       "unsent": "Your reply wasn’t sent",
       "notSnoozed": "The reminder wasn’t snoozed",
-      "notSnoozedText": "Open Yana and try again."
+      "notSnoozedText": "Open Yana and try again.",
+      "requests": "Requests from your assistants",
+      "notAnswered": "Your answer wasn’t sent",
+      "notAnsweredText": "Open the chat to answer."
     },
     "answers": {
       "reply": "Reply",
@@ -4125,7 +4128,9 @@
       "send": "Send",
       "10m": "Snooze for 10 minutes",
       "1h": "Snooze for 1 hour",
-      "tomorrow": "Snooze until tomorrow at 9:00"
+      "tomorrow": "Snooze until tomorrow at 9:00",
+      "allow": "Allow once",
+      "deny": "Deny"
     },
     "here": {
       "title": "Share your location once?",

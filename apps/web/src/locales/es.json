@@ -4202,7 +4202,10 @@
       "repliedText": "Abre el chat para ver qué dice.",
       "unsent": "Tu respuesta no se envió",
       "notSnoozed": "El recordatorio no se pospuso",
-      "notSnoozedText": "Abre Yana e inténtalo de nuevo."
+      "notSnoozedText": "Abre Yana e inténtalo de nuevo.",
+      "requests": "Solicitudes de tus asistentes",
+      "notAnswered": "Tu respuesta no se envió",
+      "notAnsweredText": "Abre el chat para responder."
     },
     "answers": {
       "reply": "Responder",
@@ -4210,7 +4213,9 @@
       "send": "Enviar",
       "10m": "Posponer 10 minutos",
       "1h": "Posponer 1 hora",
-      "tomorrow": "Posponer hasta mañana a las 9:00"
+      "tomorrow": "Posponer hasta mañana a las 9:00",
+      "allow": "Permitir una vez",
+      "deny": "Denegar"
     },
     "here": {
       "title": "¿Compartir tu ubicación una vez?",

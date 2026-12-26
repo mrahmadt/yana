@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MESSAGE_MAX, type ReplyMark, stateOf } from './chat';
+import { MESSAGE_MAX, type ReplyMark, stateOf, type ToolCall } from './chat';
 import type { NotificationKind } from './index';
 
 // The phone app, once its person is signed in: what Yana Cloud's push relay gave it for this server (null when the
@@ -13,20 +13,54 @@ export type PhoneInput = z.output<typeof PhoneInputSchema>;
 export type PhoneRegistered = { secret: string };
 
 // GET /api/phone/news/:id: what a push is about, by the message it names. `path`: where it is in Yana. `name`: null
-// when the assistant is deleted. `text`: the start of a finished reply or of a reminder; empty for the other
-// kinds. `answers`: what the person can do on the notification itself.
+// when the assistant is deleted. `text`: the start of a finished reply or of a reminder, or a whole request for
+// approval; empty otherwise. `answers`: what the person can do on the notification itself. `approval`: the request.
 export type PhoneNews = {
   kind: NotificationKind;
   name: string | null;
   group: string | null;
   text: string;
   path: string;
-  answers?: 'reply' | 'snooze';
+  answers?: 'reply' | 'snooze' | 'approval';
+  approval?: string;
 };
 
 // POST /api/phone/news/:id/reply: the person's answer, written on the notification of a reply. A reminder's
 // (POST /api/phone/news/:id/snooze) is a `SnoozeSchema`.
 export const PhoneReplySchema = z.strictObject({ text: z.string().trim().min(1).max(MESSAGE_MAX) });
+// POST /api/phone/news/:id/approval.
+export const PhoneApprovalSchema = z.strictObject({ approval: z.uuid(), decision: z.enum(['allow', 'deny']) });
+
+// How much of a request a notification shows whole on every phone.
+const REQUEST_CHARS = 240;
+const REQUEST_LINES = 6;
+// What a request may hold to be answered with yes or no alone. Any other card, such as one for a payment, a code or a
+// login, or one with a warning, is answered in Yana; so is a new kind until it is named here.
+const PLAIN = new Set(['id', 'action', 'detail', 'always', 'vaultUse', 'until']);
+
+// The one request that a message waits for, whole, when a notification can show and answer it; else null.
+export function requestOf(tools: ToolCall[]): { id: string; text: string } | null {
+  const [call, another] = tools.filter((each) => each.status === 'waiting');
+  const approval = call?.approval;
+  if (!approval || another) return null;
+  if (Object.entries(approval).some(([key, value]) => value !== undefined && !PLAIN.has(key))) return null;
+  const action = approval.action.charAt(0).toLocaleUpperCase() + approval.action.slice(1);
+  const text = [action, ...linesOf(approval.detail ?? '')].join('\n').trim();
+  const fits = Array.from(text).length <= REQUEST_CHARS && text.split('\n').length <= REQUEST_LINES;
+  return fits ? { id: approval.id, text } : null;
+}
+
+// As the card shows it (AskDetail): what a tool would be sent, one line for each value, or the words as they are.
+function linesOf(detail: string): string[] {
+  try {
+    const sent: unknown = JSON.parse(detail);
+    if (typeof sent === 'object' && sent !== null && !Array.isArray(sent))
+      return Object.entries(sent).map(
+        ([name, value]) => `${name}: ${typeof value === 'string' && value ? value : JSON.stringify(value)}`,
+      );
+  } catch {}
+  return detail ? [detail] : [];
+}
 
 // What changed between two marks of a reply that is worth a notification.
 export function newsOf(

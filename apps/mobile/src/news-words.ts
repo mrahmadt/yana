@@ -22,6 +22,8 @@ type Mobile = Record<
   | 'unsent'
   | 'notSnoozed'
   | 'notSnoozedText'
+  | 'notAnswered'
+  | 'notAnsweredText'
   | 'needsYou'
   | 'couldntFinish'
   | 'waiting'
@@ -63,6 +65,8 @@ export function pushWords(named: Desktop, plain: Mobile) {
     unsent: plain.unsent,
     not_snoozed: plain.notSnoozed,
     not_snoozed_text: plain.notSnoozedText,
+    not_answered: plain.notAnswered,
+    not_answered_text: plain.notAnsweredText,
   };
 }
 
