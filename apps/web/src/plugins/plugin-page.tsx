@@ -155,6 +155,11 @@ function OwnPage({
                   <span className="supporting" dir="auto">
                     {skill.description}
                   </span>
+                  {skill.lastUsedAt && (
+                    <span className="supporting">
+                      {t('plugins.includes.used', { date: formatDate(skill.lastUsedAt, { dateStyle: 'medium' }) })}
+                    </span>
+                  )}
                   <Disclosure label={t('plugins.includes.instructions')}>
                     <p className="plugin-instructions" dir="auto">
                       {skill.instructions}

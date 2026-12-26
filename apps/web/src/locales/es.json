@@ -3638,6 +3638,7 @@
     "includes": {
       "title": "Qué incluye",
       "instructions": "Instrucciones",
+      "used": "Último uso: {{date}}",
       "unused": "Partes que Yana no usa: {{parts}}.",
       "files_one": "{{count}} archivo",
       "files_many": "{{count}} archivos",
