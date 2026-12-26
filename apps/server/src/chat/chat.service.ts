@@ -1682,6 +1682,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         own?.assistantId &&
         newest?.id === replyId &&
         newest.status === 'complete' &&
+        // Keep going comes first: no notice that nothing would answer.
+        !newest.continuable &&
         name &&
         !tools.some((call) => call.proposal && !call.proposal.decision)
       ) {
