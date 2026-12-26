@@ -1339,7 +1339,8 @@ export default interface Resources {
         "files_other": "{{count}} files",
         "instructions": "Instructions",
         "title": "What it includes",
-        "unused": "Parts that Yana does not use: {{parts}}."
+        "unused": "Parts that Yana does not use: {{parts}}.",
+        "used": "Last used {{date}}"
       },
       "intro": "Extra skills and services for your assistants.",
       "list": {
@@ -1550,6 +1551,7 @@ export default interface Resources {
         "enableTitle": "Enable <name>{{name}}</name>?",
         "enabled": "<name>{{name}}</name> is enabled. Ask again to use it.",
         "enabledRun": "<name>{{name}}</name> is enabled. The next run of this routine can use it.",
+        "enabledWent": "<name>{{name}}</name> is enabled.",
         "forRoutine": "They fit the routine you just saved. Nothing is added until you press Add.",
         "gone": "This plugin is no longer available.",
         "have": "You already have this plugin",
@@ -1559,8 +1561,8 @@ export default interface Resources {
         "ignoredName": "Ignored <name>{{name}}</name>. It won’t be suggested for this assistant again.",
         "setUpText": "{{name}} is ready. Add the plugins you want now, or later in Plugins.",
         "setUpTitle": "Set up {{name}}’s plugins",
-        "switch": "Suggest plugins and skills",
-        "switchText": "Plugins when {{name}}’s instructions change or a task needs one, and skills for ways of working you teach in the chat. Every two weeks {{name}} also looks back at your chat for both. Nothing is added until you say yes.",
+        "switch": "Suggest plugins, skills and routines",
+        "switchText": "Plugins when {{name}}’s instructions change or a task needs one, skills for ways of working you teach in the chat, and routines for work you ask for again and again. Every two weeks {{name}} also looks back at your chat for all three. Nothing is added until you say yes.",
         "switchTitle": "Suggestions",
         "title": "Plugins that can help",
         "toChat": "Continue to the chat",
@@ -1597,6 +1599,15 @@ export default interface Resources {
         "none": "No tools match. Try another word.",
         "reads": "Say they only read",
         "search": "Search {{count}} tools"
+      },
+      "unused": {
+        "keep": "Keep",
+        "kept": "Kept the skill <name>{{name}}</name>.",
+        "remove": "Remove",
+        "removed": "Removed the skill <name>{{name}}</name>.",
+        "since": "Not used since",
+        "title": "Remove the skill <name>{{name}}</name>?",
+        "waits": "Nothing is removed until you press Remove. This waits while you keep chatting."
       },
       "update": {
         "action": "Update",
@@ -3371,6 +3382,13 @@ export default interface Resources {
       "star": "Star on GitHub",
       "title": "Share",
       "words": "I use Yana, an open source AI assistant that runs on my own server."
+    },
+    "shareTo": {
+      "failed": "Yana couldn’t read what you shared. Share it again.",
+      "intro": "Choose who gets it. You can add a message before you send it.",
+      "loading": "Loading what you shared",
+      "title": "Share to Yana",
+      "tooLarge": "{{name}} is larger than 10 MB, so you can’t share it to Yana."
     },
     "shell": {
       "checkAccess": "Check remote access again",

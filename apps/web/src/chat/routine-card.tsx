@@ -58,7 +58,8 @@ function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; mod
           {!plan.done && plan.paused && (
             <span className="supporting">{t(webhook ? 'routines.webhook.paused' : 'routines.proposal.paused')}</span>
           )}
-          {!plan.done && next && (
+          {/* A card read after that time has no next one to show. */}
+          {!plan.done && next && Date.parse(next) > Date.now() && (
             <span className="supporting">
               {t(plan.paused ? 'routines.proposal.nextIfResumed' : 'routines.proposal.next', {
                 when: formatDate(next, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
