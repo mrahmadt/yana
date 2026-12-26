@@ -43,11 +43,14 @@ services:
       # A release has its own compose.yaml, which says `release` (scripts/release-files.mjs).
       YANA_INSTALL: source
       PORT: 3000
+      DIRECT_PUBLIC_PORT: ${YANA_DIRECT_PORT:-3443}
     volumes:
       - files:/data/files
       - ${BACKUP_DIR:-./backups}:/data/backups
     ports:
       - "${YANA_PORT:-3000}:3000"
+      # For the apps at home, while the server uses Yana Cloud.
+      - "${YANA_DIRECT_PORT:-3443}:3443"
     # An update puts the earlier version back when the new one does not become healthy. The first start of a version may
     # take long: it changes the database.
     healthcheck:
