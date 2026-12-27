@@ -4,7 +4,8 @@ WORKDIR /repo
 RUN corepack enable
 COPY . .
 RUN pnpm --filter @app/root --filter @app/computers install --frozen-lockfile
-RUN pnpm --filter @app/computers run build && pnpm deploy --filter @app/computers --prod /deploy
+RUN pnpm --filter @app/computers run build && pnpm deploy --filter @app/computers --prod /deploy \
+  && cp LICENSE NOTICE THIRD_PARTY_NOTICES.txt /deploy/
 
 FROM node:24-slim
 ENV NODE_ENV=production
