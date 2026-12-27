@@ -78,4 +78,15 @@ describe('speechPieces', () => {
   it('gives nothing for an empty text', () => {
     expect(speechPieces('   ', 10)).toEqual([]);
   });
+
+  it('starts with short pieces of whole sentences when asked to', () => {
+    const sentence = `${'word '.repeat(11)}end. `;
+    const pieces = speechPieces(sentence.repeat(20), 1000, [150, 400]);
+    expect(pieces.map((piece) => piece.length)).toEqual([119, 359, 719]);
+    expect(pieces.join(' ')).toBe(sentence.repeat(20).trim());
+    // One long sentence is not cut, and a word or two does not stand alone.
+    const long = `${'word '.repeat(50)}end.`;
+    expect(speechPieces(`${long} Next one.`, 1000, [150])).toEqual([long, 'Next one.']);
+    expect(speechPieces(`Yes. ${long}`, 1000, [150])).toEqual([`Yes. ${long}`]);
+  });
 });
