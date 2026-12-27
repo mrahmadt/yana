@@ -4293,6 +4293,7 @@
       "updated": "Actualizado: {{time}}",
       "signIn": "Abre Yana para iniciar sesión",
       "locked": "Abre Yana para leer",
+      "oldServer": "Actualiza tu servidor de Yana para usar widgets",
       "unreachable": "Tu servidor no responde",
       "sampleNameOne": "Nora",
       "sampleTextOne": "El precio de los auriculares bajó 50 $. ¿Los pido?",

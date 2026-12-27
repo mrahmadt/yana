@@ -4554,6 +4554,7 @@
       "updated": "آخر تحديث {{time}}",
       "signIn": "افتح Yana لتسجيل الدخول",
       "locked": "افتح Yana للقراءة",
+      "oldServer": "حدّث خادم Yana لاستخدام الأدوات",
       "unreachable": "خادمك لا يستجيب",
       "sampleNameOne": "نورة",
       "sampleTextOne": "انخفض سعر السماعة 50 دولارًا. هل أطلبها لك؟",

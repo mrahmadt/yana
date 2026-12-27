@@ -4206,6 +4206,7 @@
       "updated": "Updated {{time}}",
       "signIn": "Open Yana to sign in",
       "locked": "Open Yana to read",
+      "oldServer": "Update your Yana server to use widgets",
       "unreachable": "Your server doesn’t answer",
       "sampleNameOne": "Nora",
       "sampleTextOne": "The headphones’ price dropped by $50. Shall I order them?",
