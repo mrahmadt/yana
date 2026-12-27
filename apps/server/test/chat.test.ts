@@ -503,12 +503,13 @@ describe('chat', () => {
     const changed = await subscribed(admin);
     expect(changed).not.toBe(start);
     expect(await snapshot(chat)).toBe(changed);
-    // An assistant edited in another tab need not cause a chat event.
+    // An assistant edited in another tab need not cause a chat event. Without instructions, no ideas for its first
+    // message are made in the background, which would change the database again.
     const other = await admin.post(`/api/spaces/${spaceId}/assistants`, {
       name: 'Other',
       personality: 'calm',
       kite: null,
-      instructions: 'Test',
+      instructions: '',
       about: '',
     });
     expect(other.status).toBe(201);
