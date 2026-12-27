@@ -54,6 +54,7 @@ describe('a device whose certificate the browser does not trust', () => {
   const url = 'https://192.168.1.1/login';
   const refused = (at = url, extra = {}): BrowserAnswer => ({
     ok: false,
+    untrusted: true,
     error: 'not trusted',
     page: 'not trusted',
     certificate: { url: at, key: 'KEY', ...extra },
@@ -95,7 +96,9 @@ describe('a device whose certificate the browser does not trust', () => {
   it('is never asked for on the internet, nor in a routine', async () => {
     const site = 'https://bank.example.com/';
     const chat = using([{ answer: refused(site) }]);
-    expect((await chat.open(site)).output).toMatchObject({ error: 'not trusted' });
+    const outcome = await chat.open(site);
+    expect(outcome.output).toMatchObject({ error: 'not trusted' });
+    expect(outcome.summary).toBe('Couldn’t confirm the identity of bank.example.com');
     expect(chat.ask(site)).toBeNull();
     const routine = using([{ answer: refused() }], { alone: true });
     expect(JSON.stringify((await routine.open(url)).output)).toContain('say in the report');

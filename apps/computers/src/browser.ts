@@ -99,7 +99,9 @@ export type BrowserAnswer = {
   question?: Question;
   // A PDF the page shows, saved for reading.
   saved?: SavedPdf;
-  // The page was not opened, as Chrome does not trust its certificate: the page's address, the certificate's key, and
+  // Chrome does not trust the page's certificate, so it was not opened.
+  untrusted?: true;
+  // The certificate, when the person may allow it: the page's address, the certificate's key, and
   // whether another one was allowed for the same device before.
   certificate?: { url: string; key: string; changed?: true };
   // For browser_tabs.
@@ -137,6 +139,8 @@ export const NOT_LOADED =
   'The page did not load: the browser shows its own error page. Check the address, or try again.';
 export const NOT_TRUSTED =
   'The browser cannot confirm the identity of this site: its certificate is not valid. So the page was not opened. Do not get round this on the screen or with a command. Tell the person.';
+// The title of that warning.
+const WARNING = 'Privacy error';
 export const STILL_LOADING =
   'A file is still being downloaded, and the browser has to restart for this. Nothing was changed. Try again when the download is done.';
 export const NO_ANSWER =
@@ -1007,7 +1011,7 @@ export function pageBrowser(page: Page) {
   async function readFront(query?: string, settleMs = SETTLE_MS): Promise<BrowserAnswer> {
     const answer = await read(query, settleMs);
     const { type, ...rest } = answer;
-    if (answer.url?.startsWith('chrome-error:') && answer.title === 'Privacy error') return untrusted();
+    if (answer.url?.startsWith('chrome-error:') && answer.title === WARNING) return untrusted();
     if (type !== 'application/pdf' || !answer.url) return rest;
     const saved = await savePdf(answer.url);
     const note = saved
@@ -1018,7 +1022,7 @@ export function pageBrowser(page: Page) {
 
   // Chrome's warning about a certificate. It is never given as a page: its “Proceed” is the person's to allow.
   async function untrusted(): Promise<BrowserAnswer> {
-    const refused = { ok: false, error: NOT_TRUSTED, page: NOT_TRUSTED };
+    const refused = { ok: false, untrusted: true as const, error: NOT_TRUSTED, page: NOT_TRUSTED };
     const at = URL.parse((await page.front()).front?.url ?? '');
     if (at?.protocol !== 'https:' || !page.certificate) return refused;
     const shown = await page.certificate(bareHost(at), at.port || '443').catch(() => null);
@@ -1064,6 +1068,12 @@ export function pageBrowser(page: Page) {
     const attached = await attach();
     if (typeof attached === 'string') return { ok: false, error: attached, completed: 0, uncertain: false, ...extra() };
     if (internal(attached.url)) return { ok: false, error: INTERNAL, completed: 0, uncertain: false, ...extra() };
+    // Chrome's warning about a certificate takes no step: its “Proceed” is the person's to allow. A site may have the
+    // same title, so the page itself is asked.
+    if (attached.title === WARNING && !attached.question) {
+      const now = await readFront(undefined, 0);
+      if (now.untrusted) return { ...now, completed: 0, uncertain: false, ...extra() };
+    }
     // An open question comes first: only an answer step can go on.
     let asked = attached.question;
     if (asked && steps[0]?.kind !== 'answer')
@@ -1296,7 +1306,7 @@ export function pageBrowser(page: Page) {
       return { ok: false, error: NO_ANSWER, ...extra() };
     }
     const answer = await readFront();
-    if (answer.error === NOT_TRUSTED) return { ...answer, ...extra() };
+    if (answer.untrusted) return { ...answer, ...extra() };
     if (answer.url?.startsWith('chrome-error:')) return { ok: false, error: NOT_LOADED, ...extra() };
     const downloads = answer.saved ? [] : await downloaded(downloadsBefore);
     return { ...answer, ...(downloads.length > 0 && { downloads }), ...extra() };

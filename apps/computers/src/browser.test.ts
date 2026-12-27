@@ -394,7 +394,7 @@ describe('browser_open', () => {
       url: 'chrome-error://chromewebdata/',
       title: 'Privacy error',
     };
-    const { browser, page } = fake(warning);
+    const { browser, page, actions } = fake(warning);
     const { front } = page;
     page.front = async () => {
       const now = await front();
@@ -413,6 +413,10 @@ describe('browser_open', () => {
     const read = await browser.read();
     expect(read).toMatchObject({ ok: false, page: NOT_TRUSTED, certificate });
     expect(JSON.stringify(read)).not.toContain('Advanced');
+    // Nor does it take a step, by a guessed number or by keys.
+    for (const step of [{ kind: 'click', ref: 'e1' } as const, { kind: 'press', key: 't' } as const])
+      expect(await browser.act([step])).toMatchObject({ ok: false, completed: 0, error: NOT_TRUSTED });
+    expect(actions().filter((one) => !one.startsWith('open'))).toEqual([]);
     known = 'other';
     expect((await browser.read()).certificate).toEqual({ ...certificate, changed: true });
     // Allowed already: it has another problem, and is not asked for again.

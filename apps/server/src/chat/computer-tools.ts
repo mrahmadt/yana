@@ -1110,7 +1110,15 @@ export function computerTools(options: {
     }
     if (result.answer.url && URL.canParse(result.answer.url)) page = result.answer.url;
     const { certificate } = result.answer;
-    if (!certificate || !isLocalSite(certificate.url)) return done(result.answer, result.handedBack, result.byWork);
+    // The person's line is short: what the error says is for the model.
+    const short = (outcome: ToolOutcome, url: string) =>
+      outcome.status === 'failed'
+        ? { ...outcome, summary: `Couldn’t confirm the identity of ${clean(options.hide(where(url)))}` }
+        : outcome;
+    if (!certificate || !isLocalSite(certificate.url)) {
+      const outcome = await done(result.answer, result.handedBack, result.byWork);
+      return result.answer.untrusted && request.tool === 'open' ? short(outcome, request.url) : outcome;
+    }
     // A device on the person's network: many have a certificate of their own, which only the person can vouch for.
     const said = `The browser cannot confirm the identity of this device${certificate.changed ? ': it has another certificate than the one the person allowed before' : ', as is usual for a device on a home network that made its own certificate'}. The page was not opened. ${
       options.alone
@@ -1123,9 +1131,7 @@ export function computerTools(options: {
       ...(result.answer.page && { page: said }),
     };
     const outcome = await done(answer, result.handedBack, result.byWork);
-    // The person's line is short: what is said above is for the model.
-    const short = `Couldn’t confirm the identity of ${clean(options.hide(where(certificate.url)))}`;
-    return { ...outcome, ...(outcome.status === 'failed' && { summary: short }), certificate };
+    return { ...short(outcome, certificate.url), certificate };
   }
   // A page's question, for the model; the computer service names it too when steps were left.
   const QUESTION = (asked: { type: string; message: string }) =>

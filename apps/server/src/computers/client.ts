@@ -146,6 +146,7 @@ export type BrowserAnswer = {
   question?: { type: string; message: string };
   saved?: { name: string; path: string; size: number };
   // The page was not opened, as the browser does not trust its certificate.
+  untrusted?: true;
   certificate?: { url: string; key: string; changed?: true };
   tabs?: BrowserTab[];
   tab?: BrowserTab;

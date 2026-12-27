@@ -606,6 +606,8 @@ server.socket = context.wrap_socket(server.socket, server_side=True); server.ser
     expect(refused).toMatchObject({ ok: false, certificate: { url: one } });
     // The warning is no page: its way round is not offered.
     expect((await service.browser(a, { tool: 'read' })).page).not.toContain('Advanced');
+    const typed = Array.from('thisisunsafe', (key) => ({ kind: 'press' as const, key }));
+    expect(await service.browser(a, { tool: 'act', steps: typed })).toMatchObject({ ok: false, completed: 0 });
     const opened = await service.browser(a, { tool: 'open', url: one, trust: refused.certificate?.key });
     expect(opened).toMatchObject({ ok: true, title: 'Device' });
     const other = await service.browser(a, { tool: 'open', url: `https://${host}:8444/` });
