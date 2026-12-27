@@ -72,7 +72,26 @@ describe('login checks', () => {
     const field = { id: pin, label: 'PIN', value: '', secret: true };
     expect(check({ fields: [field] }, [pin])).toEqual({});
     expect(check({ fields: [field] }, [])).toEqual({ fields: 'fieldsNotValid' });
-    expect(check({ more: ['https://10.0.0.1'] })).toEqual({ more: 'moreNotValid' });
+    expect(check({ more: ['http://shop.example.com'] })).toEqual({ more: 'moreNotValid' });
+  });
+  it('takes a device on the person’s network, and one without https only once the person accepted that', () => {
+    for (const address of [
+      'https://192.168.1.1',
+      'https://nas.lan',
+      'https://10.0.0.1:8443/login',
+      'https://[fd00::1]',
+    ])
+      expect(check({ address }), address).toEqual({});
+    for (const address of ['http://192.168.1.1', 'http://router', 'http://nas.local:5000', 'http://100.64.0.9']) {
+      expect(check({ address }), address).toEqual({ address: 'addressUnencrypted' });
+      expect(check({ address, unencrypted: true }), address).toEqual({});
+    }
+    expect(check({ more: ['http://192.168.1.1'] })).toEqual({ address: 'addressUnencrypted' });
+    // Never on the internet, and never the machine itself.
+    for (const address of ['http://bank.example.com', 'http://8.8.8.8', 'http://192.168.1.1.example.com'])
+      expect(check({ address, unencrypted: true }), address).toEqual({ address: 'addressNotHttps' });
+    for (const host of ['127.0.0.1', '169.254.169.254', 'localhost', '[::1]', '[::ffff:127.0.0.1]', '0.0.0.0'])
+      expect(check({ address: `http://${host}`, unencrypted: true }), host).toEqual({ address: 'addressNotHttps' });
   });
 });
 

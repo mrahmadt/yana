@@ -25,17 +25,19 @@ import { ExpiresField } from './vault-copy';
 import {
   ConfirmItsYou,
   Detail,
+  HttpWarning,
   KindTile,
   NO_FILL,
   SecretDetail,
   showProblems,
   siteName,
+  useHttpWarning,
   useName,
   useVaultLock,
   VaultPromise,
 } from './vault-parts';
 
-// An address without its https://, which every one here has.
+// An address without its https://; an http:// one keeps it.
 export const bare = (address: string) => address.replace(/^https:\/\//, '').replace(/\/$/, '');
 
 // A login: a website's user name and password, the other sites where it works, and more fields the site asks for.
@@ -161,6 +163,7 @@ export function LoginForm({
     } else setQr({ tone: 'error', text: t('vault.login.qrNone') });
   };
   const [problems, setProblems] = useState<VaultProblems>({});
+  const http = useHttpWarning(draft, item ? [item.address, ...item.more] : []);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [peek, setPeek] = useState(false);
@@ -183,11 +186,16 @@ export function LoginForm({
       ...(draft.totp.trim() ? { totp: draft.totp } : {}),
       ...(draft.backup.trim() ? { backup: draft.backup } : {}),
       clear: draft.clear,
+      unencrypted: http.accepted,
     };
     const found = loginProblems(LoginInputSchema.parse(body), saved);
     // The name comes from the website: one problem, not two.
     if (found.address) delete found.title;
     setFailed(null);
+    if (found.address === 'addressUnencrypted') {
+      setProblems({});
+      return http.warn();
+    }
     if (Object.keys(found).length) return showProblems(event.currentTarget, () => setProblems(found));
     setProblems(found);
     setBusy(true);
@@ -510,7 +518,8 @@ export function LoginForm({
           <ExpiresField value={expires} onChange={setExpires} />
         </MoreOptions>
         <VaultPromise>{t('vault.login.promise')}</VaultPromise>
-        <Foot busy={busy} onClose={onClose} />
+        {http.shown && <HttpWarning />}
+        <Foot busy={busy} anyway={http.shown} onClose={onClose} />
       </form>
     </Dialog>
   );

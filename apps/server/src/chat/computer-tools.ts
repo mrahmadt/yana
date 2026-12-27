@@ -1340,6 +1340,11 @@ export function computerTools(options: {
                   hidden: fill.hidden,
                   ...(fill.code && { code: true }),
                   ...(fill.inFrames && { inFrames: true }),
+                  // A saved login of a device on the person's network; never a card, a document or a code for a page.
+                  ...(fill.id &&
+                    !fill.card &&
+                    !fill.document &&
+                    fill.sites.some((site) => site.startsWith('http:')) && { http: true }),
                   ...(fill.card && { card: fill.card }),
                   ...(fill.document && { document: fill.document }),
                 }
