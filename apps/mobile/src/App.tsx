@@ -95,9 +95,10 @@ function Shell({
     void nameAnswers(answers).catch(() => {});
   }, [language, news, answers]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the widgets are also in the language.
   useEffect(() => {
     void tellWidgets(saved.lock).catch(() => {});
-  }, [saved.lock]);
+  }, [saved.lock, language]);
 
   useEffect(() => {
     if (shown !== 'server' || ask || locked) void SplashScreen.hideAsync();

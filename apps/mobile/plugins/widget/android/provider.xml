@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android asks for an update every half hour, which is as often as it lets a widget. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:minWidth="{{width}}dp"
+  android:minHeight="110dp"
+  android:minResizeWidth="110dp"
+  android:minResizeHeight="110dp"
+  android:targetCellWidth="{{cells}}"
+  android:targetCellHeight="2"
+  android:resizeMode="horizontal|vertical"
+  android:updatePeriodMillis="1800000"
+  android:initialLayout="@layout/yana_widget"
+  android:previewImage="@drawable/yana_widget_{{id}}"
+  android:description="@string/yana_widget_{{id}}_text"
+  android:widgetCategory="home_screen" />
