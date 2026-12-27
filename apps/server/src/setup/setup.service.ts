@@ -55,6 +55,8 @@ export class SetupService {
       steps,
       finished: Boolean(state.finishedAt),
       serverName: row.name,
+      publicUrl: this.config.PUBLIC_URL,
+      backupDir: this.config.BACKUP_DIR,
       timeZone: row.timeZone,
       mobileDownloadUrl: this.config.MOBILE_DOWNLOAD_URL,
       analytics: (row.analytics as { on?: boolean } | null)?.on === true,

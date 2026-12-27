@@ -22,6 +22,7 @@ import { SpaceMark } from '../app/sidebar';
 import { asVoice, speakSample, useDeviceVoices } from '../chat/device-voice';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
+import { LoadProblem } from '../components/page-state';
 import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
@@ -228,13 +229,17 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
 
   const list = connections.data ?? [];
   const stored = saved.data?.defaults;
-  const firstModel = list[0]?.models[0];
+  const recommended = saved.data?.recommendedJudge;
+  const recommendedName = recommended && findModel(list, recommended)?.name;
+  const first = list.find((connection) => connection.models.length);
+  const firstModel = first?.models[0];
   const current: Omit<AiDefaults, 'assistantModel'> & { assistantModel: ModelRef | null } = {
-    // One connection is enough to continue: its first model is suggested.
+    // During setup, prefer a trusted model the server still offers. A manual choice always wins.
     assistantModel:
       draft.assistantModel ??
       stored?.assistantModel ??
-      (list[0] && firstModel ? { connectionId: list[0].id, model: firstModel.id, effort: null } : null),
+      (!inSettings && recommendedName ? recommended : null) ??
+      (first && firstModel ? { connectionId: first.id, model: firstModel.id, effort: null } : null),
     backgroundModel: draft.backgroundModel !== undefined ? draft.backgroundModel : (stored?.backgroundModel ?? null),
     judgeModel: draft.judgeModel !== undefined ? draft.judgeModel : (stored?.judgeModel ?? null),
     dictation: draft.dictation ?? stored?.dictation ?? { kind: 'device' },
@@ -267,6 +272,8 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
   };
 
   if (connections.isPending || saved.isPending) return <Loading label={t('setup.ai.loading')} page />;
+  if (saved.error)
+    return <LoadProblem error={saved.error} busy={saved.isFetching} onRetry={() => void saved.refetch()} />;
   const differs = !same(current, stored);
   // A saved model that its connection no longer offers shows by its id, so that another can be chosen.
   const missing = (ref: ModelRef | null) => ref && t('setup.ai.effort.unavailable', { name: ref.model });
@@ -282,8 +289,6 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
       stored.pictures.kind !== 'automatic' ||
       stored.videos.kind !== 'automatic'
     );
-  const recommended = saved.data?.recommendedJudge;
-  const recommendedName = recommended && findModel(list, recommended)?.name;
 
   return (
     <div className="stack-24">
@@ -331,7 +336,14 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
         <>
           <section className="stack-24" aria-labelledby="models-title">
             <h2 id="models-title">{t('setup.ai.models.title')}</h2>
-            <Field label={t('setup.ai.models.assistant')} hint={t('setup.ai.models.assistantHint')}>
+            <Field
+              label={t('setup.ai.models.assistant')}
+              hint={
+                !inSettings && !stored && !draft.assistantModel && recommendedName
+                  ? t('setup.ai.models.suggestion', { name: recommendedName })
+                  : t('setup.ai.models.assistantHint')
+              }
+            >
               {(props) => (
                 <ModelSelect
                   {...props}
