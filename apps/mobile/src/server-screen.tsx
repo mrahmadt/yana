@@ -373,9 +373,10 @@ export function ServerScreen({
           );
         }}
         // The page starts again: what it was listening to is over, and it asks for the edge again.
-        onLoadStart={() => {
+        onLoadStart={({ nativeEvent }) => {
           setBackSwipe(true);
-          onLightClock(false);
+          // Android also reports each step inside the page, which is not loading then: the page keeps its clock.
+          if (nativeEvent.loading) onLightClock(false);
           void dictation.cancel().catch(() => {});
         }}
         // Also after an error, which then has a code: nothing arrived, and the page to open is still wanted.
