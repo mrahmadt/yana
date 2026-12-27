@@ -7,6 +7,7 @@ import {
   type PhoneNews,
   type PhoneRegistered,
   PhoneReplySchema,
+  PhoneWidgetsSchema,
   type Place,
   type PlaceEventResult,
   PlaceEventSchema,
@@ -135,6 +136,14 @@ export class PhoneController {
     if (!news) throw new NotFoundException(untranslated('This is no longer news'));
     const { chatId: _chat, assistantId: _assistant, createdAt: _created, ...words } = news;
     return words;
+  }
+
+  @Put('widgets')
+  @HttpCode(204)
+  @UseGuards(PhoneGuard)
+  async widgets(@Req() request: PhoneRequest, @Body() body: unknown): Promise<void> {
+    const { relayToken } = parseBody(PhoneWidgetsSchema, body);
+    if (request.phone) await this.phones.setWidgets(request.phone.id, relayToken);
   }
 
   @Get('glance')

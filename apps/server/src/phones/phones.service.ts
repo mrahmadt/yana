@@ -57,6 +57,8 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   // The number each phone's icon shows.
   private readonly badges = new Map<string, number>();
+  // What each phone's widgets were last told to ask for.
+  private readonly glances = new Map<string, string>();
   private closed = false;
 
   constructor(
@@ -169,6 +171,11 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   async remove(id: string): Promise<void> {
     await this.db.delete(phones).where(eq(phones.id, id));
     this.badges.delete(id);
+    this.glances.delete(id);
+  }
+
+  async setWidgets(id: string, relayToken: string | null): Promise<void> {
+    await this.db.update(phones).set({ widgetsToken: relayToken }).where(eq(phones.id, id));
   }
 
   // What the message is news of now, or null when the person has seen it, or answered it, meanwhile. A reminder stays
@@ -265,9 +272,10 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   private heard(userId: string, event: ChatEvent) {
-    if (event.type === 'read' || event.type === 'groups' || event.type === 'reset')
+    if (event.type === 'read' || event.type === 'groups' || event.type === 'reset') {
       this.later(`badge ${userId}`, () => this.tellBadge(userId));
-    else if (event.type === 'places') this.tellPlaces(userId);
+      this.tellWidgets(userId);
+    } else if (event.type === 'places') this.tellPlaces(userId);
     else if (event.type === 'tool') {
       const mark = this.writing.get(event.messageId);
       if (!mark || mark.attempt !== event.attempt || (event.call.status !== 'waiting' && !event.call.approval)) return;
@@ -276,6 +284,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     } else if (event.type === 'message' || event.type === 'group-message') {
       const { message } = event;
       if (message.role !== 'assistant') return;
+      if (message.routine) this.tellWidgets(userId);
       if (!message.routine) this.follow(userId, markOf(message));
       // Told again when it is sent again, as after an answer: `tell` finds then that it is no longer news.
       else if (newsOfRoutine(message.routine, message.tools)) this.tell(userId, message.id);
@@ -286,7 +295,9 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     const news = newsOf(this.writing.get(mark.id) ?? null, mark);
     if (mark.status === 'streaming') this.writing.set(mark.id, mark);
     else this.writing.delete(mark.id);
-    if (news) this.tell(userId, mark.id);
+    if (!news) return;
+    this.tell(userId, mark.id);
+    this.tellWidgets(userId);
   }
 
   private tell(userId: string, messageId: string) {
@@ -321,6 +332,28 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       this.badges.set(phone.id, badge);
       void this.push(phone, { kind: 'badge', badge });
     }
+  }
+
+  // The iPhone's widgets ask again when what they show has changed. Apple allows each phone only so many of these a day.
+  private tellWidgets(userId: string) {
+    this.later(`widgets ${userId}`, async () => {
+      const found = await this.db
+        .select()
+        .from(phones)
+        .where(and(eq(phones.userId, userId), isNotNull(phones.widgetsToken), gt(phones.seenAt, IDLE)));
+      if (found.length === 0) return;
+      const glance = hash(JSON.stringify(await this.glance(userId)));
+      for (const { id, widgetsToken } of found) {
+        if (!widgetsToken || this.glances.get(id) === glance) continue;
+        this.glances.set(id, glance);
+        void this.send(widgetsToken, { kind: 'widgets' }, () =>
+          this.db
+            .update(phones)
+            .set({ widgetsToken: null })
+            .where(and(eq(phones.id, id), eq(phones.widgetsToken, widgetsToken))),
+        );
+      }
+    });
   }
 
   private reachable(userId: string): Promise<Phone[]> {
@@ -370,26 +403,29 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     this.timers.set(key, timer);
   }
 
-  private async push(phone: Phone, message: Push) {
-    if (!phone.relayToken) return;
+  private async push({ id, relayToken }: Phone, message: Push) {
+    if (!relayToken) return;
+    // The app was removed from the phone, unless it registered again meanwhile.
+    await this.send(relayToken, message, () =>
+      this.db.delete(phones).where(and(eq(phones.id, id), eq(phones.relayToken, relayToken))),
+    );
+  }
+
+  // `gone`: Apple or Google does not know the token any more.
+  private async send(token: string, message: Push, gone: () => PromiseLike<unknown>) {
     for (const wait of [0, ...RETRY_MS]) {
       if (wait) await new Promise((resolve) => setTimeout(resolve, wait).unref());
       if (this.closed) return;
       const status = await fetch(new URL('/v1/push', this.config.YANA_PUSH_URL), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token: phone.relayToken, message }),
+        body: JSON.stringify({ token, message }),
         signal: AbortSignal.timeout(10_000),
       }).then(
         (response) => response.status,
         () => 0,
       );
-      // The app was removed from the phone, unless it registered again meanwhile.
-      if (status === 410)
-        await this.db
-          .delete(phones)
-          .where(and(eq(phones.id, phone.id), eq(phones.relayToken, phone.relayToken)))
-          .catch(() => {});
+      if (status === 410) await Promise.resolve(gone()).catch(() => {});
       if (status !== 0 && status !== 429 && status < 500) return;
     }
   }
