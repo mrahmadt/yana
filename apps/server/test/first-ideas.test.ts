@@ -12,11 +12,13 @@ const setOf = (n: number) =>
 let yana: Yana;
 let admin: ReturnType<Yana['browser']>;
 let spaceId: string;
+let connectionId: string;
 
 beforeAll(async () => {
   ai.server = createServer((request, response) => {
     response.setHeader('content-type', 'application/json');
-    if (request.url === '/v1/models') return void response.end(JSON.stringify({ data: [{ id: 'test-model' }] }));
+    if (request.url === '/v1/models')
+      return void response.end(JSON.stringify({ data: [{ id: 'test-model' }, { id: 'own-model' }] }));
     let body = '';
     request.on('data', (part) => {
       body += part;
@@ -80,8 +82,9 @@ describe('ideas for a first message', () => {
   it('are none without AI or instructions, and only for the assistant’s own person', async () => {
     expect(await ideas(await newAssistant('Plan trips.'))).toEqual([]);
     const connection = await admin.post('/api/ai/connections', { provider: 'openai-compatible', baseUrl: ai.url });
+    connectionId = connection.json.id;
     await admin.put('/api/ai/defaults', {
-      assistantModel: { connectionId: connection.json.id, model: 'test-model' },
+      assistantModel: { connectionId, model: 'test-model' },
       backgroundModel: null,
       judgeModel: null,
       dictation: { kind: 'device' },
@@ -110,6 +113,13 @@ describe('ideas for a first message', () => {
     expect(ai.asked).toHaveLength(2);
     expect(ai.asked[1]).toContain('Help me study.');
     expect(ai.asked[1]).not.toContain('Task 1.1');
+    expect(ai.asked[1]).toContain('"model":"test-model"');
+
+    // With a background model of its own, that one makes them.
+    await admin.patch(`/api/assistants/${id}`, { backgroundModel: { connectionId, model: 'own-model' } });
+    await admin.patch(`/api/assistants/${id}`, { instructions: 'Help me cook.' });
+    expect(await ideas(id)).toEqual(setOf(3));
+    expect(ai.asked[2]).toContain('"model":"own-model"');
   });
 
   it('are new ones after the chat is cleared, and the earlier ones when the AI fails', async () => {
