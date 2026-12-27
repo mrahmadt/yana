@@ -64,11 +64,11 @@ object Widgets {
   // `changed`: something is new, however short ago they asked.
   @Synchronized
   fun refresh(context: Context, changed: Boolean) {
-    if (placed(context).values.all { it.isEmpty() }) return
     val saved = Saved.read(context)
-    if (saved == null) {
-      News.forget(context)
-    } else {
+    // Also when no widget is left: nothing of an account stays after signing out.
+    if (saved == null) News.forget(context)
+    if (placed(context).values.all { it.isEmpty() }) return
+    if (saved != null) {
       val last = News.kept(context, saved.server)
       val fresh = last?.status == 200 && System.currentTimeMillis() - last.at in 0 until FRESH_MS
       if (changed || !fresh) News.ask(context, saved)
@@ -82,7 +82,12 @@ object Widgets {
     val saved = Saved.read(context)
     val news = saved?.let { News.kept(context, it.server) }
     for ((design, ids) in placed(context)) {
-      for (id in ids) manager.updateAppWidget(id, views(context, design, saved, news, manager.getAppWidgetOptions(id)))
+      for (id in ids) {
+        // An older Android refuses pictures larger than its screen; the other widgets go on.
+        runCatching {
+          manager.updateAppWidget(id, views(context, design, saved, news, manager.getAppWidgetOptions(id)))
+        }
+      }
     }
   }
 
