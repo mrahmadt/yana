@@ -25,6 +25,13 @@ export type PhoneNews = {
   approval?: string;
 };
 
+// GET /api/phone/glance, for a widget of the phone: how many chats wait for the person, as on Yana's icon, and what is
+// newest in the newest three of them, over all spaces. `text` is empty as in `PhoneNews`; `at`: when the message came.
+export type PhoneGlance = {
+  waiting: number;
+  chats: (Pick<PhoneNews, 'kind' | 'name' | 'group' | 'text' | 'path'> & { assistantId: string | null; at: string })[];
+};
+
 // POST /api/phone/news/:id/reply: the person's answer, written on the notification of a reply or a result. A reminder's
 // (POST /api/phone/news/:id/snooze) is a `SnoozeSchema`.
 export const PhoneReplySchema = z.strictObject({ text: z.string().trim().min(1).max(MESSAGE_MAX) });
