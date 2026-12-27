@@ -16,7 +16,7 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { api, chatSnapshot, snapshotRevision } from '../api';
 import { type AccessPause, listenToChats } from '../chat/events';
-import { kiteUrl, playDone } from '../components/kite';
+import { playDone, smallKiteUrl } from '../components/kite';
 import { type News, tellNews } from '../desktop/news';
 import { useSession } from '../hooks';
 import { i18n } from '../i18n';
@@ -319,7 +319,7 @@ function tellOfGroup(
   );
 }
 
-const pictureOf = (assistant?: Named) => assistant && (assistant.photo ?? kiteUrl(assistant.kite));
+const pictureOf = (assistant?: Named) => assistant && (assistant.photo ?? smallKiteUrl(assistant.kite));
 
 // The notifications the person turned off in Settings.
 function notificationsOff(queryClient: QueryClient): News[] {

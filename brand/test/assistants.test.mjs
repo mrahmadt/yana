@@ -194,6 +194,7 @@ test('sail, tail and bridle stay inside the tile', async () => {
       }),
   );
   for (const [i, room] of rooms.entries()) {
-    assert.ok(room >= 10, `${Object.values(kites[i]).join(' ')} leaves ${room.toFixed(1)} units`);
+    // The portrait keeps 12 units and the small picture 30, less rounding.
+    assert.ok(room >= (kites[i].size < 48 ? 29.9 : 11.9), `${Object.values(kites[i]).join(' ')} leaves ${room.toFixed(1)} units`);
   }
 });
