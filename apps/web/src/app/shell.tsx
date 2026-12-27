@@ -10,7 +10,7 @@ import { AppLoading, Button, Logo, Notice } from '../components/ui';
 import { startDirect } from '../direct';
 import { useSession, useSetupStatus } from '../hooks';
 import { NeedsSetupLink } from '../pages/home';
-import { PhoneRegistration } from '../phone/bridge';
+import { LightClock, PhoneRegistration } from '../phone/bridge';
 import { IconActions } from '../phone/icon-actions';
 import { LocationQuestion } from '../phone/location-question';
 import { lastChat } from '../phone/start';
@@ -49,6 +49,11 @@ export function AppShell() {
   const menu = useRef<HTMLElement>(null);
   useMenuSwipe(menu, swipeOpensMenu(location.pathname, location.search), (open) =>
     setDrawer(open ? location.pathname : null),
+  );
+  const isNarrow = useSyncExternalStore(
+    onNarrowChange,
+    () => narrow().matches,
+    () => false,
   );
   const settingsMode = location.pathname.startsWith('/settings');
   // On a phone the settings menu is a page of its own (SettingsHome).
@@ -106,6 +111,7 @@ export function AppShell() {
       <ActivityFeed onPause={setPause} />
       <DirectWay key={me.data.user.id} />
       <PhoneRegistration />
+      <LightClock on={isNarrow && !open && !menuPage} />
       <IconActions spaceId={space?.id} />
       <LocationQuestion />
       <a className="skip-link button" href="#main">

@@ -4,23 +4,30 @@
 export const clarity = {
   "colors": {
     "light": {
-      "canvas": "#fcfcfc",
+      "canvas": "#edf1f5",
       "panel": "#ffffff",
-      "subtle": "#f4f6f8",
+      "subtle": "#e4eaef",
       "ink": "#15324c",
       "ink-muted": "#4a5f75",
       "separator": "#d5dde4",
       "control-border": "#7a8899",
+      "card-border": "transparent",
+      "composer-border": "transparent",
+      "header": "#15324c",
+      "on-header": "#ffffff",
+      "on-header-muted": "#b3c3d3",
+      "header-mark": "#f4b948",
+      "header-ring": "#5b7186",
       "action": "#f4b948",
       "on-action": "#132d42",
       "action-hover": "#e9ac35",
       "action-pressed": "#dda02b",
       "focus": "#15324c",
       "link": "#15324c",
-      "selection": "#eef0f3",
-      "tonal": "#e6eaee",
-      "tonal-pressed": "#d5dde4",
-      "user-bubble": "#eef0f3",
+      "selection": "#dfe6ec",
+      "tonal": "#d9e1e8",
+      "tonal-pressed": "#c8d3dc",
+      "user-bubble": "#ffffff",
       "danger": "#b0234f",
       "danger-soft": "#fbe8ee",
       "on-danger": "#ffffff",
@@ -29,13 +36,13 @@ export const clarity = {
       "warning": "#8a5300",
       "warning-soft": "#fdf1dc",
       "information": "#15324c",
-      "information-soft": "#e8f1f6",
+      "information-soft": "#d6e6f1",
       "github": "#24292f",
       "on-github": "#ffffff",
       "linkedin": "#0a66c2",
       "facebook": "#0866ff",
-      "reddit": "#ff4500",
-      "whatsapp": "#1a9c4e"
+      "reddit": "#ee4000",
+      "whatsapp": "#18924a"
     },
     "dark": {
       "canvas": "#111e29",
@@ -45,6 +52,13 @@ export const clarity = {
       "ink-muted": "#a7b6c7",
       "separator": "#425466",
       "control-border": "#8394a5",
+      "card-border": "#425466",
+      "composer-border": "#8394a5",
+      "header": "#111e29",
+      "on-header": "#f4f6f8",
+      "on-header-muted": "#a7b6c7",
+      "header-mark": "#f4f6f8",
+      "header-ring": "transparent",
       "action": "#f4b948",
       "on-action": "#132d42",
       "action-hover": "#e9ac35",
@@ -70,6 +84,16 @@ export const clarity = {
       "facebook": "#4c8dff",
       "reddit": "#ff4500",
       "whatsapp": "#25d366"
+    }
+  },
+  "shadows": {
+    "light": {
+      "card": "0 1px 2px rgb(21 50 76 / 8%), 0 4px 16px rgb(21 50 76 / 7%)",
+      "header": "0 2px 12px rgb(21 50 76 / 14%)"
+    },
+    "dark": {
+      "card": "none",
+      "header": "none"
     }
   },
   "buttons": {
@@ -98,31 +122,31 @@ export const clarity = {
           "border": "#7a8899"
         },
         "hover": {
-          "fill": "#f4f6f8",
+          "fill": "#e4eaef",
           "ink": "#15324c",
           "border": "#7a8899"
         },
         "pressed": {
-          "fill": "#eef0f3",
+          "fill": "#dfe6ec",
           "ink": "#15324c",
           "border": "#7a8899"
         }
       },
       "tonal": {
         "rest": {
-          "fill": "#e6eaee",
+          "fill": "#d9e1e8",
           "ink": "#15324c",
-          "border": "#e6eaee"
+          "border": "#d9e1e8"
         },
         "hover": {
-          "fill": "#d5dde4",
+          "fill": "#c8d3dc",
           "ink": "#15324c",
-          "border": "#d5dde4"
+          "border": "#c8d3dc"
         },
         "pressed": {
-          "fill": "#d5dde4",
+          "fill": "#c8d3dc",
           "ink": "#15324c",
-          "border": "#d5dde4"
+          "border": "#c8d3dc"
         }
       },
       "quiet": {
@@ -132,12 +156,12 @@ export const clarity = {
           "border": "transparent"
         },
         "hover": {
-          "fill": "#f4f6f8",
+          "fill": "#e4eaef",
           "ink": "#15324c",
           "border": "transparent"
         },
         "pressed": {
-          "fill": "#eef0f3",
+          "fill": "#dfe6ec",
           "ink": "#15324c",
           "border": "transparent"
         }
@@ -211,7 +235,7 @@ export const clarity = {
         }
       },
       "disabled": {
-        "fill": "#f4f6f8",
+        "fill": "#e4eaef",
         "ink": "#4a5f75",
         "border": "#d5dde4"
       }

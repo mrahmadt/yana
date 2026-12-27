@@ -2,23 +2,30 @@
 
 :root {
   color-scheme: light dark;
-  --color-canvas: #fcfcfc;
+  --color-canvas: #edf1f5;
   --color-panel: #ffffff;
-  --color-subtle: #f4f6f8;
+  --color-subtle: #e4eaef;
   --color-ink: #15324c;
   --color-ink-muted: #4a5f75;
   --color-separator: #d5dde4;
   --color-control-border: #7a8899;
+  --color-card-border: transparent;
+  --color-composer-border: transparent;
+  --color-header: #15324c;
+  --color-on-header: #ffffff;
+  --color-on-header-muted: #b3c3d3;
+  --color-header-mark: #f4b948;
+  --color-header-ring: #5b7186;
   --color-action: #f4b948;
   --color-on-action: #132d42;
   --color-action-hover: #e9ac35;
   --color-action-pressed: #dda02b;
   --color-focus: #15324c;
   --color-link: #15324c;
-  --color-selection: #eef0f3;
-  --color-tonal: #e6eaee;
-  --color-tonal-pressed: #d5dde4;
-  --color-user-bubble: #eef0f3;
+  --color-selection: #dfe6ec;
+  --color-tonal: #d9e1e8;
+  --color-tonal-pressed: #c8d3dc;
+  --color-user-bubble: #ffffff;
   --color-danger: #b0234f;
   --color-danger-soft: #fbe8ee;
   --color-on-danger: #ffffff;
@@ -27,13 +34,15 @@
   --color-warning: #8a5300;
   --color-warning-soft: #fdf1dc;
   --color-information: #15324c;
-  --color-information-soft: #e8f1f6;
+  --color-information-soft: #d6e6f1;
   --color-github: #24292f;
   --color-on-github: #ffffff;
   --color-linkedin: #0a66c2;
   --color-facebook: #0866ff;
-  --color-reddit: #ff4500;
-  --color-whatsapp: #1a9c4e;
+  --color-reddit: #ee4000;
+  --color-whatsapp: #18924a;
+  --shadow-card: 0 1px 2px rgb(21 50 76 / 8%), 0 4px 16px rgb(21 50 76 / 7%);
+  --shadow-header: 0 2px 12px rgb(21 50 76 / 14%);
 
   --font-sans: "Rethink Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --font-display: "Gabarito", "IBM Plex Sans Arabic", system-ui, "Noto Sans", sans-serif;
@@ -171,6 +180,13 @@
     --color-ink-muted: #a7b6c7;
     --color-separator: #425466;
     --color-control-border: #8394a5;
+    --color-card-border: #425466;
+    --color-composer-border: #8394a5;
+    --color-header: #111e29;
+    --color-on-header: #f4f6f8;
+    --color-on-header-muted: #a7b6c7;
+    --color-header-mark: #f4f6f8;
+    --color-header-ring: transparent;
     --color-action: #f4b948;
     --color-on-action: #132d42;
     --color-action-hover: #e9ac35;
@@ -196,6 +212,8 @@
     --color-facebook: #4c8dff;
     --color-reddit: #ff4500;
     --color-whatsapp: #25d366;
+    --shadow-card: none;
+    --shadow-header: none;
   }
 }
 
@@ -212,6 +230,13 @@
   --color-ink-muted: #a7b6c7;
   --color-separator: #425466;
   --color-control-border: #8394a5;
+  --color-card-border: #425466;
+  --color-composer-border: #8394a5;
+  --color-header: #111e29;
+  --color-on-header: #f4f6f8;
+  --color-on-header-muted: #a7b6c7;
+  --color-header-mark: #f4f6f8;
+  --color-header-ring: transparent;
   --color-action: #f4b948;
   --color-on-action: #132d42;
   --color-action-hover: #e9ac35;
@@ -237,4 +262,6 @@
   --color-facebook: #4c8dff;
   --color-reddit: #ff4500;
   --color-whatsapp: #25d366;
+  --shadow-card: none;
+  --shadow-header: none;
 }
