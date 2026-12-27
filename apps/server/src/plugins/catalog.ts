@@ -20,6 +20,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 const MAX_BYTES = 5 * 1024 * 1024;
+const ICON_MAX = 256 * 1024;
+const ICON_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  ico: 'image/x-icon',
+};
 
 // The entries of a catalog file that this Yana can read, each id once; null when it is no catalog of the form Yana
 // knows. An entry it cannot read is left out, so that the catalog can grow. `hidden` are those that Browse no longer
@@ -95,6 +103,9 @@ export class PluginCatalogService implements OnApplicationShutdown {
   private triedAt = 0;
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<void> | null = null;
+  // The pictures that were asked for, by name, and when one last could not be had.
+  private readonly icons = new Map<string, Promise<Buffer | null>>();
+  private readonly iconsMissed = new Map<string, number>();
   private fetchImpl: typeof fetch = fetch;
 
   constructor(
@@ -168,12 +179,51 @@ export class PluginCatalogService implements OnApplicationShutdown {
     return this.server(address)?.name;
   }
 
+  private entryOf({ server, source }: { server?: string; source?: string }): CatalogPlugin | undefined {
+    if (server) return this.server(server);
+    return source ? this.all().find((plugin) => 'github' in plugin && plugin.github.address === source) : undefined;
+  }
+
   // The catalog's name for a plugin, by its server's address or its package's; `other` for one it does not have.
-  idOf({ server, source }: { server?: string; source?: string }): string {
-    const found = server
-      ? this.server(server)
-      : source && this.all().find((plugin) => 'github' in plugin && plugin.github.address === source);
-    return found ? found.id : 'other';
+  idOf(plugin: { server?: string; source?: string }): string {
+    return this.entryOf(plugin)?.id ?? 'other';
+  }
+
+  // The name of its picture, found in the same way.
+  iconOf(plugin: { server?: string; source?: string }): string | undefined {
+    return this.entryOf(plugin)?.icon;
+  }
+
+  // A picture of the catalog, downloaded from Yana Cloud when it is first asked for and then kept in memory, so that a
+  // person's browser asks nobody else. null: it is not of this catalog, or cannot be had now.
+  async icon(name: string): Promise<{ type: string; bytes: Buffer } | null> {
+    const type = ICON_TYPES[name.split('.')[1] ?? ''];
+    if (!type || !this.all().some((plugin) => plugin.icon === name)) return null;
+    let kept = this.icons.get(name);
+    if (!kept) {
+      if (this.off || Date.now() - (this.iconsMissed.get(name) ?? 0) < MINUTE_MS) return null;
+      kept = this.downloadIcon(name);
+      this.icons.set(name, kept);
+    }
+    const bytes = await kept;
+    if (bytes) return { type, bytes };
+    this.icons.delete(name);
+    this.iconsMissed.set(name, Date.now());
+    return null;
+  }
+
+  private async downloadIcon(name: string): Promise<Buffer | null> {
+    try {
+      const response = await this.fetchImpl(new URL(`/plugins/icons/${name}`, this.config.YANA_CLOUD_URL), {
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) return null;
+      const bytes = Buffer.from(await response.arrayBuffer());
+      return bytes.length <= ICON_MAX ? bytes : null;
+    } catch {
+      return null;
+    }
   }
 
   // The commit and folder the catalog gives for a package's address, while the catalog is on.
@@ -218,6 +268,9 @@ export class PluginCatalogService implements OnApplicationShutdown {
       this.file = file;
       this.blocked = parseBlocked(data);
       this.fetchedAt = fetchedAt.getTime();
+      const shown = new Set(this.all().map((plugin) => plugin.icon));
+      for (const names of [this.icons, this.iconsMissed])
+        for (const name of names.keys()) if (!shown.has(name)) names.delete(name);
     } catch (error) {
       noteError('plugins', error);
       this.logger.warn(

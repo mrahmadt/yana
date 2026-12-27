@@ -138,6 +138,8 @@ export type PluginView = {
   listed?: true;
   // Why the catalog blocks it: assistants do not use it.
   blocked?: string;
+  // The name of its picture in the catalog.
+  icon?: string;
   skills: PluginSkillView[];
   // The servers a package from GitHub names.
   servers?: PackageServer[];
@@ -368,6 +370,12 @@ const ListingSchema = z.object({
   // `verified`: the server's address or the repository is the publisher's own.
   tier: z.enum(['verified', 'community']),
   homepage: HttpsSchema,
+  // The name of its picture (`GET /api/plugins/icons/:name`). One of a kind that this Yana does not know is left out.
+  icon: z
+    .string()
+    .regex(/^[0-9a-f]{32}\.(png|jpg|webp|svg|ico)$/)
+    .optional()
+    .catch(undefined),
 });
 
 // A reviewed subset of MCP Registry server.json. Only the catalog can supply the

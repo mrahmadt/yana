@@ -132,6 +132,7 @@ is never a link, status or focus color.
 | `information`, `information-soft` | Context that is not an error |
 | `github`, `on-github` | GitHub's button look: its fill, and the words and mark on it |
 | `linkedin`, `facebook`, `reddit`, `whatsapp` | The mark of that site on a link to it, and nothing else. Changed a little where the site's own color is hard to see, for 3:1. The X mark is `ink` |
+| `logo-tile` | Behind a plugin's logo, white in every look and theme, as most logos are drawn for white |
 
 Surfaces:
 

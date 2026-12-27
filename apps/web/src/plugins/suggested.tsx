@@ -19,6 +19,11 @@ export function useSuggested({ key }: { key: string }) {
   return { plugin, entry, ready: plugins.isSuccess && !catalog.isPending };
 }
 
+function SuggestedIcon({ suggestion }: { suggestion: { key: string; name: string } }) {
+  const { plugin, entry } = useSuggested(suggestion);
+  return <PluginIcon plugin={{ id: suggestion.key, name: suggestion.name, icon: plugin?.icon ?? entry?.icon }} small />;
+}
+
 // Gives a suggested plugin to an assistant: at once when the person has it, else after the dialog that adds it.
 export function EnableSuggestion({
   suggestion,
@@ -163,7 +168,7 @@ export function ChooseSuggested({
                 onChange(on ? chosen.filter(({ key }) => key !== suggestion.key) : [...chosen, suggestion])
               }
             />
-            <PluginIcon plugin={{ id: suggestion.key, name: suggestion.name }} small />
+            <SuggestedIcon suggestion={suggestion} />
             <SuggestionText suggestion={suggestion} />
           </label>
         );
@@ -249,7 +254,7 @@ function SuggestedPlugin({
   };
   return (
     <li className="plugin-choice" aria-labelledby={nameId}>
-      <PluginIcon plugin={{ id: suggestion.key, name: suggestion.name }} small />
+      <SuggestedIcon suggestion={suggestion} />
       <div className="stack-8 grow">
         <SuggestionText suggestion={suggestion} id={nameId} settled={given || ignored} />
         {given || ignored ? (

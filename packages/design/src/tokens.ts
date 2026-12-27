@@ -44,7 +44,8 @@ export type ColorRole =
   | 'linkedin'
   | 'facebook'
   | 'reddit'
-  | 'whatsapp';
+  | 'whatsapp'
+  | 'logo-tile';
 
 export type Theme = 'light' | 'dark';
 
@@ -96,6 +97,8 @@ const sharedColors: Record<Theme, Record<Exclude<ColorRole, LookRole>, string>> 
     facebook: '#0866ff',
     reddit: '#ee4000',
     whatsapp: '#18924a',
+    // Behind the logo of a plugin, in both themes: most logos are drawn for white.
+    'logo-tile': '#ffffff',
   },
   dark: {
     panel: '#1b2936',
@@ -119,6 +122,7 @@ const sharedColors: Record<Theme, Record<Exclude<ColorRole, LookRole>, string>> 
     facebook: '#4c8dff',
     reddit: '#ff4500',
     whatsapp: '#25d366',
+    'logo-tile': '#ffffff',
   },
 };
 

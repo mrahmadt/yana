@@ -524,6 +524,19 @@ export class PluginsController {
     return this.catalog.read();
   }
 
+  // The picture of a plugin of the catalog. Its name changes with it, so a browser keeps it.
+  @Get('icons/:name')
+  async icon(@Param('name') name: string, @Res() reply: FastifyReply) {
+    const icon = await this.catalog.icon(name);
+    if (!icon) throw new NotFoundException(GONE);
+    return reply
+      .header('content-type', icon.type)
+      .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', 'private, max-age=31536000, immutable')
+      .send(icon.bytes);
+  }
+
   // A view of a server's tool in one of the person's chats.
   @Get('views/:viewId')
   async view(@Req() request: AuthedRequest, @Param('viewId', ParseUUIDPipe) id: string): Promise<PluginViewData> {
