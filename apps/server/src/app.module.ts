@@ -11,6 +11,7 @@ import { AnalyticsService } from './analytics/analytics.service';
 import { AskWork } from './asks/ask';
 import { BackgroundAsks } from './asks/background';
 import { AssistantsController } from './assistants/assistants.controller';
+import { FirstIdeas } from './assistants/first-ideas';
 import { createAuth } from './auth';
 import { BackupsController } from './backups/backups.controller';
 import { BackupsService } from './backups/backups.service';
@@ -208,6 +209,7 @@ export class AppModule {
         PluginSuggestions,
         SkillSuggestions,
         AssistantReviews,
+        FirstIdeas,
         SignInService,
         AboutYouSuggestions,
         FactsService,

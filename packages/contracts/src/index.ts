@@ -308,6 +308,8 @@ export const AssistantDraftInputSchema = z.object({
     .optional(),
 });
 export type AssistantDraftInput = z.output<typeof AssistantDraftInputSchema>;
+// An idea for a first message to an assistant: `text` goes in the message box.
+export type FirstIdea = { title: string; hint: string; text: string };
 export type DraftIdea = { label: string; line: string };
 export type AssistantDraft = {
   instructions: string;

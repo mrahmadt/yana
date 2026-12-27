@@ -2,6 +2,7 @@ import { FirstAssistantSchema, LaterSchema, SetupServerSchema } from '@app/contr
 import { Body, Controller, Get, HttpCode, Inject, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { AiService } from '../ai/ai.service';
 import { DRAFT_MAX_OUTPUT_TOKENS, draftPrompt, draftSystem, parseDraft } from '../assistants/drafts';
+import { FirstIdeas } from '../assistants/first-ideas';
 import { AdminGuard, type AuthedRequest, SetupTokenOrAdminGuard } from '../guards';
 import { parseBody } from '../http';
 import { SetupService } from './setup.service';
@@ -11,6 +12,7 @@ export class SetupController {
   constructor(
     @Inject(SetupService) private readonly setup: SetupService,
     @Inject(AiService) private readonly ai: AiService,
+    @Inject(FirstIdeas) private readonly ideas: FirstIdeas,
   ) {}
 
   @Get('status')
@@ -57,7 +59,8 @@ export class SetupController {
   async saveAssistant(@Req() request: AuthedRequest, @Body() body: unknown) {
     const input = parseBody(FirstAssistantSchema, body);
     if (!input.about && input.instructions) input.about = await this.writeAbout(input.instructions, request.user?.id);
-    await this.setup.saveFirstAssistant(request.user?.id ?? '', input);
+    const userId = request.user?.id ?? '';
+    void this.ideas.prepare(userId, await this.setup.saveFirstAssistant(userId, input));
   }
 
   private async writeAbout(instructions: string, userId?: string): Promise<string> {
