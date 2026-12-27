@@ -27,6 +27,7 @@ import {
   customType,
   date,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -1617,7 +1618,10 @@ export const pluginAccounts = pgTable(
     toldAt: timestamp('told_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [uniqueIndex('plugin_accounts_plugin_label_idx').on(table.pluginId, table.label)],
+  (table) => [
+    uniqueIndex('plugin_accounts_plugin_label_idx').on(table.pluginId, table.label),
+    uniqueIndex('plugin_accounts_plugin_id_idx').on(table.pluginId, table.id),
+  ],
 );
 
 // A sign-in to a server on its way, for ten minutes: its id is the `state` the service sends back, so the return
@@ -1666,6 +1670,30 @@ export const assistantPlugins = pgTable(
   (table) => [
     primaryKey({ columns: [table.assistantId, table.pluginId] }),
     index('assistant_plugins_plugin_idx').on(table.pluginId),
+  ],
+);
+
+// Only accounts explicitly given to an assistant. Both references must name the same plugin.
+export const assistantPluginAccounts = pgTable(
+  'assistant_plugin_accounts',
+  {
+    assistantId: uuid('assistant_id').notNull(),
+    pluginId: uuid('plugin_id').notNull(),
+    accountId: uuid('account_id').notNull(),
+    restrictions: jsonb('restrictions').$type<Record<string, 'ask' | 'block'>>().notNull().default({}),
+  },
+  (t) => [
+    primaryKey({ columns: [t.assistantId, t.pluginId, t.accountId], name: 'assistant_plugin_accounts_pk' }),
+    foreignKey({
+      name: 'grant_assignment_fk',
+      columns: [t.assistantId, t.pluginId],
+      foreignColumns: [assistantPlugins.assistantId, assistantPlugins.pluginId],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'grant_account_fk',
+      columns: [t.pluginId, t.accountId],
+      foreignColumns: [pluginAccounts.pluginId, pluginAccounts.id],
+    }).onDelete('cascade'),
   ],
 );
 

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
-import { pluginAccounts, plugins } from '../db/schema';
+import { assistantPluginAccounts, pluginAccounts, plugins } from '../db/schema';
 import { deliver } from '../routines/delivery';
 import { runTransaction } from '../routines/run-transaction';
 import { DB } from '../tokens';
@@ -35,6 +35,7 @@ export class AccountNotices {
     const { userId, assistantId, groupId = null } = caller;
     const mine = and(
       eq(pluginAccounts.id, account.id),
+      sql`exists (select 1 from ${assistantPluginAccounts} g where g.assistant_id = ${assistantId} and g.account_id = ${account.id} and g.plugin_id = ${pluginId})`,
       eq(pluginAccounts.needsSignIn, true),
       eq(pluginAccounts.pluginId, plugins.id),
       eq(plugins.userId, userId),

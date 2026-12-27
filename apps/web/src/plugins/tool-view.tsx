@@ -69,6 +69,7 @@ type Ask = {
   detail: string;
   account?: string;
   again?: true;
+  onceOnly?: true;
   onlyViews?: true;
   answer: (allow: 'once' | 'always' | null) => void;
 };
@@ -289,11 +290,13 @@ function AskCard({ name, ask }: { name: string; ask: Ask }) {
         </div>
       )}
       {ask.again && <p className="supporting">{t('plugins.view.again')}</p>}
-      <AskEnd notes={[!ask.again && !ask.onlyViews && t('plugins.view.alwaysText')]}>
+      <AskEnd notes={[!ask.again && !ask.onceOnly && !ask.onlyViews && t('plugins.view.alwaysText')]}>
         <Button variant="primary" onClick={() => ask.answer('once')}>
           {t('chat.approval.allow')}
         </Button>
-        {!ask.again && <Button onClick={() => ask.answer('always')}>{t('chat.approval.always')}</Button>}
+        {!ask.again && !ask.onceOnly && (
+          <Button onClick={() => ask.answer('always')}>{t('chat.approval.always')}</Button>
+        )}
         <Button onClick={() => ask.answer(null)}>{t('chat.approval.deny')}</Button>
       </AskEnd>
     </AskShell>
