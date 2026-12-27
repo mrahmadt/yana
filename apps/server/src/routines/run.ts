@@ -7,7 +7,7 @@ import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { aiUsage, assistants, routineRuns, routines } from '../db/schema';
 import { ConflictException } from '../errors';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { RoutineAsks } from './asks';
 import { dueInstant } from './clock';
@@ -105,7 +105,7 @@ export class ManualRuns implements OnModuleDestroy {
     const workflowId = workWorkflowId(runId, won.attempts);
     this.live.get(workflowId)?.controller.abort();
     await DBOS.cancelWorkflow(workflowId).catch((error) =>
-      this.logger.warn(`Could not cancel routine: ${kindOf(error)}`),
+      this.logger.warn(`Could not cancel routine: ${noteError('routines', error)}`),
     );
     await this.asks.close(runId);
     await this.startNext(routineId);
@@ -115,7 +115,10 @@ export class ManualRuns implements OnModuleDestroy {
   // step. The timer tries again if this fails.
   private async startNext(routineId: string) {
     await DBOS.runStep(
-      () => this.hooks.next(routineId).catch((error) => this.logger.warn(`Could not start routine: ${kindOf(error)}`)),
+      () =>
+        this.hooks
+          .next(routineId)
+          .catch((error) => this.logger.warn(`Could not start routine: ${noteError('routines', error)}`)),
       { name: 'next' },
     );
   }

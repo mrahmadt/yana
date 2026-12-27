@@ -64,7 +64,7 @@ import { multiplierOf, UNCALIBRATED } from '../chat/size';
 import type { Db } from '../db';
 import { aiConnections, aiUsage, assistants, messages, speechCache, type UsageCost } from '../db/schema';
 import { BadRequestException, NotFoundException } from '../errors';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import type { SecretBox } from '../secret-box';
 import { SettingsStore } from '../settings/settings-store';
 import { SetupService } from '../setup/setup.service';
@@ -167,7 +167,9 @@ export class AiService implements OnApplicationBootstrap {
   // Connections from before pictures, or from before videos, get those models once, in the background; one that does not
   // answer is asked again at the next start.
   onApplicationBootstrap(): void {
-    void this.fillMakers().catch((error) => this.logger.warn(`Image and video models were not read: ${kindOf(error)}`));
+    void this.fillMakers().catch((error) =>
+      this.logger.warn(`Image and video models were not read: ${noteError('ai', error)}`),
+    );
   }
 
   private async fillMakers(): Promise<void> {
@@ -1024,7 +1026,7 @@ export class AiService implements OnApplicationBootstrap {
         })
         .where(eq(aiConnections.id, ref.connectionId));
     } catch (error) {
-      this.logger.warn(`The size of a model could not be asked: ${kindOf(error)}`);
+      this.logger.warn(`The size of a model could not be asked: ${noteError('ai', error)}`);
     }
   }
 
@@ -1168,7 +1170,7 @@ export class AiService implements OnApplicationBootstrap {
         .then(() => {
           if (cost.status === 'pending' && this.catalog.current()) void this.catalog.priceWaiting();
         })
-        .catch((error) => this.logger.warn(`AI use was not recorded: ${kindOf(error)}`))
+        .catch((error) => this.logger.warn(`AI use was not recorded: ${noteError('ai', error)}`))
     );
   }
 
@@ -1205,7 +1207,7 @@ export class AiService implements OnApplicationBootstrap {
         usd: price.usd,
       };
     } catch (error) {
-      this.logger.warn(`AI use was not priced: ${kindOf(error)}`);
+      this.logger.warn(`AI use was not priced: ${noteError('ai', error)}`);
       return { provider, earlier: false, status: 'no-price', usd: null };
     }
   }

@@ -29,7 +29,7 @@ import {
 import { NotFoundException } from '../errors';
 import { looksLikeSecret } from '../memory/secret-like';
 import { OPEN_WORK_MIN_WINDOW } from '../open-work/open-work.service';
-import { kindOf } from '../quiet-errors';
+import { kindOf, noteError } from '../quiet-errors';
 import { localMinute } from '../routines/clock';
 import { deliver } from '../routines/delivery';
 import { RoutinesService } from '../routines/routines.service';
@@ -548,7 +548,7 @@ export class AssistantReviews {
         await this.review(claimed);
       }
     } catch (error) {
-      this.logger.warn(`The reviews could not be made: ${kindOf(error)}`);
+      this.logger.warn(`The reviews could not be made: ${noteError('plugins', error)}`);
     } finally {
       this.sweeping = false;
     }
@@ -590,7 +590,7 @@ export class AssistantReviews {
       if (!found) await this.db.update(assistants).set(done).where(eq(assistants.id, id));
       if (delivered) this.events.publish(delivered.userId, delivered.event);
     } catch (error) {
-      this.logger.warn(`A review failed: ${kindOf(error)}`);
+      this.logger.warn(`A review failed: ${noteError('plugins', error)}`);
       // Tried once more a day later, as the claim set it; after that it waits for the next review.
       await this.db
         .update(assistants)

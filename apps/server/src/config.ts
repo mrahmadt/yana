@@ -49,6 +49,11 @@ const ConfigSchema = z.object({
     .catch('on'),
   // 'release': installed from a release's files, so that ./install.sh update can replace them.
   YANA_INSTALL: z.enum(['release', 'source']).catch('source'),
+  // The commit an image was built from (./install.sh); empty when it is not known.
+  YANA_COMMIT: z
+    .string()
+    .regex(/^[0-9a-f]{7,40}(-dirty)?$/)
+    .catch(''),
   // Where the model information comes from: 'models.dev', or 'litellm'. A missing or unknown value means models.dev.
   MODEL_CATALOG_SOURCE: z
     .string()

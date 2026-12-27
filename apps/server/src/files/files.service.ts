@@ -50,6 +50,7 @@ import {
   spaces,
 } from '../db/schema';
 import { BadRequestException, ConflictException, GoneException, NotFoundException } from '../errors';
+import { noteError } from '../quiet-errors';
 import { CONFIG, DB } from '../tokens';
 import {
   asJpeg,
@@ -450,9 +451,10 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     }
     if (saved) {
       // The file is kept: a failure of the notice is logged, never undone into the upload.
-      await this.checkStorage(userId, whose).catch((error) =>
-        this.logger.warn(`The storage notice could not be checked: ${error instanceof Error ? error.message : error}`),
-      );
+      await this.checkStorage(userId, whose).catch((error) => {
+        noteError('files', error);
+        this.logger.warn(`The storage notice could not be checked: ${error instanceof Error ? error.message : error}`);
+      });
       if (saved.descriptionState === 'waiting') this.onWaiting?.(whose);
       return fileView(saved);
     }
@@ -1135,6 +1137,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         );
       for (const { files: row } of missing) await this.textOf(row).catch(() => undefined);
     } catch (error) {
+      noteError('files', error);
       this.logger.warn(
         `The texts of earlier files could not be kept: ${error instanceof Error ? error.message : error}`,
       );
@@ -1439,6 +1442,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         if (made) this.noticed(userId, owner);
       }
     } catch (error) {
+      noteError('files', error);
       this.logger.warn(`The check of unused files failed: ${error instanceof Error ? error.message : error}`);
     } finally {
       this.checking = false;
@@ -1538,6 +1542,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         .limit(1);
       if (open) this.noticed(userId, owner);
     } catch (error) {
+      noteError('files', error);
       this.logger.warn(
         `The pages could not be told about the files' notices: ${error instanceof Error ? error.message : error}`,
       );
@@ -1569,6 +1574,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         if (Date.now() - changed >= SWEEP_AFTER_MS) await rm(folder, { recursive: true, force: true });
       }
     } catch (error) {
+      noteError('files', error);
       this.logger.warn(`The sweep of the files volume failed: ${error instanceof Error ? error.message : error}`);
     }
   }

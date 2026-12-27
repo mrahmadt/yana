@@ -23,6 +23,9 @@ RUN chmod 644 /usr/share/keyrings/postgresql.asc && . /etc/os-release \
 # The files volume: a new volume takes this folder's owner, so the server can write to it. Backups go to a folder of
 # the machine, whose owner ./install.sh sets.
 RUN mkdir -p /data/files /data/backups && chown 1000:1000 /data/files /data/backups
+# Last, so that a new commit keeps the layers above.
+ARG YANA_COMMIT=
+ENV YANA_COMMIT=$YANA_COMMIT
 USER 1000:1000
 EXPOSE 3000 3443
 CMD ["node", "dist/main.js"]

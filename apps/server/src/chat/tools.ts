@@ -14,6 +14,7 @@ import { say, type TextKey, type TextValues, type ValuesOf } from '@app/text';
 import { z } from 'zod';
 import type { BrowserStep, Payment } from '../computers/client';
 import type { ServerAsks } from '../plugins/questions';
+import { noteError } from '../quiet-errors';
 
 // The line of a call that people see often, in English with its key and values. A rare line is a plain `summary`.
 export function toolLine<K extends TextKey>(key: K, ...values: ValuesOf<K>) {
@@ -262,6 +263,10 @@ export function modelTools(
           const outcome = hide ? { ...ran, output: hiddenIn(ran.output, hide) } : ran;
           options.outcomes?.set(callId, { ...outcome, name });
           return outcome;
+        } catch (error) {
+          // The model is told only that the call failed.
+          if (!options.signal.aborted) noteError('tools', error);
+          throw error;
         } finally {
           options.running?.delete(pending);
         }
