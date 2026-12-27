@@ -133,9 +133,15 @@ function mixHex(first: string, second: string, percent: number) {
     .join('')}`;
 }
 
+// The apps' colors are opaque: a see-through one as it looks on `panel`.
+const opaque = (value: string, theme: Theme) =>
+  /^#[0-9a-f]{8}$/.test(value)
+    ? mixHex(value, colors[theme].panel, (Number.parseInt(value.slice(7), 16) / 255) * 100)
+    : value;
+
 export function resolvePaint(paint: Paint, theme: Theme) {
   if (paint === 'transparent') return 'transparent';
-  if (typeof paint === 'string') return colors[theme][paint as ColorRole];
+  if (typeof paint === 'string') return opaque(colors[theme][paint as ColorRole], theme);
   const [first, second] = paint.mix;
   return mixHex(colors[theme][first], colors[theme][second], paint.percent);
 }
@@ -158,20 +164,12 @@ function nativeButtons(theme: Theme) {
   return { ...variants, disabled: resolveLook(disabledButton, theme) };
 }
 
-// The apps' colors are opaque: a see-through one as it looks on `panel`.
-const onPanel = (theme: Theme) =>
-  Object.fromEntries(
-    Object.entries(colors[theme]).map(([role, value]) => [
-      role,
-      /^#[0-9a-f]{8}$/.test(value)
-        ? mixHex(value, colors[theme].panel, (Number.parseInt(value.slice(7), 16) / 255) * 100)
-        : value,
-    ]),
-  );
+const nativeColors = (theme: Theme) =>
+  Object.fromEntries(Object.entries(colors[theme]).map(([role, value]) => [role, opaque(value, theme)]));
 
 export function renderNative() {
   const clarity = {
-    colors: { light: onPanel('light'), dark: onPanel('dark') },
+    colors: { light: nativeColors('light'), dark: nativeColors('dark') },
     buttons: { light: nativeButtons('light'), dark: nativeButtons('dark') },
     fonts: { sans: fonts.sans.family, display: fonts.display.family },
     text: Object.fromEntries(

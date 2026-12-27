@@ -75,7 +75,7 @@ names one (a test holds this).
 | `--header-fill` | The header: a color, a pattern over a color, or transparent |
 | `--strip-fill` | Behind the phone's clock, before the app shows the clock in light letters |
 | `--scroll-fade` | What the text that scrolls under a header fades into: the page's fill, or `none` |
-| `--shadow-card`, `--shadow-bubble`, `--shadow-composer`, `--shadow-tab-open` | Shadows, or `none` |
+| `--shadow-card`, `--shadow-bubble`, `--shadow-composer`, `--shadow-tab-open` | Shadows, or `none`. The Android app has none in any look: its web view draws them slowly |
 | `--sheet-radius`, `--sheet-edge-width` | The page under a header as a sheet: its round top corners and the line on its edge, or 0 |
 | `--radius-composer` | The corners of the message box |
 | `--font-title`, `--text-page-title-weight`, `--text-section-title-weight` | Titles |
@@ -83,7 +83,8 @@ names one (a test holds this).
 
 - What stands on the page itself, such as supporting text, an error, a line or a field, is read on the darkest part of
   the sky too. The package test checks the text and the borders of controls on every color of the page's fill.
-- The apps' own screens, their first picture and the widgets have the default look, on a plain `canvas`.
+- The apps' own screens and their first picture have the default look on a plain `canvas`. The widgets are white, like a
+  card.
 
 ## Colors
 
@@ -97,7 +98,7 @@ is never a link, status or focus color.
 | `subtle` | Quiet secondary surface |
 | `ink` | Main text and meaningful icons |
 | `ink-muted` | Readable supporting text |
-| `separator` | Decorative dividers; never the only boundary of an input |
+| `separator` | Decorative dividers, on a card and on the page; never the only boundary of an input. It may be see-through: only for lines |
 | `control-border` | Boundary of an input or control |
 | `card-border` | Edge of a card on the canvas: none in light mode, where the shadow is the edge; a line in dark mode |
 | `composer-border` | Edge of the chat's message box and of a card that asks, in the same way |
