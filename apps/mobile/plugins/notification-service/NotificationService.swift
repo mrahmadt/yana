@@ -2,6 +2,7 @@ import Foundation
 import Intents
 import Security
 import UserNotifications
+import WidgetKit
 
 // A push carries a kind and IDs only (Yana Cloud passes it on and must not see more). This fetches what it is about
 // from the person's own server and writes the notification's words, with the assistant's picture: iOS puts Yana's icon
@@ -78,6 +79,7 @@ final class NotificationService: UNNotificationServiceExtension {
       guard let deliver = self.deliver, let content = self.content else { return }
       self.deliver = nil
       self.server.invalidateAndCancel()
+      WidgetCenter.shared.reloadAllTimelines()
       self.withPicture(content, deliver)
     }
   }
