@@ -1,6 +1,8 @@
 import { createApp } from './app';
 import { loadConfig } from './config';
 import { createDb, migrateDb } from './db';
+import { PluginCatalogService } from './plugins/catalog';
+import { REFRESH_SIGNAL } from './plugins/refresh-catalog';
 import { createSetupLink } from './setup/links';
 
 const config = (() => {
@@ -16,6 +18,12 @@ const { db } = createDb(config.DATABASE_URL);
 await migrateDb(db);
 const app = await createApp(config, db);
 await app.listen({ port: config.PORT, host: '0.0.0.0' });
+
+// `yana refresh-plugins` (cli.ts).
+process.on(REFRESH_SIGNAL, () => {
+  const catalog = app.get(PluginCatalogService);
+  if (!catalog.isOff()) void catalog.refresh();
+});
 
 const link = await createSetupLink(db, config.PUBLIC_URL);
 if (link) {

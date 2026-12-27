@@ -13,6 +13,7 @@ import { AccountNotices } from '../src/plugins/account-notices';
 import { PluginCatalogService } from '../src/plugins/catalog';
 import { PluginsController } from '../src/plugins/plugins.controller';
 import { PluginsService } from '../src/plugins/plugins.service';
+import { refreshCatalog } from '../src/plugins/refresh-catalog';
 import { PageWatches } from '../src/routines/page-watches';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
@@ -1825,6 +1826,23 @@ describe('the plugin catalog', () => {
     await turn(true);
     expect(await read()).toEqual({ plugins: [entry] });
     expect((await sara.put('/api/settings/plugins', { catalog: false })).status).toBe(403);
+  });
+
+  it('is downloaded again when the command asks, and the command says how that went', async () => {
+    const catalog = yana.app.get(PluginCatalogService);
+    let answer = () => Response.json({ format: 1, plugins: [entry] });
+    await catalog.start((async () => answer()) as unknown as typeof fetch);
+    await catalog.refresh();
+    const ask = (waitMs?: number) => refreshCatalog(yana.db.db, () => void catalog.refresh(), waitMs);
+    answer = () => Response.json({ format: 1, plugins: [entry, { ...entry, id: 'second' }] });
+    expect(await ask()).toEqual({ plugins: 2 });
+    expect(catalog.listed()).toHaveLength(2);
+    answer = () => new Response('', { status: 503 });
+    expect(await ask(600)).toBe('failed');
+    expect(catalog.listed()).toHaveLength(2);
+    await catalog.turn(true);
+    expect(await ask()).toBe('off');
+    await catalog.turn(false);
   });
 
   it('blocks what the catalog says, however it was added: no skill, no tool, no call, and says why', async () => {
