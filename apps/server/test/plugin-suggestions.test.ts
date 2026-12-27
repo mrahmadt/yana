@@ -705,6 +705,15 @@ describe('the review every two weeks', () => {
     expect(sent()).toContain('The person saved the skill weekly-form');
   });
 
+  it('comes a week after an assistant was made', async () => {
+    const chat = await openChat();
+    const { rows } = await sql(
+      `select round(extract(epoch from review_at - reviewed_at) / 86400)::int as days from assistants where id = $1`,
+      [chat.id],
+    );
+    expect(rows).toEqual([{ days: 7 }]);
+  });
+
   it('waits for two weeks, ten messages, the day and the switch', async () => {
     const quiet = async (chat: Awaited<ReturnType<typeof openChat>>) => {
       await sweep();

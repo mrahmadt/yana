@@ -736,6 +736,13 @@
       "when": 1798283202787,
       "tag": "0104_skill_last_used",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1798331963771,
+      "tag": "0105_first_review_week",
+      "breakpoints": true
     }
   ]
 }
