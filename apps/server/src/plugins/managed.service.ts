@@ -15,10 +15,26 @@ import { connectOver, HELD_CALL_MS, type Headers, type Held, ServerProblem } fro
 type Installation = typeof table.$inferSelect;
 type Change =
   | { action: 'pause' | 'enable' }
+  | { action: 'retry' }
+  | { action: 'reset'; confirmDeleteData: boolean; revision: number }
   | { action: 'upgrade'; image: string }
   | { action: 'remove'; deleteData: boolean };
 const reset = { state: 'pending' as const, failures: 0, retryAt: null, revision: sql`${table.revision}+1` };
 const minute = 60_000;
+
+function nextPreviousImage(row: Installation, change: Change) {
+  const replaced = row.state === 'starting' || row.state === 'running';
+  if (change.action === 'pause' && replaced) return null;
+  if (change.action === 'upgrade' && change.image !== row.image)
+    return replaced ? row.image : (row.previousImage ?? row.image);
+  return row.previousImage;
+}
+
+function serving(row: Installation) {
+  if (row.desired !== 'running') return null;
+  if (row.state === 'running') return row.image;
+  return row.state === 'pending' || row.state === 'failed' || row.state === 'blocked' ? row.previousImage : null;
+}
 
 @Injectable()
 export class ManagedService implements OnApplicationShutdown {
@@ -93,7 +109,7 @@ export class ManagedService implements OnApplicationShutdown {
       return existing.image === image && existing.desired !== 'retain' ? existing : null;
     const [row] = await this.db
       .update(table)
-      .set({ ...reset, desired: 'running', image })
+      .set({ ...reset, desired: 'running', image, previousImage: null })
       .where(and(eq(table.id, existing.id), eq(table.userId, owner), eq(table.revision, existing.revision)))
       .returning();
     if (row) this.wake();
@@ -103,6 +119,39 @@ export class ManagedService implements OnApplicationShutdown {
   async change(owner: string, id: string, change: Change) {
     const old = await this.get(owner, id);
     if (!old || old.desired === 'delete' || (old.desired === 'retain' && change.action !== 'remove')) return null;
+    if (change.action === 'retry' || change.action === 'reset') {
+      const client = this.client;
+      if (!client || old.state !== 'attention' || !this.approved(old.plugin, old.image)) return null;
+      if (change.action === 'reset' && (change.confirmDeleteData !== true || change.revision !== old.revision))
+        return null;
+      // Never queue a destructive confirmation for replay. Serialize the owner's choice
+      // against other actions and keep the failed release stopped until cleanup succeeds.
+      const updated = await this.db.transaction(async (tx) => {
+        const [claimed] = await tx
+          .update(table)
+          .set({ ...reset, desired: 'running', previousImage: change.action === 'reset' ? null : old.previousImage })
+          .where(
+            and(
+              eq(table.id, id),
+              eq(table.userId, owner),
+              eq(table.revision, old.revision),
+              eq(table.state, 'attention'),
+            ),
+          )
+          .returning();
+        if (!claimed) return null;
+        await client.managed(id, {
+          action: 'remove',
+          owner,
+          plugin: old.plugin,
+          deleteData: change.action === 'reset',
+        });
+        return claimed;
+      });
+      if (updated) this.wake();
+      return updated;
+    }
+    if (old.state === 'attention' && change.action !== 'remove') return null;
     const image = change.action === 'upgrade' ? change.image : old.image;
     const desired =
       change.action === 'remove'
@@ -118,7 +167,12 @@ export class ManagedService implements OnApplicationShutdown {
     if ((change.action === 'upgrade' || change.action === 'enable') && !this.approved(old.plugin, image)) return null;
     const [row] = await this.db
       .update(table)
-      .set({ ...reset, image, desired })
+      .set({
+        ...reset,
+        image,
+        desired,
+        previousImage: nextPreviousImage(old, change),
+      })
       .where(and(eq(table.id, id), eq(table.userId, owner), eq(table.revision, old.revision)))
       .returning();
     if (row) this.wake();
@@ -131,16 +185,16 @@ export class ManagedService implements OnApplicationShutdown {
     const row = await this.get(owner, id);
     const unavailable = () =>
       new ServerProblem('unreachable', row ? say('plugins.unreachable', { server: row.plugin }) : say('plugins.gone'));
+    const image = row && serving(row);
     if (
       !client ||
       !row ||
-      this.catalog.managedBlocked(row.image) ||
-      row.desired !== 'running' ||
-      row.state !== 'running' ||
+      !image ||
+      this.catalog.managedBlocked(image) ||
       this.config.COMPUTERS_NETWORK !== 'restricted'
     )
       throw unavailable();
-    const { plugin, image, revision } = row;
+    const { plugin, revision } = row;
     const { port, state, image: actual } = await client.managed(id, { action: 'status', owner, plugin });
     if (
       state !== 'running' ||
@@ -156,12 +210,7 @@ export class ManagedService implements OnApplicationShutdown {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url !== endpoint.href) throw unavailable();
       const current = await this.get(owner, id);
-      if (
-        current?.revision !== revision ||
-        current.state !== 'running' ||
-        current.desired !== 'running' ||
-        this.catalog.managedBlocked(image)
-      )
+      if (current?.revision !== revision || serving(current) !== image || this.catalog.managedBlocked(image))
         throw unavailable();
       const dispatcher = new Agent({
         bodyTimeout: HELD_CALL_MS,
@@ -206,7 +255,12 @@ export class ManagedService implements OnApplicationShutdown {
           or(isNull(table.retryAt), lte(table.retryAt, new Date())),
           or(
             isNull(table.userId),
-            and(ne(table.state, 'retained'), ne(table.state, 'blocked'), ne(table.state, 'paused')),
+            and(
+              ne(table.state, 'retained'),
+              ne(table.state, 'blocked'),
+              ne(table.state, 'paused'),
+              ne(table.state, 'attention'),
+            ),
           ),
         ),
       );
@@ -224,6 +278,7 @@ export class ManagedService implements OnApplicationShutdown {
     const call = client.managed;
     const desired = row.userId ? row.desired : 'delete';
     let state: Installation['state'];
+    let previousImage = row.previousImage;
     try {
       if (desired === 'delete' || desired === 'retain') {
         await call(id, { action: 'remove', owner, plugin, deleteData: desired === 'delete' });
@@ -232,6 +287,7 @@ export class ManagedService implements OnApplicationShutdown {
           return;
         }
         state = 'retained';
+        previousImage = null;
       } else if (desired === 'paused') {
         await call(id, { action: 'stop', owner, plugin });
         state = 'paused';
@@ -241,17 +297,38 @@ export class ManagedService implements OnApplicationShutdown {
           if (status.state === 'running' && status.image === image) await call(id, { action: 'stop', owner, plugin });
           throw new ComputerServiceError('blocked', 'blocked');
         }
-        if (status.state === 'running' && status.image === image) {
+        if (
+          row.previousImage &&
+          ((status.state === 'stopped' && status.image === image) ||
+            ((row.state === 'starting' || row.state === 'running') && status.state === 'absent'))
+        ) {
+          state = 'attention';
+        } else if (status.state === 'running' && status.image === image) {
           if (status.health === 'unhealthy') {
             await call(id, { action: 'stop', owner, plugin });
-            throw new ComputerServiceError('not-ready', 'unhealthy');
+            if (!row.previousImage) throw new ComputerServiceError('not-ready', 'unhealthy');
+            state = 'attention';
+          } else {
+            state = status.health === 'starting' ? 'starting' : 'running';
+            // Without a health probe, an early status can precede a failed data migration.
+            // Keep watching through the next check before treating an exit as an ordinary crash.
+            if (status.health === 'healthy' || (state === 'running' && row.state === 'running')) previousImage = null;
           }
-          state = status.health === 'starting' ? 'starting' : 'running';
         } else {
           if (!this.approved(plugin, image)) throw new ComputerServiceError('image', 'unlisted');
           if (row.state === 'starting' || row.state === 'running') throw new ComputerServiceError('asleep', 'exited');
           if ((await this.get(owner, id))?.revision !== row.revision) return;
-          await call(id, { action: 'ensure', owner, plugin, image });
+          try {
+            await call(id, { action: 'ensure', owner, plugin, image });
+          } catch (error) {
+            if (!row.previousImage || !(error instanceof ComputerServiceError) || error.code !== 'docker') throw error;
+            const after = await call(id, { action: 'status', owner, plugin });
+            if (after.state === 'absent' || (after.state === 'stopped' && after.image === image)) {
+              await this.db.update(table).set({ state: 'attention', retryAt: null }).where(same);
+              return;
+            }
+            throw error;
+          }
           // Only a later status can establish that the process stayed alive.
           state = 'starting';
           this.wake(2000);
@@ -271,10 +348,15 @@ export class ManagedService implements OnApplicationShutdown {
         .where(same);
       return;
     }
-    if (state !== row.state)
+    if (state !== row.state || previousImage !== row.previousImage)
       await this.db
         .update(table)
-        .set({ state, retryAt: null, failures: state === 'starting' ? row.failures : 0 })
+        .set({
+          state,
+          retryAt: null,
+          failures: state === 'starting' ? row.failures : 0,
+          previousImage,
+        })
         .where(same);
   }
 }

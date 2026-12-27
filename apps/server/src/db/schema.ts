@@ -1488,10 +1488,14 @@ export const managedPlugins = pgTable(
     userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
     plugin: text('plugin').notNull(),
     image: text('image').notNull(),
+    // Only for routing to an existing process while the update downloads. Never reinstall this pin automatically.
+    previousImage: text('previous_image'),
     desired: text('desired', { enum: ['running', 'paused', 'retain', 'delete'] })
       .notNull()
       .default('running'),
-    state: text('state', { enum: ['pending', 'running', 'paused', 'retained', 'blocked', 'failed', 'starting'] })
+    state: text('state', {
+      enum: ['pending', 'running', 'paused', 'retained', 'blocked', 'failed', 'starting', 'attention'],
+    })
       .notNull()
       .default('pending'),
     failures: integer('failures').notNull().default(0),
