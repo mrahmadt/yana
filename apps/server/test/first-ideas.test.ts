@@ -7,7 +7,7 @@ import { PUBLIC_URL, startYana, type Yana } from './harness';
 // A model server that speaks the OpenAI chat API and answers every request for ideas with a new set.
 const ai = { asked: [] as string[], broken: false, url: '', server: null as Server | null };
 const setOf = (n: number) =>
-  [1, 2, 3].map((each) => ({ title: `Task ${n}.${each}`, hint: 'What you get', text: `Do ${n}.${each}` }));
+  [1, 2, 3].map((each) => ({ title: `Task ${n}.${each}`, hint: 'What you get', text: `Do ${n}.${each}.` }));
 
 let yana: Yana;
 let admin: ReturnType<Yana['browser']>;
