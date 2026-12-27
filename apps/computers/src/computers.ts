@@ -655,7 +655,7 @@ export function computers(
   async function browser(
     assistantId: string,
     request:
-      | { tool: 'open'; url: string }
+      | { tool: 'open'; url: string; trust?: string }
       | { tool: 'read'; query?: string }
       | { tool: 'act'; steps: BrowserStep[] }
       | { tool: 'tabs'; action: 'list' | 'switch' | 'close'; tab?: string },
@@ -693,6 +693,13 @@ export function computers(
       restart: () => json('restart', 45_000),
       stop: (targetId) =>
         stopLoading(() => docker.tunnel(container, ['node', '/usr/local/lib/yana/pipe.js', '9222']), targetId),
+      certificate: async (host, port) =>
+        JSON.parse((await docker.exec(container, ['yana-page', 'certificate', host, port], { user: 'yana' })).output),
+      trust: async (host, port, key) =>
+        JSON.parse(
+          (await docker.exec(container, ['yana-page', 'trust', host, port, key], { user: 'yana', timeoutMs: 45_000 }))
+            .output,
+        ),
       files: (paths) => json('files', 15_000, JSON.stringify(paths ?? [])),
       batch: async (commands, options) => {
         const output = await docker.pipe(
@@ -712,7 +719,7 @@ export function computers(
         return answer;
       },
     });
-    if (request.tool === 'open') return page.open(request.url);
+    if (request.tool === 'open') return page.open(request.url, request.trust);
     if (request.tool === 'read') return page.read(request.query);
     if (request.tool === 'tabs') return page.tabs(request.action, request.tab);
     return page.act(request.steps);

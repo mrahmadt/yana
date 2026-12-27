@@ -113,6 +113,8 @@ export type ToolCall = {
   // is Skip. `codeAsk`: the card asks for a one-time code for a site (`detail`: why), which is typed there and kept
   // nowhere (`POST /api/approvals/:id/code`). `cardAsk`: the card asks before a payment card is filled in on a site;
   // `docAsk`: the same for an identity document; `payAsk`: before a press that pays;
+  // `certAsk`: before a device on the person's network is opened whose certificate the browser does not trust, `changed`
+  // when another one was allowed for it before;
   // `reason`: the assistant's words; `cvc`: it also takes the security code, which is not saved, on the same address.
   approval?: {
     id: string;
@@ -126,6 +128,7 @@ export type ToolCall = {
     cardAsk?: { host: string; reason: string; cvc: boolean };
     docAsk?: { host: string; reason: string };
     payAsk?: PayAsk;
+    certAsk?: { host: string; changed?: true };
     needsYou?: true;
     // A plugin tool's card: `always`, it may also be allowed for every use; `again`, the tool is allowed, and asks
     // again because the reply has read outside material.

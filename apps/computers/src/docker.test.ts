@@ -583,6 +583,52 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(await service.browser(a, { tool: 'read' })).toMatchObject({ ok: true, restarted: true });
   });
 
+  it('opens a device with a certificate of its own only once its key is allowed, and no other', async () => {
+    await service.ensure(a, spec);
+    const run = (command: string) =>
+      service.run(a, { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 60, timeZone: 'UTC' });
+    const device = `import http.server, ssl, sys
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.send_header('content-type', 'text/html'); self.end_headers()
+        self.wfile.write(b'<title>Device</title><h1>Router page</h1>')
+server = http.server.HTTPServer(('0.0.0.0', int(sys.argv[2])), Page)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); context.load_cert_chain(sys.argv[1])
+server.socket = context.wrap_socket(server.socket, server_side=True); server.serve_forever()`;
+    const serve = (name: string, port: number) =>
+      `openssl req -x509 -newkey rsa:2048 -nodes -keyout ${name}.k -out ${name}.c -days 2 -subj /CN=${name} 2>/dev/null; cat ${name}.k ${name}.c > ${name}.pem; (setsid python3 device.py ${name}.pem ${port} >/dev/null 2>&1 &)`;
+    await run(
+      `mkdir -p ~/device && cd ~/device && cat > device.py <<'EOF'\n${device}\nEOF\n${serve('one', 8443)}; ${serve('two', 8444)}; sleep 1`,
+    );
+    const host = (await run('hostname -I')).output.trim().split(' ')[0];
+    const one = `https://${host}:8443/`;
+    const refused = await service.browser(a, { tool: 'open', url: one });
+    expect(refused).toMatchObject({ ok: false, certificate: { url: one } });
+    // The warning is no page: its way round is not offered.
+    expect((await service.browser(a, { tool: 'read' })).page).not.toContain('Advanced');
+    const opened = await service.browser(a, { tool: 'open', url: one, trust: refused.certificate?.key });
+    expect(opened).toMatchObject({ ok: true, title: 'Device' });
+    const other = await service.browser(a, { tool: 'open', url: `https://${host}:8444/` });
+    expect(other).toMatchObject({ ok: false, certificate: { url: `https://${host}:8444/` } });
+    expect(other.certificate?.key).not.toBe(refused.certificate?.key);
+
+    // Kept after a stop. Another certificate on the same address is refused again, and named as changed.
+    await service.stop(a);
+    await service.ensure(a, spec);
+    await run(`cd ~/device && (setsid python3 device.py one.pem 8443 >/dev/null 2>&1 &); sleep 1`);
+    const again = `https://${(await run('hostname -I')).output.trim().split(' ')[0]}:8443/`;
+    if (again === one) {
+      expect(await service.browser(a, { tool: 'open', url: again })).toMatchObject({ ok: true, title: 'Device' });
+      await run(
+        `cd ~/device && pkill -f '[d]evice.py one.pem'; (setsid python3 device.py two.pem 8443 >/dev/null 2>&1 &); sleep 1`,
+      );
+      expect(await service.browser(a, { tool: 'open', url: again })).toMatchObject({
+        ok: false,
+        certificate: { changed: true },
+      });
+    }
+  });
+
   it('types a value of the vault into the focused field, from outside the computer, with the site checked', async () => {
     await service.ensure(a, spec);
     const run = (command: string) =>

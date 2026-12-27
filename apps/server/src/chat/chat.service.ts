@@ -3579,6 +3579,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(ask.cardAsk && { cardAsk: ask.cardAsk }),
       ...(ask.docAsk && { docAsk: ask.docAsk }),
       ...(ask.payAsk && { payAsk: ask.payAsk }),
+      ...(ask.certAsk && { certAsk: ask.certAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
       ...((ask.pluginToolId || ask.vault) && !ask.again && !ask.onceOnly && { always: true as const }),
       ...(ask.vault && { vaultUse: ask.vault.use }),

@@ -1649,6 +1649,13 @@
       "cvc": "Código de seguridad",
       "hint": "No está guardado con esta tarjeta. Se escribe una vez en {{host}} y no se guarda."
     },
+    "certAsk": {
+      "title": "¿Continuar a <host>{{host}}</host>?",
+      "text": "Yana no puede confirmar la identidad de este dispositivo. Es normal en muchos dispositivos de una red doméstica, como un router. Continúa solo si es tu dispositivo.",
+      "changed": "Este dispositivo tiene un certificado distinto del que permitiste antes. Es normal después de restablecerlo o actualizarlo. Si no, puede que otro equipo esté respondiendo en su lugar.",
+      "after": "Yana recuerda este dispositivo. El navegador del asistente se reinicia, así que puede perderse el texto no guardado en sus páginas abiertas.",
+      "allow": "Continuar"
+    },
     "docAsk": {
       "after": "{{name}} no ve estos datos. {{host}} los recibe en cuanto se escriben."
     },

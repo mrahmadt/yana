@@ -70,6 +70,17 @@ describe('the approval card', () => {
     expect(html).not.toContain('class="typing"');
   });
 
+  it('asks before a device whose identity cannot be confirmed, and says when its certificate changed', () => {
+    const ask = (certAsk: { host: string; changed?: true }) =>
+      card({ call: { ...waiting, approval: { id: 'a1', action: 'open it', certAsk } } });
+    expect(ask({ host: '192.168.1.1' })).toContain('Continue to <bdi dir="ltr">192.168.1.1</bdi>?');
+    expect(ask({ host: '192.168.1.1' })).toContain('Continue only if this is your device.');
+    expect(ask({ host: '192.168.1.1', changed: true })).toContain(
+      'another certificate than the one you allowed before',
+    );
+    expect(ask({ host: '192.168.1.1' })).not.toContain('Always allow');
+  });
+
   it('asks for a code with a box the phone can fill, and names the site', () => {
     const html = inChat(
       createElement(ToolLine, {
