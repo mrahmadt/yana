@@ -205,7 +205,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
             ? 'couldnt-finish'
             : 'replied'
           : null;
-    const kind = told ?? (glanced ? (message.routine?.kind === 'failure' ? 'couldnt-finish' : 'replied') : null);
+    const kind = told ?? (glanced ? quietly(message.routine) : null);
     const place = group ?? assistant;
     if (!kind || !place) return null;
     const request = kind === 'needs-you' ? requestOf(message.tools) : null;
@@ -349,12 +349,8 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
         where (m.status in ('complete', 'failed') and (m.seq, m.attempt) > (c.read_seq, c.read_attempt))
           or (m.status = 'streaming' and m.tools @> '[{"status":"waiting"}]')
       ) m on true
-      left join lateral (
-        select m.id, m.seq from messages m
-        where m.chat_id = c.id and m.role = 'assistant' and m.routine is not null
-          and m.seq > greatest(c.read_routine_seq, c.deleted_through)
-        order by m.seq desc limit 1
-      ) r on true
+      left join messages r on r.chat_id = c.id and r.seq = c.routine_seq
+        and c.routine_seq > greatest(c.read_routine_seq, c.deleted_through)
       where c.user_id = ${userId}
         and (m.id is not null or c.routine_seq > greatest(c.read_routine_seq, c.deleted_through))
       order by greatest(m.seq, r.seq) desc nulls last
@@ -406,6 +402,12 @@ const markOf = (message: ChatMessage): ReplyMark => ({
   status: message.status,
   ...(needsYouOf(message) && { needsYou: true }),
 });
+
+// What no notification tells, but marks its chat all the same.
+function quietly(routine: RoutineMessage | null): NotificationKind {
+  if (routine?.kind === 'failure') return 'couldnt-finish';
+  return routine?.kind === 'vault' ? 'needs-you' : 'replied';
+}
 
 // As Yana Desktop: a routine's question that waits for an answer, and a background job after which the assistant goes
 // on only when the person writes; and a reminder, until a snooze changes it: it is told when it is sent again. A
