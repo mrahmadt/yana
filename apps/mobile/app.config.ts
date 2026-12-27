@@ -5,6 +5,7 @@ import ar from '../web/src/locales/ar.json';
 import en from '../web/src/locales/en.json';
 import es from '../web/src/locales/es.json';
 import { withHiddenRecents } from './plugins/hide-recents.ts';
+import { withLicenses } from './plugins/licenses.ts';
 import { withNotificationService } from './plugins/notification-service.ts';
 import { pushWords } from './src/news-words.ts';
 
@@ -176,4 +177,4 @@ const config: ExpoConfig = {
   ],
 };
 
-export default withHiddenRecents(withNotificationService(config, { words: pushTexts }));
+export default withLicenses(withHiddenRecents(withNotificationService(config, { words: pushTexts })));

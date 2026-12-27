@@ -31,3 +31,8 @@ Every screen on web, desktop, mobile and Yana Cloud follows Clarity, the Yana de
   and a search, the usual tool lines of a chat, and why a reply failed. Rare technical ones stay English on purpose: add no
   key for them ("What stays in English" in [docs/translating.md](docs/translating.md)).
 - These rules hold for the web, desktop and mobile.
+
+## Dependencies
+
+- After a change of dependencies, run `node scripts/third-party-notices.mjs` on Linux (x64) and commit
+  `THIRD_PARTY_NOTICES.txt` in the same change.
