@@ -2737,6 +2737,15 @@ html[data-move="back"]::view-transition-new(root) {
   font-size: var(--text-section-title-size);
 }
 
+.space-mark.plugin-logo {
+  padding: var(--space-4);
+  background: var(--color-logo-tile);
+}
+
+.space-mark.plugin-logo img {
+  object-fit: contain;
+}
+
 .space-mark.tone-0 {
   background: var(--color-information-soft);
 }

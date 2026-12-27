@@ -7,8 +7,22 @@ import { SpaceMark } from '../app/sidebar';
 import { TextToggle } from '../components/overlay';
 import { commaList } from '../i18n/format';
 
-// A plugin without a picture of its own shows its first letter on a soft colour chosen from its id.
-export function PluginIcon({ plugin, small }: { plugin: { id: string; name: string }; small?: boolean }) {
+// A plugin's picture from the catalog. One without a picture, or whose picture cannot be had, shows its first letter on a
+// soft colour chosen from its id.
+export function PluginIcon({
+  plugin,
+  small,
+}: {
+  plugin: { id: string; name: string; icon?: string | undefined };
+  small?: boolean;
+}) {
+  const [missing, setMissing] = useState<string>();
+  if (plugin.icon && plugin.icon !== missing)
+    return (
+      <span className={`space-mark plugin-logo ${small ? '' : 'large'}`} aria-hidden="true">
+        <img src={`/api/plugins/icons/${plugin.icon}`} alt="" loading="lazy" onError={() => setMissing(plugin.icon)} />
+      </span>
+    );
   return <SpaceMark space={{ id: plugin.id, name: plugin.name, photo: null }} large={!small} />;
 }
 
