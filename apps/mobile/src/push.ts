@@ -9,6 +9,7 @@ import { textsNow } from './language';
 import { isChatPath } from './messages';
 import { newsWords, pushWords } from './news-words';
 import { askServer, type Phone, readPhone } from './phone';
+import { reloadWidgets } from './widget';
 
 // Yana Cloud's push relay. It turns this phone's push token into one that only works for this Yana server, so the
 // server never has the phone's own.
@@ -33,7 +34,8 @@ if (Platform.OS === 'android') {
   nameChannel(textsNow().mobile.news.channel);
   TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK, async ({ data }) => {
     if ('actionIdentifier' in data) await sendAnswer(withData(data), tellUnsent);
-    else if ('data' in data) await show(messageOf(data.data));
+    // A push without news too: something was read elsewhere.
+    else if ('data' in data) await Promise.all([show(messageOf(data.data)), reloadWidgets()]);
   });
   followAnswers(tellUnsent);
   void Notifications.registerTaskAsync(TASK).catch(() => {});
