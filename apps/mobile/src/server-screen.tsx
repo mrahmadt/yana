@@ -325,6 +325,12 @@ export function ServerScreen({
       case 'edges':
         onFills();
         return edges;
+      // The page starts again: what it was listening to is over, and it asks for the edge and the clock again. Not from
+      // onLoadStart, which Android also sends for each step inside the page.
+      case 'started':
+        setBackSwipe(true);
+        onLightClock(false);
+        return dictation.cancel();
       case 'light-clock':
         return onLightClock(args === true);
       case 'icon-actions':
@@ -371,13 +377,6 @@ export function ServerScreen({
             (value) => answer(message.id, true, value),
             (error: unknown) => answer(message.id, false, error instanceof Error ? error.message : String(error)),
           );
-        }}
-        // The page starts again: what it was listening to is over, and it asks for the edge again.
-        onLoadStart={({ nativeEvent }) => {
-          setBackSwipe(true);
-          // Android also reports each step inside the page, which is not loading then: the page keeps its clock.
-          if (nativeEvent.loading) onLightClock(false);
-          void dictation.cancel().catch(() => {});
         }}
         // Also after an error, which then has a code: nothing arrived, and the page to open is still wanted.
         onLoadEnd={({ nativeEvent }) => 'code' in nativeEvent || arrive()}
