@@ -1697,7 +1697,7 @@ export default interface Resources {
         "every": "Every time",
         "leave": "When you leave",
         "leaveAt": "When you leave {{place}}",
-        "needsPhone": "Your phone notices this. It needs the Yana app, with your location always allowed. Open the app once after you save a new place.",
+        "needsPhone": "Your phone or tablet notices this. It needs the Yana app, with your location always allowed. Open the app once after you save a new place.",
         "none": "You have no saved places yet.",
         "once": "Once",
         "onlyOnce": "Only the next time",
@@ -2660,7 +2660,7 @@ export default interface Resources {
       "notifications": {
         "couldntFinish": "Couldn’t finish",
         "couldntFinishText": "An assistant could not finish a reply, or a routine was paused after it failed.",
-        "intro": "Yana Desktop and the phone app notify you while you are not looking at Yana. Choose what they notify you about, on every computer and phone where you use them.",
+        "intro": "Yana Desktop and the mobile app notify you while you are not looking at Yana. Choose what they notify you about, on every computer, phone and tablet where you use them.",
         "needsYou": "Needs you",
         "needsYouText": "An assistant waits for your answer or your approval.",
         "reminder": "Reminders",
