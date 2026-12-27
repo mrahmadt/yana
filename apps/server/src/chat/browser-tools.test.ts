@@ -8,7 +8,7 @@ import { NO_LIMITS } from './no-limits.test-helper';
 // The browser tools against a computers service in memory: what they send, and what the model and the page get.
 function setup(
   answers: { answer: BrowserAnswer; handedBack?: boolean }[],
-  options: { firstSend?: boolean; payments?: PayBook } = {},
+  options: { firstSend?: boolean; payments?: PayBook; alone?: boolean } = {},
 ) {
   const sent: BrowserRequest[] = [];
   const lines: string[] = [];
@@ -29,6 +29,7 @@ function setup(
     computers,
     assistantId: 'a',
     workflowId: 'w',
+    alone: options.alone,
     maxChars: () => 50_000,
     used: () => {},
     hide: (text) => text.replaceAll('s3cret', '[hidden]'),
@@ -47,6 +48,62 @@ const page = (extra: Partial<BrowserAnswer> = {}): BrowserAnswer => ({
   title: 'Shop',
   page: 'Welcome\n\nControls:\n- button "Sign in" [ref=e1]',
   ...extra,
+});
+
+describe('a device whose certificate the browser does not trust', () => {
+  const url = 'https://192.168.1.1/login';
+  const refused = (at = url, extra = {}): BrowserAnswer => ({
+    ok: false,
+    untrusted: true,
+    error: 'not trusted',
+    page: 'not trusted',
+    certificate: { url: at, key: 'KEY', ...extra },
+  });
+  const using = (...given: Parameters<typeof setup>) => {
+    const made = setup(...given);
+    const open = async (address: string) => {
+      const outcome = await made.call('browser_open', { url: address });
+      made.tools.browser_open?.completed?.(outcome);
+      return outcome;
+    };
+    const ask = (address: string) => made.tools.browser_open?.approval?.({ url: address }) ?? null;
+    return { ...made, open, ask };
+  };
+
+  it('is opened only after a card, once, with the certificate that the card was for', async () => {
+    const { open, ask, sent } = using([{ answer: refused() }, { answer: page({ url }) }, { answer: page({ url }) }]);
+    expect(ask(url)).toBeNull();
+    const first = await open('http://192.168.1.1/');
+    expect(JSON.stringify(first.output)).toContain(`call browser_open with ${url}`);
+    expect(ask('https://example.com/')).toBeNull();
+    expect(ask(url)).toMatchObject({ certAsk: { host: '192.168.1.1' }, onceOnly: true });
+    expect((await open(url)).status).toBe('done');
+    expect(sent[1]).toEqual({ tool: 'open', url, trust: 'KEY' });
+    // Known now: no other card in this reply.
+    expect(ask(url)).toBeNull();
+    await open(url);
+    expect(sent[2]).toEqual({ tool: 'open', url });
+  });
+
+  it('is not trusted by a call that showed no card, and a changed certificate says so', async () => {
+    const { open, ask, sent } = using([{ answer: refused() }, { answer: refused(url, { changed: true }) }]);
+    await open(url);
+    await open(url);
+    expect(sent[1]).toEqual({ tool: 'open', url });
+    expect(ask(url)?.certAsk).toEqual({ host: '192.168.1.1', changed: true });
+  });
+
+  it('is never asked for on the internet, nor in a routine', async () => {
+    const site = 'https://bank.example.com/';
+    const chat = using([{ answer: refused(site) }]);
+    const outcome = await chat.open(site);
+    expect(outcome.output).toMatchObject({ error: 'not trusted' });
+    expect(outcome.summary).toBe('Couldn’t confirm the identity of bank.example.com');
+    expect(chat.ask(site)).toBeNull();
+    const routine = using([{ answer: refused() }], { alone: true });
+    expect(JSON.stringify((await routine.open(url)).output)).toContain('say in the report');
+    expect(routine.ask(url)).toBeNull();
+  });
 });
 
 describe('browser tools', () => {

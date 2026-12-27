@@ -12,11 +12,13 @@ import {
   NOT_KEPT,
   NOT_LOADED,
   NOT_STARTED,
+  NOT_TRUSTED,
   type Page,
   pageBrowser,
   parseLine,
   questionText,
   STALE,
+  STILL_LOADING,
   sent,
   wrongSteps,
 } from './browser';
@@ -384,6 +386,58 @@ describe('browser_open', () => {
     expect(
       await fake({ tree: FORM, url: 'chrome-error://chromewebdata/' }).browser.open('https://nowhere.example/'),
     ).toEqual({ ok: false, error: NOT_LOADED });
+  });
+
+  it('never gives the warning about a certificate as a page, and names the certificate to allow', async () => {
+    const warning = {
+      tree: '- button "Advanced" [ref=e1]',
+      url: 'chrome-error://chromewebdata/',
+      title: 'Privacy error',
+    };
+    const { browser, page, actions } = fake(warning);
+    const { front } = page;
+    page.front = async () => {
+      const now = await front();
+      return { ...now, front: now.front && { ...now.front, url: 'https://192.168.1.1/login' } };
+    };
+    const KEY = `${'A'.repeat(43)}=`;
+    const asked: string[][] = [];
+    let known: 'same' | 'other' | null = null;
+    page.certificate = async (...device) => {
+      asked.push(device);
+      return { key: KEY, known };
+    };
+    const certificate = { url: 'https://192.168.1.1/login', key: KEY };
+    expect(await browser.open('http://192.168.1.1/')).toMatchObject({ ok: false, error: NOT_TRUSTED, certificate });
+    expect(asked).toEqual([['192.168.1.1', '443']]);
+    const read = await browser.read();
+    expect(read).toMatchObject({ ok: false, page: NOT_TRUSTED, certificate });
+    expect(JSON.stringify(read)).not.toContain('Advanced');
+    // Nor does it take a step, by a guessed number or by keys.
+    for (const step of [{ kind: 'click', ref: 'e1' } as const, { kind: 'press', key: 't' } as const])
+      expect(await browser.act([step])).toMatchObject({ ok: false, completed: 0, error: NOT_TRUSTED });
+    expect(actions().filter((one) => !one.startsWith('open'))).toEqual([]);
+    known = 'other';
+    expect((await browser.read()).certificate).toEqual({ ...certificate, changed: true });
+    // Allowed already: it has another problem, and is not asked for again.
+    known = 'same';
+    expect((await browser.read()).certificate).toBeUndefined();
+  });
+
+  it('keeps an allowed certificate before it opens the address, not while a file downloads', async () => {
+    const { browser, page, actions } = fake({ tree: FORM });
+    const kept: string[][] = [];
+    let trusted = false;
+    page.trust = async (...one) => {
+      kept.push(one);
+      return { trusted };
+    };
+    expect(await browser.open('https://nas.lan:5001/', 'KEY')).toMatchObject({ ok: false, error: STILL_LOADING });
+    expect(actions()).toEqual([]);
+    trusted = true;
+    expect(await browser.open('https://nas.lan:5001/', 'KEY')).toMatchObject({ ok: true });
+    expect(kept[1]).toEqual(['nas.lan', '5001', 'KEY']);
+    expect(actions()).toEqual(['open https://nas.lan:5001/']);
   });
 
   it('stops opening a site that does not answer, and says so', async () => {
