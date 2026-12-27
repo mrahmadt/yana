@@ -84,6 +84,7 @@ import type { Config } from '../config';
 import { type Db, schema } from '../db';
 import {
   approvals,
+  assistantPluginAccounts,
   assistants,
   backgroundAsks,
   chatSummaries,
@@ -3579,7 +3580,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(ask.docAsk && { docAsk: ask.docAsk }),
       ...(ask.payAsk && { payAsk: ask.payAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
-      ...((ask.pluginToolId || ask.vault) && !ask.again && { always: true as const }),
+      ...((ask.pluginToolId || ask.vault) && !ask.again && !ask.onceOnly && { always: true as const }),
       ...(ask.vault && { vaultUse: ask.vault.use }),
       ...(ask.again && { again: true as const }),
       ...(opened.unsure && { unsure: true as const }),
@@ -3791,7 +3792,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Auto's safety check of a call, before its card: null when it is not checked (another mode, or a card that Auto always
   // shows), else whether it may run. Any failure is a no, and the person decides.
   private async checked(run: Run, ask: AskedCall): Promise<boolean | null> {
-    if (onlyPerson(ask) || ask.cardAsk || ask.payAsk || ask.as === 'fill_code:backup') return null;
+    if (onlyPerson(ask) || ask.onceOnly || ask.cardAsk || ask.payAsk || ask.as === 'fill_code:backup') return null;
     const [chat] = await this.db
       .select({ mode: user.approvalMode, userId: user.id })
       .from(chats)
@@ -3837,7 +3838,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     ask: AskedCall,
     checked: boolean | null,
   ): Promise<'never' | 'auto' | null> {
-    if (onlyPerson(ask)) return null;
+    if (onlyPerson(ask) || ask.onceOnly) return null;
     const [person] = await db
       .select({
         mode: user.approvalMode,
@@ -4031,16 +4032,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         always,
         answer && this.plugins.sealAnswer(answer),
       );
-      // Allow on the card's account (a card from before accounts: the server's oldest), of the person's own tool.
-      if (closed > 0 && always && toolId)
-        await tx.execute(sql`
+      // A stale card must not restore access or overwrite a block.
+      if (closed > 0 && always && toolId) {
+        const saved = await tx.execute(sql`
           insert into ${pluginToolRules} (tool_id, account_id, rule)
           select t.id, a.id, 'allow' from ${pluginTools} t
             join ${plugins} p on p.id = t.plugin_id and p.user_id = ${userId}
             join ${pluginAccounts} a on a.plugin_id = p.id
-          where t.id = ${toolId} ${found.pluginAccountId ? sql`and a.id = ${found.pluginAccountId}` : sql``}
-          order by a.created_at, a.id limit 1
-          on conflict (tool_id, account_id) do update set rule = 'allow'`);
+            join ${assistantPluginAccounts} g on g.account_id = a.id and g.assistant_id = ${assistantId}
+          where t.id = ${toolId} and a.id = ${found.pluginAccountId} and not (g.restrictions ? t.id::text)
+          on conflict (tool_id, account_id) do update set rule = 'allow' where plugin_tool_rules.rule <> 'block'
+          returning tool_id`);
+        if (!saved.rows.length) throw new ConflictException('plugins.accessChanged');
+      }
       if (closed > 0 && always && vaultItemId && vaultUse && assistantId)
         await this.vault.allow(tx, userId, { itemId: vaultItemId, assistantId, use: vaultUse });
       return closed;
@@ -4571,7 +4575,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       serverRunTools({
         choices: run.choices.servers,
         definitions: await this.plugins.toolDefinitions(run.choices.servers.map((each) => each.toolId)),
-        account: (pluginId, accountId) => this.plugins.accountFor(person.id, assistant.id, pluginId, accountId),
+        account: (...args) => this.plugins.accountFor(person.id, assistant.id, ...args),
         program: ({ program, access }, name, options) => {
           if (!program) throw new Error('Not a program');
           return this.programs.connect(assistant.id, program, access.headers, name, options);

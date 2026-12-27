@@ -3811,9 +3811,19 @@
       "needsKey": "It needs a key",
       "needsKeyWhat": "Only if the server asks for one"
     },
+    "access": {
+      "title": "Access for {{name}}",
+      "hint": "Choose at least one account for this assistant. You can limit its tools further for each account.",
+      "edit": "Edit access",
+      "editLabel": "Edit access for {{name}}",
+      "rules": "Tool permissions for {{name}}",
+      "default": "Plugin setting: {{rule}}",
+      "ask": "Ask me each time",
+      "choose": "Choose accounts for assistants"
+    },
     "accounts": {
       "title": "Accounts",
-      "text": "Each account has its own key or sign-in. With two or more, the assistant names the account to use by its label, and every assistant with this server can use all of them.",
+      "text": "Each account has its own key or sign-in. Adding an account gives no assistant access until you choose it.",
       "unlabelled": "Your account",
       "keySaved": "Key saved",
       "keyNone": "No key",
@@ -3831,6 +3841,7 @@
       "addAction": "Add account",
       "removeTitle": "Remove {{name}}?",
       "removeText": "Its key or sign-in and its rules are deleted. Assistants can no longer use this account.",
+      "removeAccess": "Assistants that use only this account will lose access to the plugin.",
       "removeSignIn": "Yana deletes its sign-in. To cancel it fully, also remove Yana in the service’s own settings, under connected apps.",
       "changeKey": "Change key",
       "changeSettings": "Change keys and settings",

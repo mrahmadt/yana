@@ -8,6 +8,8 @@ import {
   type GitHubList,
   type GitHubPreview,
   OwnPluginSchema,
+  type PluginAccountGrants,
+  PluginAssignmentSchema,
   type PluginCatalog,
   type PluginProgram,
   type PluginUpdate,
@@ -243,8 +245,14 @@ export class PluginsController {
   }
 
   // A saved program's tools, read on the computer of an assistant that uses it.
-  private async savedProgramTools(userId: string, id: string, program: PluginProgram, env: Record<string, string>) {
-    const host = await this.plugins.programHost(userId, id);
+  private async savedProgramTools(
+    userId: string,
+    id: string,
+    program: PluginProgram,
+    env: Record<string, string>,
+    accountId?: string,
+  ) {
+    const host = await this.plugins.programHost(userId, id, accountId);
     if (!host) throw new BadRequestException('plugins.giveComputerFirst');
     return this.programTools(host, program, env);
   }
@@ -339,7 +347,7 @@ export class PluginsController {
     const server = await this.plugins.ownServer(userId, id);
     if (!server) throw new NotFoundException(GONE);
     const read = server.program
-      ? await this.savedProgramTools(userId, id, server.program, server.access.headers)
+      ? await this.savedProgramTools(userId, id, server.program, server.access.headers, server.accountId)
       : await this.read(server.address, server.access);
     return { read, ...toolChanges(await this.plugins.savedTools(id), read.tools) };
   }
@@ -381,7 +389,13 @@ export class PluginsController {
           program: other.program,
           address: other.address,
           ...(other.seen === seen
-            ? await this.savedProgramTools(userOf(request), id, other.program, other.server.access.headers)
+            ? await this.savedProgramTools(
+                userOf(request),
+                id,
+                other.program,
+                other.server.access.headers,
+                other.server.accountId,
+              )
             : { name: '', tools: [] }),
         }
       : await this.readAgain(userOf(request), id).then((again) => ({ seen: again.seen, ...again.read }));
@@ -560,9 +574,11 @@ export class PluginsController {
         ask: {
           ...(tool.account && { account: tool.account }),
           ...(allowed && { again: true as const }),
+          ...(tool.onceOnly && { onceOnly: true as const }),
           ...(tool.callers === 'views' && { onlyViews: true as const }),
         },
       };
+    if (input.allow === 'always' && tool.onceOnly) throw new ForbiddenException('plugins.toolBlocked');
     if (input.allow === 'always')
       await this.plugins.setRule(userOf(request), tool.pluginId, tool.toolId, tool.accountId, 'allow');
     const who = tool.account ? `${tool.plugin} (${tool.account})` : tool.plugin;
@@ -722,8 +738,9 @@ export class PluginsController {
     @Req() request: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('assistantId', ParseUUIDPipe) assistantId: string,
+    @Body() body: unknown,
   ) {
-    await this.assign(request, id, assistantId, true);
+    await this.assign(request, id, assistantId, parseBody(PluginAssignmentSchema, body ?? {}).accounts ?? true);
   }
 
   @Delete(':id/assistants/:assistantId')
@@ -736,8 +753,13 @@ export class PluginsController {
     await this.assign(request, id, assistantId, false);
   }
 
-  private async assign(request: AuthedRequest, id: string, assistantId: string, on: boolean) {
-    const result = await this.plugins.assign(userOf(request), id, assistantId, on);
+  private async assign(
+    request: AuthedRequest,
+    id: string,
+    assistantId: string,
+    selection: boolean | PluginAccountGrants,
+  ) {
+    const result = await this.plugins.assign(userOf(request), id, assistantId, selection);
     if (!result) throw new NotFoundException('plugins.goneOrAssistant');
     if ('error' in result) throw new ConflictException('plugins.skillClash', result.clash);
   }

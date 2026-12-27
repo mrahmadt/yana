@@ -135,7 +135,7 @@ export class RoutineWork {
     const { tools, close } = serverRunTools({
       choices,
       definitions: await this.plugins.toolDefinitions(choices.map((each) => each.toolId)),
-      account: (pluginId, accountId) => this.plugins.accountFor(userId, assistantId, pluginId, accountId),
+      account: (...args) => this.plugins.accountFor(userId, assistantId, ...args),
       program: ({ program, access }, name, options) => {
         if (!program) throw new Error('Not a program');
         return this.programs.connect(assistantId, program, access.headers, name, options);

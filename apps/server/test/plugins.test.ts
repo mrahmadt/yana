@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { CatalogSignIn, ChatMessage, PluginView } from '@app/contracts';
@@ -757,6 +758,15 @@ describe('views of server tools', () => {
     await rule('list', 'allow');
     expect((await call('list')).json.result).toBeDefined();
 
+    const access = `/api/plugins/${plugin.id}/assistants/${nora}`;
+    const listId = plugin.tools?.find((t) => t.name === 'list')?.id as string;
+    await admin.put(access, { accounts: { [account as string]: { [listId]: 'ask' } } });
+    expect((await call('list')).json).toEqual({ ask: { onlyViews: true, onceOnly: true } });
+    expect((await call('list', { allow: 'always' })).status).toBe(403);
+    await admin.put(access, { accounts: { [account as string]: { [listId]: 'block' } } });
+    expect((await call('list', { allow: 'once' })).status).toBe(403);
+    await admin.put(access, { accounts: { [account as string]: {} } });
+
     // A server that cannot be used is said to the view and on the plugin, until a call works again.
     const lastError = async () =>
       ((await admin.get('/api/plugins')).json as PluginView[]).find((each) => each.id === plugin.id)?.server?.lastError;
@@ -925,6 +935,22 @@ describe('rules of server tools', () => {
     await ended();
     expect((await cardsOf(assistantId)).length).toBe(cards);
 
+    const accountId = plugin.server?.accounts[0]?.id;
+    const toolId = plugin.tools?.find((entry) => entry.name === 'add_note')?.id;
+    if (!accountId || !toolId) throw new Error('Missing note tool');
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {
+      accounts: { [accountId]: { [toolId]: 'ask' } },
+    });
+    ai.script.push({ calls: [{ name: add, args: { text: 'd' } }] }, { text: 'Skipped.' });
+    await start();
+    const restricted = await waitingCard(assistantId);
+    expect(restricted.approval.always).toBeUndefined();
+    const answer = `/api/approvals/${restricted.approval.id}`;
+    expect((await admin.post(answer, { decision: 'always' })).status).toBe(409);
+    await admin.post(answer, { decision: 'deny' });
+    await ended();
+    expect(notes.notes).toEqual(['a', 'b', 'c']);
+
     await setRule(plugin, 'add_note', 'block');
     ai.script.push({ text: 'Nothing.' });
     await start();
@@ -987,6 +1013,82 @@ describe('accounts of a server', () => {
   afterAll(() => keyed?.close());
 
   const header = (value: string) => ({ name: 'x-api-key', value });
+  it('backfills only the accounts present when upgrading an assignment', async () => {
+    const plugin = (await admin.post('/api/plugins/servers', { address: keyed.url, header: header('work-key-111') }))
+      .json;
+    const assistant = await newAssistant();
+    const base = `/api/plugins/${plugin.id}`;
+    await admin.put(`${base}/assistants/${assistant}`, {});
+    await admin.post(`${base}/accounts`, { firstLabel: 'Work', label: 'Home', header: header('home-key-222') });
+    const client = await yana.db.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('drop table assistant_plugin_accounts');
+      await client.query('drop index plugin_accounts_plugin_id_idx');
+      await client.query(
+        readFileSync(new URL('../drizzle/0110_assistant_plugin_accounts.sql', import.meta.url), 'utf8'),
+      );
+      await client.query("insert into plugin_accounts(plugin_id,label) values ($1,'Later')", [plugin.id]);
+      const { rows } = await client.query(
+        'select label from assistant_plugin_accounts g join plugin_accounts a on a.id=g.account_id where assistant_id=$1 order by label',
+        [assistant],
+      );
+      expect(rows).toEqual([{ label: 'Home' }, { label: 'Work' }]);
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+    await admin.request('DELETE', base);
+  });
+  it('keeps new accounts private and enforces grants and narrower rules per assistant', async () => {
+    const service = yana.app.get(PluginsService);
+    const { id: userId } = (await admin.get('/api/me')).json.user;
+    const plugin = (await admin.post('/api/plugins/servers', { address: keyed.url, header: header('work-key-111') }))
+      .json;
+    const base = `/api/plugins/${plugin.id}`;
+    const first = await newAssistant();
+    const other = await newAssistant();
+    const grant = `${base}/assistants/${first}`;
+    const share = `${base}/assistants/${other}`;
+    const tool = plugin.tools.find((t: { name: string }) => t.name === 'add_note').id;
+    const choices = async (assistant: string) =>
+      (await service.serverTools(assistant))
+        .find((entry) => entry.id === tool)
+        ?.accounts.map(({ label, rule }) => [label, rule]);
+    expect((await admin.put(grant, {})).status).toBe(204);
+    const added = await admin.post(`${base}/accounts`, {
+      label: 'Home',
+      firstLabel: 'Work',
+      header: header('home-key-222'),
+    });
+    const [work, home] = added.json.server.accounts;
+    expect(await choices(first)).toEqual([['Work', 'ask']]);
+    expect(await service.serverSecrets(first)).not.toContain('home-key-222');
+    expect(await service.accountFor(userId, first, plugin.id, home.id)).toBeNull();
+    expect((await admin.put(share, {})).status).toBe(409);
+    expect((await admin.put(share, { accounts: { [work.id]: {}, [home.id]: { [tool]: 'block' } } })).status).toBe(204);
+    expect((await admin.put(grant, { accounts: { [home.id]: { [tool]: 'ask' } } })).status).toBe(204);
+    await admin.put(`${base}/tools/${tool}`, { rule: 'allow', accountId: home.id });
+    expect(await choices(first)).toEqual([['Home', 'ask']]);
+    expect(await choices(other)).toEqual([['Work', 'ask']]);
+    expect(await service.accountFor(userId, first, plugin.id, work.id)).toBeNull();
+    expect(await service.accountFor(userId, first, plugin.id, null)).toBeNull();
+    expect((await sara.put(grant, { accounts: { [work.id]: {} } })).status).toBe(404);
+    expect((await admin.put(grant, { accounts: { [home.id]: { [tool]: 'allow' } } })).status).toBe(400);
+    expect((await admin.put(grant, { accounts: { [tool]: {} } })).status).toBe(409);
+    expect((await admin.put(grant, { accounts: { [work.id]: { [home.id]: 'block' } } })).status).toBe(409);
+    expect((await admin.put(grant, {})).status).toBe(204);
+    const renamed = await admin.put(`${base}/accounts/${home.id}`, { label: 'Family' });
+    expect(renamed.json.accountGrants[first]).toEqual({ [home.id]: { [tool]: 'ask' } });
+    expect(await choices(first)).toEqual([['Family', 'ask']]);
+    await admin.put(`${base}/tools/${tool}`, { rule: 'block', accountId: home.id });
+    expect(await choices(first)).toBeUndefined();
+    const removed = await admin.request('DELETE', `${base}/accounts/${home.id}`);
+    expect(removed.json.assistants).toEqual([other]);
+    expect(await service.serverTools(first)).toEqual([]);
+    expect(await choices(other)).toEqual([['Work', 'ask']]);
+    await admin.request('DELETE', base);
+  });
   const waitingCard = (assistantId: string) =>
     vi.waitFor(
       async () => {
@@ -999,6 +1101,36 @@ describe('accounts of a server', () => {
       },
       { timeout: 15_000, interval: 50 },
     );
+
+  it('cannot execute a pending call or change the owner rule after losing its account', async () => {
+    keyed.notes.length = 0;
+    const plugin = (await admin.post('/api/plugins/servers', { address: keyed.url, header: header('work-key-111') }))
+      .json;
+    const assistant = await newAssistant();
+    const base = `/api/plugins/${plugin.id}`;
+    const path = `${base}/assistants/${assistant}`;
+    await admin.put(path, {});
+    const chat = await chatOf(assistant);
+    const tool = (await yana.app.get(PluginsService).serverTools(assistant)).find((t) => t.name === 'add_note');
+    ai.script.push({ calls: [{ name: `${tool?.slug}__add_note`, args: { text: 'queued' } }] }, { text: 'Stopped.' });
+    const pending = await chat.send('Save queued');
+    const card = await waitingCard(assistant);
+    const approval = `/api/approvals/${card.approval.id}`;
+    const added = await admin.post(`${base}/accounts`, {
+      firstLabel: 'Work',
+      label: 'Home',
+      header: header('home-key-222'),
+    });
+    const home = added.json.server.accounts[1];
+    await admin.put(path, { accounts: { [home.id]: {} } });
+    expect((await admin.post(approval, { decision: 'always' })).status).toBe(409);
+    await admin.post(approval, { decision: 'allow' });
+    await chat.ended(pending);
+    expect(keyed.notes).toEqual([]);
+    await noteBroken(plugin, assistant);
+    expect(await noticesOf(assistant)).toEqual([]);
+    await admin.request('DELETE', base);
+  });
 
   it('marks an account whose key the server refuses, until it has a new key or a call works', async () => {
     const plugin = (await admin.post('/api/plugins/servers', { address: keyed.url, header: header('work-key-111') }))
@@ -1108,7 +1240,10 @@ describe('accounts of a server', () => {
       (await admin.put(`/api/plugins/${plugin.id}/tools/${addNote}`, { rule: 'allow', accountId: work?.id })).status,
     ).toBe(204);
     const assistantId = await newAssistant();
-    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {});
+    if (!work || !home) throw new Error('Both accounts are required');
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {
+      accounts: { [work.id]: {}, [home.id]: {} },
+    });
     const chat = await chatOf(assistantId);
     ai.script.push({ text: 'Hello.' });
     await chat.say('Hi');
@@ -2508,6 +2643,20 @@ describe('a routine that starts when a plugin has something new', () => {
       lastCheck: null,
     });
     expect((await admin.put(item, { ...edit, check: { every: 60 } })).status).toBe(409);
+  });
+
+  it('stops a saved check when the assistant now needs approval for every call', async () => {
+    const { row, check, plugin, assistantId } = await saved();
+    const account = plugin.server?.accounts[0]?.id;
+    const tool = plugin.tools?.find((t) => t.name === 'list_mail')?.id;
+    if (!account || !tool) throw new Error('Missing mail tool');
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {
+      accounts: { [account]: { [tool]: 'ask' } },
+    });
+    const calls = box.asked.length;
+    expect(await check()).toBe('failed');
+    expect(box.asked).toHaveLength(calls);
+    expect(await row()).toMatchObject({ enabled: false, autoPaused: true, failure: 'tool_gone' });
   });
 
   it('says why a check fails: what may pass goes on, a changed or blocked tool pauses at once', async () => {

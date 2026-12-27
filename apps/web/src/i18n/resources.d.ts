@@ -1278,6 +1278,16 @@ export default interface Resources {
         "sourceLink": "<address>{{address}}</address> ↗",
         "title": "About"
       },
+      "access": {
+        "ask": "Ask me each time",
+        "choose": "Choose accounts for assistants",
+        "default": "Plugin setting: {{rule}}",
+        "edit": "Edit access",
+        "editLabel": "Edit access for {{name}}",
+        "hint": "Choose at least one account for this assistant. You can limit its tools further for each account.",
+        "rules": "Tool permissions for {{name}}",
+        "title": "Access for {{name}}"
+      },
       "accounts": {
         "add": "Add another account",
         "addAction": "Add account",
@@ -1310,6 +1320,7 @@ export default interface Resources {
           "signInText": "Its sign-in has ended. Your assistants and routines can use it again after you sign in."
         },
         "remove": "Remove account",
+        "removeAccess": "Assistants that use only this account will lose access to the plugin.",
         "removeSignIn": "Yana deletes its sign-in. To cancel it fully, also remove Yana in the service’s own settings, under connected apps.",
         "removeText": "Its key or sign-in and its rules are deleted. Assistants can no longer use this account.",
         "removeTitle": "Remove {{name}}?",
@@ -1317,7 +1328,7 @@ export default interface Resources {
         "renameTitle": "Rename the account",
         "signInAgain": "Sign in again",
         "signedIn": "Signed in",
-        "text": "Each account has its own key or sign-in. With two or more, the assistant names the account to use by its label, and every assistant with this server can use all of them.",
+        "text": "Each account has its own key or sign-in. Adding an account gives no assistant access until you choose it.",
         "title": "Accounts",
         "unlabelled": "Your account"
       },

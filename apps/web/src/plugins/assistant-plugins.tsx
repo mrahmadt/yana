@@ -33,9 +33,9 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
       ) : (
         <div className="stack">
           {plugins.data?.map((plugin) => {
-            const broken = brokenAccount(plugin);
+            const broken = brokenAccount(plugin, assistant.id);
             return (
-              <div key={plugin.id} className="plugin-choice">
+              <div key={`${assistant.id}:${plugin.id}`} className="plugin-choice">
                 <PluginIcon plugin={plugin} small />
                 <div className="grow">
                   <UseSwitch
