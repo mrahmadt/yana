@@ -29,6 +29,7 @@ import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
 import { pathOf, pushToken } from './push';
+import { recentPhoto, recentPhotos } from './recent-photos';
 import { endShare, isShared, newShare, readShared, SHARE_PATH, sharedFile } from './shares';
 import { unlock } from './sign-in-screen';
 import { Downloading } from './ui';
@@ -333,6 +334,10 @@ export function ServerScreen({
         return sharedFile(args);
       case 'shared-done':
         return endShare();
+      case 'recent-photos':
+        return recentPhotos();
+      case 'recent-photo':
+        return recentPhoto(args);
       case 'settings':
         return Linking.openSettings();
       case 'change-server':
