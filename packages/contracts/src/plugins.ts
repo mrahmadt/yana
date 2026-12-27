@@ -468,8 +468,10 @@ const installation = z.strictObject({
     .regex(/^[a-zA-Z0-9_-]+$/),
   plugin: ListingSchema.shape.id,
 });
+export const ManagedRouteSchema = installation.extend({ image: ImageSchema });
+export type ManagedRoute = z.output<typeof ManagedRouteSchema>;
 export const ManagedCommandSchema = z.discriminatedUnion('action', [
-  installation.extend({ action: z.literal('ensure'), image: ImageSchema }),
+  ManagedRouteSchema.extend({ action: z.literal('ensure') }),
   installation.extend({ action: z.literal('status') }),
   installation.extend({ action: z.literal('stop') }),
   installation.extend({ action: z.literal('remove'), deleteData: z.boolean() }),

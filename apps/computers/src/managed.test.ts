@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import type { Computers } from './computers';
 import { type Docker, DockerError, docker } from './docker';
 import { handler } from './main';
-import { managed, stopBlocked } from './managed';
+import { managed, managedStream, stopBlocked } from './managed';
 
 const id = '35c5d5f2-c823-40a0-83e2-9c76533044cc';
 const pin = `ghcr.io/acme/pages@sha256:${'a'.repeat(64)}`;
@@ -35,7 +35,7 @@ const catalog = { format: 1, plugins: [entry] };
 const secret = 'a'.repeat(40);
 
 function fixture() {
-  type Resource = { Name?: string; Config?: unknown; State?: { Running: boolean } };
+  type Resource = { Id?: string; Name?: string; Config?: unknown; State?: { Running: boolean } };
   const resources = new Map<string, Resource>();
   const download = vi.fn(async () => Response.json(catalog));
   const pull = vi.fn<Docker['pull']>(async () => {});
@@ -50,7 +50,10 @@ function fixture() {
     if (name === 'create') {
       const key = body.Name ?? path.split('name=')[1];
       if (!key) throw new Error(path);
-      resources.set(key, kind === 'containers' ? { Config: body, State: { Running: false } } : body);
+      resources.set(
+        key,
+        kind === 'containers' ? { Id: 'immutable-id', Config: body, State: { Running: false } } : body,
+      );
       return { Id: key };
     }
     const item = resources.get(name);
@@ -63,12 +66,50 @@ function fixture() {
     }
     throw new Error(path);
   });
-  const docker = { call, pull } as unknown as Docker;
+  const docker = { call, pull, tunnel: vi.fn() } as unknown as Docker;
   const run = managed(docker, 'site', { restricted: true, proof, download });
   const ensure = () => run(id, { ...request, action: 'ensure' });
   return { resources, download, pull, proof, info, image, run, ensure, docker };
 }
 const identity = { owner: request.owner, plugin: request.plugin };
+
+it('answers status while another installation is downloading', async () => {
+  const f = fixture();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  f.pull.mockImplementationOnce(() => {
+    started.resolve();
+    return release.promise;
+  });
+  const pending = f.ensure();
+  await started.promise;
+  try {
+    const status = f.run('35c5d5f2-c823-40a0-83e2-9c76533044cd', { action: 'status', ...identity });
+    expect(await Promise.race([status, new Promise((resolve) => setImmediate(() => resolve('queued')))])).toMatchObject(
+      { state: 'absent' },
+    );
+  } finally {
+    release.resolve();
+    await pending;
+  }
+});
+
+it('fixes the relay to the inspected container and port', async () => {
+  const f = fixture();
+  await f.ensure();
+  const stream = managedStream(f.docker, 'site');
+  for (const wrong of [{ owner: 'other' }, { plugin: 'other' }, { image: pin.replace('aaaa', 'bbbb') }]) {
+    await expect(stream(id, { ...request, ...wrong })).rejects.toThrow();
+  }
+  expect(f.docker.tunnel).not.toHaveBeenCalled();
+  await stream(id, request);
+  expect(f.docker.tunnel).toHaveBeenCalledWith('immutable-id', ['nc', '-q', '0', '127.0.0.1', '8080'], {
+    user: '10001:10001',
+  });
+  await f.run(id, { ...identity, action: 'stop' });
+  await expect(stream(id, request)).rejects.toThrow();
+  expect(f.docker.tunnel).toHaveBeenCalledTimes(1);
+});
 
 it('checks running services without a server request, stopping only explicitly blocked releases', async () => {
   const labels = { 'yana.installation': 'site', 'yana.managed': id, 'yana.managed.image': pin };

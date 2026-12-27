@@ -3,6 +3,7 @@ import {
   CatalogPluginSchema,
   type ManagedPlugin,
   managedCatalog,
+  managedImageBlocked,
   type PluginCatalog,
 } from '@app/contracts';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
@@ -125,6 +126,10 @@ export class PluginCatalogService implements OnApplicationShutdown {
   managedPackage(id: string, image: string): ManagedPlugin | undefined {
     if (this.off) return undefined;
     return this.file?.managed.find((plugin) => plugin.id === id && plugin.managed.packages[0].identifier === image);
+  }
+
+  managedBlocked(image: string) {
+    return managedImageBlocked(image, this.blocked);
   }
 
   private all(): CatalogPlugin[] {
