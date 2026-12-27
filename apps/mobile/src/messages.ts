@@ -62,7 +62,7 @@ export function fileName(name: string): string {
 // As `PHONE_LINK_PATH` of the contracts, from which the app takes types only.
 const LINK_PATH = '/connect-phone';
 
-// The QR code of Settings › Phone app: the server's address, and the page there that signs this phone in.
+// The QR code of Settings › Mobile app: the server's address, and the page there that signs this phone in.
 export function readCode(data: string): { server: string; open: string | null } | null {
   const server = /^https?:\/\//i.test(data) ? addressFromInput(data) : null;
   if (!server) return null;

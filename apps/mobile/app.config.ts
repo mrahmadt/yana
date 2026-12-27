@@ -65,8 +65,15 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: APP_ID,
     appleTeamId: process.env.APPLE_TEAM_ID,
-    supportsTablet: false,
+    supportsTablet: true,
     infoPlist: {
+      // An iPad is used either way up, and its windows take any size; an iPhone stays upright (`orientation`).
+      'UISupportedInterfaceOrientations~ipad': [
+        'UIInterfaceOrientationPortrait',
+        'UIInterfaceOrientationPortraitUpsideDown',
+        'UIInterfaceOrientationLandscapeLeft',
+        'UIInterfaceOrientationLandscapeRight',
+      ],
       // A Yana server is the person's own, at an address they type, and at home it is often on plain http.
       // NSAllowsLocalNetworking stays out: with it, iOS ignores NSAllowsArbitraryLoads.
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },

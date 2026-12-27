@@ -62,6 +62,8 @@ before changing `ar.json` or `es.json`; add a word here when a new feature bring
 | server | الخادم | servidor |
 | computer (of an assistant) | الكمبيوتر | computadora |
 | phone | الهاتف | teléfono |
+| device (a phone or tablet, on its own screen) | الجهاز | dispositivo |
+| Mobile app (the settings page) | تطبيق الجوال | App móvil |
 | app | تطبيق | app |
 | browser | المتصفح | navegador |
 | network | الشبكة | red |

@@ -10,7 +10,7 @@ import { useSession } from '../hooks';
 import { usePhone } from '../phone/bridge';
 import { BigNumber, WaitForYes } from './sign-in';
 
-// Where the QR code of Settings › Phone app leads (`PHONE_LINK_PATH`): the phone app signs in without a password, once
+// Where the QR code of Settings › Mobile app leads (`PHONE_LINK_PATH`): the phone app signs in without a password, once
 // the computer that shows the code allows it.
 export function ConnectPhonePage() {
   const { t } = useTranslation();

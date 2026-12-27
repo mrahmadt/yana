@@ -9,7 +9,7 @@ import { FONT, useLook } from './look';
 import { readCode } from './messages';
 import { Button, Frame, Notice, Words } from './ui';
 
-// Which Yana server to open: typed, or read from the QR code of Settings › Phone app.
+// Which Yana server to open: typed, or read from the QR code of Settings › Mobile app.
 export function ConnectScreen({
   current,
   onConnect,
