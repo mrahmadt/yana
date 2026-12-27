@@ -31,6 +31,7 @@ private const val EXTRABOLD = 800
 // The margin inside, also in plugins/widget/android/layout.xml, as is a row's and a kite's place.
 private const val PAD = 16f
 private const val ROWS_PAD = 10f
+private const val ROW = 40f
 private const val KITE = 34f
 private const val KITE_GAP = 5f
 
@@ -51,11 +52,13 @@ class Page(
   private val locked = saved?.lock == true
   private val medium = width >= 250
   private val stale = news != null && news.status != 200
+  // How many rows of the list a low widget has room for.
+  val slots = ((height - 2 * ROWS_PAD) / ROW).toInt().coerceIn(1, 3)
   private val chats = if (signedOut || waiting == 0) emptyList() else news?.chats.orEmpty()
 
   val rtl = language == "ar"
   val newest = chats.firstOrNull()
-  val rows = if (design == Design.LIST && medium && !locked) chats else emptyList()
+  val rows = if (design == Design.LIST && medium && !locked) chats.take(slots) else emptyList()
   val kites = if (split) chats else emptyList()
 
   private val split get() = design == Design.COUNT && medium && waiting > 1 && !locked && chats.isNotEmpty()
@@ -113,7 +116,7 @@ class Page(
       notice != null -> notice(notice.first, notice.second)
       design == Design.COUNT && !medium || first == null -> number(foot)
       locked -> locked(foot)
-      design == Design.LIST -> chats.forEachIndexed(::row)
+      design == Design.LIST -> chats.take(slots).forEachIndexed(::row)
       split -> {
         number(foot)
         fill(PAD + 128, PAD, 1f, height - 2 * PAD, color("line"))
@@ -148,9 +151,10 @@ class Page(
     kite(chat, start, PAD, kite)
     put(name, start + kite + 8, PAD + (kite - name.dp) / 2)
     put(time, width - PAD - time.wide, PAD + (kite - time.dp) / 2)
-    val end = foot?.let { text(it, 12.5f, MEDIUM, "ink", room, 1) }
-    end?.let { put(it, start, height - PAD - it.dp) }
     val top = PAD + kite + 5
+    // In a low widget the message comes first.
+    val end = foot?.let { text(it, 12.5f, MEDIUM, "ink", room, 1) }?.takeIf { height - PAD - it.dp - top > 2 * size }
+    end?.let { put(it, start, height - PAD - it.dp) }
     said(chat, size, "ink", room, start, top, height - PAD - (end?.let { it.dp + 4 } ?: 0f) - top)
   }
 
@@ -164,7 +168,7 @@ class Page(
   }
 
   private fun row(index: Int, chat: Chat) {
-    val tall = (height - 2 * ROWS_PAD) / 3
+    val tall = (height - 2 * ROWS_PAD) / slots
     val kite = minOf(if (medium) KITE else 30f, tall - 4)
     val start = PAD + kite + 10
     val time = if (medium) text(time(chat.at), 12f, REGULAR, "muted", width, 1) else null
