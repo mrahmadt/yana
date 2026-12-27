@@ -73,7 +73,10 @@ describe('a proposed routine', () => {
     const html = card({ watch: { ...watch, title: 'Kites', says: true } });
     for (const part of ['When shop.example says “in stock”', 'Every hour', watch.url, 'Kites', 'already says this'])
       expect(html).toContain(part);
-    expect(card({ watch: { ...watch, phrase: null } })).toContain('When shop.example changes');
+    const changes = card({ watch: { ...watch, phrase: null } });
+    for (const part of ['When shop.example changes', 'Checking uses no AI']) expect(changes).toContain(part);
+    // Not where it does not hold: a paused one checks nothing.
+    expect(card({ watch: { ...watch, phrase: null }, paused: true })).not.toContain('Checking uses no AI');
   });
 
   it('shows which plugin it checks, with the tool, its arguments and what is there now', () => {
@@ -92,6 +95,7 @@ describe('a proposed routine', () => {
       'folder: inbox',
       'max: 25',
       '3 items',
+      'only for new items',
     ])
       expect(html).toContain(part);
   });

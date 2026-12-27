@@ -392,8 +392,8 @@ describe('a plugin suggested in a chat', () => {
     expect(sent()).not.toContain('- mail: Mail.');
     expect(tools()).toContain('plugin_suggest');
     expect(sent()).toContain('Plugins you do not have:');
-    // It may also ask whether work is to come again by itself.
-    expect(sent()).toContain('One exception: right after work');
+    // It may also offer to come back by itself.
+    expect(sent()).toContain('One exception: end the reply with one');
     // And for a routine it looks for the plugin that its work needs.
     expect(sent()).toContain('Before proposing a new task whose work');
 
@@ -402,7 +402,7 @@ describe('a plugin suggested in a chat', () => {
     expect(tools()).not.toContain('plugin_find');
     expect(tools()).not.toContain('plugin_suggest');
     expect(sent()).not.toContain('Plugins you do not have:');
-    expect(sent()).not.toContain('One exception: right after work');
+    expect(sent()).not.toContain('One exception: end the reply with one');
     expect(sent()).not.toContain('Before proposing a new task whose work');
     expect(sent()).toContain('Use routine only on a direct request');
   });
