@@ -187,8 +187,8 @@
     "twoStepFirst": "Primero activa la verificación en dos pasos en tu propia cuenta"
   },
   "phones": {
-    "notConnected": "Este teléfono aún no está conectado. Cierra Yana, ábrela otra vez e inténtalo de nuevo.",
-    "openAgain": "Abre Yana en este teléfono para volver a iniciar sesión",
+    "notConnected": "Este dispositivo aún no está conectado. Cierra Yana, ábrela otra vez e inténtalo de nuevo.",
+    "openAgain": "Abre Yana en este dispositivo para volver a iniciar sesión",
     "signInEnded": "Este inicio de sesión terminó. Empieza de nuevo.",
     "twoStepFirst": "Primero activa la verificación en dos pasos."
   },

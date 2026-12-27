@@ -303,7 +303,7 @@
       "choose": "Elige un lugar",
       "none": "Aún no tienes lugares guardados.",
       "addPlace": "Agregar un lugar",
-      "needsPhone": "Tu teléfono detecta esto. Necesita la app de Yana, con la ubicación siempre permitida. Abre la app una vez después de guardar un lugar nuevo."
+      "needsPhone": "Tu teléfono o tableta detecta esto. Necesita la app de Yana, con la ubicación siempre permitida. Abre la app una vez después de guardar un lugar nuevo."
     },
     "page": {
       "page": "Página",
@@ -1934,7 +1934,7 @@
     },
     "saved": "Guardado.",
     "notifications": {
-      "intro": "Yana Desktop y la app del teléfono te avisan cuando no estás mirando Yana. Elige de qué te avisan, en todas las computadoras y teléfonos donde las uses.",
+      "intro": "Yana Desktop y la app móvil te avisan cuando no estás mirando Yana. Elige de qué te avisan, en todas las computadoras, teléfonos y tabletas donde las uses.",
       "replied": "Respuestas",
       "repliedText": "Un asistente terminó una respuesta.",
       "needsYou": "Te necesita",
