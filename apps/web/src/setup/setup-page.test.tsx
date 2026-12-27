@@ -79,9 +79,13 @@ it('allows account creation after a successful retry with an optional warning', 
 });
 
 it('shows the host configuration to the admin as text', () => {
-  const html = page('server', true).render();
+  const { client, render } = page('server', true);
+  const html = render();
   expect(html).toContain('>https://home.example<');
   expect(html).toContain('>/mnt/backups<');
+  expect(html).not.toContain('inside the Yana folder');
+  client.setQueryData(['setup', 'progress'], { ...progress, backupDir: './backups' });
+  expect(render()).toContain('inside the Yana folder');
 });
 
 it('blocks account creation if checking again fails after a pass', async () => {
@@ -125,29 +129,28 @@ it('resumes at each pending option and keeps skipped choices on review', () => {
   expect(render().match(/Set up</g)).toHaveLength(5);
 });
 
-it('suggests an available recommended model only until the admin chooses another', () => {
+it('uses the first available assistant model regardless of the safety recommendation and keeps a saved choice', () => {
   const { client, render } = page('ai', true);
-  const models = ['manual', 'suggested'].map((id) => ({ id, name: id, efforts: [], contextWindow: null }));
+  const models = ['first', 'safety', 'manual'].map((id) => ({ id, name: id, efforts: [], contextWindow: null }));
+  const connection = {
+    label: 'One',
+    provider: 'openai',
+    embeddingModels: [],
+    transcriptionModels: [],
+    imageModels: [],
+    videoModels: [],
+  };
   client.setQueryData(
     ['ai', 'connections'],
     [
-      {
-        id: 'one',
-        label: 'One',
-        provider: 'openai',
-        models,
-        embeddingModels: [],
-        transcriptionModels: [],
-        imageModels: [],
-        videoModels: [],
-      },
+      { ...connection, id: 'empty', models: [] },
+      { ...connection, id: 'one', models },
     ],
   );
-  const recommendedJudge = { connectionId: 'one', model: 'suggested' };
-  client.setQueryData(['ai', 'defaults'], { defaults: null, recommendedJudge: { connectionId: 'old', model: 'gone' } });
-  expect(render()).toContain('value="one::manual" selected');
+  const recommendedJudge = { connectionId: 'one', model: 'safety' };
+  expect(render()).toContain('value="one::first" selected');
   client.setQueryData(['ai', 'defaults'], { defaults: null, recommendedJudge });
-  expect(render()).toContain('value="one::suggested" selected');
+  expect(render()).toContain('value="one::first" selected');
   const defaults = {
     assistantModel: { connectionId: 'one', model: 'manual' },
     backgroundModel: null,

@@ -439,6 +439,7 @@ export function ServerStep({ progress, onNext, onBack }: StepProps & { progress:
               {progress.backupDir}
             </bdi>
           </p>
+          {progress.backupDir === './backups' && <p className="supporting">{t('setup.basics.server.backupHint')}</p>}
         </div>
       </div>
       <StepFooter onBack={onBack}>

@@ -234,11 +234,10 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
   const first = list.find((connection) => connection.models.length);
   const firstModel = first?.models[0];
   const current: Omit<AiDefaults, 'assistantModel'> & { assistantModel: ModelRef | null } = {
-    // During setup, prefer a trusted model the server still offers. A manual choice always wins.
+    // Start with the first connection that offers a chat model.
     assistantModel:
       draft.assistantModel ??
       stored?.assistantModel ??
-      (!inSettings && recommendedName ? recommended : null) ??
       (first && firstModel ? { connectionId: first.id, model: firstModel.id, effort: null } : null),
     backgroundModel: draft.backgroundModel !== undefined ? draft.backgroundModel : (stored?.backgroundModel ?? null),
     judgeModel: draft.judgeModel !== undefined ? draft.judgeModel : (stored?.judgeModel ?? null),
@@ -339,9 +338,11 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
             <Field
               label={t('setup.ai.models.assistant')}
               hint={
-                !inSettings && !stored && !draft.assistantModel && recommendedName
-                  ? t('setup.ai.models.suggestion', { name: recommendedName })
-                  : t('setup.ai.models.assistantHint')
+                inSettings || current.backgroundModel || !current.assistantModel
+                  ? t('setup.ai.models.assistantHint')
+                  : recommendedName && !current.judgeModel
+                    ? t('setup.ai.models.setupHint')
+                    : t('setup.ai.models.backgroundDefault')
               }
             >
               {(props) => (

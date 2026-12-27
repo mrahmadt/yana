@@ -885,7 +885,8 @@
         "analytics": "Send anonymous analytics to help improve Yana",
         "analyticsHint": "Once a month, for example the AI providers and plugins in use, the size of the server and the number of assistants. No names, messages or files. In Settings, Analytics, you can see what is sent and change this.",
         "address": "Server address",
-        "backupDir": "Backup folder on the server"
+        "backupDir": "Backup folder on the server",
+        "backupHint": "This folder is inside the Yana folder on your server."
       }
     },
     "ai": {
@@ -925,7 +926,8 @@
         "recommendedNone": "Recommended (none of your connections offers a trusted model yet)",
         "more": "More settings",
         "assistantEffort": "Reasoning effort of the default model",
-        "suggestion": "We suggest {{name}} for new assistants and their routines. You can choose another model."
+        "backgroundDefault": "Background work uses the same model by default.",
+        "setupHint": "Background work uses the same model by default. See More settings for the recommended safety check model."
       },
       "connection": {
         "updating": "Updating…",
@@ -1116,7 +1118,7 @@
       },
       "copy": "Copy",
       "copied": "Copied",
-      "explain": "Yana Cloud receives your server name and routes traffic to your server. Data charges may apply on your network. If you skip this step, your current address still works and Yana adds no remote connection."
+      "explain": "Remote access through Yana Cloud is free and requires a Yana Cloud account. Yana Cloud receives your server name and routes traffic to your server. Your internet provider may charge for data. If you skip this step, your current access stays unchanged."
     },
     "page": {
       "steps": {
@@ -1291,7 +1293,7 @@
       "saveAndContinue": "Save and continue",
       "testAndSave": "Test and save",
       "testAndContinue": "Test and continue",
-      "explain": "Assistants can remember preferences across chats. Your AI providers may receive chat details and charge for processing them. Set up later keeps your current settings. On a new server, memory stays off."
+      "explain": "Assistants can remember preferences across chats. AI providers may receive chat details and charge for processing them. If you skip this step, memory stays off unless you already turned it on."
     },
     "search": {
       "loading": "Loading web search…",
@@ -1312,7 +1314,7 @@
       "foundWithBackup_one": "The main engine failed, and {{engine}} found {{count}} results instead.",
       "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead.",
       "saveAndContinue": "Save and continue",
-      "explain": "Assistants can look up current information. Search engines or AI providers receive search terms and may charge per search. If you skip this step, your settings stay the same. On a new server, web search stays off."
+      "explain": "Assistants can look up current information. Search engines or AI providers receive search terms and may charge per search. If you skip this step, web search stays off unless you already set it up."
     }
   },
   "units": {
