@@ -74,6 +74,11 @@ export function useHoldPhotos(
         now.current.onDenied();
         return;
       }
+      // No photos, or none that Yana may see: lifting the finger opens the choice of files.
+      if (answer.photos.length === 0) {
+        held = false;
+        return stop();
+      }
       mine.shown = answer.photos;
       setPhotos(answer.photos);
     };
@@ -81,7 +86,8 @@ export function useHoldPhotos(
       stop();
       held = false;
       const [touch] = touches;
-      if (!touch || touches.length > 1) return;
+      // A button that is off still feels fingers.
+      if (!touch || touches.length > 1 || paperclip.disabled) return;
       from = { x: touch.clientX, y: touch.clientY };
       timer = setTimeout(() => void begin(), HOLD_MS);
     };

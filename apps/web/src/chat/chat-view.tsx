@@ -768,6 +768,7 @@ export function ChatView({
     setDraft('');
     setAttached([]);
     setAttachProblem(null);
+    setPhotosDenied(false);
     setReplyingTo(null);
     box.current?.focus();
     setSending({ text, files, after: newest?.seq ?? 0, ...(answers && { quote: quoteOf(answers) }) });
