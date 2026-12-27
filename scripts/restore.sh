@@ -54,7 +54,7 @@ trap finish EXIT
 trap 'exit 130' INT TERM HUP
 
 docker compose up -d --wait postgres >/dev/null 2>&1 || fail "The database did not start. See:  docker compose logs postgres"
-# Only for a backup that holds files of computers; whether it answers is checked with the key.
+# Also needed to stop current managed plugins, even when the backup has no computer files.
 if grep -qE '^COMPOSE_PROFILES=.*computers' .env; then docker compose up -d computers >/dev/null 2>&1 || true; fi
 say "Yana restore"
 say ""
@@ -89,6 +89,7 @@ say "This replaces everything on this Yana server with the backup:"
 say "- Chats, files, people, passwords and settings go back to that time. Newer ones are lost."
 say "- So do the files on assistants' computers, when the backup holds them. The computers are stopped"
 say "  for that."
+say "- Managed plugins are paused. Their local data stays on this machine and is not restored from the backup."
 say "- All routines are paused, because some may already have done their work. Each person turns them on again in"
 say "  Routines."
 say "- Yana is off until it is done: minutes, or hours when there are many files on computers. It needs free space for"

@@ -1,0 +1,1 @@
+ALTER TABLE "managed_plugins" ADD COLUMN "previous_image" text;

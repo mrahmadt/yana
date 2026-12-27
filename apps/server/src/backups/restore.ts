@@ -112,10 +112,38 @@ export async function check(
 const clientFor = (config: Config, manifest: Manifest): ComputerClient | null =>
   manifest.volumes?.length ? computersOf(config) : null;
 
-// Stops every computer, so that nothing writes in what is saved and replaced.
+// Backups made before managed plugins have no table. The first version had no previous image.
+async function managedColumns(client: pg.Client) {
+  const { rows } = await client.query<{ column_name: string }>(`select column_name from information_schema.columns
+    where table_schema='public' and table_name='managed_plugins'`);
+  return new Set(rows.map((row) => row.column_name));
+}
+
+// Stop the current installations, including those added since the backup. Their volumes
+// stay on the host and are independent of whether the backup includes computer files.
 export async function stopComputers(config: Config, folder: string): Promise<void> {
-  const client = clientFor(config, await describe(folder));
-  if (client) for (const each of await client.list()) if (each.running) await client.stop(each.assistantId);
+  const manifest = await describe(folder);
+  const { live, old } = names(config);
+  // Between database renames the first attempt has already stopped the plugins.
+  const betweenRenames = await onServer(config, async (db) => !(await exists(db, live)) && (await exists(db, old)));
+  const current = betweenRenames
+    ? []
+    : await onDatabase(config, live, async (db) => {
+        if (!(await managedColumns(db)).size) return [];
+        return (
+          await db.query<{ id: string; owner: string; plugin: string }>(`select id,owner,plugin from managed_plugins
+      where state not in ('paused','retained')`)
+        ).rows;
+      });
+  const client = computersOf(config);
+  if (!client) {
+    if (current.length)
+      throw new RestoreProblem('The computer service is needed to stop managed plugins before restoring.');
+    return;
+  }
+  for (const { id, owner, plugin } of current) await client.managed(id, { action: 'stop', owner, plugin });
+  if (manifest.volumes?.length)
+    for (const each of await client.list()) if (each.running) await client.stop(each.assistantId);
 }
 
 // A swap that broke off left the earlier database under its other name.
@@ -198,6 +226,17 @@ export async function load(config: Config, folder: string, key: string): Promise
       { PGPASSWORD: password },
     );
     const paused = await onDatabase(config, loaded, async (client) => {
+      const columns = await managedColumns(client);
+      if (columns.size) {
+        // Orphans are deletion requests, not installations. Discard those requests only
+        // in the staged database. No restored operation may touch a live plugin volume.
+        await client.query('delete from managed_plugins where user_id is null');
+        await client.query(`update managed_plugins set
+          desired = case when desired='retain' then 'retain' else 'paused' end,
+          state = case when desired='retain' then 'retained' else 'paused' end,
+          failures=0, retry_at=null, revision=revision+1
+          ${columns.has('previous_image') ? ', previous_image=null' : ''}`);
+      }
       // The next automatic backup is planned anew, and an old failure says nothing about this Yana.
       await client.query(
         "update server_settings set backups = backups - 'next' - 'failure' - 'incomplete' - 'restored'",
