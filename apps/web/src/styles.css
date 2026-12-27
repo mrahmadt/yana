@@ -8817,6 +8817,7 @@ fieldset:disabled .row-card-row {
 }
 
 .card.effort-limit {
+  border: 1px solid var(--color-card-border);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
