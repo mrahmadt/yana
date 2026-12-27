@@ -158,6 +158,7 @@ import {
   uploadQueue,
 } from './drafts';
 import { listenToChats } from './events';
+import { inUse, onUse } from './in-use';
 import { KeyAskCard } from './key-ask-card';
 import { LoginAskCard } from './login-ask-card';
 import { Markdown, PictureAddresses } from './markdown';
@@ -532,9 +533,9 @@ export function ChatView({
     speak();
   }, [location.search, chat.phase]);
 
-  // The newest reply, once it has ended, has been seen while this chat is on screen: the sidebar and the person's
-  // other pages stop showing it as new. A read that did not reach the server is sent again when the page shows again
-  // or the stream starts again.
+  // The newest reply, once it has ended, has been seen while this chat is on a screen that someone uses: the sidebar and
+  // the person's other pages stop showing it as new. A read that did not reach the server is sent again when someone
+  // comes back to the page or the stream starts again.
   const reply = chat.messages.findLast((message) => message.role === 'assistant' && !message.routine);
   const routine = chat.messages.findLast((message) => message.routine);
   const sentRead = useRef({ reply: '', routine: '' });
@@ -557,15 +558,15 @@ export function ChatView({
         });
     };
     const read = () => {
-      if (document.visibilityState !== 'visible') return;
+      if (!inUse()) return;
       if (reply && isUnread(reply, seen)) mark(reply, 'reply');
       if (routine && routine.seq > (seen.routineSeq ?? 0)) mark(routine, 'routine');
     };
     read();
-    document.addEventListener('visibilitychange', read);
+    const stopUse = onUse(read);
     const stop = listenToChats({ onOpen: read, onEvent: () => {} });
     return () => {
-      document.removeEventListener('visibilitychange', read);
+      stopUse();
       stop();
     };
   }, [chat.chatId, reply?.id, reply?.attempt, reply?.status, routine?.id, assistant?.read, group?.read]);
