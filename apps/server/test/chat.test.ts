@@ -907,9 +907,15 @@ describe('chat', () => {
 
   it('shows why a reply failed and writes it again in the same message, once', async () => {
     const page = await listen(admin);
-    ai.fail = 500;
+    ai.fail = 401;
     const first = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Try that' });
     await page.ended(first.json.reply.id);
+    // The provider's status is kept for the debug report, also where the sentence does not say it.
+    const { rows } = await yana.db.pool.query('select error_key, error_values from messages where id = $1', [
+      first.json.reply.id,
+    ]);
+    expect(rows).toMatchObject([{ error_key: 'providers.refusedKey', error_values: { status: 401 } }]);
+    ai.fail = 500;
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Try this' });
     const reply = sent.json.reply.id;
     expect(await page.ended(reply)).toMatchObject({

@@ -4152,7 +4152,7 @@
     "report": "Informar de un problema",
     "reportText": "Consulta el informe de este servidor y cópialo",
     "reportLoading": "Preparando el informe…",
-    "reportIntro": "El informe indica cómo está configurado este servidor, qué navegador o aplicación usas y qué ha fallado últimamente. Yana no lo envía a ningún sitio: léelo, cópialo y pégalo donde informes del problema.",
+    "reportIntro": "El informe indica cómo está configurado este servidor, qué navegador o app usas y qué ha fallado últimamente. Yana no lo envía a ningún sitio: léelo, cópialo y pégalo donde informes del problema.",
     "reportPublic": "Las incidencias de GitHub son públicas. No añadas contraseñas ni chats privados.",
     "reportCopy": "Copiar informe",
     "reportIssue": "Abrir una incidencia nueva",
