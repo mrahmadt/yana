@@ -2,10 +2,13 @@ import {
   buttons,
   colors,
   control,
+  defaultLook,
   disabledButton,
   focusRing,
   fonts,
   gutter,
+  lookColors,
+  looks,
   picture,
   radius,
   space,
@@ -13,6 +16,7 @@ import {
   width,
   type ButtonLook,
   type ColorRole,
+  type Look,
   type Paint,
   type Theme,
 } from './tokens.ts';
@@ -38,8 +42,31 @@ function lookLines(prefix: string, look: ButtonLook) {
   ];
 }
 
-function colorLines(theme: Theme, indent: string) {
-  return Object.entries(colors[theme]).map(([role, value]) => `${indent}--color-${role}: ${value};`);
+// What a look sets in one theme.
+function themeLines(look: Look, theme: Theme, indent: string) {
+  const values = {
+    ...Object.fromEntries(Object.entries(lookColors(look, theme)).map(([role, value]) => [`color-${role}`, value])),
+    ...looks[look][theme].surfaces,
+    // Behind the phone's clock the header goes on, but not before the clock can be read on it.
+    'strip-fill': looks[look].lightClock && theme === 'light' ? 'transparent' : 'var(--header-fill)',
+  };
+  return Object.entries(values).map(([name, value]) => `${indent}--${name}: ${value};`);
+}
+
+// What a look sets in both themes.
+function shapeLines(look: Look, indent: string) {
+  const { titles, composerRadius, sheet, lightClock } = looks[look];
+  const values = {
+    'font-title': `var(--font-${titles.font})`,
+    'text-page-title-weight': titles.weight,
+    'text-section-title-weight': titles.weight,
+    'radius-composer': rem(composerRadius),
+    'sheet-radius': rem(sheet.radius),
+    'sheet-edge-width': `${sheet.edge}px`,
+    // 1: the page asks the phone app for light clock letters while its header is under the clock.
+    'light-clock': lightClock ? 1 : 0,
+  };
+  return Object.entries(values).map(([name, value]) => `${indent}--${name}: ${value};`);
 }
 
 export function renderCss() {
@@ -48,7 +75,8 @@ export function renderCss() {
     '',
     ':root {',
     '  color-scheme: light dark;',
-    ...colorLines('light', '  '),
+    ...themeLines(defaultLook, 'light', '  '),
+    ...shapeLines(defaultLook, '  '),
     '',
     `  --font-sans: ${fontStack(fonts.sans)};`,
     `  --font-display: ${fontStack(fonts.display)};`,
@@ -56,7 +84,7 @@ export function renderCss() {
       `  --text-${role}-size: ${rem(style.size)};`,
       // A ratio, so that text inheriting it at another size keeps proportional spacing.
       `  --text-${role}-line-height: ${Number((style.lineHeight / style.size).toFixed(4))};`,
-      `  --text-${role}-weight: ${style.weight};`,
+      ...('weight' in style ? [`  --text-${role}-weight: ${style.weight};`] : []),
     ]),
     '',
     ...space.map((step) => `  --space-${step}: ${rem(step)};`),
@@ -78,7 +106,7 @@ export function renderCss() {
     // The system's choice, unless the person chose a theme (data-theme on <html>).
     '@media (prefers-color-scheme: dark) {',
     '  :root:not([data-theme="light"]) {',
-    ...colorLines('dark', '    '),
+    ...themeLines(defaultLook, 'dark', '    '),
     '  }',
     '}',
     '',
@@ -88,7 +116,7 @@ export function renderCss() {
     '',
     ':root[data-theme="dark"] {',
     '  color-scheme: dark;',
-    ...colorLines('dark', '  '),
+    ...themeLines(defaultLook, 'dark', '  '),
     '}',
     '',
   ];
@@ -105,9 +133,15 @@ function mixHex(first: string, second: string, percent: number) {
     .join('')}`;
 }
 
+// The apps' colors are opaque: a see-through one as it looks on `panel`.
+const opaque = (value: string, theme: Theme) =>
+  /^#[0-9a-f]{8}$/.test(value)
+    ? mixHex(value, colors[theme].panel, (Number.parseInt(value.slice(7), 16) / 255) * 100)
+    : value;
+
 export function resolvePaint(paint: Paint, theme: Theme) {
   if (paint === 'transparent') return 'transparent';
-  if (typeof paint === 'string') return colors[theme][paint as ColorRole];
+  if (typeof paint === 'string') return opaque(colors[theme][paint as ColorRole], theme);
   const [first, second] = paint.mix;
   return mixHex(colors[theme][first], colors[theme][second], paint.percent);
 }
@@ -130,15 +164,18 @@ function nativeButtons(theme: Theme) {
   return { ...variants, disabled: resolveLook(disabledButton, theme) };
 }
 
+const nativeColors = (theme: Theme) =>
+  Object.fromEntries(Object.entries(colors[theme]).map(([role, value]) => [role, opaque(value, theme)]));
+
 export function renderNative() {
   const clarity = {
-    colors,
+    colors: { light: nativeColors('light'), dark: nativeColors('dark') },
     buttons: { light: nativeButtons('light'), dark: nativeButtons('dark') },
     fonts: { sans: fonts.sans.family, display: fonts.display.family },
     text: Object.fromEntries(
       Object.entries(text).map(([role, style]) => [
         role,
-        { fontSize: style.size, lineHeight: style.lineHeight, fontWeight: String(style.weight) },
+        { fontSize: style.size, lineHeight: style.lineHeight, fontWeight: String('weight' in style ? style.weight : looks[defaultLook].titles.weight) },
       ]),
     ),
     space,

@@ -10,7 +10,7 @@ import { acceptHome } from './home-direct';
 import { offerActions, startAction } from './icon-actions';
 import { LanguageContext, shownLanguage, tellExtension, useTexts } from './language';
 import { LockScreen, useLock } from './lock-screen';
-import { ThemeContext } from './look';
+import { type Theme, ThemeContext } from './look';
 import { forgetPhone } from './phone';
 import { forgetPlaces } from './places';
 import { nameChannel } from './push';
@@ -42,7 +42,6 @@ export function App() {
     <ThemeContext value={theme}>
       <LanguageContext value={language}>
         <SafeAreaProvider>
-          <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
           <Shell
             start={start.path}
             saved={saved}
@@ -53,7 +52,7 @@ export function App() {
                 return next;
               })
             }
-            canvas={clarity.colors[theme].canvas}
+            theme={theme}
           />
         </SafeAreaProvider>
       </LanguageContext>
@@ -65,13 +64,14 @@ function Shell({
   start,
   saved,
   onSave,
-  canvas,
+  theme,
 }: {
   start: string | null;
   saved: Saved;
   onSave: (change: Partial<Saved>) => void;
-  canvas: string;
+  theme: Theme;
 }) {
+  const { canvas } = clarity.colors[theme];
   // On an iPad, a window's own buttons lie over its corner: the page begins under them.
   const insets = useSafeAreaInsets(
     Platform.OS === 'ios' && Platform.isPad ? { cornerAdaptation: 'vertical' } : undefined,
@@ -82,6 +82,7 @@ function Shell({
   const [open, setOpen] = useState(() => start ?? startAction());
   const [makesRoom, setMakesRoom] = useState(false);
   const [fills, setFills] = useState(false);
+  const [lightClock, setLightClock] = useState(false);
   const [ask, endAsk] = useSignInAsk();
   const { locked, covered, open: unlocked } = useLock(saved.lock);
   const { server } = saved;
@@ -112,6 +113,9 @@ function Shell({
     paddingBottom: typing && !(shown === 'server' && makesRoom) ? 0 : insets.bottom,
   };
 
+  // Over the page its header decides; the app's own screens are as the theme.
+  const onPage = shown === 'server' && fills && !ask && !locked && !covered;
+
   const whole = shown === 'server' && fills && { paddingTop: 0, paddingBottom: 0 };
 
   return (
@@ -119,6 +123,7 @@ function Shell({
     <View
       style={{ flex: 1, backgroundColor: canvas, direction: language === 'ar' ? 'rtl' : 'ltr', ...edges, ...whole }}
     >
+      <StatusBar barStyle={theme === 'dark' || (lightClock && onPage) ? 'light-content' : 'dark-content'} />
       {/* Android's screen reader stays out of what the lock covers; the iPhone's knows it from the cover itself. */}
       <View style={{ flex: 1 }} importantForAccessibility={locked || covered ? 'no-hide-descendants' : 'auto'}>
         {shown === 'server' && server ? (
@@ -145,6 +150,7 @@ function Shell({
               onTheme={(theme) => {
                 if (theme !== saved.theme) onSave({ theme });
               }}
+              onLightClock={setLightClock}
               lock={saved.lock}
               onLock={(lock) => onSave({ lock })}
               locked={locked}

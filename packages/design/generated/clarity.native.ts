@@ -4,63 +4,61 @@
 export const clarity = {
   "colors": {
     "light": {
-      "canvas": "#fcfcfc",
       "panel": "#ffffff",
-      "subtle": "#f4f6f8",
       "ink": "#15324c",
-      "ink-muted": "#4a5f75",
-      "separator": "#d5dde4",
-      "control-border": "#7a8899",
       "action": "#f4b948",
       "on-action": "#132d42",
       "action-hover": "#e9ac35",
       "action-pressed": "#dda02b",
       "focus": "#15324c",
       "link": "#15324c",
-      "selection": "#eef0f3",
-      "tonal": "#e6eaee",
-      "tonal-pressed": "#d5dde4",
-      "user-bubble": "#eef0f3",
-      "danger": "#b0234f",
       "danger-soft": "#fbe8ee",
       "on-danger": "#ffffff",
-      "success": "#23704a",
       "success-soft": "#e5f3eb",
-      "warning": "#8a5300",
       "warning-soft": "#fdf1dc",
       "information": "#15324c",
-      "information-soft": "#e8f1f6",
+      "information-soft": "#d6e6f1",
       "github": "#24292f",
       "on-github": "#ffffff",
       "linkedin": "#0a66c2",
       "facebook": "#0866ff",
-      "reddit": "#ff4500",
-      "whatsapp": "#1a9c4e"
+      "reddit": "#ee4000",
+      "whatsapp": "#18924a",
+      "canvas": "#e3eef8",
+      "subtle": "#e9f1f9",
+      "ink-muted": "#3f5871",
+      "separator": "#d5dee7",
+      "control-border": "#627182",
+      "card-border": "transparent",
+      "composer-border": "transparent",
+      "header": "#a9d2f1",
+      "on-header": "#15324c",
+      "on-header-muted": "#37506a",
+      "header-mark": "#15324c",
+      "header-ring": "transparent",
+      "selection": "#ddebf7",
+      "tonal": "#d3e4f3",
+      "tonal-pressed": "#c2d8ec",
+      "user-bubble": "#ffffff",
+      "on-user-bubble": "#15324c",
+      "tab-open": "#ffffff",
+      "on-tab-open": "#15324c",
+      "danger": "#a01d46",
+      "success": "#1b6240",
+      "warning": "#7a4900"
     },
     "dark": {
-      "canvas": "#111e29",
       "panel": "#1b2936",
-      "subtle": "#22313f",
       "ink": "#f4f6f8",
-      "ink-muted": "#a7b6c7",
-      "separator": "#425466",
-      "control-border": "#8394a5",
       "action": "#f4b948",
       "on-action": "#132d42",
       "action-hover": "#e9ac35",
       "action-pressed": "#dda02b",
       "focus": "#dce8f4",
       "link": "#b5d5f2",
-      "selection": "#293744",
-      "tonal": "#2c3d4d",
-      "tonal-pressed": "#384b5d",
-      "user-bubble": "#293744",
-      "danger": "#ff7a9a",
       "danger-soft": "#3d1424",
       "on-danger": "#3d1424",
-      "success": "#5cc48a",
       "success-soft": "#123a2a",
-      "warning": "#f5c46b",
       "warning-soft": "#3a2c10",
       "information": "#b5d5f2",
       "information-soft": "#16314d",
@@ -69,7 +67,29 @@ export const clarity = {
       "linkedin": "#70b5f9",
       "facebook": "#4c8dff",
       "reddit": "#ff4500",
-      "whatsapp": "#25d366"
+      "whatsapp": "#25d366",
+      "canvas": "#111e29",
+      "subtle": "#22313f",
+      "ink-muted": "#a7b6c7",
+      "separator": "#425466",
+      "control-border": "#8394a5",
+      "card-border": "#425466",
+      "composer-border": "#8394a5",
+      "header": "#193654",
+      "on-header": "#f4f6f8",
+      "on-header-muted": "#a7b6c7",
+      "header-mark": "#f4f6f8",
+      "header-ring": "transparent",
+      "selection": "#293744",
+      "tonal": "#2c3d4d",
+      "tonal-pressed": "#384b5d",
+      "user-bubble": "#293744",
+      "on-user-bubble": "#f4f6f8",
+      "tab-open": "#3c536b",
+      "on-tab-open": "#f4f6f8",
+      "danger": "#ff7a9a",
+      "success": "#5cc48a",
+      "warning": "#f5c46b"
     }
   },
   "buttons": {
@@ -95,34 +115,34 @@ export const clarity = {
         "rest": {
           "fill": "#ffffff",
           "ink": "#15324c",
-          "border": "#7a8899"
+          "border": "#627182"
         },
         "hover": {
-          "fill": "#f4f6f8",
+          "fill": "#e9f1f9",
           "ink": "#15324c",
-          "border": "#7a8899"
+          "border": "#627182"
         },
         "pressed": {
-          "fill": "#eef0f3",
+          "fill": "#ddebf7",
           "ink": "#15324c",
-          "border": "#7a8899"
+          "border": "#627182"
         }
       },
       "tonal": {
         "rest": {
-          "fill": "#e6eaee",
+          "fill": "#d3e4f3",
           "ink": "#15324c",
-          "border": "#e6eaee"
+          "border": "#d3e4f3"
         },
         "hover": {
-          "fill": "#d5dde4",
+          "fill": "#c2d8ec",
           "ink": "#15324c",
-          "border": "#d5dde4"
+          "border": "#c2d8ec"
         },
         "pressed": {
-          "fill": "#d5dde4",
+          "fill": "#c2d8ec",
           "ink": "#15324c",
-          "border": "#d5dde4"
+          "border": "#c2d8ec"
         }
       },
       "quiet": {
@@ -132,65 +152,65 @@ export const clarity = {
           "border": "transparent"
         },
         "hover": {
-          "fill": "#f4f6f8",
+          "fill": "#e9f1f9",
           "ink": "#15324c",
           "border": "transparent"
         },
         "pressed": {
-          "fill": "#eef0f3",
+          "fill": "#ddebf7",
           "ink": "#15324c",
           "border": "transparent"
         }
       },
       "danger": {
         "rest": {
-          "fill": "#b0234f",
+          "fill": "#a01d46",
           "ink": "#ffffff",
-          "border": "#b0234f"
+          "border": "#a01d46"
         },
         "hover": {
-          "fill": "#a4244f",
+          "fill": "#951f46",
           "ink": "#ffffff",
-          "border": "#a4244f"
+          "border": "#951f46"
         },
         "pressed": {
-          "fill": "#97254f",
+          "fill": "#8a2047",
           "ink": "#ffffff",
-          "border": "#97254f"
+          "border": "#8a2047"
         }
       },
       "danger-quiet": {
         "rest": {
           "fill": "transparent",
-          "ink": "#b0234f",
+          "ink": "#a01d46",
           "border": "transparent"
         },
         "hover": {
           "fill": "#fbe8ee",
-          "ink": "#b0234f",
+          "ink": "#a01d46",
           "border": "transparent"
         },
         "pressed": {
           "fill": "#fbe8ee",
-          "ink": "#b0234f",
-          "border": "#b0234f"
+          "ink": "#a01d46",
+          "border": "#a01d46"
         }
       },
       "danger-outline": {
         "rest": {
           "fill": "#ffffff",
-          "ink": "#b0234f",
-          "border": "#7a8899"
+          "ink": "#a01d46",
+          "border": "#627182"
         },
         "hover": {
           "fill": "#fbe8ee",
-          "ink": "#b0234f",
-          "border": "#7a8899"
+          "ink": "#a01d46",
+          "border": "#627182"
         },
         "pressed": {
           "fill": "#fbe8ee",
-          "ink": "#b0234f",
-          "border": "#7a8899"
+          "ink": "#a01d46",
+          "border": "#627182"
         }
       },
       "github": {
@@ -211,9 +231,9 @@ export const clarity = {
         }
       },
       "disabled": {
-        "fill": "#f4f6f8",
-        "ink": "#4a5f75",
-        "border": "#d5dde4"
+        "fill": "#e9f1f9",
+        "ink": "#3f5871",
+        "border": "#d5dee7"
       }
     },
     "dark": {
@@ -427,7 +447,8 @@ export const clarity = {
     "card": 12,
     "dialog": 16,
     "bubble": 18,
-    "bubble-tail": 4
+    "bubble-tail": 4,
+    "pill": 999
   },
   "picture": {
     "height": 320
