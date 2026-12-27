@@ -2173,7 +2173,7 @@
       "folder": {
         "title": "Backup folder",
         "free": "{{size}} free.",
-        "change": "The folder is on the server machine. To use another one, such as a network drive, set BACKUP_DIR in the .env file of the Yana folder and run ./install.sh.",
+        "change": "The folder is on the server machine. To use another one, such as a network drive, open the Yana folder, set BACKUP_DIR in its .env file and run docker compose up -d.",
         "notReady": "Yana cannot write in the backup folder",
         "notReadyText": "On the server machine, open the Yana folder, run ./install.sh and keep the current settings.",
         "how": "How to change"
@@ -2204,7 +2204,7 @@
         "text": "After a failure, or to move Yana to a new machine. It is one command on the server machine.",
         "how": "Show how",
         "hide": "Hide",
-        "newMachine": "On a new machine, first install Yana with ./install.sh and copy the backup’s folder there.",
+        "newMachine": "On a new machine, first install Yana, then copy the backup’s folder there.",
         "run": "In the Yana folder, run this command. It is for your newest backup; for another one, use its folder.",
         "runNone": "In the Yana folder, run this command with the folder of a backup.",
         "key": "Enter your recovery key when it asks. The command says what it will replace before it changes anything.",

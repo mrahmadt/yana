@@ -2212,7 +2212,7 @@
       "folder": {
         "title": "Carpeta de copias",
         "free": "{{size}} libres.",
-        "change": "La carpeta está en la máquina del servidor. Para usar otra, como una unidad de red, define BACKUP_DIR en el archivo .env de la carpeta de Yana y ejecuta ./install.sh.",
+        "change": "La carpeta está en la máquina del servidor. Para usar otra, como una unidad de red, define BACKUP_DIR en el archivo .env de la carpeta de Yana y ejecuta allí docker compose up -d.",
         "notReady": "Yana no puede escribir en la carpeta de copias",
         "notReadyText": "En la máquina del servidor, abre la carpeta de Yana, ejecuta ./install.sh y conserva la configuración actual.",
         "how": "Cómo cambiarla"
@@ -2243,7 +2243,7 @@
         "text": "Después de un fallo, o para pasar Yana a una máquina nueva. Es un solo comando en la máquina del servidor.",
         "how": "Mostrar cómo",
         "hide": "Ocultar",
-        "newMachine": "En una máquina nueva, primero instala Yana con ./install.sh y copia allí la carpeta de la copia de seguridad.",
+        "newMachine": "En una máquina nueva, primero instala Yana y luego copia allí la carpeta de la copia de seguridad.",
         "run": "En la carpeta de Yana, ejecuta este comando. Es para tu copia más reciente; para otra, usa su carpeta.",
         "runNone": "En la carpeta de Yana, ejecuta este comando con la carpeta de una copia de seguridad.",
         "key": "Ingresa tu clave de recuperación cuando te la pida. El comando indica lo que va a reemplazar antes de cambiar nada.",
