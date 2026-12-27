@@ -1101,7 +1101,31 @@ export default interface Resources {
         "unlock": "Approve this sign-in",
         "wrongNumber": "That is not the number shown there. Look again."
       },
-      "unreachableText": "Check that the server is on and that this device can reach it, then try again."
+      "unreachableText": "Check that the server is on and that this device can reach it, then try again.",
+      "widget": {
+        "count": "Count",
+        "countText": "How many chats wait for you. The small one shows no messages.",
+        "label_one": "chat waiting",
+        "label_other": "chats waiting",
+        "list": "List",
+        "listText": "The three newest chats that wait for you.",
+        "locked": "Open Yana to read",
+        "newest": "Newest message",
+        "newestText": "The newest message, and how many chats wait for you.",
+        "oldServer": "Update your Yana server to use widgets",
+        "quiet": "All quiet",
+        "sampleNameOne": "Nora",
+        "sampleNameThree": "Tutor",
+        "sampleNameTwo": "Main",
+        "sampleTextOne": "The headphones’ price dropped by $50. Shall I order them?",
+        "sampleTextThree": "Your Spanish quiz is ready.",
+        "sampleTextTwo": "May I send the reply to Khalid?",
+        "signIn": "Open Yana to sign in",
+        "unreachable": "Your server doesn’t answer",
+        "updated": "Updated {{time}}",
+        "waiting_one": "{{count}} chat waiting",
+        "waiting_other": "{{count}} chats waiting"
+      }
     },
     "needsSetup": {
       "newLink": "To get a new link, run this in the Yana folder on the server:",
@@ -2771,7 +2795,7 @@ export default interface Resources {
         "intro": "Yana on your iPhone, iPad or Android device.",
         "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
         "lock": "Lock Yana",
-        "lockText": "Yana asks for Face ID, a fingerprint or the device’s passcode when you open it, and again after a minute away. Notifications stay as they are.",
+        "lockText": "Yana asks for Face ID, a fingerprint or the device’s passcode when you open it, and again after a minute away. Yana’s widgets then show no names or messages. Notifications stay as they are.",
         "privacy": "Privacy Policy",
         "qrLoading": "Making a QR code…",
         "qrTitle": "QR code to connect a phone",

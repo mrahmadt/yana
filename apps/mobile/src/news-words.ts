@@ -76,6 +76,13 @@ export function pushWords(named: Desktop, plain: Mobile) {
   };
 }
 
+// The widgets' texts (plugins/widget), with the kinds' own for a chat whose message has no words.
+export function widgetWords(named: Desktop, plain: Mobile, widget: Record<string, string>): Record<string, string> {
+  const words = pushWords(named, plain);
+  const kinds = Object.entries(words).filter(([key]) => key.endsWith('_text'));
+  return { ...Object.fromEntries(kinds), someone: words.someone, ...widget };
+}
+
 const WORD_KEYS = {
   replied: 'replied',
   'needs-you': 'needs_you',

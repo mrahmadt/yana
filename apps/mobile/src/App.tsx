@@ -17,6 +17,7 @@ import { nameChannel } from './push';
 import { ServerScreen } from './server-screen';
 import { readSaved, type Saved, save } from './settings';
 import { SignInScreen, useSignInAsk } from './sign-in-screen';
+import { startWidget, tellWidgets } from './widget';
 
 // The app shows the server's own web screens. Its own screens are only for choosing the server.
 void SplashScreen.preventAutoHideAsync();
@@ -29,14 +30,21 @@ type Shown = 'server' | 'enter' | 'unreachable';
 export function App() {
   const system = useColorScheme() === 'dark' ? 'dark' : 'light';
   const [saved, setSaved] = useState(readSaved);
+  // Asked before the first page opens, behind the picture that iOS shows meanwhile.
+  const [start, setStart] = useState<{ path: string | null } | null>(null);
+  useEffect(() => {
+    void startWidget().then((path) => setStart({ path }));
+  }, []);
   const theme = saved.theme ?? system;
   const language = shownLanguage(saved.language);
+  if (!start) return null;
   return (
     <ThemeContext value={theme}>
       <LanguageContext value={language}>
         <SafeAreaProvider>
           <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
           <Shell
+            start={start.path}
             saved={saved}
             onSave={(change) =>
               setSaved((before) => {
@@ -53,7 +61,17 @@ export function App() {
   );
 }
 
-function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Partial<Saved>) => void; canvas: string }) {
+function Shell({
+  start,
+  saved,
+  onSave,
+  canvas,
+}: {
+  start: string | null;
+  saved: Saved;
+  onSave: (change: Partial<Saved>) => void;
+  canvas: string;
+}) {
   // On an iPad, a window's own buttons lie over its corner: the page begins under them.
   const insets = useSafeAreaInsets(
     Platform.OS === 'ios' && Platform.isPad ? { cornerAdaptation: 'vertical' } : undefined,
@@ -61,7 +79,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   const typing = useKeyboardOpen();
   const [shown, setShown] = useState<Shown>(saved.server ? 'server' : 'enter');
   const [canCancel, setCanCancel] = useState(false);
-  const [open, setOpen] = useState(startAction);
+  const [open, setOpen] = useState(() => start ?? startAction());
   const [makesRoom, setMakesRoom] = useState(false);
   const [fills, setFills] = useState(false);
   const [ask, endAsk] = useSignInAsk();
@@ -76,6 +94,10 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
     else void tellExtension(language).catch(() => {});
     void nameAnswers(answers).catch(() => {});
   }, [language, news, answers]);
+
+  useEffect(() => {
+    void tellWidgets(saved.lock).catch(() => {});
+  }, [saved.lock]);
 
   useEffect(() => {
     if (shown !== 'server' || ask || locked) void SplashScreen.hideAsync();
