@@ -64,6 +64,8 @@ export type ToolOutcome = {
   allowedUploads?: string[];
   // browser_act stopped before a press that pays: what it pays, and the step, for browser_pay.
   payment?: { payment: Payment; step: BrowserStep };
+  // A device on the person's network whose certificate the browser does not trust: `allowed` once the person let it.
+  certificate?: { url: string; key: string; changed?: true; allowed?: true };
   // The site a payment card was filled in on.
   cardOn?: string;
   // The call is not done: a server asks the person first, and `resume` goes on with the answers.
@@ -104,6 +106,7 @@ export type RunTool = {
     cardAsk?: { host: string; reason: string; cvc: boolean };
     docAsk?: { host: string; reason: string };
     payAsk?: PayAsk;
+    certAsk?: { host: string; changed?: true };
     needsYou?: true;
     pluginToolId?: string;
     pluginAccountId?: string;
