@@ -304,6 +304,13 @@ export default interface Resources {
         "reason": "{{name}} says",
         "why": "Why"
       },
+      "certAsk": {
+        "after": "Yana remembers this device. The assistant’s browser restarts, so text that wasn’t saved on its open pages may be lost.",
+        "allow": "Continue",
+        "changed": "This device has another certificate than the one you allowed before. That is normal after it was reset or updated. Otherwise another machine may be answering in its place.",
+        "text": "Yana can’t confirm this device’s identity. That is normal for many devices on a home network, such as a router. Continue only if this is your device.",
+        "title": "Continue to <host>{{host}}</host>?"
+      },
       "chatWith": "Chat with {{name}}",
       "code": "Code",
       "codeAsk": {

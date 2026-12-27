@@ -1612,6 +1612,13 @@
       "cvc": "Security code",
       "hint": "It is not saved with this card. It is typed into {{host}} once and not kept."
     },
+    "certAsk": {
+      "title": "Continue to <host>{{host}}</host>?",
+      "text": "Yana can’t confirm this device’s identity. That is normal for many devices on a home network, such as a router. Continue only if this is your device.",
+      "changed": "This device has another certificate than the one you allowed before. That is normal after it was reset or updated. Otherwise another machine may be answering in its place.",
+      "after": "Yana remembers this device. The assistant’s browser restarts, so text that wasn’t saved on its open pages may be lost.",
+      "allow": "Continue"
+    },
     "docAsk": {
       "after": "{{name}} doesn’t see these details. {{host}} gets them as soon as they are typed."
     },

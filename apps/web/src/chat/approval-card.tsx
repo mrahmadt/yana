@@ -58,6 +58,7 @@ export function ApprovalCard({
   const titleId = useId();
   const [busy, setBusy] = useState<Decision | null>(initial?.busy ?? null);
   const [error, setError] = useState<string | null>(initial?.error ?? null);
+  const { certAsk } = call.approval;
   const answer = async (decision: Decision) => {
     setBusy(decision);
     setError(null);
@@ -75,14 +76,23 @@ export function ApprovalCard({
         id={titleId}
         icon={Hand}
         title={
-          <Trans
-            i18nKey="chat.approval.title"
-            values={{ action: asQuestion(call.approval.action) }}
-            components={{ action: <bdi /> }}
-          />
+          certAsk ? (
+            <Trans
+              i18nKey="chat.certAsk.title"
+              values={{ host: certAsk.host }}
+              components={{ host: <bdi dir="ltr" /> }}
+            />
+          ) : (
+            <Trans
+              i18nKey="chat.approval.title"
+              values={{ action: asQuestion(call.approval.action) }}
+              components={{ action: <bdi /> }}
+            />
+          )
         }
         from={<Trans i18nKey="chat.approval.from" values={{ name }} components={{ name: <bdi /> }} />}
       >
+        {certAsk && <p>{t(certAsk.changed ? 'chat.certAsk.changed' : 'chat.certAsk.text')}</p>}
         {call.approval.vaultUse === 'run' ? (
           // The whole command, as the server's shell gets it.
           <pre className="ask-command vault-mono" dir="ltr">
@@ -106,6 +116,7 @@ export function ApprovalCard({
         <AskEnd
           error={error}
           notes={[
+            certAsk && t('chat.certAsk.after'),
             call.approval.always &&
               (call.approval.vaultUse
                 ? t(`chat.approval.vault.${call.approval.vaultUse}`, { name })
@@ -123,7 +134,7 @@ export function ApprovalCard({
             disabled={busy !== null}
             onClick={() => void answer('allow')}
           >
-            {t('chat.approval.allow')}
+            {t(certAsk ? 'chat.certAsk.allow' : 'chat.approval.allow')}
           </Button>
           {call.approval.always && (
             <Button busy={busy === 'always'} disabled={busy !== null} onClick={() => void answer('always')}>

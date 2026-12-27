@@ -201,6 +201,9 @@ async function startFakeComputers() {
     }
     if (action === 'browser') {
       state.browsers.push(body);
+      // A device whose certificate the browser takes only once it is allowed.
+      if (body.tool === 'open' && body.url === 'https://192.168.1.1/' && !body.trust)
+        return send(200, { ok: false, error: 'not trusted', certificate: { url: body.url, key: 'KEY' } });
       // Steps that fill from the vault: all done, on a sign-in page, each field named.
       const steps: { kind: string; hidden?: boolean }[] = body.steps ?? [];
       const over = state.nextFill;
@@ -1617,6 +1620,34 @@ describe('filling in a payment card', () => {
     } finally {
       fake.nextFill = undefined;
       await owner.request('DELETE', limit);
+      await owner.put('/api/me/approvals', { mode: 'ask' });
+    }
+  });
+
+  it('opens a device with a certificate of its own only after a card, also under Never ask', async () => {
+    const device = { calls: [{ name: 'browser_open', args: { url: 'https://192.168.1.1/' } }] };
+    expect((await owner.put('/api/me/approvals', { mode: 'never' })).status).toBe(204);
+    try {
+      const chat = await newChat('Rami');
+      ai.script.push(device, device);
+      const denied = await chat.send('Open my router.');
+      const first = await card(chat, denied);
+      expect(first.certAsk).toEqual({ host: '192.168.1.1' });
+      let sent = fake.browsers.length;
+      await owner.post(`/api/approvals/${first.id}`, { decision: 'deny' });
+      await chat.ended(denied);
+      expect(fake.browsers.length).toBe(sent);
+
+      ai.script.push(device, device);
+      const reply = await chat.send('Open it now.');
+      const second = await card(chat, reply);
+      sent = fake.browsers.length;
+      await owner.post(`/api/approvals/${second.id}`, { decision: 'allow' });
+      const ended = await chat.ended(reply);
+      expect(ended.tools[0]?.summary).toBe('Couldn’t confirm the identity of 192.168.1.1');
+      expect(ended.tools[1]?.status).toBe('done');
+      expect(fake.browsers.slice(sent)).toEqual([{ tool: 'open', url: 'https://192.168.1.1/', trust: 'KEY' }]);
+    } finally {
       await owner.put('/api/me/approvals', { mode: 'ask' });
     }
   });

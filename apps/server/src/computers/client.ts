@@ -121,7 +121,8 @@ export type BrowserStep =
       document?: { date?: DateFormat };
     };
 export type BrowserRequest =
-  | { tool: 'open'; url: string }
+  // `trust`: the key of a device's own certificate that the person allowed for this address.
+  | { tool: 'open'; url: string; trust?: string }
   | { tool: 'read'; query?: string }
   | { tool: 'act'; steps: BrowserStep[] }
   | { tool: 'tabs'; action: 'list' | 'switch' | 'close'; tab?: string };
@@ -144,6 +145,8 @@ export type BrowserAnswer = {
   payment?: Payment;
   question?: { type: string; message: string };
   saved?: { name: string; path: string; size: number };
+  // The page was not opened, as the browser does not trust its certificate.
+  certificate?: { url: string; key: string; changed?: true };
   tabs?: BrowserTab[];
   tab?: BrowserTab;
 };

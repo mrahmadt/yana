@@ -150,9 +150,22 @@ export function handler(
         };
       }
       if (method === 'POST' && action === 'browser') {
-        const request = (body ?? {}) as { tool?: unknown; url?: unknown; query?: unknown; steps?: unknown };
+        const request = (body ?? {}) as {
+          tool?: unknown;
+          url?: unknown;
+          trust?: unknown;
+          query?: unknown;
+          steps?: unknown;
+        };
         if (request.tool === 'open' && typeof request.url === 'string' && request.url.length <= 4_000)
-          return { status: 200, body: await service.browser(id, { tool: 'open', url: request.url }) };
+          return {
+            status: 200,
+            body: await service.browser(id, {
+              tool: 'open',
+              url: request.url,
+              ...(typeof request.trust === 'string' && { trust: request.trust.slice(0, 100) }),
+            }),
+          };
         if (request.tool === 'read' && (request.query === undefined || typeof request.query === 'string'))
           return {
             status: 200,

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { ImageRef } from '@app/ai';
+import { isLocalSite } from '@app/contracts';
 import { z } from 'zod';
 import {
   type BrowserAnswer,
@@ -901,7 +902,15 @@ export function computerTools(options: {
       as: 'browser_upload',
     };
   };
+  // Devices on the person's network whose certificate the browser refused in this reply, by origin, and those that a card
+  // was shown for: a call made together with the one that finds it has shown none.
+  const untrusted = new Map<string, NonNullable<ToolOutcome['certificate']>>();
+  const askedTrust = new Set<string>();
+  const originOf = (url: unknown) => (typeof url === 'string' ? URL.parse(url)?.origin : undefined) ?? '';
   const seePage = (outcome: ToolOutcome) => {
+    const { certificate } = outcome;
+    if (certificate?.allowed) untrusted.delete(originOf(certificate.url));
+    else if (certificate) untrusted.set(originOf(certificate.url), certificate);
     const { address } = (outcome.output ?? {}) as { address?: unknown };
     // The kept outcome has the vault's values hidden: an address that holds one is the one the call itself set.
     if (typeof address === 'string' && !address.includes('[hidden]') && URL.canParse(address)) page = address;
@@ -1100,7 +1109,23 @@ export function computerTools(options: {
       return failed(error instanceof Error ? error.message : String(error));
     }
     if (result.answer.url && URL.canParse(result.answer.url)) page = result.answer.url;
-    return done(result.answer, result.handedBack, result.byWork);
+    const { certificate } = result.answer;
+    if (!certificate || !isLocalSite(certificate.url)) return done(result.answer, result.handedBack, result.byWork);
+    // A device on the person's network: many have a certificate of their own, which only the person can vouch for.
+    const said = `The browser cannot confirm the identity of this device${certificate.changed ? ': it has another certificate than the one the person allowed before' : ', as is usual for a device on a home network that made its own certificate'}. The page was not opened. ${
+      options.alone
+        ? 'No one is here to allow it: say in the report that the person can ask you in the chat to open it once.'
+        : `If the person wants it, call browser_open with ${certificate.url}: a card asks them first, and the browser restarts.`
+    } Do not get round this on the screen or with a command.`;
+    const answer = {
+      ...result.answer,
+      ...(result.answer.error && { error: said }),
+      ...(result.answer.page && { page: said }),
+    };
+    const outcome = await done(answer, result.handedBack, result.byWork);
+    // The person's line is short: what is said above is for the model.
+    const short = `Couldn’t confirm the identity of ${clean(options.hide(where(certificate.url)))}`;
+    return { ...outcome, ...(outcome.status === 'failed' && { summary: short }), certificate };
   }
   // A page's question, for the model; the computer service names it too when steps were left.
   const QUESTION = (asked: { type: string; message: string }) =>
@@ -1168,12 +1193,27 @@ export function computerTools(options: {
       input: z.object({ url: z.string().min(1).max(4000).describe('The address, with http:// or https://.') }),
       pending: (value) => `Opening ${where(String((value as { url?: unknown })?.url ?? ''))}…`,
       completed: seeActed,
+      approval: (value) => {
+        const origin = originOf((value as { url?: unknown })?.url);
+        const found = options.alone ? undefined : untrusted.get(origin);
+        if (!found) return null;
+        askedTrust.add(`${origin} ${found.key}`);
+        const { host } = new URL(found.url);
+        return {
+          action: `open ${host}, whose identity Yana can’t confirm`,
+          certAsk: { host, ...(found.changed && { changed: true as const }) },
+          onceOnly: true,
+          as: `browser_open:${origin}`,
+        };
+      },
       run: (value, context) =>
-        inQueue(() => {
+        inQueue(async () => {
           const { url } = z.object({ url: z.string() }).parse(value);
           const line = where(url);
-          return browserOne(
-            { tool: 'open', url },
+          const found = untrusted.get(originOf(url));
+          const trust = found && askedTrust.has(`${originOf(url)} ${found.key}`) ? found : undefined;
+          const outcome = await browserOne(
+            { tool: 'open', url, ...(trust && { trust: trust.key }) },
             context,
             { pending: `Opening ${line}…`, failed: `Couldn’t open ${line}` },
             (answer) =>
@@ -1196,6 +1236,9 @@ export function computerTools(options: {
                       summary: `Couldn’t open ${line}: ${clean(options.hide(answer.error ?? ''))}`,
                     },
           );
+          return trust && outcome.status === 'done'
+            ? { ...outcome, certificate: { ...trust, allowed: true } }
+            : outcome;
         }),
     },
     browser_read: {
