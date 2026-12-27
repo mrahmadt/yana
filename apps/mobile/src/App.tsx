@@ -72,7 +72,10 @@ function Shell({
   onSave: (change: Partial<Saved>) => void;
   canvas: string;
 }) {
-  const insets = useSafeAreaInsets();
+  // On an iPad, a window's own buttons lie over its corner: the page begins under them.
+  const insets = useSafeAreaInsets(
+    Platform.OS === 'ios' && Platform.isPad ? { cornerAdaptation: 'vertical' } : undefined,
+  );
   const typing = useKeyboardOpen();
   const [shown, setShown] = useState<Shown>(saved.server ? 'server' : 'enter');
   const [canCancel, setCanCancel] = useState(false);

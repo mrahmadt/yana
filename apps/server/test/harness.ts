@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { AiService } from '../src/ai/ai.service';
 import { createApp } from '../src/app';
 import type { Config } from '../src/config';
 import { createDb, migrateDb } from '../src/db';
@@ -14,7 +15,8 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 // A Yana server on a disposable PostgreSQL. `url` is where it listens, for requests that must stream.
 // `options`: settings that a test changes, as the practice action or a short wait for approval.
-export async function startYana(options: Partial<Config> = {}) {
+// `asksWindow`: Yana asks the test's own AI server for a loaded model's window, as it does in use.
+export async function startYana(options: Partial<Config> = {}, { asksWindow = false } = {}) {
   const container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18-trixie')
     // Each commit waits for the disk otherwise, for seconds on a busy machine, and this data is thrown away.
     .withCommand(['postgres', '-c', 'fsync=off'])
@@ -74,7 +76,13 @@ export async function startYana(options: Partial<Config> = {}) {
     COMPUTERS_NETWORK_REASON: null,
     ...options,
   };
-  let app: NestFastifyApplication = await createApp(config, db.db);
+  // The tests' AI servers answer every request but the model list as a chat, so they are not asked for a model's window.
+  const start = async () => {
+    const made = await createApp(config, db.db);
+    if (!asksWindow) made.get(AiService).askWindow = async () => {};
+    return made;
+  };
+  let app: NestFastifyApplication = await start();
   await app.listen({ port: 0, host: '127.0.0.1' });
   let { port } = app.getHttpServer().address() as AddressInfo;
 
@@ -145,7 +153,7 @@ export async function startYana(options: Partial<Config> = {}) {
     async restart(between?: () => Promise<void>) {
       await app.close();
       await between?.();
-      app = await createApp(config, db.db);
+      app = await start();
       await app.listen({ port: 0, host: '127.0.0.1' });
       ({ port } = app.getHttpServer().address() as AddressInfo);
       yana.app = app;

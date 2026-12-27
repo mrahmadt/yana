@@ -594,15 +594,15 @@ export default interface Resources {
       },
       "voice": {
         "cancel": "Cancel",
-        "denied": "Yana may not use the microphone or speech recognition. Allow both in the phone’s settings.",
-        "failed": "The phone could not write it down. Try again.",
+        "denied": "Yana may not use the microphone or speech recognition. Allow both in the device’s settings.",
+        "failed": "The device could not write it down. Try again.",
         "finish": "Write it down",
         "listening": "Listening",
         "nothing": "Yana heard no words. Try again.",
         "old": "Update the Yana app to speak your messages.",
         "settings": "Open settings",
         "start": "Speak your message",
-        "unavailable": "This phone’s speech service is off. Turn on dictation in the phone’s settings, or ask your admin to choose a speech-to-text model.",
+        "unavailable": "This device’s speech service is off. Turn on dictation in the device’s settings, or ask your admin to choose a speech-to-text model.",
         "writing": "Writing it down…"
       },
       "waiting": "Waiting for the current reply",
@@ -1024,19 +1024,19 @@ export default interface Resources {
       "connect": {
         "scan": "Scan a QR code",
         "text": "The app opens the Yana server that you or your admin set up.",
-        "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this phone can reach it."
+        "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this device can reach it."
       },
       "downloadFailed": "The file could not be downloaded. Try again.",
       "downloading": "Downloading…",
       "here": {
-        "denied": "This phone does not allow Yana to use your location. Allow it in the phone’s settings.",
+        "denied": "This device does not allow Yana to use your location. Allow it in the device’s settings.",
         "failed": "Your location could not be found. Try again.",
         "refuse": "Don’t share",
         "share": "Share once",
         "text": "{{name}} asks where you are, for your request. It gets your location this one time.",
         "title": "Share your location once?"
       },
-      "localNetwork": "Also check Settings › Apps › Yana › Local Network on this iPhone, and turn it on.",
+      "localNetwork": "Also check Settings › Apps › Yana › Local Network on this device, and turn it on.",
       "lock": {
         "open": "Unlock",
         "title": "Yana is locked",
@@ -1052,7 +1052,7 @@ export default interface Resources {
         "notAnsweredText": "Open the chat to answer.",
         "notSnoozed": "The reminder wasn’t snoozed",
         "notSnoozedText": "Open Yana and try again.",
-        "places": "Tap to update your places on this phone",
+        "places": "Tap to update your places on this device",
         "reminder": "You have a reminder",
         "replied": "An assistant replied",
         "repliedText": "Open the chat to read it.",
@@ -1070,13 +1070,13 @@ export default interface Resources {
         "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
         "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
         "photos": "Yana saves a picture to your photos when you choose to.",
-        "speech": "Yana uses the phone’s speech service to write down what you dictate."
+        "speech": "Yana uses the device’s speech service to write down what you dictate."
       },
       "scan": {
         "allow": "Allow the camera",
         "notAddress": "This QR code is not the address of a Yana server.",
         "refused": "Yana needs the camera to scan. You can also type the address.",
-        "text": "On your computer, open Yana, then Settings › Phone app.",
+        "text": "On your computer, open Yana, then Settings › Mobile app.",
         "title": "Scan the QR code"
       },
       "signIn": {
@@ -1096,12 +1096,12 @@ export default interface Resources {
         "refusedTitle": "Sign-in refused",
         "text": "Someone entered your password on another device.",
         "title": "Approve this sign-in?",
-        "turnOn": "Approve sign-ins on this phone",
+        "turnOn": "Approve sign-ins on this device",
         "unknownDevice": "An unknown device",
         "unlock": "Approve this sign-in",
         "wrongNumber": "That is not the number shown there. Look again."
       },
-      "unreachableText": "Check that the server is on and that this phone can reach it, then try again.",
+      "unreachableText": "Check that the server is on and that this device can reach it, then try again.",
       "widget": {
         "count": "Count",
         "countText": "How many chats wait for you. The small one shows no messages.",
@@ -1204,12 +1204,12 @@ export default interface Resources {
       "arrivals": {
         "allow": "Allow location",
         "background": {
-          "android": "If arrivals are still missed, set Yana’s battery use to Unrestricted in the phone’s settings.",
-          "ios": "If arrivals are still missed, turn on Background App Refresh for Yana in the phone’s settings."
+          "android": "If arrivals are still missed, set Yana’s battery use to Unrestricted in the device’s settings.",
+          "ios": "If arrivals are still missed, turn on Background App Refresh for Yana in the device’s settings."
         },
-        "notPrecise": "This phone gives Yana only an approximate location, so arrivals are missed. In the phone’s settings, turn on the precise location for Yana.",
+        "notPrecise": "This device gives Yana only an approximate location, so arrivals are missed. In the device’s settings, turn on the precise location for Yana.",
         "off": "Yana collects location data to start your routines when you arrive at or leave your saved places, even when the app is closed or not in use. Your server is told only the place and the time.",
-        "on": "This phone notices when you arrive at or leave these places, also when Yana is closed.",
+        "on": "This device notices when you arrive at or leave these places, also when Yana is closed.",
         "openSettings": "Open Settings",
         "settings": {
           "android": "To allow it, choose Permissions, Location, then Allow all the time.",
@@ -1721,7 +1721,7 @@ export default interface Resources {
         "every": "Every time",
         "leave": "When you leave",
         "leaveAt": "When you leave {{place}}",
-        "needsPhone": "Your phone notices this. It needs the Yana app, with your location always allowed. Open the app once after you save a new place.",
+        "needsPhone": "Your phone or tablet notices this. It needs the Yana app, with your location always allowed. Open the app once after you save a new place.",
         "none": "You have no saved places yet.",
         "once": "Once",
         "onlyOnce": "Only the next time",
@@ -2684,7 +2684,7 @@ export default interface Resources {
       "notifications": {
         "couldntFinish": "Couldn’t finish",
         "couldntFinishText": "An assistant could not finish a reply, or a routine was paused after it failed.",
-        "intro": "Yana Desktop and the phone app notify you while you are not looking at Yana. Choose what they notify you about, on every computer and phone where you use them.",
+        "intro": "Yana Desktop and the mobile app notify you while you are not looking at Yana. Choose what they notify you about, on every computer, phone and tablet where you use them.",
         "needsYou": "Needs you",
         "needsYouText": "An assistant waits for your answer or your approval.",
         "reminder": "Reminders",
@@ -2701,7 +2701,7 @@ export default interface Resources {
           "aboutYou": "About you",
           "approvals": "Approvals",
           "notifications": "Notifications",
-          "phone": "Phone app",
+          "phone": "Mobile app",
           "places": "Places",
           "profile": "Profile",
           "security": "Sign-in and security"
@@ -2778,24 +2778,24 @@ export default interface Resources {
         "allowText": "Allow it only if your own phone shows this number. It will be signed in as you.",
         "allowTitle": "Let this phone in?",
         "allowed": "Your phone is signed in.",
-        "approveNeeds": "Turn on two-step sign-in first. Your phone then takes the place of the code.",
-        "approveNoLock": "This phone has no screen lock. Set up Face ID, a fingerprint or a passcode in the phone’s settings first.",
+        "approveNeeds": "Turn on two-step sign-in first. This device then takes the place of the code.",
+        "approveNoLock": "This device has no screen lock. Set up Face ID, a fingerprint or a passcode in the device’s settings first.",
         "approveOff": "Turn off",
-        "approveOld": "Update the Yana app to approve sign-ins on this phone.",
+        "approveOld": "Update the Yana app to approve sign-ins on this device.",
         "approveOn": "Turn on",
         "approvePassword": "Password",
         "approvePasswordHint": "To confirm it’s you.",
         "approveSetUp": "Set up two-step sign-in",
-        "approveText": "When you sign in to Yana on a computer, approve it on this phone instead of entering a code. The code still works.",
+        "approveText": "When you sign in to Yana on a computer, approve it on this device instead of entering a code. The code still works.",
         "approveTitle": "Approve sign-ins",
         "changeServer": "Change server",
         "changeText": "You can come back to this server later; you may need to sign in again.",
         "connectText": "In the Yana app, choose Scan a QR code and point the phone at this code. Then allow the phone here. You don’t need your password.",
         "connectTitle": "Connect your phone",
-        "intro": "Yana on your iPhone or Android phone.",
+        "intro": "Yana on your iPhone, iPad or Android device.",
         "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
         "lock": "Lock Yana",
-        "lockText": "Yana asks for Face ID, a fingerprint or the phone’s passcode when you open it, and again after a minute away. Yana’s widgets then show no names or messages. Notifications stay as they are.",
+        "lockText": "Yana asks for Face ID, a fingerprint or the device’s passcode when you open it, and again after a minute away. Yana’s widgets then show no names or messages. Notifications stay as they are.",
         "privacy": "Privacy Policy",
         "qrLoading": "Making a QR code…",
         "qrTitle": "QR code to connect a phone",
@@ -2804,12 +2804,12 @@ export default interface Resources {
         "terms": "Terms",
         "voice": {
           "auto": "Automatic",
-          "autoHint": "Uses the server’s model when there is one, and this phone otherwise.",
-          "device": "This phone",
+          "autoHint": "Uses the server’s model when there is one, and this device otherwise.",
+          "device": "This device",
           "language": "Language you speak",
-          "languageHint": "For this phone’s own speech to text.",
-          "own": "Same as this phone",
-          "ownNamed": "Same as this phone ({{language}})",
+          "languageHint": "For this device’s own speech to text.",
+          "own": "Same as this device",
+          "ownNamed": "Same as this device ({{language}})",
           "text": "Tap the microphone in the message box and speak. You can change the text before you send it.",
           "title": "Voice typing",
           "way": "Speech to text"
@@ -2849,7 +2849,7 @@ export default interface Resources {
         "twoStep": {
           "off": "Off",
           "on": "On",
-          "onText": "You enter a code from your authenticator app when you sign in. To approve on your phone instead, open the Yana app there, then Settings › Phone app.",
+          "onText": "You enter a code from your authenticator app when you sign in. To approve on your phone instead, open the Yana app there, then Settings › Mobile app.",
           "password": "Password",
           "passwordHint": "To confirm it's you.",
           "required": "This server requires two-step sign-in, so it cannot be turned off.",
@@ -3010,6 +3010,7 @@ export default interface Resources {
           "assistantEffort": "Reasoning effort of the default model",
           "assistantHint": "New assistants and their routines use this model.",
           "background": "Background work",
+          "backgroundDefault": "Background work uses the same model by default.",
           "backgroundHint": "Memory and conversation summaries. A small, fast model keeps costs down.",
           "choose": "Choose a model",
           "judge": "Safety check",
@@ -3018,6 +3019,7 @@ export default interface Resources {
           "recommended": "Recommended ({{name}})",
           "recommendedNone": "Recommended (none of your connections offers a trusted model yet)",
           "sameAsAssistant": "Same as the assistant model",
+          "setupHint": "Background work uses the same model by default. See More settings for the recommended safety check model.",
           "title": "Your models"
         },
         "noConnections": "No AI connections yet.",
@@ -3082,7 +3084,9 @@ export default interface Resources {
           "intro": "How many tokens each model of your server can read at once. Enter it when your server holds less than Yana assumes, so that long chats are summarized in time. Leave it empty for the server's own figure, or 32,000.",
           "notANumber": "Enter a number of tokens",
           "saved": "Saved",
-          "title": "Context windows"
+          "small": "{{model}} can read only {{amount}} tokens at once on your server. With less than 32,000, assistants lose some abilities and long chats are summarized sooner. Raise the context length on your server, then choose Refresh models.",
+          "title": "Context windows",
+          "unknown": "Yana does not know yet how much {{model}} can read at once, so it counts 32,000 tokens. If this is still here after a first reply, enter the size from your server."
         }
       },
       "assistant": {
@@ -3189,11 +3193,15 @@ export default interface Resources {
           "optional": "Optional",
           "passed": "Passed",
           "required": "Required",
+          "title": "System check",
           "warning": "Needs attention"
         },
         "server": {
+          "address": "Server address",
           "analytics": "Send anonymous analytics to help improve Yana",
           "analyticsHint": "Once a month, for example the AI providers and plugins in use, the size of the server and the number of assistants. No names, messages or files. In Settings, Analytics, you can see what is sent and change this.",
+          "backupDir": "Backup folder on the server",
+          "backupHint": "This folder is inside the Yana folder on your server.",
           "name": "Server name",
           "nameHint": "People see this name when they sign in.",
           "submit": "Save and continue",
@@ -3230,8 +3238,7 @@ export default interface Resources {
             "ai": "Connect the AI you already use, then memory and web search",
             "assistant": "Reach it from your phone, then choose what it helps with",
             "server": "A quick check, your account and a name"
-          },
-          "start": "Start"
+          }
         }
       },
       "footer": {
@@ -3243,6 +3250,7 @@ export default interface Resources {
         "connectFirst": "Connect an AI first. Advanced memory uses models from your AI connections.",
         "embeddingModel": "Embedding model",
         "embeddingModelHint": "Finds remembered facts by meaning. Tested when you save.",
+        "explain": "Assistants can remember preferences across chats. AI providers may receive chat details and charge for processing them. If you skip this step, memory stays off unless you already turned it on.",
         "intro": "How assistants remember what matters across conversations. You can change it later.",
         "legend": "Memory",
         "loading": "Loading memory settings…",
@@ -3278,15 +3286,14 @@ export default interface Resources {
           "server": "Your server"
         },
         "progress": "Setup progress",
-        "protect": "Protect your account",
         "steps": {
           "account": "Your account",
           "ai": "Connect your AI",
           "assistant": "Meet your assistant",
-          "checks": "System check",
           "memory": "Assistant memory",
           "remote": "Access from anywhere",
           "search": "Web search",
+          "security": "Protect your account",
           "server": "Name your server"
         },
         "welcome": "Welcome to {{name}}"
@@ -3347,6 +3354,7 @@ export default interface Resources {
         "customText": "Advanced: an address you already route to this server.",
         "customTitle": "My own HTTPS address",
         "disconnected": "This server has been disconnected from Yana Cloud. Use the local address to continue.",
+        "explain": "Remote access through Yana Cloud is free and requires a Yana Cloud account. Yana Cloud receives your server name and routes traffic to your server. Your internet provider may charge for data. If you skip this step, your current access stays unchanged.",
         "intro": "Reach this server from your phone and other computers, wherever you are.",
         "legend": "How to reach this server",
         "linkStops": "The Yana Cloud link stops working until you choose Yana Cloud again. Your account keeps this server.",
@@ -3406,6 +3414,7 @@ export default interface Resources {
         "apiKey": "{{engine}} API key",
         "backupEngine": "Backup engine",
         "engine": "Search engine",
+        "explain": "Assistants can look up current information. Search engines or AI providers receive search terms and may charge per search. If you skip this step, web search stays off unless you already set it up.",
         "foundWithBackup_one": "The main engine failed, and {{engine}} found {{count}} results instead.",
         "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead.",
         "found_one": "{{engine}} found {{count}} results.",
@@ -3500,7 +3509,7 @@ export default interface Resources {
       "linkPassword": "Sign in with your password",
       "linkRefused": "The sign-in was refused on your computer.",
       "linkScan": "Scan again",
-      "linkText": "Yana on your computer asks whether to let this phone in. Choose Allow there if it shows this number.",
+      "linkText": "Yana on your computer asks whether to let this device in. Choose Allow there if it shows this number.",
       "linkTitle": "Check your computer",
       "loading": "Getting sign-in ready…",
       "password": "Password",
@@ -3519,7 +3528,7 @@ export default interface Resources {
       "title": "Welcome back",
       "to": "Sign in to {{server}}",
       "trust": "Don’t ask again on this computer for 30 days",
-      "trustHere": "Don’t ask again on this phone for 30 days",
+      "trustHere": "Don’t ask again on this device for 30 days",
       "useApp": "Use the authenticator app instead",
       "useCode": "Use a code instead",
       "useRecovery": "Use a recovery code instead",

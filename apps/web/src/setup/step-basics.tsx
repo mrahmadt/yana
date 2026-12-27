@@ -49,10 +49,8 @@ export function WelcomeStep({ onNext }: StepProps) {
           </li>
         ))}
       </ol>
-      <div className="row spread">
-        <Button variant="primary" onClick={onNext}>
-          {t('setup.basics.welcome.start')}
-        </Button>
+      <Checks onNext={onNext} />
+      <div>
         <a className="supporting" href="https://github.com/mrahmadt/yana" target="_blank" rel="noreferrer">
           {t('setup.basics.welcome.github')}
         </a>
@@ -68,16 +66,20 @@ const CHECK_WORD = {
   warning: 'setup.basics.checks.warning',
 } as const;
 
-export function ChecksStep({ onNext, onBack }: StepProps) {
+function Checks({ onNext }: StepProps) {
   const { t } = useTranslation();
   const checks = useQuery({
     queryKey: ['setup', 'checks'],
     queryFn: () => api<SystemCheck[]>('GET', '/api/setup/checks'),
   });
-  const blocked = checks.data?.some((check) => check.required && check.status === 'failed') ?? true;
+  const required = checks.data?.filter((check) => check.required);
+  const blocked = !required?.length || required.some((check) => check.status !== 'passed');
   return (
     <div className="stack-24">
-      <p className="supporting">{t('setup.basics.checks.intro')}</p>
+      <div className="stack-8">
+        <h2>{t('setup.basics.checks.title')}</h2>
+        <p className="supporting">{t('setup.basics.checks.intro')}</p>
+      </div>
       {checks.isPending && <Loading shape="rows" label={t('setup.basics.checks.loading')} page />}
       {checks.error && <Notice tone="error">{checks.error.message}</Notice>}
       {checks.data && (
@@ -107,11 +109,11 @@ export function ChecksStep({ onNext, onBack }: StepProps) {
         </ul>
       )}
       {checks.data && blocked && <Notice tone="error">{t('setup.basics.checks.blocked')}</Notice>}
-      <StepFooter onBack={onBack}>
+      <StepFooter>
         <Button onClick={() => checks.refetch()} busy={checks.isFetching}>
           {t('setup.basics.checks.again')}
         </Button>
-        <Button variant="primary" onClick={onNext} disabled={blocked}>
+        <Button variant="primary" onClick={onNext} disabled={blocked || checks.isFetching || !!checks.error}>
           {t('setup.basics.checks.next')}
         </Button>
       </StepFooter>
@@ -420,6 +422,25 @@ export function ServerStep({ progress, onNext, onBack }: StepProps & { progress:
         <p className="supporting" id={analyticsHint}>
           {t('setup.basics.server.analyticsHint')}
         </p>
+      </div>
+      <div className="stack">
+        <div className="stack-8">
+          <span className="label">{t('setup.basics.server.address')}</span>
+          <p>
+            <bdi className="code" dir="ltr">
+              {progress.publicUrl}
+            </bdi>
+          </p>
+        </div>
+        <div className="stack-8">
+          <span className="label">{t('setup.basics.server.backupDir')}</span>
+          <p>
+            <bdi className="code" dir="ltr">
+              {progress.backupDir}
+            </bdi>
+          </p>
+          {progress.backupDir === './backups' && <p className="supporting">{t('setup.basics.server.backupHint')}</p>}
+        </div>
       </div>
       <StepFooter onBack={onBack}>
         <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>

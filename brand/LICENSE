@@ -1,0 +1,24 @@
+Copyright 2026 Yana contributors. All rights reserved.
+
+This file covers the Yana brand: the name Yana, its logo and wordmark, the app icons, the assistant kites, their
+motion, the social images and the brand book, in this folder and wherever else a copy of them is in this repository.
+The Apache License of the repository does not cover them.
+
+You may, without asking:
+
+- use, run and share Yana with its brand as it is in this repository, when you have not changed Yana;
+- change Yana and run it with its brand for yourself, your household or your organization;
+- publish the source code with the brand files in it, for example as a fork, and share changes with the Yana project;
+- use the name to say truthfully what something is or works with, such as "a plugin for Yana".
+
+You may not, without written permission of the maintainers of the Yana project (info@yana-assistants.com):
+
+- give or sell to others an app, an image or another build of a changed Yana, or offer it to them as a service, under
+  the name, the logo or the kites of Yana. Use a name and pictures of your own. This is about what people see: names
+  inside the code, such as the command `yana`, may stay;
+- use the brand in a way that suggests that the Yana project made, supports or approves something when it did not.
+
+Two parts of this folder have other terms:
+
+- the code in scripts/ and test/ is under the Apache License, Version 2.0 (../LICENSE);
+- the fonts in fonts/ are under the SIL Open Font License 1.1, whose texts are beside them.

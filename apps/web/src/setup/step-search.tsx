@@ -94,7 +94,7 @@ export function SearchStep({ onNext, onBack, onLater, inSettings, justSaved = fa
 
   return (
     <div className="stack-24" onChange={() => setTouched(true)}>
-      <p className="supporting">{t('setup.search.intro')}</p>
+      <p className="supporting">{t(inSettings ? 'setup.search.intro' : 'setup.search.explain')}</p>
       <div className="stack">
         <Field label={t('setup.search.engine')}>
           {(props) => (

@@ -8,7 +8,7 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Circle } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, setupToken } from '../api';
@@ -19,17 +19,15 @@ import { AppLoading, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { AiStep } from './step-ai';
 import { AssistantStep, useFirstAssistant } from './step-assistant';
-import { AccountStep, ChecksStep, ServerStep, TwoStepStep, WelcomeKites, WelcomeStep } from './step-basics';
+import { AccountStep, ServerStep, TwoStepStep, WelcomeKites, WelcomeStep } from './step-basics';
 import { MemoryStep } from './step-memory';
 import { RemoteStep } from './step-remote';
 import { canChat, ReviewStep } from './step-review';
 import { SearchStep } from './step-search';
 
-type Screen = SetupStep | 'security';
-
 // What the person sees of the steps: three parts. The welcome comes before them.
 const PARTS = [
-  { id: 'server', steps: ['checks', 'account', 'server'] },
+  { id: 'server', steps: ['account', 'security', 'server'] },
   { id: 'ai', steps: ['ai', 'memory', 'search'] },
   { id: 'assistant', steps: ['remote', 'assistant', 'review'] },
 ] as const satisfies { id: TrackedStep; steps: SetupStep[] }[];
@@ -66,13 +64,19 @@ export function SetupPage() {
 
   const assistant = useFirstAssistant(admin).data?.assistant ?? null;
 
-  const requested = params.get('step') as Screen | null;
+  const requested = params.get('step') as SetupStep | null;
+  // Only the enabled button on welcome opens the form. Reloads and old links run checks again.
+  const [checked, setChecked] = useState(false);
+  const [finishingSignup, setFinishingSignup] = useState(false);
+  useEffect(() => {
+    if (requested !== 'account') setChecked(false);
+  }, [requested]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus moves to the heading when the step changes.
   useEffect(() => {
     heading.current?.focus();
-  }, [requested]);
+  }, [requested, checked]);
 
-  if (linkToken || status.isPending || session.pending) return <AppLoading />;
+  if (linkToken || finishingSignup || status.isPending || session.pending) return <AppLoading />;
   if (status.error)
     return (
       <AuthFrame>
@@ -82,10 +86,10 @@ export function SetupPage() {
   const state = status.data?.state;
   if (state === 'finished') return <Navigate to="/" replace />;
 
-  let screen: Screen;
+  let screen: SetupStep;
   if (state === 'needs-admin') {
     if (!setupToken.get()) return <Navigate to="/" replace />;
-    screen = requested === 'checks' || requested === 'account' ? requested : 'welcome';
+    screen = checked && requested === 'account' ? 'account' : 'welcome';
   } else {
     if (!session.user) return <Navigate to="/sign-in?next=/setup" replace />;
     if (!admin)
@@ -100,49 +104,55 @@ export function SetupPage() {
       ) : (
         <Loading label={t('setup.page.loading')} page />
       );
-    const allowed: Screen[] = [
-      'security',
-      ...SETUP_STEPS.filter((step) => !['welcome', 'checks', 'account'].includes(step)),
-    ];
-    screen = requested && allowed.includes(requested) ? requested : resume(progress.data);
+    const allowed = SETUP_STEPS.filter((step) => step !== 'welcome' && step !== 'account');
+    screen = allowed.find((step) => step === requested) ?? resume(progress.data);
   }
 
   // A step opened from the last page goes back to it, whichever way it is left.
-  const fromReview = params.get('from') === 'review';
-  const go = (next: Screen) => setParams({ step: fromReview ? 'review' : next });
+  const fromReview = state === 'in-progress' && params.get('from') === 'review';
+  const go = (next: SetupStep) => setParams({ step: fromReview ? 'review' : next });
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ['setup'] });
   };
-  const later = (step: OptionalStep, next: Screen) => async () => {
+  const later = (step: OptionalStep, next: SetupStep) => async () => {
     await api('POST', '/api/setup/later', { step });
     await refresh();
     go(next);
   };
-  const after = (next: Screen) => async () => {
+  const after = (next: SetupStep) => async () => {
     await refresh();
     go(next);
   };
 
-  const railStep: SetupStep = screen === 'security' ? 'account' : screen;
-  const index = SETUP_STEPS.indexOf(railStep);
+  const index = SETUP_STEPS.indexOf(screen);
 
   let content: React.ReactNode;
   switch (screen) {
     case 'welcome':
-      content = <WelcomeStep onNext={() => go('checks')} />;
-      break;
-    case 'checks':
-      content = <ChecksStep onBack={() => go('welcome')} onNext={() => go('account')} />;
+      content = (
+        <WelcomeStep
+          onNext={() => {
+            setChecked(true);
+            go('account');
+          }}
+        />
+      );
       break;
     case 'account':
       content = (
         <AccountStep
-          onBack={() => go('checks')}
+          onBack={() => go('welcome')}
           onNext={async () => {
+            // The token is consumed, but status can still say needs-admin until both requests finish.
+            setFinishingSignup(true);
             setupToken.clear();
-            await session.refetch();
-            await refresh();
-            go('security');
+            try {
+              await session.refetch();
+              await refresh();
+              go('security');
+            } finally {
+              setFinishingSignup(false);
+            }
           }}
         />
       );
@@ -210,7 +220,7 @@ export function SetupPage() {
       </main>
     );
 
-  const part = PARTS.findIndex((one) => (one.steps as readonly SetupStep[]).includes(railStep));
+  const part = PARTS.findIndex((one) => (one.steps as readonly SetupStep[]).includes(screen));
   const ready = screen === 'review' && progress.data && canChat(progress.data) && assistant;
 
   return (
@@ -246,7 +256,7 @@ export function SetupPage() {
                     {one.steps
                       .filter((step) => step !== 'review')
                       .map((step) => (
-                        <li key={step} aria-current={step === railStep ? 'step' : undefined}>
+                        <li key={step} aria-current={step === screen ? 'step' : undefined}>
                           {t(`setup.page.steps.${step}`)}
                           {finished(step) && <Check size={16} className="done" aria-label={t('setup.page.done')} />}
                         </li>
@@ -267,13 +277,11 @@ export function SetupPage() {
               <Kite kite={assistant.kite} id={assistant.id} size="large" />
             ))}
           <h1 ref={heading} tabIndex={-1}>
-            {screen === 'security'
-              ? t('setup.page.protect')
-              : screen !== 'review'
-                ? t(`setup.page.steps.${screen}`)
-                : ready
-                  ? t('setup.review.ready', { name: assistant.name })
-                  : t('setup.review.serverReady', { name: progress.data?.serverName ?? 'Yana' })}
+            {screen !== 'review'
+              ? t(`setup.page.steps.${screen}`)
+              : ready
+                ? t('setup.review.ready', { name: assistant.name })
+                : t('setup.review.serverReady', { name: progress.data?.serverName ?? 'Yana' })}
           </h1>
         </div>
         {content}

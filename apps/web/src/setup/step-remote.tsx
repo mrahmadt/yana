@@ -195,7 +195,10 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings, justSaved = fa
               )}
             </div>
           ) : (
-            <p className="supporting">{t('setup.remote.intro')}</p>
+            <div className="stack-8">
+              <p>{t('setup.remote.intro')}</p>
+              <p className="supporting">{t('setup.remote.explain')}</p>
+            </div>
           )}
           <fieldset className="plain-fieldset stack">
             <legend className="visually-hidden">{t('setup.remote.legend')}</legend>
