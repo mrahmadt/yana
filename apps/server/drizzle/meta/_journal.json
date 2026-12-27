@@ -750,6 +750,13 @@
       "when": 1798336409375,
       "tag": "0106_account_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1798362790740,
+      "tag": "0107_first_ideas",
+      "breakpoints": true
     }
   ]
 }
