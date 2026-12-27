@@ -168,7 +168,7 @@ connection screens, notifications, approving a sign-in.
   element, the app reads it there (`preload.cjs`, `page-script.ts`) and remembers it. Before the first one, it is the
   device's language if Yana has it, else English. The page of an older server says nothing.
 - What the system shows by itself follows the device's language, whatever the account's is: the reason beside a permission
-  question on an iPhone, and an iPhone notification that the app did not get to write. The buttons of the system's own
+  question on an iPhone or a Mac, and an iPhone notification that the app did not get to write. The buttons of the system's own
   questions are the system's.
 - Yana Desktop's standard menu items (File, Edit, Copy, Quit…) have the words of Electron, which are English in every
   language.

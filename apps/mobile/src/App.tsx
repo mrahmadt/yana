@@ -60,6 +60,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
   const [canCancel, setCanCancel] = useState(false);
   const [open, setOpen] = useState(startAction);
   const [makesRoom, setMakesRoom] = useState(false);
+  const [fills, setFills] = useState(false);
   const [ask, endAsk] = useSignInAsk();
   const { locked, covered, open: unlocked } = useLock(saved.lock);
   const { server } = saved;
@@ -85,9 +86,13 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
     paddingBottom: typing && !(shown === 'server' && makesRoom) ? 0 : insets.bottom,
   };
 
+  const whole = shown === 'server' && fills && { paddingTop: 0, paddingBottom: 0 };
+
   return (
     // The app's own direction, as the phone may be in another language. The page in the web view has its own.
-    <View style={{ flex: 1, backgroundColor: canvas, direction: language === 'ar' ? 'rtl' : 'ltr', ...edges }}>
+    <View
+      style={{ flex: 1, backgroundColor: canvas, direction: language === 'ar' ? 'rtl' : 'ltr', ...edges, ...whole }}
+    >
       {/* Android's screen reader stays out of what the lock covers; the iPhone's knows it from the cover itself. */}
       <View style={{ flex: 1 }} importantForAccessibility={locked || covered ? 'no-hide-descendants' : 'auto'}>
         {shown === 'server' && server ? (
@@ -97,6 +102,9 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
               open={open}
               makesRoom={makesRoom}
               onMakesRoom={() => setMakesRoom(true)}
+              edges={{ top: edges.paddingTop, bottom: edges.paddingBottom }}
+              fills={fills}
+              onFills={() => setFills(true)}
               onShown={() => void SplashScreen.hideAsync()}
               onArrived={() => {
                 setTimeout(() => void SplashScreen.hideAsync(), SHOWN_MS);
@@ -142,6 +150,7 @@ function Shell({ saved, onSave, canvas }: { saved: Saved; onSave: (change: Parti
               }
               onSave({ server: next });
               setMakesRoom(false);
+              setFills(false);
               setOpen(page);
               setShown('server');
             }}
