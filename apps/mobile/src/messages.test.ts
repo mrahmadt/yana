@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fileName, readCode, readDownload, readFile, readIconActions, readMessage } from './messages';
+import { fileName, readCode, readDownload, readFile, readIconActions, readMessage, widgetPath } from './messages';
 
 it('takes only messages that carry the key of the page', () => {
   const message = JSON.stringify({ key: 'k', id: 1, name: 'change-server', args: null });
@@ -42,4 +42,11 @@ it('a QR code gives the server, and the page that signs the phone in', () => {
   expect(readCode('http://192.168.1.5:3000')).toEqual({ server: 'http://192.168.1.5:3000', open: null });
   expect(readCode(`https://yana.home/s/1#${code}`)).toEqual({ server: 'https://yana.home', open: null });
   expect(readCode('WIFI:S:home;;')).toBeNull();
+});
+
+it('opens only a page of Yana from a widget’s link', () => {
+  expect(widgetPath('yana://open?path=%2Fs%2F1%2Fa%2F2')).toBe('/s/1/a/2');
+  expect(widgetPath('yana://open?path=/s/1/g/2')).toBe('/s/1/g/2');
+  for (const url of [null, 'yana://expo-sharing', 'yana://open?path=//evil.example', 'yana://open?path=%E0%A4'])
+    expect(widgetPath(url)).toBeNull();
 });

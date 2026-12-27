@@ -1101,7 +1101,30 @@ export default interface Resources {
         "unlock": "Approve this sign-in",
         "wrongNumber": "That is not the number shown there. Look again."
       },
-      "unreachableText": "Check that the server is on and that this phone can reach it, then try again."
+      "unreachableText": "Check that the server is on and that this phone can reach it, then try again.",
+      "widget": {
+        "count": "Count",
+        "countText": "How many chats wait for you. The small one shows no messages.",
+        "label_one": "chat waiting",
+        "label_other": "chats waiting",
+        "list": "List",
+        "listText": "The three newest chats that wait for you.",
+        "locked": "Open Yana to read",
+        "newest": "Newest message",
+        "newestText": "The newest message, and how many chats wait for you.",
+        "quiet": "All quiet",
+        "sampleNameOne": "Nora",
+        "sampleNameThree": "Tutor",
+        "sampleNameTwo": "Main",
+        "sampleTextOne": "The headphones’ price dropped by $50. Shall I order them?",
+        "sampleTextThree": "Your Spanish quiz is ready.",
+        "sampleTextTwo": "May I send the reply to Khalid?",
+        "signIn": "Open Yana to sign in",
+        "unreachable": "Your server doesn’t answer",
+        "updated": "Updated {{time}}",
+        "waiting_one": "{{count}} chat waiting",
+        "waiting_other": "{{count}} chats waiting"
+      }
     },
     "needsSetup": {
       "newLink": "To get a new link, run this in the Yana folder on the server:",
