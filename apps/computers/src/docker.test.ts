@@ -608,6 +608,14 @@ server.socket = context.wrap_socket(server.socket, server_side=True); server.ser
     expect((await service.browser(a, { tool: 'read' })).page).not.toContain('Advanced');
     const typed = Array.from('thisisunsafe', (key) => ({ kind: 'press' as const, key }));
     expect(await service.browser(a, { tool: 'act', steps: typed })).toMatchObject({ ok: false, completed: 0 });
+    // Nor by the screen's keys: Chrome itself lets no one past the warning (chrome-policy.json).
+    await run(`DISPLAY=:1 xdotool mousemove 640 700 click 1 type --delay 60 thisisunsafe; sleep 2`);
+    expect(await service.browser(a, { tool: 'read' })).toMatchObject({ ok: false, untrusted: true });
+    const warning = await run(
+      `echo '[["eval","document.getElementById(\\"details-button\\")?.click(); document.body.innerText"]]' | yana-page batch`,
+    );
+    expect(warning.output).toContain('not private');
+    expect(warning.output).not.toContain('Proceed');
     const opened = await service.browser(a, { tool: 'open', url: one, trust: refused.certificate?.key });
     expect(opened).toMatchObject({ ok: true, title: 'Device' });
     const other = await service.browser(a, { tool: 'open', url: `https://${host}:8444/` });

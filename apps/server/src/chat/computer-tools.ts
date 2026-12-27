@@ -1117,7 +1117,8 @@ export function computerTools(options: {
         : outcome;
     if (!certificate || !isLocalSite(certificate.url)) {
       const outcome = await done(result.answer, result.handedBack, result.byWork);
-      return result.answer.untrusted && request.tool === 'open' ? short(outcome, request.url) : outcome;
+      const url = request.tool === 'open' ? request.url : (certificate?.url ?? page ?? '');
+      return result.answer.untrusted && request.tool !== 'act' ? short(outcome, url) : outcome;
     }
     // A device on the person's network: many have a certificate of their own, which only the person can vouch for.
     const said = `The browser cannot confirm the identity of this device${certificate.changed ? ': it has another certificate than the one the person allowed before' : ', as is usual for a device on a home network that made its own certificate'}. The page was not opened. ${
