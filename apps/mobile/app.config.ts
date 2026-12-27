@@ -4,6 +4,7 @@ import { clarity } from '../../packages/design/generated/clarity.native.ts';
 import ar from '../web/src/locales/ar.json';
 import en from '../web/src/locales/en.json';
 import es from '../web/src/locales/es.json';
+import { withFold } from './plugins/fold.ts';
 import { withHiddenRecents } from './plugins/hide-recents.ts';
 import { withLicenses } from './plugins/licenses.ts';
 import { withNotificationService } from './plugins/notification-service.ts';
@@ -192,5 +193,7 @@ const config: ExpoConfig = {
 };
 
 export default withLicenses(
-  withWidget(withHiddenRecents(withNotificationService(config, { words: pushTexts })), { words: widgetTexts }),
+  withWidget(withFold(withHiddenRecents(withNotificationService(config, { words: pushTexts }))), {
+    words: widgetTexts,
+  }),
 );
