@@ -93,7 +93,7 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings, justSaved = fa
 
   return (
     <div className="stack-24" onChange={() => setTouched(true)}>
-      <p className="supporting">{t('setup.memory.intro')}</p>
+      <p className="supporting">{t(inSettings ? 'setup.memory.intro' : 'setup.memory.explain')}</p>
       <fieldset className="plain-fieldset stack-8">
         <legend className="visually-hidden">{t('setup.memory.legend')}</legend>
         {(inSettings ? [...MODES, OFF] : MODES).map((item) => (

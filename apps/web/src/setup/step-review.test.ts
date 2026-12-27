@@ -12,6 +12,8 @@ const page = (ai: StepState, assistant: StepState) => {
     steps: { server: 'done', ai, memory: 'done', search: 'later', remote: 'pending', assistant },
     finished: false,
     serverName: 'Home',
+    publicUrl: 'https://home.example.com',
+    backupDir: './backups',
     timeZone: 'UTC',
     mobileDownloadUrl: 'https://example.com',
     analytics: false,

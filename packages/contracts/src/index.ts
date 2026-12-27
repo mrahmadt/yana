@@ -10,8 +10,8 @@ import type { PluginSuggestion } from './plugins';
 
 export const SETUP_STEPS = [
   'welcome',
-  'checks',
   'account',
+  'security',
   'server',
   'ai',
   'memory',
@@ -40,6 +40,8 @@ export type SetupProgress = {
   steps: Record<TrackedStep, StepState>;
   finished: boolean;
   serverName: string;
+  publicUrl: string;
+  backupDir: string;
   timeZone: string;
   mobileDownloadUrl: string;
   // Whether the server sends anonymous analytics.
