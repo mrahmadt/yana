@@ -3127,6 +3127,11 @@
       "promise": "Tus asistentes pueden usar la clave. Nunca la ven.",
       "promiseCommands": "Tus asistentes pueden usar la clave. Los comandos de su computadora pueden leerla."
     },
+    "unencrypted": {
+      "title": "Esta dirección no está cifrada",
+      "body": "Alguien en tu red podría leer la contraseña cuando un asistente inicie sesión. Guárdala solo para un dispositivo tuyo.",
+      "save": "Guardar de todos modos"
+    },
     "problems": {
       "titleMissing": "Ponle un nombre.",
       "addressMissing": "Ingresa la dirección del servicio.",
@@ -3134,6 +3139,7 @@
       "addressNotHttps": "Usa una dirección que empiece por https://, para que la clave se envíe cifrada.",
       "addressHasExtras": "Usa la dirección sin nombre de usuario, contraseña, ? ni #.",
       "addressPrivate": "Esta dirección es de una red privada. Usa la dirección de un servicio de internet.",
+      "addressUnencrypted": "Esta dirección no está cifrada. Guarda otra vez para usarla de todos modos.",
       "keyMissing": "Pega la clave.",
       "keyLines": "Una clave no tiene saltos de línea. Revisa lo que pegaste.",
       "headerNameMissing": "Ingresa el nombre del encabezado.",
@@ -3141,7 +3147,7 @@
       "headerNameNotAllowed": "Este encabezado no puede llevar una clave.",
       "basicUserMissing": "Ingresa el nombre de usuario.",
       "headersNotValid": "Revisa los encabezados fijos: cada uno necesita un nombre y un valor, sin repetirse, y ninguno puede ser Authorization ni el encabezado de la clave.",
-      "moreNotValid": "Revisa las otras direcciones: cada una debe empezar por https:// y ser un sitio de internet.",
+      "moreNotValid": "Revisa las otras direcciones: cada una debe empezar por https:// o ser un dispositivo de tu propia red.",
       "passwordMissing": "Ingresa la contraseña.",
       "fieldsNotValid": "Revisa los campos adicionales: cada uno necesita una etiqueta, sin repetirse, y un valor.",
       "totpNotValid": "Esto no es una clave de autenticación. Tiene letras de la A a la Z y dígitos del 2 al 7, normalmente 16 o 32 en total.",
@@ -3267,7 +3273,7 @@
       "addTitle": "Agregar datos de acceso",
       "titleHint": "Por ejemplo, «Amazon» o «Banco».",
       "website": "Sitio web",
-      "websiteHint": "Los datos de acceso se usan solo en este sitio, por https.",
+      "websiteHint": "Los datos de acceso se usan solo en este sitio. Un dispositivo de tu propia red también puede usar http://.",
       "websitePlaceholder": "https://www.example.com",
       "alsoOn": "También sirve en",
       "otherAddressN": "Otra dirección {{n}}",
