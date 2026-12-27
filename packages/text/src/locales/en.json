@@ -232,6 +232,7 @@
     "needsSignIn": "{{server}} needs you to sign in again in Plugins.",
     "noPackage": "{{where}} has no {{name}}.",
     "noPackageVersion": "{{where}} has no {{name}} at {{version}}.",
+    "notAsked": "Yana Cloud could not be reached or takes no more names now. Try again later.",
     "oneVersion": "Give one version of {{name}}, or none for the newest.",
     "pasteSafely": "Paste the address only over https or on the computer Yana runs on. Turn on remote access, or open Yana there.",
     "pasteWhole": "Paste the whole address the sign-in ended on.",

@@ -12,6 +12,7 @@ import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { commaList } from '../i18n/format';
+import { AskDialog } from './ask-dialog';
 import { isOf, matches, updateReady, useCatalog } from './catalog';
 import { AddEntryDialog } from './catalog-page';
 import { usePluginActions, usePlugins } from './data';
@@ -243,6 +244,9 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
   const catalog = useCatalog();
   const [words, setWords] = useState('');
   const [category, setCategory] = useState('');
+  const [asking, setAsking] = useState(false);
+  // The words that were asked for last.
+  const [asked, setAsked] = useState('');
   const id = useId();
   if (catalog.isPending)
     return (
@@ -261,7 +265,10 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
       </Notice>
     );
   const categories = [...new Set(all.map((plugin) => plugin.category))].sort();
-  const found = all.filter((plugin) => matches(plugin, words.trim(), category));
+  const looked = words.trim();
+  const found = all.filter((plugin) => matches(plugin, looked, category));
+  // Also in no other category.
+  const missing = looked.length > 1 && !all.some((plugin) => matches(plugin, looked, ''));
   return (
     <div className="stack">
       <div className="plugin-filters">
@@ -297,10 +304,28 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
         </div>
       </div>
       <p className="visually-hidden" role="status">
-        {words.trim() || category ? t('plugins.browse.found', { count: found.length }) : ''}
+        {looked || category ? t('plugins.browse.found', { count: found.length }) : ''}
       </p>
       {found.length === 0 ? (
-        <p className="supporting">{t('plugins.browse.none')}</p>
+        <div className="stack">
+          <p className="supporting">{t('plugins.browse.none')}</p>
+          <div role="status">{missing && asked === looked && <p>{t('plugins.ask.sent')}</p>}</div>
+          {missing && asked !== looked && (
+            <div>
+              <Button onClick={() => setAsking(true)}>{t('plugins.ask.title')}</Button>
+            </div>
+          )}
+          {asking && (
+            <AskDialog
+              words={looked}
+              onClose={() => setAsking(false)}
+              onSent={() => {
+                setAsked(looked);
+                setAsking(false);
+              }}
+            />
+          )}
+        </div>
       ) : (
         <ul className="list-plain plugin-grid">
           {found.map((plugin) => (
