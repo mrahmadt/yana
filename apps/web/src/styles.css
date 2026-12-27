@@ -3043,7 +3043,8 @@ html[data-move="back"]::view-transition-new(root) {
   list-style: none;
 }
 
-.starters.away {
+.starters.away,
+.starters.waiting {
   visibility: hidden;
 }
 

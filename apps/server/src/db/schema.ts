@@ -37,6 +37,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { SavedIdeas } from '../assistants/first-ideas';
 import type { ViewCsp } from '../plugins/views';
 
 // Better Auth's tables, with Yana's own fields on the user.
@@ -275,6 +276,8 @@ export const assistants = pgTable(
     describeFiles: boolean('describe_files').notNull().default(true),
     // Whether plugins are suggested for it, after its instructions change and in its chat.
     suggestions: boolean('suggestions').notNull().default(true),
+    // Ideas for a first message, made from its instructions; null: not made yet.
+    firstIdeas: jsonb('first_ideas').$type<SavedIdeas>(),
     // The voice that reads its replies (a VoiceChoice); null: the default voice.
     voice: jsonb('voice'),
     // Whether it has a computer of its own (the computer is made at its first use).
