@@ -2,7 +2,7 @@ import {
   type CatalogPlugin,
   CatalogPluginSchema,
   type ManagedPlugin,
-  ManagedPluginSchema,
+  managedCatalog,
   type PluginCatalog,
 } from '@app/contracts';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
@@ -32,25 +32,10 @@ export function parseCatalog(
   if (file?.format !== 1 || !Array.isArray(file.plugins)) return null;
   const listed = file.plugins.length;
   const entries: unknown[] = [...file.plugins, ...(Array.isArray(file.hidden) ? file.hidden : [])];
-  const managed: ManagedPlugin[] = [];
-  const counts = new Map<string, number>();
-  let hasManaged = false;
+  const managed = managedCatalog(data);
   const read = entries.flatMap((entry, at): { plugin: CatalogPlugin; shown: boolean }[] => {
     const shown = at < listed;
-    if (entry && typeof entry === 'object') {
-      if ('id' in entry && typeof entry.id === 'string') {
-        counts.set(entry.id, (counts.get(entry.id) ?? 0) + 1);
-      }
-      // A malformed managed record must never fall back to another installation method.
-      if ('managed' in entry) {
-        const plugin = ManagedPluginSchema.safeParse(entry).data;
-        if (plugin) {
-          hasManaged = true;
-          if (shown) managed.push(plugin);
-        }
-        return [];
-      }
-    }
+    if (entry && typeof entry === 'object' && 'managed' in entry) return [];
     const plugin = CatalogPluginSchema.safeParse(entry).data;
     if (!plugin) return [];
     if (!('server' in plugin)) return [{ plugin, shown }];
@@ -70,16 +55,9 @@ export function parseCatalog(
   // Keep the existing empty-file safeguard for ordinary catalogs. A managed catalog
   // can explicitly withdraw its last release. An unreadable list is a failed refresh.
   const empty = entries.length === 0 && (file.hidden === undefined || Array.isArray(file.hidden));
-  if (!(empty && withdrawingManaged) && read.length === 0 && !hasManaged) return null;
+  if (!(empty && withdrawingManaged) && read.length === 0 && !managed) return null;
   const pick = (shown: boolean) => kept.filter((each) => each.shown === shown).map((each) => each.plugin);
-  const approved = managed.filter((plugin) => {
-    if (counts.get(plugin.id) !== 1) return false;
-    // Compare catalog blocks against the registry path, without contacting the registry.
-    const release = `https://${plugin.managed.packages[0].identifier}`;
-    const repository = release.slice(0, release.indexOf('@'));
-    return !blockedReason(blocked, { server: repository }) && !blockedReason(blocked, { server: release });
-  });
-  return { plugins: pick(true), hidden: pick(false), managed: approved };
+  return { plugins: pick(true), hidden: pick(false), managed: managed ?? [] };
 }
 
 // The catalog of plugins that Yana Cloud publishes, downloaded at first start and then once a day, kept in the database
