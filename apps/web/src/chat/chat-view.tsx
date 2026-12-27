@@ -3,6 +3,7 @@ import {
   askedIn,
   type ChatMessage,
   EVERYONE,
+  type FirstIdea,
   GROUP_REPLIES_MAX,
   isCommandDraft,
   isPageFailure,
@@ -51,6 +52,7 @@ import {
   History,
   ImageIcon,
   KeyRound,
+  Lightbulb,
   ListChecks,
   ListPlus,
   Loader2,
@@ -1307,7 +1309,14 @@ export function ChatView({
           </Button>
         )}
       </form>
-      {fresh && assistant && <Starters away={draft !== '' || attached.length > 0} onChoose={start} />}
+      {fresh && assistant && (
+        <Starters
+          key={assistant.id}
+          assistantId={assistant.id}
+          away={draft !== '' || attached.length > 0}
+          onChoose={start}
+        />
+      )}
       {results.dialogs}
       <FilePreview
         file={previewing}
@@ -1912,21 +1921,65 @@ const STARTERS = [
   { key: 'lookUp', Icon: Globe },
 ] as const;
 
+// How long the saved ideas may take before the general ones show in their place.
+const IDEAS_WAIT_MS = 500;
+
 // Ideas for a first message: one puts its beginning in the message box, for the person to finish.
 // They step aside once the box holds something, so that one never replaces what the person wrote.
-function Starters({ away, onChoose }: { away: boolean; onChoose: (text: string) => void }) {
+// They are the assistant's own, made from its instructions, with Tell me about you; the general ones show while its own
+// are being made, and when it has none.
+function Starters({
+  assistantId,
+  away,
+  onChoose,
+}: {
+  assistantId: string;
+  away: boolean;
+  onChoose: (text: string) => void;
+}) {
   const { t } = useTranslation();
+  const own = useQuery({
+    queryKey: ['first-ideas', assistantId],
+    queryFn: () => api<FirstIdea[]>('GET', `/api/assistants/${assistantId}/first-ideas`),
+    // Asked again each time an empty chat opens: the instructions may have changed, or the chat was cleared.
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), IDEAS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const general = STARTERS.map(({ key, Icon }) => ({
+    key: key as string,
+    Icon,
+    title: t(`chat.hello.${key}.title`),
+    hint: t(`chat.hello.${key}.hint`),
+    text: t(`chat.hello.${key}.text`),
+  }));
+  const ideas = own.data?.length
+    ? [
+        ...own.data.map((idea, index) => ({ key: `own-${index}`, Icon: Lightbulb, ...idea })),
+        ...general.filter(({ key }) => key === 'you'),
+      ]
+    : general;
+  const waiting = own.isPending && !waited;
   return (
-    <ul className={`starters ${away ? 'away' : ''}`} aria-label={t('chat.hello.ideas')}>
-      {STARTERS.map(({ key, Icon }) => (
+    <ul className={`starters ${away ? 'away' : ''} ${waiting ? 'waiting' : ''}`} aria-label={t('chat.hello.ideas')}>
+      {ideas.map(({ key, Icon, title, hint, text }) => (
         <li key={key}>
-          <button type="button" className="starter" onClick={() => onChoose(t(`chat.hello.${key}.text`))}>
+          <button type="button" className="starter" onClick={() => onChoose(text)}>
             <span className="starter-icon">
               <Icon size={18} aria-hidden="true" />
             </span>
             <span className="tight">
-              <span className="label">{t(`chat.hello.${key}.title`)}</span>
-              <span className="supporting starter-hint">{t(`chat.hello.${key}.hint`)}</span>
+              <span className="label" dir="auto">
+                {title}
+              </span>
+              <span className="supporting starter-hint" dir="auto">
+                {hint}
+              </span>
             </span>
           </button>
         </li>
