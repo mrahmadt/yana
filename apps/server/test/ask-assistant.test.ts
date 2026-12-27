@@ -63,7 +63,8 @@ async function startFakeAi() {
       const who = [NORA, TRAVEL, MONEY].find((rules) => system.includes(rules)) ?? '';
       if (who) state.requests.push({ who, body: parsed });
       const hook = who ? state.before : null;
-      state.before = null;
+      // Kept through a request that is no assistant's, such as the ideas for a new assistant's first message.
+      if (who) state.before = null;
       await hook?.();
       const next = who ? state.scripts.get(who)?.shift() : undefined;
       // An answer that comes late.
