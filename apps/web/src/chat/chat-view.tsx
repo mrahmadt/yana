@@ -771,6 +771,7 @@ export function ChatView({
     setAttached([]);
     setAttachProblem(null);
     setPhotosDenied(false);
+    voice?.sent();
     setReplyingTo(null);
     box.current?.focus();
     setSending({ text, files, after: newest?.seq ?? 0, ...(answers && { quote: quoteOf(answers) }) });

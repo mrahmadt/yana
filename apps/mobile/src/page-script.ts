@@ -22,6 +22,7 @@ export function pageScript({
   var send = function (name, args, id) {
     window.ReactNativeWebView.postMessage(JSON.stringify({ key: key, id: id, name: name, args: args }));
   };
+  send('started');
   window.yanaPhone = {
     platform: ${JSON.stringify(platform)},
     version: ${JSON.stringify(version)},
