@@ -4678,6 +4678,10 @@ a.mention-chip:hover {
   white-space: normal;
 }
 
+.status-table .pill > svg {
+  flex: none;
+}
+
 .status-table thead th {
   color: var(--color-ink-muted);
   font-weight: var(--text-label-weight);
@@ -4713,7 +4717,7 @@ a.mention-chip:hover {
   background: var(--color-tonal);
 }
 
-@container server-status (width >= 44rem) {
+@container server-status (width >= 52rem) {
   .status-table table {
     table-layout: fixed;
   }
@@ -4728,7 +4732,7 @@ a.mention-chip:hover {
 }
 
 /* On a narrow page each row is a block: the name and the state, then the three numbers with their names. */
-@container server-status (width < 44rem) {
+@container server-status (width < 52rem) {
   .status-totals {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
