@@ -16,10 +16,22 @@ import { Approvals } from './approval-card';
 import { AskEnd, AskFacts, AskShell } from './ask-shell';
 
 // The routine as its row on the Routines page, then what it does and when it writes.
-function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; model?: string | null }) {
+function Plan({
+  plan,
+  timeZone,
+  model,
+  old,
+}: {
+  plan: WorkPlan;
+  timeZone: string;
+  model?: string | null;
+  // As it was before a change.
+  old?: boolean;
+}) {
   const { t } = useTranslation();
   const { schedule, webhook, place, watch, check } = plan;
   const next = schedule?.next[0];
+  const checks = !old && !plan.done && !plan.paused;
   // A time of day leads, as on the page; an interval has none of its own.
   const timed = !plan.done && schedule && schedule.repeat?.kind !== 'interval';
   const Icon = webhook ? Webhook : watch ? Eye : check ? Puzzle : Bot;
@@ -81,6 +93,7 @@ function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; mod
                         {watch.url}
                       </bdi>
                       {watch.says && <span className="supporting">{t('routines.page.saysNow')}</span>}
+                      {checks && !watch.phrase && <span className="supporting">{t('routines.steps.pageHint')}</span>}
                     </span>
                   ),
                 },
@@ -96,6 +109,7 @@ function Plan({ plan, timeZone, model }: { plan: WorkPlan; timeZone: string; mod
                       {check.found !== undefined && (
                         <span className="supporting">{t('routines.plugin.found', { count: check.found })}</span>
                       )}
+                      {checks && <span className="supporting">{t('routines.steps.pluginHint')}</span>}
                     </span>
                   ),
                 },
@@ -187,7 +201,7 @@ export function RoutineCard({
         {before && (
           <div className="stack-8">
             <span className="label">{t('routines.proposal.before')}</span>
-            <Plan plan={before} timeZone={timeZone} />
+            <Plan plan={before} timeZone={timeZone} old />
           </div>
         )}
         <div className="stack-8">
