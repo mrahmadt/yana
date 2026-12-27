@@ -139,7 +139,7 @@ export function SegmentedChoice<T extends string>({
 }: {
   label: string;
   hint?: ReactNode;
-  options: { value: T; label: string; disabled?: boolean }[];
+  options: { value: T; label: ReactNode; disabled?: boolean }[];
   value: T;
   onChange: (value: T) => void;
 }) {

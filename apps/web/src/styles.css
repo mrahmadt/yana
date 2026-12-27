@@ -1,5 +1,13 @@
 @import "@app/design/clarity.css";
 
+/* The titles of a look that asks for it (`--font-title`): only then does it load. */
+@font-face {
+  font-family: "Gabarito";
+  src: url("../../../packages/design/fonts/Gabarito-VF.ttf") format("truetype");
+  font-weight: 400 900;
+  font-display: swap;
+}
+
 @font-face {
   font-family: "Rethink Sans";
   src: url("../../../packages/design/fonts/RethinkSans-VF.ttf") format("truetype");
@@ -4356,7 +4364,7 @@ html[data-move="back"]::view-transition-new(root) {
   font-weight: 700;
 }
 
-/* The bubble is white, and in dark mode has nearly the chip's gray. */
+/* The bubble has the look's own color, sometimes nearly the chip's gray. */
 .bubble .mention-chip {
   background: var(--color-canvas);
 }
@@ -6470,6 +6478,18 @@ a.file-card:hover {
   flex: 1 1 0;
   padding-inline: 0;
   background: transparent;
+}
+
+/* A look among the colors to choose from: its header's color with its mark in the middle. The line shows it on every surface. */
+.look-swatch {
+  flex: none;
+  margin-inline-end: var(--space-8);
+  inline-size: var(--space-16);
+  block-size: var(--space-16);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--swatch-mark) 34%, var(--swatch) 36%);
+  box-shadow: 0 0 0 1px var(--color-control-border);
+  forced-color-adjust: none;
 }
 
 /* The Model and effort page, and More settings of AI and voice: model and reasoning effort side by side, chat search cards in a row, where they fit. */
@@ -9570,9 +9590,9 @@ fieldset:disabled .row-card-row {
 }
 
 /* The page under a header: in some looks a sheet with round corners and a line on its edge. The shadow fills the corners
-   with the header's color. */
+   with the header's color. Not under a notice, which it would cover. */
 .assistant-head ~ :is(.assistant-chat, .assistant-tab),
-.page-area > .page-head ~ .chat {
+.page-area > .page-head:not(:has(+ .notice)) ~ .chat {
   border-block-start: var(--sheet-edge-width) solid var(--color-header-mark);
   border-start-start-radius: var(--sheet-radius);
   border-start-end-radius: var(--sheet-radius);
@@ -9598,7 +9618,7 @@ fieldset:disabled .row-card-row {
   outline-color: var(--color-on-header);
 }
 
-/* A kite's own tile is navy too. */
+/* A kite's own tile is navy: a look with a navy header has a ring around it. */
 .page-head .assistant-mark > img:not(.working-outline) {
   border-radius: 22%;
   box-shadow: 0 0 0 1px var(--color-header-ring);
@@ -9620,6 +9640,7 @@ fieldset:disabled .row-card-row {
   background: var(--color-tab-open);
   color: var(--color-on-tab-open);
   box-shadow: var(--shadow-tab-open);
+  outline-color: var(--color-on-tab-open);
   font-weight: 600;
 }
 
@@ -9628,6 +9649,7 @@ fieldset:disabled .row-card-row {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
+    outline-color: CanvasText;
   }
 }
 
@@ -9655,7 +9677,7 @@ fieldset:disabled .row-card-row {
     padding-block-end: max(var(--space-8), calc(var(--sheet-radius) / 2));
   }
 
-  .app-main:not(:has(.chat-head, .saved-reader-head)) > .page-area {
+  .app-main:not(:has(.chat-head, .saved-reader-head, > .notice)) > .page-area {
     border-block-start: var(--sheet-edge-width) solid var(--color-header-mark);
     border-start-start-radius: var(--sheet-radius);
     border-start-end-radius: var(--sheet-radius);

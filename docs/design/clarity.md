@@ -44,9 +44,9 @@ the [brand book](../../brand/brand-book.html) and a [guide to which file to use 
 
 ## Visual identity
 
-- Sky is Yana's look. Light mode: a page that is a sky, from blue at the top to nearly white, with the header lying on
+- Sky is Yana's own look, and a person can choose another ("Looks" below). Light mode: a page that is a sky, from blue at the top to nearly white, with the header lying on
   it, white surfaces (`panel`) with a soft shadow, and navy reading text. Dark mode: a night sky, and navy surfaces with
-  a line around them and no shadow. See "Looks" below.
+  a line around them and no shadow.
 - Golden yellow `action` for the primary action, with dark navy words on it. Keep most surfaces neutral.
 - User messages sit in a rounded bubble, white in light mode. Assistant replies are unboxed readable text; rich results and
   approvals have their own bounded surfaces.
@@ -68,6 +68,16 @@ A look is a set of values on one design, in `looks` in `tokens.ts`. It changes c
 layout. A screen uses only the names below and the color roles; it never asks which look is on, and `styles.css` never
 names one (a test holds this).
 
+| Look | What it is |
+| --- | --- |
+| Sky | The default. The page is a sky, and the header lies on it |
+| Navy | Navy and gold: a navy header with fine lines like kite strings, and the page under it as a sheet with a gold edge |
+| Saffron | A saffron header, titles in Gabarito, and navy for the open tab, the person's message and the main button. In dark mode saffron and navy change places there |
+
+A person chooses it in Your account, Profile. It belongs to the account, on every device; the browser keeps a copy for the
+first paint (`apps/web/src/look.ts`), and `<html>` has `data-look` for a look that is not the default. In the generated CSS each such
+look is a whole set, so that no value of another look is left.
+
 | Name | What a look gives |
 | --- | --- |
 | Color roles | Its own page, header, tabs, message, selection, tonal and status colors. The others are shared |
@@ -79,6 +89,9 @@ names one (a test holds this).
 | `--sheet-radius`, `--sheet-edge-width` | The page under a header as a sheet: its round top corners and the line on its edge, or 0 |
 | `--radius-composer` | The corners of the message box |
 | `--font-title`, `--text-page-title-weight`, `--text-section-title-weight` | Titles |
+| `--button-primary-…` | Its own main button, where it has one |
+| `--pattern-strings` | Shared: the fine lines on Navy's header |
+| `--look-…-swatch`, `--look-…-swatch-mark` | Shared: the two colors that show each look in the settings |
 | `--light-clock` | `1` where the header is dark in light mode: the page asks the phone app for light clock letters (`LightClock` in `apps/web/src/phone/bridge.ts`) |
 
 - What stands on the page itself, such as supporting text, an error, a line or a field, is read on the darkest part of
