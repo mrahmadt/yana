@@ -1,5 +1,5 @@
 // Writes THIRD_PARTY_NOTICES.txt: the packages, fonts and skills that Yana gives to people, with their licenses. Run it
-// after a change of dependencies:  pnpm install && node scripts/third-party-notices.mjs
+// on Linux (x64), after a change of dependencies:  pnpm install && node scripts/third-party-notices.mjs
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
