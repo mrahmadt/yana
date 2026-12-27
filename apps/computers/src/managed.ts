@@ -1,4 +1,10 @@
-import { catalogBlocks, type ManagedCommand, managedCatalog, managedImageBlocked } from '@app/contracts';
+import {
+  catalogBlocks,
+  type ManagedCommand,
+  type ManagedRoute,
+  managedCatalog,
+  managedImageBlocked,
+} from '@app/contracts';
 import { ComputerError } from './computers';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, freeSubnet, LABEL } from './names';
@@ -10,7 +16,7 @@ type Options = {
   download?: typeof fetch;
 };
 type Labels = Record<string, string>;
-type Box = { Config: { Labels: Labels }; State: { Running: boolean; Health?: { Status: string } } };
+type Box = { Id: string; Config: { Labels: Labels }; State: { Running: boolean; Health?: { Status: string } } };
 type Network = { Labels: Labels; Driver: string; Options: Record<string, string> };
 const bridge = 'com.docker.network.bridge.name';
 const release = 'yana.managed.image';
@@ -60,6 +66,39 @@ export async function stopBlocked(docker: Docker, installation: string, download
   );
 }
 
+function ownership(installation: string, id: string, command: ManagedRoute | ManagedCommand): Labels {
+  return {
+    [LABEL.installation]: installation,
+    'yana.managed': id,
+    'yana.owner': command.owner,
+    'yana.plugin': command.plugin,
+  };
+}
+function check(expected: Labels, actual: Labels) {
+  if (Object.entries(expected).some(([key, value]) => actual?.[key] !== value))
+    throw new ComputerError('not-ours', 'Managed resource ownership mismatch');
+}
+
+export function managedStream(docker: Docker, installation: string) {
+  return async (id: string, route: ManagedRoute) => {
+    const box = await docker.call<Box>('GET', `/containers/yana-plugin-${id}/json`);
+    const labels = box.Config.Labels;
+    check({ ...ownership(installation, id, route), [release]: route.image }, labels);
+    const port = labels['yana.managed.port'];
+    if (
+      !box.State.Running ||
+      box.State.Health?.Status === 'unhealthy' ||
+      !port ||
+      !/^\d{4,5}$/.test(port) ||
+      Number(port) < 1024 ||
+      Number(port) > 65535
+    )
+      throw new ComputerError('asleep', 'Managed listener unavailable');
+    // A cancelled SSE request closes exec's stdin. Quit even if the listener keeps sending.
+    return docker.tunnel(box.Id, ['nc', '-q', '0', '127.0.0.1', port], { user: '10001:10001' });
+  };
+}
+
 export function managed(docker: Docker, installation: string, options: Options) {
   async function inspect<T>(path: string) {
     try {
@@ -73,18 +112,9 @@ export function managed(docker: Docker, installation: string, options: Options) 
     const name = `yana-plugin-${id}`;
     const volume = `${name}-data`;
     const network = `${name}-net`;
-    const labels: Labels = {
-      [LABEL.installation]: installation,
-      'yana.managed': id,
-      'yana.owner': command.owner,
-      'yana.plugin': command.plugin,
-    };
-    function check(actual: Labels) {
-      if (Object.entries(labels).some(([key, value]) => actual?.[key] !== value))
-        throw new ComputerError('not-ours', 'Managed resource ownership mismatch');
-    }
+    const labels = ownership(installation, id, command);
     const box = await inspect<Box>(`/containers/${name}/json`);
-    if (box) check(box.Config.Labels);
+    if (box) check(labels, box.Config.Labels);
     let running = box?.State.Running;
     const current = box?.Config.Labels[release];
     const stop = async () => {
@@ -108,6 +138,7 @@ export function managed(docker: Docker, installation: string, options: Options) 
       return {
         state: running ? 'running' : box ? 'stopped' : 'absent',
         image: current,
+        port: box?.Config.Labels['yana.managed.port'],
         health: box?.State.Health?.Status,
       };
     }
@@ -117,8 +148,8 @@ export function managed(docker: Docker, installation: string, options: Options) 
     }
     const data = await inspect<{ Labels: Labels }>(`/volumes/${volume}`);
     const net = await inspect<Network>(`/networks/${network}`);
-    if (data) check(data.Labels);
-    if (net) check(net.Labels);
+    if (data) check(labels, data.Labels);
+    if (net) check(labels, net.Labels);
     const discard = async () => {
       if (!box) return;
       await stop();
@@ -199,6 +230,7 @@ export function managed(docker: Docker, installation: string, options: Options) 
   // Keep ownership checks and mutations together, including subnet selection.
   let queue = Promise.resolve();
   return (id: string, command: ManagedCommand) => {
+    if (command.action === 'status') return run(id, command);
     const result = queue.then(() => run(id, command));
     queue = result.then(
       () => {},

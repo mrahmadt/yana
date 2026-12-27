@@ -1479,6 +1479,28 @@ export const places = pgTable(
   (table) => [uniqueIndex('places_user_name_idx').on(table.userId, sql`lower(${table.name})`)],
 );
 
+// Keep the original owner label after account deletion until the manager confirms cleanup.
+export const managedPlugins = pgTable(
+  'managed_plugins',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    owner: text('owner').notNull(),
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+    plugin: text('plugin').notNull(),
+    image: text('image').notNull(),
+    desired: text('desired', { enum: ['running', 'paused', 'retain', 'delete'] })
+      .notNull()
+      .default('running'),
+    state: text('state', { enum: ['pending', 'running', 'paused', 'retained', 'blocked', 'failed', 'starting'] })
+      .notNull()
+      .default('pending'),
+    failures: integer('failures').notNull().default(0),
+    retryAt: timestamp('retry_at', { withTimezone: true }),
+    revision: integer('revision').notNull().default(0),
+  },
+  (table) => [uniqueIndex('managed_plugins_owner_plugin_idx').on(table.owner, table.plugin)],
+);
+
 // A person's plugins: in step 1, skill plugins they wrote. Every row belongs to one person; their assistants use a
 // plugin through `assistant_plugins`.
 export const plugins = pgTable(

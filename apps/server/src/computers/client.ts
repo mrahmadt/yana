@@ -3,7 +3,14 @@ import type { Socket } from 'node:net';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
-import type { ComputerFiles, StatusComputer, StatusPart, StatusStorage } from '@app/contracts';
+import type {
+  ComputerFiles,
+  ManagedCommand,
+  ManagedRoute,
+  StatusComputer,
+  StatusPart,
+  StatusStorage,
+} from '@app/contracts';
 import { type Said, say } from '@app/text';
 
 // Calls the computer service (apps/computers) on Yana's internal network.
@@ -215,7 +222,7 @@ export function computerClient(url: string, secret: string) {
   // A connection of the computer service that becomes a byte stream.
   const stream = (assistantId: string, action: string, headers: Record<string, string>, failed: string) =>
     new Promise<Socket>((resolve, reject) => {
-      const req = http.request(`${url}/computers/${assistantId}/${action}`, {
+      const req = http.request(`${url}/${action === 'mcp' ? 'managed' : 'computers'}/${assistantId}/${action}`, {
         headers: { ...headers, authorization: `Bearer ${secret}`, connection: 'Upgrade', upgrade: `yana-${action}` },
         timeout: 15_000,
       });
@@ -278,6 +285,15 @@ export function computerClient(url: string, secret: string) {
   const done = async (answer: Promise<http.IncomingMessage>) => void (await buffer(await answer));
 
   return {
+    managed: (id: string, { action, ...body }: ManagedCommand) =>
+      call<{
+        state: 'running' | 'stopped' | 'absent';
+        image?: string;
+        port?: string;
+        health?: 'starting' | 'healthy' | 'unhealthy';
+      }>('POST', `/managed/${id}/${action}`, body, action === 'ensure' ? 240_000 : 30_000),
+    managedStream: (id: string, route: ManagedRoute) =>
+      stream(id, 'mcp', { 'x-yana-managed': JSON.stringify(route) }, 'Managed listener unavailable'),
     volumes: () => call<VolumeRef[]>('GET', '/volumes', undefined, 60_000),
     // The files as a tar.gz. The stream fails when they did not all come.
     volumeContent: async (ref: VolumeRef, signal: AbortSignal): Promise<Readable> => {
