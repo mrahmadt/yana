@@ -22,7 +22,7 @@ import { chats, messages, openWork } from '../db/schema';
 import { NotFoundException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { dueInstant, localMinute } from './clock';
 import { deliver } from './delivery';
@@ -118,7 +118,7 @@ export class ReminderSnooze {
       try {
         await this.send(id, chatId);
       } catch (error) {
-        this.logger.warn(`Could not send a snoozed reminder: ${kindOf(error)}`);
+        this.logger.warn(`Could not send a snoozed reminder: ${noteError('routines', error)}`);
       }
     }
   }

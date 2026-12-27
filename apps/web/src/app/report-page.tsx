@@ -1,4 +1,10 @@
-import { type DebugReport, debugReportText, REPOSITORY_PUBLIC, REPOSITORY_URL } from '@app/contracts';
+import {
+  type DebugReport,
+  debugReportText,
+  REPOSITORY_PUBLIC,
+  REPOSITORY_URL,
+  type ReportDevice,
+} from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, Copy } from 'lucide-react';
 import { useState } from 'react';
@@ -9,20 +15,23 @@ import { copyText } from '../chat/clipboard';
 import { Loading } from '../components/loading';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
+import { reportDevice } from './report-device';
 import { SettingsPage } from './settings-pages';
 
 // The report exactly as it is copied. The admin pastes it into the issue: it is never put in the issue's address, which
 // GitHub and the browser's history keep. `repositoryPublic`: the button to open an issue waits for the public repository.
 export function Report({
   report,
+  device,
   repositoryPublic = REPOSITORY_PUBLIC,
 }: {
   report: DebugReport;
+  device: ReportDevice;
   repositoryPublic?: boolean;
 }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState<boolean | null>(null);
-  const text = debugReportText(report);
+  const text = debugReportText(report, device);
   return (
     <>
       <Notice tone="warning">{t('about.reportPublic')}</Notice>
@@ -34,7 +43,7 @@ export function Report({
         {repositoryPublic && (
           <a
             className="button secondary"
-            href={`${REPOSITORY_URL}/issues/new`}
+            href={`${REPOSITORY_URL}/issues/new?template=bug.yml`}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -81,7 +90,7 @@ export function ReportPage() {
       }
     >
       {query.data ? (
-        <Report report={query.data} />
+        <Report report={query.data} device={reportDevice()} />
       ) : query.error ? (
         <LoadProblem error={query.error} busy={query.isFetching} onRetry={() => void query.refetch()} />
       ) : (

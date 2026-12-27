@@ -6,7 +6,7 @@ import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants, chatSummaries, chats, messageEmbeddings, messages } from '../db/schema';
 import { looksLikeSecret } from '../memory/secret-like';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { DB } from '../tokens';
 import { stampOf } from './instructions';
@@ -137,7 +137,7 @@ export class ChatSearch {
   schedule(assistantId: string): void {
     const next = this.settled(assistantId)
       .then(() => this.indexOlder(assistantId))
-      .catch((error) => this.logger.warn(`Could not index earlier messages: ${kindOf(error)}`))
+      .catch((error) => this.logger.warn(`Could not index earlier messages: ${noteError('memory', error)}`))
       .finally(() => {
         if (this.indexing.get(assistantId) === next) this.indexing.delete(assistantId);
       });
@@ -304,7 +304,7 @@ export class ChatSearch {
     const meaning =
       current.mode === 'semantic'
         ? await this.byMeaning(scope, earlier, query).catch((error) => {
-            this.logger.warn(`Chat searched by words only: ${kindOf(error)}`);
+            this.logger.warn(`Chat searched by words only: ${noteError('memory', error)}`);
             return [];
           })
         : [];

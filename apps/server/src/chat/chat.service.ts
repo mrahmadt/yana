@@ -143,7 +143,7 @@ import {
   skillsThatFit,
 } from '../plugins/skills';
 import { PluginSuggestions, suggestedLater } from '../plugins/suggestions';
-import { kindOf } from '../quiet-errors';
+import { kindOf, noteError } from '../quiet-errors';
 import { RoutinesService } from '../routines/routines.service';
 import { pattern } from '../routines/schedule';
 import { outsideCall, routineTool } from '../routines/tool';
@@ -560,9 +560,14 @@ const reason = (said: Said | string | null) => {
   const { message, textKey, textValues } = typeof said === 'string' ? untranslated(said) : (said ?? { message: null });
   return { error: message, errorKey: textKey ?? null, errorValues: textValues ?? null };
 };
-// The same of an error that was thrown.
+// The same of an error that was thrown. The provider's HTTP status is kept with the values, for the debug report.
 const thrown = (error: AiError | HttpException): Said =>
-  error instanceof AiError ? error.said : { ...(error.getResponse() as object), message: error.message };
+  error instanceof AiError
+    ? {
+        ...error.said,
+        ...(error.status !== undefined && { textValues: { ...error.said.textValues, status: error.status } }),
+      }
+    : { ...(error.getResponse() as object), message: error.message };
 // The same once the reply has worked: what it did is there, and trying it again would end the same way.
 const taskTooLong = (model: string) =>
   `This task got too long for ${model}. What it did so far is kept. Ask for a smaller part of it, or choose a model with a larger context window.`;
@@ -1058,7 +1063,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // A file that no longer fits, found under the lock, says so.
       if (error instanceof HttpException) throw error;
       // The database's error holds the message's text, so it is not passed on to be logged.
-      this.logger.error(`A message could not be saved: ${kindOf(error)}`);
+      this.logger.error(`A message could not be saved: ${noteError('chat', error)}`);
       throw new InternalServerErrorException('chat.notSaved');
     }
     // Files used now drop off an open card of unused files.
@@ -1788,7 +1793,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       try {
         file = await this.files.keepVideo(row.userId, owner, row.name, result.bytes, row.description);
       } catch (error) {
-        this.logger.warn(`A video was not saved: ${kindOf(error)}`);
+        this.logger.warn(`A video was not saved: ${noteError('chat', error)}`);
         failed = 'It was made, but Yana could not save it.';
       }
     }
@@ -2822,7 +2827,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         );
       return chosen;
     } catch (error) {
-      this.logger.warn(`Who answers a group's message could not be chosen: ${kindOf(error)}`);
+      this.logger.warn(`Who answers a group's message could not be chosen: ${noteError('chat', error)}`);
       return [];
     }
   }
@@ -3085,7 +3090,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .where(and(eq(messages.id, reply.id), eq(messages.attempt, reply.attempt)));
       await startReply(reply.id, run.workflowId);
     })().catch(async (error) => {
-      this.logger.error(`A reply could not start: ${kindOf(error)}`);
+      this.logger.error(`A reply could not start: ${noteError('chat', error)}`);
       await this.finish(run, 'failed', UNEXPECTED);
     });
   }
@@ -3196,17 +3201,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // Refused for its size: nothing is learned of the model, and its pictures are not sent again.
       if (error instanceof AiError && error.code === 'too_large')
         await this.picturesLeave(run).catch((failure) =>
-          this.logger.warn(`Pictures could not leave the view: ${kindOf(failure)}`),
+          this.logger.warn(`Pictures could not leave the view: ${noteError('chat', failure)}`),
         );
       if (run.endsUnsaved) {
         await this.endUnsaved(
           run,
-          error instanceof AiError ? error.said : error instanceof Error ? error.message : UNEXPECTED,
+          error instanceof AiError ? thrown(error) : error instanceof Error ? error.message : UNEXPECTED,
         );
         return;
       }
       const known = error instanceof AiError || error instanceof HttpException;
-      if (!known) this.logger.error(`A reply failed: ${kindOf(error)}`);
+      if (!known) this.logger.error(`A reply failed: ${noteError('chat', error)}`);
       if (error instanceof AiError && error.code === 'context') run.tooLong = true;
       await this.finish(run, 'failed', known ? thrown(error) : UNEXPECTED);
     }
@@ -3329,10 +3334,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         // A tool's whole outcome comes with its result, also when DBOS replays a saved step without running it. The
         // provider may only say what it did with its result.
         const id = part.id;
-        if (part.type === 'tool-error' && !run.outcomes.has(id))
+        if (part.type === 'tool-error' && !run.outcomes.has(id)) {
+          noteError('chat', part.error);
           this.logger.warn(
             `A ${run.tools.find((call) => call.id === id)?.name ?? 'tool'} call failed: ${String(part.error).slice(0, 300)}`,
           );
+        }
         if (part.type === 'tool-result' && !run.outcomes.has(id)) {
           const outcome = part.output as (ToolOutcome & { name?: string }) | undefined;
           const call = run.tools.find((call) => call.id === id);
@@ -3818,7 +3825,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         { kind: 'judge', userId: chat.userId, assistantId: run.assistantId, chatId: run.chatId, messageId: run.id },
       );
     } catch (error) {
-      this.logger.warn(`The safety check of an action failed: ${kindOf(error)}`);
+      this.logger.warn(`The safety check of an action failed: ${noteError('chat', error)}`);
       return false;
     }
   }
@@ -6168,7 +6175,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         if (run.summary && (status === 'complete' || run.tooLong)) this.summaries.afterReply(run.summary, learning);
         return message;
       } catch (failure) {
-        this.logger.error(`The end of a reply could not be saved: ${kindOf(failure)}`);
+        this.logger.error(`The end of a reply could not be saved: ${noteError('chat', failure)}`);
         return null;
       } finally {
         this.forget(run);

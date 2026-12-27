@@ -9,6 +9,33 @@ export const PHONE_LINK_PATH = '/connect-phone';
 
 // What asks to sign in, by its own words: names of a browser or app and of a system, null when unknown.
 export type Device = { app: string | null; system: string | null };
+
+// A browser's own words about itself, as names a person knows. It is a hint only: anyone can write anything there.
+export function deviceOf(agent = ''): Device {
+  const app = (
+    [
+      [/Electron\//, 'Yana Desktop'],
+      [/Edg(A|iOS)?\//, 'Edge'],
+      [/OPR\//, 'Opera'],
+      [/Firefox\/|FxiOS\//, 'Firefox'],
+      [/Chrome\/|CriOS\//, 'Chrome'],
+      [/Safari\//, 'Safari'],
+    ] as const
+  ).find(([words]) => words.test(agent))?.[1];
+  const system = (
+    [
+      [/iPhone/, 'iPhone'],
+      [/iPad/, 'iPad'],
+      [/Android/, 'Android'],
+      [/Windows/, 'Windows'],
+      [/Mac OS X|Macintosh/, 'Mac'],
+      [/CrOS/, 'ChromeOS'],
+      [/Linux/, 'Linux'],
+    ] as const
+  ).find(([words]) => words.test(agent))?.[1];
+  return { app: app ?? null, system: system ?? null };
+}
+
 export type SignInState = 'waiting' | 'allowed' | 'refused' | 'ended';
 
 // POST /api/sign-in/approval, after the password. Null: no phone of this person approves sign-ins, or it was asked

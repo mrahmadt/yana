@@ -11,6 +11,8 @@ import {
   type MemorySettings,
   type ModelRef,
   PUBLIC_NAME,
+  ROUTINE_FAILURES,
+  type ToolCall,
   type UpdatesView,
 } from '@app/contracts';
 import { SEARCH_ENGINES } from '@app/search';
@@ -25,16 +27,18 @@ import type { Db } from '../db';
 import {
   aiConnections,
   assistants,
+  chats,
   computers,
   groups,
   messages,
   pluginServers,
   plugins,
+  routineRuns,
   routines,
   user,
 } from '../db/schema';
 import { PluginCatalogService } from '../plugins/catalog';
-import { recentErrors } from '../quiet-errors';
+import { failedStatus, recentErrors } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
@@ -77,6 +81,7 @@ export class DebugReportService {
       at: new Date().toISOString(),
       version: updates.version,
       install: this.config.YANA_INSTALL,
+      commit: this.config.YANA_COMMIT || null,
       lastUpdate: lastUpdate(updates.run),
       server: await this.machine(),
       ai: this.ai(row.aiDefaults as Partial<AiDefaults>, row.memory as MemorySettings | null, providers),
@@ -95,8 +100,9 @@ export class DebugReportService {
         groups: await this.total(groups),
         routines: await this.total(routines),
       },
-      errors: recentErrors.map(({ at, code, place }) => ({ at, code, place })),
+      errors: recentErrors,
       failedReplies: await this.failedReplies(providers),
+      failedRuns: await this.failedRuns(),
     } satisfies DebugReport);
   }
 
@@ -115,6 +121,7 @@ export class DebugReportService {
       processor: oneOf(['x86-64', 'ARM64'], processor),
       cpus: availableParallelism(),
       memoryGb: Math.round(totalmem() / GB),
+      upMinutes: Math.floor(process.uptime() / 60),
       freeDiskGb: disk && Math.floor((disk.bavail * disk.bsize) / GB),
       database: /^PostgreSQL \d+(\.\d+)?$/.test(database) ? database : null,
     };
@@ -188,21 +195,73 @@ export class DebugReportService {
   // Why and with which model, never whose or in which chat.
   private async failedReplies(providers: ReadonlyMap<string, string>): Promise<DebugReport['failedReplies']> {
     const rows = await this.db
-      .select({ at: messages.createdAt, endedAt: messages.endedAt, key: messages.errorKey, model: messages.model })
+      .select({
+        at: messages.createdAt,
+        endedAt: messages.endedAt,
+        key: messages.errorKey,
+        values: messages.errorValues,
+        model: messages.model,
+        attempt: messages.attempt,
+        tools: messages.tools,
+        groupId: chats.groupId,
+      })
       .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(eq(messages.status, 'failed'))
       .orderBy(desc(messages.createdAt), desc(messages.seq))
       .limit(SHOWN);
-    return rows.map(({ at, endedAt, key, model }) => {
+    return rows.map(({ at, endedAt, key, values, model, attempt, tools, groupId }) => {
       // `connectionId:model`; a model's own name can have a colon.
       const [connectionId = '', ...rest] = (model ?? '').split(':');
+      const tool = (tools as ToolCall[]).at(-1);
       return {
         at: (endedAt ?? at).toISOString(),
         code: key && hasText(key) ? key : 'other',
         model: this.model(connectionId, rest.join(':'), providers),
+        status: failedStatus(values?.status),
+        chat: groupId ? ('group' as const) : ('single' as const),
+        attempt,
+        // Try again and Keep going keep the time of the first try.
+        seconds: endedAt && attempt === 1 ? Math.max(0, Math.round((endedAt.getTime() - at.getTime()) / 1000)) : null,
+        tool: tool ? toolKind(tool.name) : null,
       };
     });
   }
+
+  // Why, never of which routine.
+  private async failedRuns(): Promise<DebugReport['failedRuns']> {
+    const rows = await this.db
+      .select({
+        at: routineRuns.firedAt,
+        endedAt: routineRuns.finishedAt,
+        code: routineRuns.failure,
+        attempts: routineRuns.attempts,
+      })
+      .from(routineRuns)
+      .where(eq(routineRuns.status, 'failed'))
+      .orderBy(desc(routineRuns.firedAt))
+      .limit(SHOWN);
+    return rows.map(({ at, endedAt, code, attempts }) => ({
+      at: (endedAt ?? at).toISOString(),
+      code: oneOf(ROUTINE_FAILURES, code),
+      tries: attempts + 1,
+    }));
+  }
+}
+
+// The kind of a tool by the start of its name. A plugin's own tool is `<plugin>__<tool>`.
+function toolKind(name: string): NonNullable<DebugReport['failedReplies'][number]['tool']> {
+  if (name.includes('__') || /^(server_tool|plugin_|load_skill)/.test(name)) return 'plugins';
+  if (/^(web_|google_search)/.test(name)) return 'web';
+  if (name.startsWith('browser_')) return 'browser';
+  if (/^(computer_|screen_|server_run)/.test(name)) return 'computer';
+  if (/^files?_/.test(name)) return 'files';
+  if (name.startsWith('vault_')) return 'vault';
+  if (/^(memory_|chat_search|remember|learned)/.test(name)) return 'memory';
+  if (name.startsWith('generate_')) return 'media';
+  if (name.startsWith('ask_')) return 'ask';
+  if (/^(places?_|current_location)/.test(name)) return 'places';
+  return 'other';
 }
 
 const lastUpdate = (run: UpdatesView['run']): DebugReport['lastUpdate'] =>

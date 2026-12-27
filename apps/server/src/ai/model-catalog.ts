@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db';
 import { modelCatalog } from '../db/schema';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { priceWaitingUsage } from './usage-history';
 
@@ -73,6 +74,7 @@ export class ModelCatalogService implements OnApplicationShutdown {
       this.fetchedAt = fetchedAt.getTime();
       void this.priceWaiting();
     } catch (error) {
+      noteError('ai', error);
       this.logger.warn(
         `The model information from ${this.source} could not be updated (${error instanceof Error ? error.message : 'unknown error'}). Yana keeps the last copy and tries again in an hour.`,
       );

@@ -7,6 +7,7 @@ import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants, chats, messages } from '../db/schema';
 import { NotFoundException } from '../errors';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { ABILITIES, cut, DRAFT_MAX_OUTPUT_TOKENS, oneLine, quoted } from './drafts';
 
@@ -94,6 +95,7 @@ export class FirstIdeas {
     if (running) return running;
     const made = this.make(userId, assistantId, { name: row.name, instructions, hash, before: saved?.ideas ?? [] })
       .catch((error) => {
+        noteError('ai', error);
         this.logger.warn(`No ideas for a first message: ${error instanceof Error ? error.message : error}`);
         return saved?.ideas ?? [];
       })
@@ -114,6 +116,7 @@ export class FirstIdeas {
         .limit(1);
       if (!used) await this.of(userId, assistantId);
     } catch (error) {
+      noteError('ai', error);
       this.logger.warn(`No ideas for a first message: ${error instanceof Error ? error.message : error}`);
     }
   }
