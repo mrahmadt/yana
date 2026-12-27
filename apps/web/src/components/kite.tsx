@@ -20,7 +20,7 @@ const IMAGES = import.meta.glob<string>('../../../../brand/assistants/svg/*.svg'
 });
 
 // The address of a kite's picture.
-export const kiteUrl = (kite: string) => IMAGES[`../../../../brand/assistants/svg/${kite}.svg`] ?? '';
+const kiteUrl = (kite: string) => IMAGES[`../../../../brand/assistants/svg/${kite}.svg`] ?? '';
 
 const SMALL_IMAGES = import.meta.glob<string>('../../../../brand/assistants/svg-small/*.svg', {
   eager: true,
