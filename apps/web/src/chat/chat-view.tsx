@@ -175,7 +175,7 @@ import { PayAskCard } from './pay-ask-card';
 import { PluginCard } from './plugin-card';
 import { QuestionCard } from './question-card';
 import { replyPieces } from './reply-pieces';
-import { replyTime } from './reply-time';
+import { reminderTime, replyTime } from './reply-time';
 import { RoutineCard } from './routine-card';
 import { SaveSecretDialog, SecretCaught } from './secret-catch';
 import { SkillCard, SkillRemovalCard } from './skill-card';
@@ -1513,8 +1513,7 @@ export function Reply({
           <Bell size={16} aria-hidden="true" />
           {late
             ? t(snoozed ? 'routines.snooze.late' : 'routines.lateReminder', {
-                date: formatDate(dueAt, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
-                zone: timeZone,
+                when: reminderTime(dueAt, timeZone),
               })
             : snoozed
               ? t('routines.snooze.copy')
@@ -1529,22 +1528,28 @@ export function Reply({
               <p className="message-note">
                 <Clock size={16} aria-hidden="true" />
                 {t('routines.snooze.until', {
-                  date: formatDate(snoozedUntil, { timeZone: snoozeZone, dateStyle: 'medium', timeStyle: 'short' }),
+                  when: reminderTime(snoozedUntil, snoozeZone ?? timeZone),
                 })}
               </p>
             )}
             {snoozedUntil ? (
-              <Button variant="tonal" busy={snoozing} disabled={busy} onClick={() => void snooze(null)}>
+              <Button
+                variant="tonal"
+                className="small"
+                busy={snoozing}
+                disabled={busy}
+                onClick={() => void snooze(null)}
+              >
                 {t('routines.snooze.cancel')}
               </Button>
             ) : snoozing ? (
-              <Button variant="tonal" busy>
+              <Button variant="tonal" className="small" busy>
                 {t('routines.snooze.label')}
               </Button>
             ) : (
               <MenuButton
                 label={t('routines.snooze.label')}
-                className="button tonal"
+                className="button tonal small"
                 placement="auto"
                 trigger={
                   <>
@@ -2583,7 +2588,7 @@ function ReminderAction({ action }: { action: NonNullable<ToolCall['reminder']> 
         (undone || action.undone ? (
           <span role="status">{t('routines.undone')}</span>
         ) : (
-          <Button variant="tonal" busy={busy} onClick={undo}>
+          <Button variant="tonal" className="small" busy={busy} onClick={undo}>
             {t('routines.undo')}
           </Button>
         ))}
@@ -2763,7 +2768,13 @@ function CallLine({
             // A tool's line starts with the app's words and may end with the person's (a title, a query, a reminder):
             // the first letter sets the direction, so Arabic words follow the app's instead of turning the line around.
             <span dir="auto">
-              {call.name.startsWith('computer_') ? <WithCode text={lineText(call)} /> : lineText(call)}
+              {call.name.startsWith('computer_') ? (
+                <WithCode text={lineText(call)} />
+              ) : call.reminder?.at && call.reminder.timeZone ? (
+                t('routines.setFor', { when: reminderTime(call.reminder.at, call.reminder.timeZone) })
+              ) : (
+                lineText(call)
+              )}
             </span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
