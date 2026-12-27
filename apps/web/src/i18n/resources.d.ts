@@ -1268,6 +1268,7 @@ export default interface Resources {
         "label": "Label",
         "labelHint": "What you and the assistant call this account. Each account of a server needs its own.",
         "more": "More for {{name}}",
+        "needsKey": "Needs a new key",
         "needsSignIn": "Needs you to sign in again",
         "newKey": "New key",
         "newLabel": "Label for the new account",

@@ -88,7 +88,7 @@ export class PluginChecks {
           'tool_unreadable',
           untranslated(`${who} asks the person a question, so Yana cannot check it by itself.`),
         );
-      await this.plugins.noteServer(pluginId, null, check.account ? who : undefined).catch(() => {});
+      await this.plugins.noteServer(pluginId, null, check.account ? who : undefined, { id: accountId }).catch(() => {});
       const found = itemsOf(result, known, check.parts);
       // A plugin's own keys never reach the model.
       return {
@@ -109,7 +109,9 @@ export class PluginChecks {
         ? programProblem(error, who, endedOf(client), secrets)
         : problemOf(error, address, Boolean(access.auth));
       const message = program ? problem.message : hidden(problem.message, secrets).replace(/^\S+/, who);
-      await this.plugins.noteServer(pluginId, message).catch(() => {});
+      await this.plugins
+        .noteServer(pluginId, message, undefined, { id: accountId, badKey: problem.badKey })
+        .catch(() => {});
       // The details are for the person, on the plugin's page.
       throw problem.kind === 'signIn' || problem.kind === 'refused'
         ? new CheckProblem('tool_sign_in', untranslated(`${who} needs the person to sign in again in Plugins.`))

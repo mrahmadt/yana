@@ -4569,7 +4569,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           if (!program) throw new Error('Not a program');
           return this.programs.connect(assistant.id, program, access.headers, name, options);
         },
-        noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
+        noted: (pluginId, error, of, account) => this.plugins.noteServer(pluginId, error && hide(error), of, account),
         allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
         maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
         used: (text) => {

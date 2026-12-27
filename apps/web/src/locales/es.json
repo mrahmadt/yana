@@ -3853,6 +3853,7 @@
       "newKey": "Clave nueva",
       "signedIn": "Sesión iniciada",
       "needsSignIn": "Necesita que vuelvas a iniciar sesión",
+      "needsKey": "Necesita una clave nueva",
       "signInAgain": "Volver a iniciar sesión"
     },
     "signIn": {

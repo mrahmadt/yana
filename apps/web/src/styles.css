@@ -7549,6 +7549,7 @@ a.file-card:hover {
 }
 
 /* An expiry mark: ending soon, or ended. */
+.pill.warning,
 .pill.vault-mark.warning {
   border-color: var(--color-warning);
   background: var(--color-warning-soft);
