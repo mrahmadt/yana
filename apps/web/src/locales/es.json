@@ -2671,6 +2671,12 @@
       "dark": "Oscuro",
       "auto": "Automático"
     },
+    "look": {
+      "title": "Colores",
+      "sky": "Cielo",
+      "navy": "Azul marino",
+      "saffron": "Azafrán"
+    },
     "switchSpace": "Cambiar de espacio, actual: {{name}}",
     "yourSpaces": "Tus espacios",
     "currentSpace": "Espacio actual",

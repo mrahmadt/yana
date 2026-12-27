@@ -29,7 +29,7 @@ import {
   UserRound,
   UsersRound,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { listTime } from '../chat/reply-time';
@@ -38,6 +38,7 @@ import { Loading } from '../components/loading';
 import { MenuButton } from '../components/overlay';
 import { Logo } from '../components/ui';
 import { i18n } from '../i18n';
+import { chooseLook, LOOKS, useLook } from '../look';
 import { chooseTheme, savedTheme, type Theme } from '../theme';
 import { activityState, activityWords } from './activity';
 import { spaceTone, useAssistants, useBackupsAttention, useGroups, useUpdatesAttention } from './data';
@@ -66,11 +67,12 @@ const themes = [
   { theme: 'auto', Icon: Monitor },
 ] as const;
 
-// The person who is signed in, with the way to their settings, the theme and signing out.
+// The person who is signed in, with the way to their settings, the theme, the look and signing out.
 export function AccountMenu({ me }: { me: Me }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [theme, setTheme] = useState<Theme>(savedTheme);
+  const look = useLook();
   const signOut = () => navigate('/sign-out', { state: { signOut: true } });
   return (
     <MenuButton
@@ -115,6 +117,32 @@ export function AccountMenu({ me }: { me: Me }) {
                 }}
               >
                 <Icon size={18} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+          {/* biome-ignore lint/a11y/useSemanticElements: as above. */}
+          <div role="group" aria-label={t('sidebar.look.title')} className="segmented menu-segments">
+            {LOOKS.map((item) => (
+              <button
+                key={item}
+                type="button"
+                role="menuitemradio"
+                aria-checked={item === look}
+                aria-label={t(`sidebar.look.${item}`)}
+                title={t(`sidebar.look.${item}`)}
+                className="segment"
+                onClick={() => chooseLook(item)}
+              >
+                <span
+                  className="look-swatch"
+                  aria-hidden="true"
+                  style={
+                    {
+                      '--swatch': `var(--look-${item}-swatch)`,
+                      '--swatch-mark': `var(--look-${item}-swatch-mark)`,
+                    } as CSSProperties
+                  }
+                />
               </button>
             ))}
           </div>

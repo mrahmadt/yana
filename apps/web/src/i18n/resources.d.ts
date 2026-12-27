@@ -3520,6 +3520,12 @@ export default interface Resources {
       "currentSpace": "Current space",
       "listSeparator": ", ",
       "loadingAssistants": "Loading assistants…",
+      "look": {
+        "navy": "Navy",
+        "saffron": "Saffron",
+        "sky": "Sky",
+        "title": "Colors"
+      },
       "navigation": "{{name}} navigation",
       "newAssistant": "New assistant",
       "newGroup": "New group",

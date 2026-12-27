@@ -2626,6 +2626,12 @@
       "dark": "Dark",
       "auto": "Auto"
     },
+    "look": {
+      "title": "Colors",
+      "sky": "Sky",
+      "navy": "Navy",
+      "saffron": "Saffron"
+    },
     "switchSpace": "Switch space, current: {{name}}",
     "yourSpaces": "Your spaces",
     "currentSpace": "Current space",
