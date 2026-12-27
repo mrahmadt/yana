@@ -2794,7 +2794,7 @@ export default interface Resources {
         "intro": "Yana on your iPhone or Android phone.",
         "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
         "lock": "Lock Yana",
-        "lockText": "Yana asks for Face ID, a fingerprint or the phone’s passcode when you open it, and again after a minute away. Notifications stay as they are.",
+        "lockText": "Yana asks for Face ID, a fingerprint or the phone’s passcode when you open it, and again after a minute away. Yana’s widgets then show no names or messages. Notifications stay as they are.",
         "privacy": "Privacy Policy",
         "qrLoading": "Making a QR code…",
         "qrTitle": "QR code to connect a phone",

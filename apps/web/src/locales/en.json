@@ -1938,7 +1938,7 @@
       "approveNoLock": "This phone has no screen lock. Set up Face ID, a fingerprint or a passcode in the phone’s settings first.",
       "approveOld": "Update the Yana app to approve sign-ins on this phone.",
       "lock": "Lock Yana",
-      "lockText": "Yana asks for Face ID, a fingerprint or the phone’s passcode when you open it, and again after a minute away. Notifications stay as they are.",
+      "lockText": "Yana asks for Face ID, a fingerprint or the phone’s passcode when you open it, and again after a minute away. Yana’s widgets then show no names or messages. Notifications stay as they are.",
       "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
       "server": "Server",
       "changeServer": "Change server",

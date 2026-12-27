@@ -1975,7 +1975,7 @@
       "approveNoLock": "Este teléfono no tiene bloqueo de pantalla. Primero configura Face ID, una huella o un código en la configuración del teléfono.",
       "approveOld": "Actualiza la app de Yana para aprobar inicios de sesión en este teléfono.",
       "lock": "Bloquear Yana",
-      "lockText": "Yana pide Face ID, una huella o el código del teléfono al abrirla y otra vez después de un minuto fuera. Las notificaciones siguen como están.",
+      "lockText": "Yana pide Face ID, una huella o el código del teléfono al abrirla y otra vez después de un minuto fuera. Los widgets de Yana no muestran entonces nombres ni mensajes. Las notificaciones siguen como están.",
       "local": "Puede que esta dirección solo funcione en esta computadora o en tu red doméstica. Para un teléfono que está en otro lugar, abre esta página en la dirección pública del servidor.",
       "server": "Servidor",
       "changeServer": "Cambiar de servidor",
