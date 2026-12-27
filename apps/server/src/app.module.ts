@@ -84,6 +84,7 @@ import { AppController } from './spaces/app.controller';
 import { ApprovalsController } from './spaces/approvals.controller';
 import { PeopleController } from './spaces/people.controller';
 import { SavedRepliesController } from './spaces/saved-replies.controller';
+import { StatusController } from './status/status.controller';
 import { AUTH, CONFIG, DB, SECRET_BOX } from './tokens';
 import { UpdatesController } from './updates/updates.controller';
 import { UpdatesService } from './updates/updates.service';
@@ -108,6 +109,7 @@ export class AppModule {
         UpdatesController,
         CornerCardsController,
         AboutController,
+        StatusController,
         AnalyticsController,
         RemoteAccessController,
         DirectController,

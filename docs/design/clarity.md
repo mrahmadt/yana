@@ -211,6 +211,7 @@ Icons come from one family, Lucide, on every platform.
 | Days | A list by day (Routines, Activity): a small heading for each day, "Today" and "Yesterday" in words, and one card of rows under it with the time in each row. |
 | Assistant stack | `AssistantStack` in `apps/web/src/components/kite.tsx`. Who uses a thing, at the end of its row: up to three marks over one another. |
 | Bars | Usage: a bar for each day in `ink`, the last one, today, in `action`. The number they add up to stands above them, and a screen reader hears the first day and the highest one. |
+| Server status | `apps/web/src/app/status-page.tsx`. What is used now: the whole server as four totals in one card, then one table of computers and parts of Yana, the most used first. A bar shows the share of the row's own limit. From 90% on, and for a load above the number of CPUs, the bar and the words turn to `warning`. On a narrow page each row is a block with its three numbers named. Shows "Live" beside the title while it follows, and "Not updating" when an answer did not come. |
 | List row | Identity, label, optional detail or status, one main tap target and a ⋯ menu. Long text wraps. |
 | Steps | `Step` in `apps/web/src/app/vault-ssh.tsx`. A few things to do in order on one page: a number that becomes a check mark, and only the current step shows what to do. What a step showed can be opened again. |
 | Names and values | `.vault-fields.lines`. Short names and values stand on one line, with the buttons for the value at the end. |
