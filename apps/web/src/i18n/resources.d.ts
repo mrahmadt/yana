@@ -1268,9 +1268,18 @@ export default interface Resources {
         "label": "Label",
         "labelHint": "What you and the assistant call this account. Each account of a server needs its own.",
         "more": "More for {{name}}",
+        "needsKey": "Needs a new key",
         "needsSignIn": "Needs you to sign in again",
         "newKey": "New key",
         "newLabel": "Label for the new account",
+        "notice": {
+          "fixed": "<name>{{name}}</name> works again",
+          "key": "<name>{{name}}</name> needs a new key",
+          "keyText": "It no longer accepts the saved key. Your assistants and routines can use it again after you change the key.",
+          "removed": "You have since removed this account.",
+          "signIn": "<name>{{name}}</name> needs you to sign in again",
+          "signInText": "Its sign-in has ended. Your assistants and routines can use it again after you sign in."
+        },
         "remove": "Remove account",
         "removeSignIn": "Yana deletes its sign-in. To cancel it fully, also remove Yana in the service’s own settings, under connected apps.",
         "removeText": "Its key or sign-in and its rules are deleted. Assistants can no longer use this account.",

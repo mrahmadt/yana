@@ -141,7 +141,8 @@ export type PluginView = {
     address: string;
     // Its accounts, oldest first: the label the person typed (empty while it is the only one) and whether a key is
     // saved.
-    // `signIn`: the person signed in to it rather than giving a key; `needsSignIn`: its sign-in expired.
+    // `signIn`: the person signed in to it rather than giving a key; `needsSignIn`: its sign-in expired, or
+    // the server refused its key.
     // `variables`: the names of a program's variables that have a value. `keyHeader`: the name of the header its key goes in.
     accounts: {
       id: string;

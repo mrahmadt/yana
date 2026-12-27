@@ -32,7 +32,7 @@ import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
 import { secretsIn } from './programs.service';
-import type { KeptView, Reached } from './server-tools';
+import type { KeptView, NotedAccount, Reached } from './server-tools';
 import { type SignedIn, SignInService } from './sign-in';
 import type { SkillLine } from './skills';
 import type { ViewPage } from './views';
@@ -590,7 +590,7 @@ export class PluginsService {
       if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
       await tx
         .update(pluginAccounts)
-        .set({ signIn: this.box.sealJson(signIn), headers: null, needsSignIn: false })
+        .set({ signIn: this.box.sealJson(signIn), headers: null, needsSignIn: false, toldAt: null })
         .where(eq(pluginAccounts.id, accountId));
       await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
       return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
@@ -666,7 +666,7 @@ export class PluginsService {
       if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
       const changed = await tx
         .update(pluginAccounts)
-        .set({ headers: headers ? this.box.sealJson(headers) : null })
+        .set({ headers: headers ? this.box.sealJson(headers) : null, needsSignIn: false, toldAt: null })
         .where(and(eq(pluginAccounts.id, accountId), isNull(pluginAccounts.signIn)))
         .returning({ id: pluginAccounts.id });
       if (changed.length === 0) return { error: 'signedIn' as const };
@@ -790,7 +790,20 @@ export class PluginsService {
 
   // The last error a call to a server met, or null once a call worked again.
   // `of`: with several accounts, a call that worked clears only an error that begins with these words (its account's).
-  async noteServer(pluginId: string, error: string | null, of?: string): Promise<void> {
+  // `account`: the one that the call used. One whose key the server refused needs a new key, until a call works; a
+  // signed-in one is marked where its sign-in ends (sign-in.ts).
+  async noteServer(pluginId: string, error: string | null, of?: string, account?: NotedAccount): Promise<void> {
+    if (account?.id && (account.badKey || !error))
+      await this.db
+        .update(pluginAccounts)
+        .set({ needsSignIn: error !== null, toldAt: null })
+        .where(
+          and(
+            eq(pluginAccounts.id, account.id),
+            isNull(pluginAccounts.signIn),
+            eq(pluginAccounts.needsSignIn, error === null),
+          ),
+        );
     await this.db
       .update(pluginServers)
       .set({ lastError: error, lastErrorAt: error ? new Date() : null })

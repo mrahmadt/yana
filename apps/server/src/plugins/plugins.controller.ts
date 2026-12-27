@@ -574,7 +574,7 @@ export class PluginsController {
           { name: input.tool, arguments: input.arguments },
           { timeout: MCP_TIMEOUT_MS },
         );
-        await this.plugins.noteServer(tool.pluginId, null, tool.account ? who : undefined);
+        await this.plugins.noteServer(tool.pluginId, null, tool.account ? who : undefined, { id: tool.accountId });
         const result = { content, structuredContent, _meta, isError };
         if (!fitsView(result)) throw new BadRequestException('plugins.viewTooLarge');
         return { result };
@@ -583,11 +583,16 @@ export class PluginsController {
       }
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
-      const message = server.program
-        ? programProblem(error, who, endedOf(client), secretsIn(server.access.headers, server.program.args)).message
-        : problemOf(error, server.address, Boolean(server.access.auth)).message.replace(/^\S+/, who);
+      const problem = server.program
+        ? programProblem(error, who, endedOf(client), secretsIn(server.access.headers, server.program.args))
+        : problemOf(error, server.address, Boolean(server.access.auth));
+      const message = server.program ? problem.message : problem.message.replace(/^\S+/, who);
       // Shown on the plugin, as after an assistant's call; not when the server only refused this call.
-      if (!(error instanceof ProtocolError)) await this.plugins.noteServer(tool.pluginId, message);
+      if (!(error instanceof ProtocolError))
+        await this.plugins.noteServer(tool.pluginId, message, undefined, {
+          id: tool.accountId,
+          badKey: problem.badKey,
+        });
       throw new BadRequestException({ message });
     }
   }

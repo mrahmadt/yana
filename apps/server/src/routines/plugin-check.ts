@@ -27,14 +27,20 @@ export class CheckProblem extends Error {
   constructor(
     readonly reason: Extract<RoutineFailure, `tool_${string}`>,
     readonly said: Said,
+    // The account needs the person, who was told of that by itself (account-notices.ts).
+    readonly told = false,
   ) {
     super(said.message);
   }
 }
 // `known`: it gave a list before, so an answer that is none can pass by itself. A tool that is gone or changed does not.
-export const checkProblem = (error: unknown, known: boolean): { reason: RoutineFailure; passing: boolean } => {
-  const reason = error instanceof CheckProblem ? error.reason : 'tool_down';
-  return { reason, passing: reason === 'tool_unreadable' ? known : reason !== 'tool_gone' };
+export const checkProblem = (error: unknown, known: boolean) => {
+  const reason: RoutineFailure = error instanceof CheckProblem ? error.reason : 'tool_down';
+  return {
+    reason,
+    passing: reason === 'tool_unreadable' ? known : reason !== 'tool_gone',
+    told: error instanceof CheckProblem && error.told,
+  };
 };
 
 export const sameCheck = (a: PluginCheck, b: PluginCheck | null | undefined) =>

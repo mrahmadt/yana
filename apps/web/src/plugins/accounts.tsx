@@ -8,6 +8,7 @@ import { Button, Field, Notice } from '../components/ui';
 import { commaList } from '../i18n/format';
 import { isOf, useCatalog } from './catalog';
 import { usePluginActions } from './data';
+import { accountNeeds } from './parts';
 import { envOf, ProgramVariables, type Variable } from './program-variables';
 import { AppGuide, keyFor } from './server-dialog';
 import { SignInAgain, SignInPanel } from './sign-in';
@@ -48,7 +49,7 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
                     : t('plugins.program.savedNone')
                   : t(
                       account.needsSignIn
-                        ? 'plugins.accounts.needsSignIn'
+                        ? accountNeeds(account)
                         : account.signIn
                           ? 'plugins.accounts.signedIn'
                           : account.hasKey
@@ -58,7 +59,9 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
               </span>
             </span>
             {account.needsSignIn && (
-              <Button onClick={() => setAgain(account)}>{t('plugins.accounts.signInAgain')}</Button>
+              <Button onClick={() => (account.signIn ? setAgain : setRekeying)(account)}>
+                {t(account.signIn ? 'plugins.accounts.signInAgain' : 'plugins.accounts.changeKey')}
+              </Button>
             )}
             <RowMenu
               label={t('plugins.accounts.more', { name: account.label || t('plugins.accounts.unlabelled') })}
@@ -68,7 +71,7 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
                   icon: <Pencil size={16} aria-hidden="true" />,
                   onSelect: () => setRenaming(account),
                 },
-                ...(!account.signIn
+                ...(!account.signIn && !account.needsSignIn
                   ? [
                       {
                         label: t(
@@ -290,7 +293,7 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
 
 // Gives an account another key in place of the one it has: the server is asked with it first. A program's account: all
 // its keys and settings, typed again, as the saved ones are never shown.
-function KeyDialog({ plugin, account, onClose }: { plugin: PluginView; account: Account; onClose: () => void }) {
+export function KeyDialog({ plugin, account, onClose }: { plugin: PluginView; account: Account; onClose: () => void }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
   const program = plugin.server?.program !== undefined;
