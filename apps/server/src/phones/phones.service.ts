@@ -9,6 +9,7 @@ import {
   type NotificationKind,
   needsYouOf,
   newsOf,
+  type PhoneGlance,
   type PhoneInputSchema,
   type PhoneNews,
   type PhoneRegistered,
@@ -36,6 +37,8 @@ const SETTLE_MS = 4_000;
 const REMINDER_FRESH_MS = 60_000;
 // What came by itself and is no longer news once seen.
 const UNTIL_SEEN = new Set<RoutineMessage['kind']>(['job', 'work', 'failure', 'account']);
+// How many chats a phone's widget lists.
+const GLANCE = 3;
 // When the relay does not answer, or Apple or Google is busy.
 const RETRY_MS = [5_000, 30_000];
 
@@ -169,10 +172,11 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   // What the message is news of now, or null when the person has seen it, or answered it, meanwhile. A reminder stays
-  // news once seen: its chat may be open on a computer that nobody sits at.
+  // news once seen: its chat may be open on a computer that nobody sits at. `glanced`: also what is told quietly.
   async news(
     userId: string,
     messageId: string,
+    glanced = false,
   ): Promise<(PhoneNews & { chatId: string; assistantId: string | null; createdAt: Date }) | null> {
     const [row] = await this.db
       .select({
@@ -190,7 +194,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     const { chat, group, assistant } = row;
     const message = { ...row.message, tools: row.message.tools as ToolCall[] };
     const read = { seq: chat.readSeq, attempt: chat.readAttempt, routineSeq: chat.readRoutineSeq };
-    const kind = message.routine
+    const told = message.routine
       ? message.seq > chat.readRoutineSeq || !UNTIL_SEEN.has(message.routine.kind)
         ? newsOfRoutine(message.routine, message.tools)
         : null
@@ -201,6 +205,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
             ? 'couldnt-finish'
             : 'replied'
           : null;
+    const kind = told ?? (glanced ? quietly(message.routine) : null);
     const place = group ?? assistant;
     if (!kind || !place) return null;
     const request = kind === 'needs-you' ? requestOf(message.tools) : null;
@@ -217,6 +222,20 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       chatId: chat.id,
       assistantId: assistant?.id ?? null,
       createdAt: message.createdAt,
+    };
+  }
+
+  // What a widget of the phone shows. Its chats are those that Yana marks, also for what no notification tells.
+  async glance(userId: string): Promise<PhoneGlance> {
+    const { count, newest } = await this.waiting(userId);
+    const found = await Promise.all(newest.map((id) => this.news(userId, id, true)));
+    return {
+      waiting: count,
+      chats: found.flatMap((news) => {
+        if (!news) return [];
+        const { kind, name, group, text, path, assistantId, createdAt } = news;
+        return { kind, name, group, text, path, assistantId, at: createdAt.toISOString() };
+      }),
     };
   }
 
@@ -311,21 +330,32 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       .where(and(eq(phones.userId, userId), isNotNull(phones.relayToken), gt(phones.seenAt, IDLE)));
   }
 
-  // The chats with something new for the person, or that wait for them: as the sidebar marks them.
   private async unread(userId: string): Promise<number> {
-    const found = await this.db.execute<{ n: number }>(sql`
-      select count(*)::int as n from chats c
+    return (await this.waiting(userId)).count;
+  }
+
+  // The chats with something new for the person, or that wait for them: as the sidebar marks them. How many, and the
+  // newest message of that kind in the newest of them.
+  private async waiting(userId: string): Promise<{ count: number; newest: string[] }> {
+    const { rows } = await this.db.execute<{ id: string | null; n: number }>(sql`
+      select case when r.seq > m.seq or m.seq is null then r.id else m.id end as id, count(*) over ()::int as n
+      from chats c
       left join lateral (
-        select m.seq, m.attempt, m.status, m.tools from messages m
-        where m.chat_id = c.id and m.role = 'assistant' and m.routine is null
-        order by m.seq desc limit 1
+        select * from (
+          select m.id, m.seq, m.attempt, m.status, m.tools from messages m
+          where m.chat_id = c.id and m.role = 'assistant' and m.routine is null
+          order by m.seq desc limit 1
+        ) m
+        where (m.status in ('complete', 'failed') and (m.seq, m.attempt) > (c.read_seq, c.read_attempt))
+          or (m.status = 'streaming' and m.tools @> '[{"status":"waiting"}]')
       ) m on true
-      where c.user_id = ${userId} and (
-        c.routine_seq > greatest(c.read_routine_seq, c.deleted_through)
-        or (m.status in ('complete', 'failed') and (m.seq, m.attempt) > (c.read_seq, c.read_attempt))
-        or (m.status = 'streaming' and m.tools @> '[{"status":"waiting"}]')
-      )`);
-    return Math.min(found.rows[0]?.n ?? 0, 9999);
+      left join messages r on r.chat_id = c.id and r.seq = c.routine_seq
+        and c.routine_seq > greatest(c.read_routine_seq, c.deleted_through)
+      where c.user_id = ${userId}
+        and (m.id is not null or c.routine_seq > greatest(c.read_routine_seq, c.deleted_through))
+      order by greatest(m.seq, r.seq) desc nulls last
+      limit ${GLANCE}`);
+    return { count: Math.min(rows[0]?.n ?? 0, 9999), newest: rows.flatMap(({ id }) => id ?? []) };
   }
 
   // Runs once, after SETTLE_MS without another call for the same `key`.
@@ -372,6 +402,12 @@ const markOf = (message: ChatMessage): ReplyMark => ({
   status: message.status,
   ...(needsYouOf(message) && { needsYou: true }),
 });
+
+// What no notification tells, but marks its chat all the same.
+function quietly(routine: RoutineMessage | null): NotificationKind {
+  if (routine?.kind === 'failure') return 'couldnt-finish';
+  return routine?.kind === 'vault' ? 'needs-you' : 'replied';
+}
 
 // As Yana Desktop: a routine's question that waits for an answer, and a background job after which the assistant goes
 // on only when the person writes; and a reminder, until a snooze changes it: it is told when it is sent again. A
