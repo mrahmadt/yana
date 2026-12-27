@@ -10,6 +10,7 @@ extraResources:
   - from: ../../brand/app-icons/desktop
     to: tray
 npmRebuild: false
+afterPack: ./after-pack.mjs
 publish:
   provider: github
   owner: mrahmadt
@@ -21,4 +22,5 @@ mac:
   target: [dmg, zip]
   artifactName: Yana-${version}-mac-${arch}.${ext}
   extendInfo:
-    NSLocalNetworkUsageDescription: Yana connects to your Yana server on this network.
+    # The other languages: after-pack.mjs.
+    NSLocalNetworkUsageDescription: Yana connects to your Yana server on your network.
