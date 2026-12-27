@@ -131,8 +131,7 @@ function css(scope, motion, anchor) {
 export function motionSvg({ shape, colour, state, still = false }) {
   const motion = MOTION[state];
   if (!motion) throw new Error(`unknown state: ${state}`);
-  // The string takes the tail's place, so the kite is drawn at a size that has none.
-  const { tile, kite, eyes, anchor } = assistantParts({ shape, colour, expression: motion.expression, size: 32 });
+  const { tile, kite, eyes, anchor } = assistantParts({ shape, colour, expression: motion.expression, flying: true });
   // A still keeps a scope of its own, so an animated file of the same state on the same page never moves it.
   const scope = `motion-${shape}-${state}${still ? '-still' : ''}`;
   const string = `<g class="string-motion" transform="${stringTransform(anchor, motion.pose)}"><path class="string" d="${stringPath(motion.string, anchor)}" stroke="${CORE.cloud}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" fill="none"/></g>`;

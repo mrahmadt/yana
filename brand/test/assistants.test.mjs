@@ -44,6 +44,8 @@ test('faces and tails', () => {
     const svg = assistantSvg({ shape: 'rokkaku', colour: 'saffron', size: 256, expression });
     assert.equal(eyeCount(svg), 2, `${expression} does not have two eyes`);
   }
+  // No line crosses a face: the spars show as folds between two tones.
+  assert.ok(!assistantSvg({ shape: 'rokkaku', colour: 'saffron', size: 256 }).includes('class="spar"'));
   const open = assistantSvg({ shape: 'rokkaku', colour: 'saffron', size: 256, expression: 'open' });
   const up = assistantSvg({ shape: 'rokkaku', colour: 'saffron', size: 256, expression: 'up' });
   assert.ok(firstEyeY(up) < firstEyeY(open), 'looking up does not raise the eyes');
@@ -67,6 +69,12 @@ test('files', () => {
     }
   }
   assert.equal(pngs, 204);
+  const small = list('png-small');
+  assert.equal(small.length, 34);
+  for (const name of small) {
+    const info = pngInfo(readFileSync(new URL(`assistants/png-small/${name}`, kit)));
+    assert.deepEqual([info.width, info.height], [256, 256], `png-small/${name}`);
+  }
 });
 
 test('overview sits in the middle of its image', async () => {
@@ -118,76 +126,74 @@ test('default kite hash is FNV-1a over UTF-8, with no Node-only API', () => {
   assert.doesNotMatch(source, /\bBuffer\b|from 'node:/);
 });
 
-// Points along a spar or an eye, each with the half-width of its stroke or the radius of its dot. A curved spar becomes
-// short straight pieces.
-function sparSegments(svg) {
-  const d = /class="spar" d="([^"]+)"/.exec(svg)[1];
-  const segments = [];
-  let at = [0, 0];
-  for (const [, command, value] of d.matchAll(/([MVHQ])\s*([\d.\s]+)/g)) {
-    const numbers = value.trim().split(/\s+/).map(Number);
-    if (command === 'M') at = numbers;
-    else if (command === 'Q') {
-      const [x1, y1, x2, y2] = numbers;
-      for (let t = 0.05; t <= 1.0001; t += 0.05) {
-        const u = 1 - t;
-        const to = [u * u * at[0] + 2 * u * t * x1 + t * t * x2, u * u * at[1] + 2 * u * t * y1 + t * t * y2];
-        segments.push([at, to]);
-        at = to;
-      }
-    } else {
-      const to = command === 'V' ? [at[0], numbers[0]] : [numbers[0], at[1]];
-      segments.push([at, to]);
-      at = to;
-    }
+// Hands each kite to the browser, which knows what a path covers.
+async function inBrowser(svgs, fn) {
+  const raster = await createRasterizer();
+  try {
+    const page = await raster.page(`<!doctype html><body>${svgs.join('')}</body>`);
+    return await page.evaluate(fn);
+  } finally {
+    await raster.close();
   }
-  return segments;
 }
 
-function eyeShapes(svg) {
-  const shapes = [];
-  for (const [, cx, cy, r] of svg.matchAll(/class="eye" cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"/g)) {
-    shapes.push({ points: [[Number(cx), Number(cy)]], radius: Number(r) });
+test('no fold touches an eye, and both eyes sit on the sail, in every expression', async () => {
+  const kites = SHAPES.flatMap((shape) =>
+    assistants.EXPRESSIONS.flatMap((expression) => [24, 256].map((size) => ({ shape, expression, size }))),
+  );
+  const eyes = await inBrowser(
+    kites.map((kite) => assistantSvg({ ...kite, colour: 'cloud' })),
+    () =>
+      Array.from(document.querySelectorAll('body > svg'), (svg) => {
+        const [sail, lit] = [svg.querySelector('.sail'), svg.querySelector('.lit')];
+        const toSail = sail.getCTM().inverse().multiply(svg.querySelector('.eye').getCTM());
+        return Array.from(svg.querySelectorAll('.eye'), (eye) => {
+          // Points around the eye, 4 units outside its edge.
+          const reach = (Number(eye.getAttribute('stroke-width')) || 0) / 2 + 4;
+          const length = eye.getTotalLength();
+          const tones = new Set();
+          let onSail = true;
+          for (let i = 0; i <= 24; i++) {
+            const { x, y } = eye.getPointAtLength((i / 24) * length);
+            for (let a = 0; a < 2 * Math.PI; a += Math.PI / 8) {
+              const point = new DOMPoint(x + reach * Math.cos(a), y + reach * Math.sin(a)).matrixTransform(toSail);
+              onSail &&= sail.isPointInFill(point);
+              tones.add(lit.isPointInFill(point));
+            }
+          }
+          return { onSail, tones: tones.size };
+        });
+      }),
+  );
+  for (const [i, pair] of eyes.entries()) {
+    const name = Object.values(kites[i]).join(' ');
+    assert.equal(pair.length, 2, `${name} has ${pair.length} eyes`);
+    for (const eye of pair) assert.deepEqual(eye, { onSail: true, tones: 1 }, name);
   }
-  for (const [, d] of svg.matchAll(/<path class="eye" d="([^"]+)"/g)) {
-    const n = d.match(/-?[\d.]+/g).map(Number);
-    const quadratic = d.includes('Q');
-    const points = [];
-    for (let t = 0; t <= 1.0001; t += 0.05) {
-      if (quadratic) {
-        const [x0, y0, x1, y1, x2, y2] = n;
-        const u = 1 - t;
-        points.push([u * u * x0 + 2 * u * t * x1 + t * t * x2, u * u * y0 + 2 * u * t * y1 + t * t * y2]);
-      } else {
-        const [x0, y0, x1] = n;
-        points.push([x0 + (x1 - x0) * t, y0]);
-      }
-    }
-    shapes.push({ points, radius: 3 });
-  }
-  return shapes;
-}
+});
 
-function distanceToSegment([px, py], [[ax, ay], [bx, by]]) {
-  const [dx, dy] = [bx - ax, by - ay];
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-
-test('eyes clear the spars in every expression', () => {
-  const { EXPRESSIONS } = assistants;
-  for (const shape of SHAPES) {
-    for (const expression of EXPRESSIONS) {
-      const svg = assistantSvg({ shape, colour: 'cloud', size: 256, expression });
-      const spars = sparSegments(svg);
-      const eyes = eyeShapes(svg);
-      assert.equal(eyes.length, 2, `${shape} ${expression} has ${eyes.length} eyes`);
-      for (const eye of eyes) {
-        const gap = Math.min(
-          ...eye.points.flatMap((point) => spars.map((spar) => distanceToSegment(point, spar) - eye.radius - 2)),
-        );
-        assert.ok(gap >= 4, `${shape} ${expression}: an eye is ${gap.toFixed(1)} units from a spar`);
-      }
-    }
+test('sail, tail and bridle stay inside the tile', async () => {
+  const kites = SHAPES.flatMap((shape) => [24, 256].map((size) => ({ shape, size })));
+  const rooms = await inBrowser(
+    kites.map((kite) => assistantSvg({ ...kite, colour: 'cloud' })),
+    () =>
+      Array.from(document.querySelectorAll('body > svg'), (svg) => {
+        let room = Number.POSITIVE_INFINITY;
+        for (const part of svg.querySelectorAll('.sail, .tail, .bow, .bridle')) {
+          const toTile = svg.getCTM().inverse().multiply(part.getCTM());
+          const half = (Number(part.getAttribute('stroke-width')) || 0) / 2;
+          for (let i = 0; i <= 200; i++) {
+            const { x, y } = part.getPointAtLength((i / 200) * part.getTotalLength()).matrixTransform(toTile);
+            // How far inside the tile the point is: a 256 square with corners of radius 56.
+            const [qx, qy] = [Math.abs(x - 128) - 72, Math.abs(y - 128) - 72];
+            const inside = 56 - Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - Math.min(Math.max(qx, qy), 0);
+            room = Math.min(room, inside - half);
+          }
+        }
+        return room;
+      }),
+  );
+  for (const [i, room] of rooms.entries()) {
+    assert.ok(room >= 10, `${Object.values(kites[i]).join(' ')} leaves ${room.toFixed(1)} units`);
   }
 });

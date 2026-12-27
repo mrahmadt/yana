@@ -9,6 +9,7 @@ import {
   KITE_COLOURS,
   KITE_EYES,
   KITE_TILE,
+  KITE_TONES,
   SAFFRON_STRONG,
   TYPE_SCALE,
 } from '../src/palette.mjs';
@@ -35,7 +36,7 @@ test('core colours match the spec', () => {
 
 test('every pair meets its target', () => {
   const labels = CONTRAST_PAIRS.map((p) => p.label);
-  for (const label of ['tile: red on tile', 'eyes on red']) {
+  for (const label of ['tile: red on tile', 'eyes on red', 'tile: red, second tone on tile', 'eyes on red, second tone']) {
     assert.ok(labels.includes(label), `missing pair: ${label}`);
   }
   for (const { label, fg, bg, min } of CONTRAST_PAIRS) {
@@ -77,6 +78,14 @@ test('palette is the single source of colour', () => {
   }
   for (const rel of files) {
     assert.doesNotMatch(read(rel), /#[0-9a-fA-F]{6}\b/, `${rel} hard-codes a colour`);
+  }
+});
+
+test('every kite is folded in its own colour and one more', () => {
+  assert.deepEqual(Object.keys(KITE_TONES), Object.keys(KITE_COLOURS));
+  for (const [name, { lit, shade }] of Object.entries(KITE_TONES)) {
+    assert.notEqual(lit, shade, name);
+    assert.ok([lit, shade].includes(KITE_COLOURS[name]), `${name} lost its own colour`);
   }
 });
 
