@@ -4364,7 +4364,7 @@ html[data-move="back"]::view-transition-new(root) {
   font-weight: 700;
 }
 
-/* The bubble is white, and in dark mode has nearly the chip's gray. */
+/* The bubble has the look's own color, sometimes nearly the chip's gray. */
 .bubble .mention-chip {
   background: var(--color-canvas);
 }
@@ -9588,9 +9588,9 @@ fieldset:disabled .row-card-row {
 }
 
 /* The page under a header: in some looks a sheet with round corners and a line on its edge. The shadow fills the corners
-   with the header's color. */
+   with the header's color. Not under a notice, which it would cover. */
 .assistant-head ~ :is(.assistant-chat, .assistant-tab),
-.page-area > .page-head ~ .chat {
+.page-area > .page-head:not(:has(+ .notice)) ~ .chat {
   border-block-start: var(--sheet-edge-width) solid var(--color-header-mark);
   border-start-start-radius: var(--sheet-radius);
   border-start-end-radius: var(--sheet-radius);
@@ -9616,7 +9616,7 @@ fieldset:disabled .row-card-row {
   outline-color: var(--color-on-header);
 }
 
-/* A kite's own tile is navy too. */
+/* A kite's own tile is navy: a look with a navy header has a ring around it. */
 .page-head .assistant-mark > img:not(.working-outline) {
   border-radius: 22%;
   box-shadow: 0 0 0 1px var(--color-header-ring);
@@ -9638,6 +9638,7 @@ fieldset:disabled .row-card-row {
   background: var(--color-tab-open);
   color: var(--color-on-tab-open);
   box-shadow: var(--shadow-tab-open);
+  outline-color: var(--color-on-tab-open);
   font-weight: 600;
 }
 
@@ -9674,7 +9675,7 @@ fieldset:disabled .row-card-row {
     padding-block-end: max(var(--space-8), calc(var(--sheet-radius) / 2));
   }
 
-  .app-main:not(:has(.chat-head, .saved-reader-head)) > .page-area {
+  .app-main:not(:has(.chat-head, .saved-reader-head, > .notice)) > .page-area {
     border-block-start: var(--sheet-edge-width) solid var(--color-header-mark);
     border-start-start-radius: var(--sheet-radius);
     border-start-end-radius: var(--sheet-radius);

@@ -90,6 +90,8 @@ look is a whole set, so that no value of another look is left.
 | `--radius-composer` | The corners of the message box |
 | `--font-title`, `--text-page-title-weight`, `--text-section-title-weight` | Titles |
 | `--button-primary-…` | Its own main button, where it has one |
+| `--pattern-strings` | Shared: the fine lines on Navy's header |
+| `--look-…-swatch`, `--look-…-swatch-mark` | Shared: the two colors that show each look in the switch |
 | `--light-clock` | `1` where the header is dark in light mode: the page asks the phone app for light clock letters (`LightClock` in `apps/web/src/phone/bridge.ts`) |
 
 - What stands on the page itself, such as supporting text, an error, a line or a field, is read on the darkest part of
