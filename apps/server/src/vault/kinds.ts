@@ -19,6 +19,7 @@ import {
   type DocumentItem,
   type DocumentSealed,
   documentProblems,
+  isLocalSite,
   keyAddress,
   type LoginField,
   LoginInputSchema,
@@ -334,8 +335,9 @@ function prepareLogin(body: unknown, old: LoginDetails | undefined): Prepared {
   input.fields = input.fields.filter((field) => field.label || field.value.trim() || field.id);
   const saved = old ? old.fields.filter((field) => field.secret).map((field) => field.id) : null;
   const problems = loginProblems(input, saved);
-  if (!problems.address && privateIp(input.address)) problems.address = 'addressPrivate';
-  if (!problems.more && input.more.some(privateIp)) problems.more = 'moreNotValid';
+  const notAllowed = (raw: string) => privateIp(raw) && !isLocalSite(raw);
+  if (!problems.address && notAllowed(input.address)) problems.address = 'addressPrivate';
+  if (!problems.more && input.more.some(notAllowed)) problems.more = 'moreNotValid';
   refuse(problems);
   const own = new Set(old?.fields.map((field) => field.id));
   const fields = input.fields.map((field) => ({

@@ -148,7 +148,10 @@ export function secretRefusal(
   result: Extract<SecretResult, { ok: false }>,
   fill: Pick<SecretFill, 'sites' | 'hidden' | 'code' | 'card' | 'document'>,
 ) {
-  const hosts = fill.sites.map((site) => URL.parse(site)?.host ?? site).join(', ');
+  // An http site with its http://: the same host over https is another site.
+  const hosts = fill.sites
+    .map((site) => (site.startsWith('http://') ? site : (URL.parse(site)?.host ?? site)))
+    .join(', ');
   switch (result.reason) {
     case 'https':
       return 'This page is not on HTTPS, so nothing was typed from the vault.';
@@ -1150,7 +1153,7 @@ export function pageBrowser(page: Page) {
           if (!page.secret) throw new Settled(NO_SECRETS);
           await batch([['focus', `@${step.ref}`]]);
           uncertain = true;
-          const { value, sites, hidden, code, inFrames, card, document } = step;
+          const { value, sites, hidden, code, inFrames, http, card, document } = step;
           const date = document?.date;
           if (hidden) page.typed?.set(plainText(value), Date.now());
           // A day, month or year alone is an everyday number: only the box itself hides it.
@@ -1161,6 +1164,7 @@ export function pageBrowser(page: Page) {
             hidden,
             ...(code && { code }),
             ...(inFrames && { inFrames }),
+            ...(http && { http }),
             ...(card && { card }),
             ...(document && { document }),
           });

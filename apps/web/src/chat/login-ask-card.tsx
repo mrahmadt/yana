@@ -6,6 +6,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { Peek, TextField } from '../app/vault-card';
+import { HttpWarning, useHttpWarning } from '../app/vault-parts';
 import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
 import { AskEnd, AskFacts, AskShell } from './ask-shell';
@@ -31,6 +32,7 @@ export function LoginAskCard({
   const [peek, setPeek] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const http = useHttpWarning(ask);
   const host = URL.parse(ask.address)?.host.replace(/^www\./, '') ?? ask.address;
 
   const send = async (how: string, answer: { login: LoginInput } | { use: string }) => {
@@ -49,8 +51,15 @@ export function LoginAskCard({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
-    const login: LoginInput = { title: ask.title, address: ask.address, username: username.trim(), password };
+    const login: LoginInput = {
+      title: ask.title,
+      address: ask.address,
+      username: username.trim(),
+      password,
+      unencrypted: http.accepted,
+    };
     const [problem] = Object.values(loginProblems(LoginInputSchema.parse(login), null));
+    if (problem === 'addressUnencrypted') return http.warn();
     if (problem) {
       setError(t(`vault.problems.${problem}`));
       return;
@@ -114,9 +123,10 @@ export function LoginAskCard({
           input={{ type: peek ? 'text' : 'password', dir: 'ltr', spellCheck: false, className: 'input vault-mono' }}
           after={<Peek peek={peek} onToggle={() => setPeek(!peek)} />}
         />
+        {http.shown && <HttpWarning />}
         <AskEnd error={error} notes={[t('chat.codeAsk.messageCounts')]}>
           <Button type="submit" variant="primary" busy={busy === 'save'} disabled={busy !== null}>
-            {t('chat.keyAsk.save')}
+            {t(http.shown ? 'vault.unencrypted.save' : 'chat.keyAsk.save')}
           </Button>
           <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void notNow()}>
             {t('chat.keyAsk.notNow')}
