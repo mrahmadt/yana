@@ -172,12 +172,15 @@ export class SetupService {
     return { ...row, personality: (row.personality as FirstAssistant['personality']) ?? null };
   }
 
-  async saveFirstAssistant(userId: string, input: FirstAssistant): Promise<void> {
+  // Returns the assistant's id.
+  async saveFirstAssistant(userId: string, input: FirstAssistant): Promise<string> {
     const existing = await this.firstAssistant(userId);
+    let id: string;
     if (existing) {
+      id = existing.id;
       await this.db.update(assistants).set(input).where(eq(assistants.id, existing.id));
     } else {
-      await this.db.transaction(async (tx) => {
+      id = await this.db.transaction(async (tx) => {
         const [space] = await tx.insert(spaces).values({ userId, name: 'Personal' }).returning({ id: spaces.id });
         if (!space) throw new Error('The space was not created');
         const [assistant] = await tx
@@ -186,8 +189,10 @@ export class SetupService {
           .returning({ id: assistants.id });
         if (!assistant) throw new Error('The assistant was not created');
         await tx.update(spaces).set({ mainAssistantId: assistant.id }).where(eq(spaces.id, space.id));
+        return assistant.id;
       });
     }
     await this.mark('assistant', 'done');
+    return id;
   }
 }

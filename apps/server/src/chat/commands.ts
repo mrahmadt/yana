@@ -13,6 +13,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { AboutYouSuggestions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
+import { FirstIdeas } from '../assistants/first-ideas';
 import type { Db } from '../db';
 import { aiUsage, assistants, backgroundAsks, chatSummaries, chats, messages } from '../db/schema';
 import { ConflictException, NotFoundException } from '../errors';
@@ -43,6 +44,7 @@ export class ChatCommands {
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
     @Inject(UsageService) private readonly usageTotals: UsageService,
+    @Inject(FirstIdeas) private readonly ideas: FirstIdeas,
   ) {}
 
   // Serialize changes to history with Send, Try again and Keep going. Summary work includes learning after a reply.
@@ -110,6 +112,7 @@ export class ChatCommands {
       await tx.delete(messages).where(and(eq(messages.chatId, chatId), older));
       // The cards for About you of the deleted replies go; what the person dismissed stays.
       await this.suggestions.forgetWaiting(tx, { chatId });
+      if (keep === 0) await this.ideas.renew(tx, assistantId);
       await tx
         .update(chats)
         .set({ deletedThrough: throughSeq, searchThrough: 0, summaryFailedSeq: null })
