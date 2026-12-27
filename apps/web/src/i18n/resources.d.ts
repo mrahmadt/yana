@@ -1842,6 +1842,11 @@ export default interface Resources {
           "message": "Go through your open work with me. List every open item briefly, even when it has not changed, oldest first, with how long it has waited (from the day it was added). Point out what has waited more than a week and what seems stuck or is waiting on me. If your earlier reports show that something was finished or added since, say so. Change nothing. If nothing is open, there is nothing to report.",
           "name": "Open work check-in"
         },
+        "morningBrief": {
+          "description": "Every morning at 8:00, your day in a few lines and what needs you. Only when there is something.",
+          "message": "Give me a short brief of my day. Look at today’s events in my calendar, at new mail and at tasks that are due, with the plugins you have, and at your open work. Begin with what my day holds, in one or two sentences, not with the date. Then at most three points that need me, the most urgent first, each with what to do. A day named in a mail, like “tomorrow”, counts from the day it was sent. Take every point from what you read now, never from an earlier report. Leave out newsletters and what earlier reports, if there are any, already told me, unless it changed or is due today. Only read: change, send and answer nothing. Use only the plugins you already have, and do not look for others. What you have no plugin for counts as empty: never mention it. If you find nothing planned today and nothing that needs me, there is nothing to report.",
+          "name": "Morning brief"
+        },
         "planWeek": {
           "description": "A reminder every Sunday morning.",
           "message": "Plan the week: look at what is coming and choose three priorities.",

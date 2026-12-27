@@ -556,6 +556,11 @@
     "inGroup": "Escribe en el grupo <name>{{name}}</name>",
     "ideas": {
       "title": "Empieza con una idea",
+      "morningBrief": {
+        "name": "Resumen de la mañana",
+        "description": "Cada mañana a las 8:00, tu día en pocas líneas y lo que te necesita. Solo cuando hay algo.",
+        "message": "Dame un resumen breve de mi día. Mira los eventos de hoy en mi calendario, el correo nuevo y las tareas que vencen, con los plugins que tienes, y tu trabajo pendiente. Empieza con lo que trae mi día, en una o dos frases, no con la fecha. Después, como máximo tres puntos que me necesitan, primero el más urgente, cada uno con lo que hay que hacer. Un día nombrado en un correo, como «mañana», se cuenta desde el día en que se envió. Toma cada punto de lo que lees ahora, nunca de un informe anterior. Deja fuera los boletines y lo que ya me dijeron los informes anteriores, si los hay, salvo que haya cambiado o venza hoy. Solo lee: no cambies, envíes ni respondas nada. Usa solo los plugins que ya tienes y no busques otros. Aquello para lo que no tienes plugin cuenta como vacío: no lo menciones nunca. Si no encuentras nada previsto para hoy ni nada que me necesite, no hay nada que informar."
+      },
       "checkIn": {
         "name": "Repaso de pendientes",
         "description": "Cada mañana, un breve resumen de lo que sigue pendiente. Solo cuando hay algo.",

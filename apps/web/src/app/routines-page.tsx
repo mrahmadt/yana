@@ -696,39 +696,15 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
             <h2>{t('routines.empty')}</h2>
             <p className="supporting">{t('routines.example')}</p>
             {!failure && (
-              <section className="stack-8 routine-ideas" aria-labelledby="routine-ideas">
-                <h3 id="routine-ideas">{t('routines.ideas.title')}</h3>
-                <ul className="routine-ideas-list">
-                  {IDEAS.map((id) => (
-                    <li key={id}>
-                      <Button
-                        className="routine-idea"
-                        aria-labelledby={`routine-idea-${id}-name`}
-                        disabled={busy}
-                        aria-describedby={`routine-idea-${id}`}
-                        onClick={() => {
-                          setError(null);
-                          setIdea(
-                            ideaStart(
-                              id,
-                              { name: t(`routines.ideas.${id}.name`), message: t(`routines.ideas.${id}.message`) },
-                              timeZone,
-                            ),
-                          );
-                          setEditing('new');
-                        }}
-                      >
-                        <span className="routine-idea-title" id={`routine-idea-${id}-name`}>
-                          {t(`routines.ideas.${id}.name`)}
-                        </span>
-                        <span className="supporting" id={`routine-idea-${id}`}>
-                          {t(`routines.ideas.${id}.description`)}
-                        </span>
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+              <Ideas
+                timeZone={timeZone}
+                busy={busy}
+                onPick={(start) => {
+                  setError(null);
+                  setIdea(start);
+                  setEditing('new');
+                }}
+              />
             )}
           </section>
         ) : (
@@ -1040,6 +1016,9 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       >
         {editing && (
           <Editor
+            // An idea chosen in the first step fills in the form anew.
+            key={idea ? 'idea' : 'own'}
+            onIdea={setIdea}
             start={editing === 'new' ? (idea ?? undefined) : undefined}
             reminder={
               editing === 'new'
@@ -1108,9 +1087,49 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   );
 }
 
+// The ready ideas: one press fills in the form, and nothing is saved yet.
+function Ideas({ timeZone, busy, onPick }: { timeZone: string; busy: boolean; onPick: (start: RoutineStart) => void }) {
+  const { t } = useTranslation();
+  const ids = useId();
+  return (
+    <section className="stack-8 routine-ideas" aria-labelledby={ids}>
+      <h3 id={ids}>{t('routines.ideas.title')}</h3>
+      <ul className="routine-ideas-list">
+        {IDEAS.map((id) => (
+          <li key={id}>
+            <Button
+              className="routine-idea"
+              aria-labelledby={`${ids}-${id}-name`}
+              disabled={busy}
+              aria-describedby={`${ids}-${id}`}
+              onClick={() =>
+                onPick(
+                  ideaStart(
+                    id,
+                    { name: t(`routines.ideas.${id}.name`), message: t(`routines.ideas.${id}.message`) },
+                    timeZone,
+                  ),
+                )
+              }
+            >
+              <span className="routine-idea-title" id={`${ids}-${id}-name`}>
+                {t(`routines.ideas.${id}.name`)}
+              </span>
+              <span className="supporting" id={`${ids}-${id}`}>
+                {t(`routines.ideas.${id}.description`)}
+              </span>
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Editor({
   reminder,
   start,
+  onIdea,
   assistantName,
   assistantModel,
   path,
@@ -1125,6 +1144,7 @@ function Editor({
   reminder: Routine | 'new';
   // An idea's values for a new routine.
   start?: RoutineStart;
+  onIdea: (start: RoutineStart) => void;
   assistantName: string;
   // The assistant's own model; null follows the server's default.
   assistantModel: ModelRef | null;
@@ -1621,6 +1641,7 @@ function Editor({
           ))}
         </fieldset>
       )}
+      {view === 'type' && !start && <Ideas timeZone={timeZone} busy={busy} onPick={onIdea} />}
       {view === 'what' && (
         <>
           {from !== 'name' && (
