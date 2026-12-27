@@ -34,6 +34,7 @@ before changing `ar.json` or `es.json`; add a word here when a new feature bring
 | routine | روتين، روتينات | rutina |
 | run (of a routine) | تشغيل، مرات التشغيل | ejecución |
 | reminder | تذكير | recordatorio |
+| widget (on the phone) | أداة، أدوات | widget |
 | approval | موافقة، موافقات | aprobación |
 | allow / deny | سماح / رفض | permitir / denegar |
 | memory | الذاكرة | memoria |
