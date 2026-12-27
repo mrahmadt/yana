@@ -483,6 +483,7 @@ a {
   border: 1px solid var(--color-separator);
   border-radius: var(--radius-card);
   cursor: pointer;
+  background: var(--color-panel);
 }
 
 .choice:has(input:checked) {
@@ -580,7 +581,7 @@ a {
 }
 
 /* On a white dialog a line is the edge of a card. */
-.dialog .card {
+.dialog :is(.card, .help-card, .file-card, .provider-tile, .more-options, .approval-card, .routine-now) {
   border-color: var(--color-separator);
   box-shadow: none;
 }
@@ -740,15 +741,12 @@ p.vault-mono[dir],
 }
 
 @media (min-width: 30rem) {
-  .auth-page {
-    background: var(--color-subtle);
-  }
-
   .auth-card {
     padding: var(--space-24);
-    border: 1px solid var(--color-separator);
+    border: 1px solid var(--color-card-border);
     border-radius: var(--radius-dialog);
     background: var(--color-panel);
+    box-shadow: var(--shadow-card);
   }
 }
 
@@ -1283,7 +1281,8 @@ p.vault-mono[dir],
   gap: var(--space-12);
   padding: var(--space-12) var(--space-16);
   border-radius: var(--radius-card);
-  background: var(--color-subtle);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 .panel > .list {
@@ -1350,6 +1349,7 @@ p.vault-mono[dir],
   padding: var(--space-16) var(--space-24);
   border: 1px solid var(--color-control-border);
   border-radius: var(--radius-dialog);
+  background: var(--color-panel);
 }
 
 .option-card.selected {
@@ -1474,8 +1474,10 @@ p.vault-mono[dir],
 
 .help-card {
   padding: var(--space-16);
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 /* Choosing how an assistant looks and sounds. */
@@ -1632,7 +1634,8 @@ p.vault-mono[dir],
 .meet-preview {
   padding: var(--space-24) var(--space-16);
   border-radius: var(--radius-card);
-  background: var(--color-subtle);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 .meet-preview > .assistant-mark.large {
@@ -1797,7 +1800,8 @@ p.vault-mono[dir],
   gap: var(--space-12) var(--space-16);
   padding: var(--space-16);
   border-radius: var(--radius-card);
-  background: var(--color-subtle);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 .group-preview-words {
@@ -2232,7 +2236,15 @@ a.row-card-row {
     display: flex;
     flex: 1;
     max-inline-size: none;
+    border-block-start-color: var(--color-canvas);
     border-inline-end: 0;
+    background: var(--color-canvas);
+  }
+
+  .app > .sidebar.whole .settings-group:not(.open) {
+    border-color: var(--color-card-border);
+    background: var(--color-panel);
+    box-shadow: var(--shadow-card);
   }
 
   .app > .sidebar.whole ~ .app-main {
@@ -4617,8 +4629,10 @@ a.mention-chip:hover {
   align-items: center;
   gap: var(--space-16);
   padding: var(--space-16);
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 .person-mark.large {
@@ -4948,9 +4962,10 @@ a.mention-chip:hover {
   max-inline-size: 100%;
   min-block-size: var(--control-height);
   padding: var(--space-8) var(--space-16) var(--space-8) var(--space-12);
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
   background: var(--color-panel);
+  box-shadow: var(--shadow-card);
   color: var(--color-ink);
   font: inherit;
   text-align: start;
@@ -5057,9 +5072,10 @@ form + .file-versions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto 1fr;
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
   background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 .file-tile-picture {
@@ -6433,9 +6449,10 @@ a.file-card:hover {
   display: grid;
   gap: var(--space-8);
   padding: var(--space-12) var(--space-16);
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
-  background: var(--color-subtle);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 .routine-now.waiting {
@@ -6816,9 +6833,10 @@ a.file-card:hover {
   flex-direction: column;
   gap: var(--space-16);
   padding: var(--space-16);
-  border: 1px solid var(--color-control-border);
+  border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-dialog);
   background: var(--color-panel);
+  box-shadow: var(--shadow-card);
   color: var(--color-ink);
 }
 
@@ -7389,8 +7407,10 @@ a.file-card:hover {
 
 /* The fields that most items do without, behind one row that opens. */
 .more-options {
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 .more-options-toggle {
@@ -8829,9 +8849,10 @@ fieldset:disabled .row-card-row {
   gap: var(--space-12);
   min-block-size: var(--control-touch-target);
   padding: var(--space-12);
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
   background: var(--color-panel);
+  box-shadow: var(--shadow-card);
   color: var(--color-ink);
   font: inherit;
   text-align: start;
@@ -9207,7 +9228,7 @@ fieldset:disabled .row-card-row {
 }
 
 /* A kite's own tile is navy too. */
-.page-head .assistant-mark > img {
+.page-head .assistant-mark > img:not(.working-outline) {
   border-radius: 22%;
   box-shadow: 0 0 0 1px var(--color-header-ring);
 }

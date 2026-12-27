@@ -36,7 +36,7 @@ export const clarity = {
       "warning": "#8a5300",
       "warning-soft": "#fdf1dc",
       "information": "#15324c",
-      "information-soft": "#e8f1f6",
+      "information-soft": "#d6e6f1",
       "github": "#24292f",
       "on-github": "#ffffff",
       "linkedin": "#0a66c2",
