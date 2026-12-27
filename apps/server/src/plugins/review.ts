@@ -321,7 +321,8 @@ export function reviewLines(
   return lines.reverse();
 }
 
-// An assistant is reviewed this long after the last time, once the person wrote this many messages since then, and
+// An assistant is reviewed this long after the last time (the first time a week after it was made: the default of
+// `review_at`), once the person wrote this many messages since then, and
 // during these hours of the day in its space's time zone.
 const EVERY = sql`interval '14 days'`;
 export const REVIEW_MESSAGES_MIN = 10;
