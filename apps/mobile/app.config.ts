@@ -199,5 +199,6 @@ const config: ExpoConfig = {
 export default withLicenses(
   withWidget(withFold(withHiddenRecents(withNotificationService(config, { words: pushTexts }))), {
     words: widgetTexts,
+    apns,
   }),
 );

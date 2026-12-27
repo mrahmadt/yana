@@ -9,6 +9,9 @@ export const PhoneInputSchema = z.strictObject({
   relayToken: z.string().min(1).max(4096).nullable(),
 });
 export type PhoneInput = z.output<typeof PhoneInputSchema>;
+// PUT /api/phone/widgets, from the iPhone's widgets themselves: the relay's token for pushes that make them ask again;
+// null when none is left on the phone.
+export const PhoneWidgetsSchema = z.strictObject({ relayToken: z.string().min(1).max(4096).nullable() });
 // The secret with which the app speaks for itself when its page is closed (`Authorization: Bearer`).
 export type PhoneRegistered = { secret: string };
 
