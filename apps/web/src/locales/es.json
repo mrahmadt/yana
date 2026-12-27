@@ -80,9 +80,9 @@
     "phoneNone": "Ahora no se puede aprobar en tu teléfono. Ingresa un código.",
     "useCode": "Usar un código",
     "trust": "No volver a preguntar en esta computadora durante 30 días",
-    "trustHere": "No volver a preguntar en este teléfono durante 30 días",
+    "trustHere": "No volver a preguntar en este dispositivo durante 30 días",
     "linkTitle": "Mira tu computadora",
-    "linkText": "Yana pregunta en tu computadora si quieres permitir la entrada de este teléfono. Elige «Permitir» allí si muestra este número.",
+    "linkText": "Yana pregunta en tu computadora si quieres permitir la entrada de este dispositivo. Elige «Permitir» allí si muestra este número.",
     "linkNumber": "Número que muestra tu computadora",
     "linkRefused": "El inicio de sesión se rechazó en tu computadora.",
     "linkEnded": "Este código QR venció o ya se usó. Escanea el nuevo que muestra tu computadora o inicia sesión con tu contraseña.",
@@ -1359,10 +1359,10 @@
       "finish": "Pasar a texto",
       "writing": "Pasando a texto…",
       "nothing": "Yana no oyó ninguna palabra. Inténtalo de nuevo.",
-      "denied": "Yana no tiene permiso para usar el micrófono ni el reconocimiento de voz. Permite ambos en la configuración del teléfono.",
+      "denied": "Yana no tiene permiso para usar el micrófono ni el reconocimiento de voz. Permite ambos en la configuración del dispositivo.",
       "settings": "Abrir configuración",
-      "unavailable": "El servicio de voz de este teléfono está desactivado. Activa el dictado en la configuración del teléfono, o pide a tu administrador que elija un modelo de voz a texto.",
-      "failed": "El teléfono no pudo pasarlo a texto. Inténtalo de nuevo.",
+      "unavailable": "El servicio de voz de este dispositivo está desactivado. Activa el dictado en la configuración del dispositivo, o pide a tu administrador que elija un modelo de voz a texto.",
+      "failed": "El dispositivo no pudo pasarlo a texto. Inténtalo de nuevo.",
       "old": "Actualiza la app de Yana para dictar tus mensajes."
     },
     "commands": {
@@ -1869,7 +1869,7 @@
         "aboutYou": "Sobre ti",
         "approvals": "Aprobaciones",
         "notifications": "Notificaciones",
-        "phone": "App del teléfono",
+        "phone": "App móvil",
         "places": "Lugares"
       },
       "space": {
@@ -1949,7 +1949,7 @@
       "resultText": "Una rutina tiene algo que contarte."
     },
     "phone": {
-      "intro": "Yana en tu iPhone o teléfono Android.",
+      "intro": "Yana en tu iPhone, iPad o dispositivo Android.",
       "connectTitle": "Conectar tu teléfono",
       "connectText": "En la app de Yana, elige «Escanear un código QR» y apunta el teléfono a este código. Después, permite aquí la entrada del teléfono. No necesitas tu contraseña.",
       "qrTitle": "Código QR para conectar un teléfono",
@@ -1966,25 +1966,25 @@
         "text": "Toca el micrófono en el cuadro de mensaje y habla. Puedes cambiar el texto antes de enviarlo.",
         "way": "Voz a texto",
         "auto": "Automático",
-        "device": "Este teléfono",
-        "autoHint": "Usa el modelo del servidor si hay uno; si no, este teléfono.",
+        "device": "Este dispositivo",
+        "autoHint": "Usa el modelo del servidor si hay uno; si no, este dispositivo.",
         "language": "Idioma en que hablas",
-        "languageHint": "Para el servicio de voz a texto de este teléfono.",
-        "own": "El mismo que este teléfono",
-        "ownNamed": "El mismo que este teléfono ({{language}})"
+        "languageHint": "Para el servicio de voz a texto de este dispositivo.",
+        "own": "El mismo que este dispositivo",
+        "ownNamed": "El mismo que este dispositivo ({{language}})"
       },
       "approveTitle": "Aprobar inicios de sesión",
-      "approveText": "Cuando inicies sesión en Yana en una computadora, apruébalo en este teléfono en vez de ingresar un código. El código sigue funcionando.",
-      "approveNeeds": "Primero activa la verificación en dos pasos. Después, tu teléfono sustituye al código.",
+      "approveText": "Cuando inicies sesión en Yana en una computadora, apruébalo en este dispositivo en vez de ingresar un código. El código sigue funcionando.",
+      "approveNeeds": "Primero activa la verificación en dos pasos. Después, este dispositivo sustituye al código.",
       "approveSetUp": "Configurar verificación en dos pasos",
       "approveOn": "Activar",
       "approveOff": "Desactivar",
       "approvePassword": "Contraseña",
       "approvePasswordHint": "Para confirmar que eres tú.",
-      "approveNoLock": "Este teléfono no tiene bloqueo de pantalla. Primero configura Face ID, una huella o un código en la configuración del teléfono.",
-      "approveOld": "Actualiza la app de Yana para aprobar inicios de sesión en este teléfono.",
+      "approveNoLock": "Este dispositivo no tiene bloqueo de pantalla. Primero configura Face ID, una huella o un código en la configuración del dispositivo.",
+      "approveOld": "Actualiza la app de Yana para aprobar inicios de sesión en este dispositivo.",
       "lock": "Bloquear Yana",
-      "lockText": "Yana pide Face ID, una huella o el código del teléfono al abrirla y otra vez después de un minuto fuera. Las notificaciones siguen como están.",
+      "lockText": "Yana pide Face ID, una huella o el código del dispositivo al abrirla y otra vez después de un minuto fuera. Las notificaciones siguen como están.",
       "local": "Puede que esta dirección solo funcione en esta computadora o en tu red doméstica. Para un teléfono que está en otro lugar, abre esta página en la dirección pública del servidor.",
       "server": "Servidor",
       "changeServer": "Cambiar de servidor",
@@ -2039,7 +2039,7 @@
         "title": "Verificación en dos pasos",
         "on": "Activada",
         "off": "Desactivada",
-        "onText": "Ingresas un código de tu app de autenticación al iniciar sesión. Para aprobarlo en tu teléfono, abre allí la app de Yana y ve a Configuración › App del teléfono.",
+        "onText": "Ingresas un código de tu app de autenticación al iniciar sesión. Para aprobarlo en tu teléfono, abre allí la app de Yana y ve a Configuración › App móvil.",
         "required": "Este servidor exige la verificación en dos pasos, así que no se puede desactivar.",
         "password": "Contraseña",
         "passwordHint": "Para confirmar que eres tú.",
@@ -3557,9 +3557,9 @@
     "confirmBody": "Tus asistentes ya no podrán usar este lugar. Esto no se puede deshacer.",
     "arrivals": {
       "title": "Llegadas y salidas",
-      "on": "Este teléfono detecta cuándo llegas a estos lugares o sales de ellos, también con Yana cerrada.",
+      "on": "Este dispositivo detecta cuándo llegas a estos lugares o sales de ellos, también con Yana cerrada.",
       "off": "Yana recopila datos de ubicación para iniciar tus rutinas cuando llegas a tus lugares guardados o sales de ellos, incluso cuando la app está cerrada o no se usa. Tu servidor solo recibe el lugar y la hora.",
-      "notPrecise": "Este teléfono solo da a Yana una ubicación aproximada, así que no se detectan las llegadas. En la configuración del teléfono, activa la ubicación precisa para Yana.",
+      "notPrecise": "Este dispositivo solo da a Yana una ubicación aproximada, así que no se detectan las llegadas. En la configuración del dispositivo, activa la ubicación precisa para Yana.",
       "allow": "Permitir ubicación",
       "openSettings": "Abrir configuración",
       "settings": {
@@ -3567,8 +3567,8 @@
         "android": "Para permitirla, elige «Permisos», «Ubicación» y luego «Permitir todo el tiempo»."
       },
       "background": {
-        "ios": "Si aún no se detectan las llegadas, activa «Actualización en segundo plano» para Yana en la configuración del teléfono.",
-        "android": "Si aún no se detectan las llegadas, pon el uso de batería de Yana en «Sin restricciones» en la configuración del teléfono."
+        "ios": "Si aún no se detectan las llegadas, activa «Actualización en segundo plano» para Yana en la configuración del dispositivo.",
+        "android": "Si aún no se detectan las llegadas, pon el uso de batería de Yana en «Sin restricciones» en la configuración del dispositivo."
       }
     },
     "dialog": {
@@ -4226,18 +4226,18 @@
     "connect": {
       "text": "La app abre el servidor Yana que configuraste tú o tu administrador.",
       "scan": "Escanear un código QR",
-      "unreachable": "Nada respondió en esta dirección. Revisa la dirección, que el servidor esté encendido y que este teléfono pueda conectarse a él."
+      "unreachable": "Nada respondió en esta dirección. Revisa la dirección, que el servidor esté encendido y que este dispositivo pueda conectarse a él."
     },
     "scan": {
       "title": "Escanea el código QR",
-      "text": "En tu computadora, abre Yana y ve a Configuración › App del teléfono.",
+      "text": "En tu computadora, abre Yana y ve a Configuración › App móvil.",
       "refused": "Yana necesita la cámara para escanear. También puedes escribir la dirección.",
       "allow": "Permitir la cámara",
       "notAddress": "Este código QR no es la dirección de un servidor Yana."
     },
     "downloading": "Descargando…",
-    "unreachableText": "Comprueba que el servidor esté encendido y que este teléfono pueda conectarse a él, e inténtalo de nuevo.",
-    "localNetwork": "Revisa también Configuración › Apps › Yana › Red local en este iPhone, y actívala.",
+    "unreachableText": "Comprueba que el servidor esté encendido y que este dispositivo pueda conectarse a él, e inténtalo de nuevo.",
+    "localNetwork": "Revisa también Configuración › Apps › Yana › Red local en este dispositivo, y actívala.",
     "openSettings": "Abrir configuración",
     "news": {
       "channel": "Novedades de tus asistentes",
@@ -4249,7 +4249,7 @@
       "result": "Una rutina tiene un resultado",
       "location": "¿Compartir tu ubicación una vez?",
       "signIn": "¿Aprobar un inicio de sesión?",
-      "places": "Toca para actualizar tus lugares en este teléfono",
+      "places": "Toca para actualizar tus lugares en este dispositivo",
       "repliedText": "Abre el chat para ver qué dice.",
       "unsent": "Tu respuesta no se envió",
       "notSnoozed": "El recordatorio no se pospuso",
@@ -4277,7 +4277,7 @@
       "text": "{{name}} pregunta dónde estás, para lo que pediste. Recibe tu ubicación solo esta vez.",
       "share": "Compartir una vez",
       "refuse": "No compartir",
-      "denied": "Este teléfono no permite que Yana use tu ubicación. Permítelo en la configuración del teléfono.",
+      "denied": "Este dispositivo no permite que Yana use tu ubicación. Permítelo en la configuración del dispositivo.",
       "failed": "No se pudo encontrar tu ubicación. Inténtalo de nuevo."
     },
     "lock": {
@@ -4297,7 +4297,7 @@
       "notMe": "No fui yo",
       "notNow": "Ahora no",
       "unlock": "Aprobar este inicio de sesión",
-      "turnOn": "Aprobar inicios de sesión en este teléfono",
+      "turnOn": "Aprobar inicios de sesión en este dispositivo",
       "approvedTitle": "Aprobado",
       "approvedText": "Continúa donde estabas iniciando sesión.",
       "refusedTitle": "Inicio de sesión rechazado",
@@ -4313,7 +4313,7 @@
       "localNetwork": "Yana se conecta a tu servidor Yana en tu red.",
       "camera": "Yana usa la cámara para escanear el código QR de tu servidor y para tomar las fotos que envías a un asistente.",
       "microphone": "Yana usa el micrófono cuando grabas o dictas para un asistente.",
-      "speech": "Yana usa el servicio de voz del teléfono para pasar a texto lo que dictas.",
+      "speech": "Yana usa el servicio de voz del dispositivo para pasar a texto lo que dictas.",
       "location": "Yana usa tu ubicación cuando guardas el lugar donde estás o cuando lo permites para una solicitud.",
       "locationAlways": "Yana detecta cuándo llegas a un lugar que guardaste o sales de él, también con la app cerrada, para iniciar las rutinas que creaste para ese lugar.",
       "photos": "Yana guarda una imagen en tus fotos cuando tú lo eliges.",
