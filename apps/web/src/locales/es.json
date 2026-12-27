@@ -559,7 +559,7 @@
       "morningBrief": {
         "name": "Resumen de la mañana",
         "description": "Cada mañana a las 8:00, tu día en pocas líneas y lo que te necesita. Solo cuando hay algo.",
-        "message": "Dame un resumen breve de mi día. Mira los eventos de hoy en mi calendario, el correo nuevo y las tareas que vencen, con los plugins que tienes, y tu trabajo pendiente. Empieza con el día en una o dos frases. Después, como máximo tres puntos que me necesitan, primero el más urgente, cada uno con lo que hay que hacer. Deja fuera los boletines y lo que ya me dijeron tus informes anteriores, salvo que haya cambiado o venza hoy. Solo lee: no cambies, envíes ni respondas nada. Puede que no tengas un plugin para mi calendario, mi correo o mis tareas: entonces usa lo que sí tienes y no digas lo que falta. Si no encuentras nada previsto para hoy ni nada que me necesite, no hay nada que informar."
+        "message": "Dame un resumen breve de mi día. Mira los eventos de hoy en mi calendario, el correo nuevo y las tareas que vencen, con los plugins que tienes, y tu trabajo pendiente. Empieza con el día en una o dos frases. Después, como máximo tres puntos que me necesitan, primero el más urgente, cada uno con lo que hay que hacer. «Mañana» en un correo se cuenta desde el día en que se envió. Deja fuera los boletines y lo que ya me dijeron tus informes anteriores, salvo que haya cambiado o venza hoy. Solo lee: no cambies, envíes ni respondas nada. Usa solo los plugins que ya tienes y no busques otros. Aquello para lo que no tienes plugin cuenta como vacío: no lo menciones nunca. Si no encuentras nada previsto para hoy ni nada que me necesite, no hay nada que informar."
       },
       "checkIn": {
         "name": "Repaso de pendientes",
