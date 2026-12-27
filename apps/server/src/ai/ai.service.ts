@@ -25,6 +25,7 @@ import {
   priceUsage,
   type ReplyPart,
   SPEECH_PROVIDERS,
+  serverWindow,
   speak,
   startChatGptSignIn,
   startCopilotSignIn,
@@ -92,7 +93,10 @@ export type UsageMeta = {
 export type ModelWindow = { window: number; maxOutput: number | null };
 // A window that nothing tells: what a local server holds safely. A refusal for length, or the admin, corrects it.
 export const UNKNOWN_WINDOW = 32_000;
+// How long Yana waits before it asks the person's own server again what window a model has.
+const ASK_WINDOW_MS = 60_000;
 // A model's limits beyond its list: learned from a refusal for length, and entered by the admin for their own server;
+// `loaded`: what their own server says it gave the model, while the model is in its memory;
 // `noImages`: the provider refused a picture, saying the model takes none; `noToolImages`: it refused one in a tool's
 // result (both forgotten when the list is refreshed).
 // `noPdf` and `noToolPdf`: the same for a PDF as itself.
@@ -101,6 +105,7 @@ type Limits = Record<
   {
     learned?: number;
     entered?: number;
+    loaded?: number;
     noImages?: boolean;
     noToolImages?: boolean;
     noPdf?: boolean;
@@ -131,6 +136,15 @@ const plain = (model: ListedModel): Model => ({
   contextWindow: model.contextWindow,
   efforts: [],
 });
+
+// The window of a model on the person's own server: what the admin entered, else the server's list, else what it gave the
+// loaded model; never more than a refusal named. Null when nothing tells.
+function ownWindow(model: ListedModel | undefined, limits: Limits[string] = {}): number | null {
+  const known = limits.entered ?? model?.contextWindow ?? limits.loaded ?? null;
+  return known !== null && limits.learned !== undefined
+    ? Math.min(known, limits.learned)
+    : (known ?? limits.learned ?? null);
+}
 
 // The server's AI connections. Only the admin adds them, and every user's assistants use them.
 @Injectable()
@@ -188,10 +202,11 @@ export class AiService implements OnApplicationBootstrap {
       baseUrl: row.baseUrl,
       models: (row.models as ListedModel[]).map((model) => ({
         ...plain(model),
-        // On the person's own server, the size the admin entered is the one Yana counts.
+        // On the person's own server, the size that Yana counts.
         contextWindow:
-          (row.provider === 'openai-compatible' ? (row.limits as Limits)[model.id]?.entered : undefined) ??
-          model.contextWindow,
+          row.provider === 'openai-compatible'
+            ? ownWindow(model, (row.limits as Limits)[model.id])
+            : model.contextWindow,
         efforts: effortLevelsFor(model, row.provider, catalog),
       })),
       embeddingModels: (row.embeddingModels as ListedModel[]).map(plain),
@@ -335,10 +350,16 @@ export class AiService implements OnApplicationBootstrap {
       const imageModels = await listModels(credential(), 'image', { onCredentialChange: save }).catch(() => []);
       const videoModels = await listModels(credential(), 'video', { onCredentialChange: save }).catch(() => []);
       this.voices.delete(row.id);
-      // What was learned about pictures is asked again: the list may say otherwise now.
+      for (const key of this.windowAsked.keys()) if (key.startsWith(`${row.id}:`)) this.windowAsked.delete(key);
+      // What was learned about pictures is asked again: the list may say otherwise now. So is the size on the person's
+      // own server, which they may have changed.
+      const own = row.provider === 'openai-compatible';
       const limits = Object.fromEntries(
         Object.entries(row.limits as Limits).map(
-          ([model, { noImages: _, noToolImages: __, noPdf: ___, noToolPdf: ____, ...rest }]) => [model, rest],
+          ([
+            model,
+            { noImages: _, noToolImages: __, noPdf: ___, noToolPdf: ____, learned, loaded: _____, ...rest },
+          ]) => [model, { ...rest, ...(!own && learned !== undefined && { learned }) }],
         ),
       );
       const [updated] = await this.db
@@ -355,7 +376,12 @@ export class AiService implements OnApplicationBootstrap {
   async test(ref: ModelRef): Promise<ModelTestResult> {
     await this.requireModel(ref, 'models');
     const { credential, save } = await this.credential(ref.connectionId);
-    return testModel(credential(), ref.model, { onCredentialChange: save, reasoningEffort: ref.effort ?? undefined });
+    const result = await testModel(credential(), ref.model, {
+      onCredentialChange: save,
+      reasoningEffort: ref.effort ?? undefined,
+    });
+    if (result.ok) await this.askWindow(ref);
+    return result;
   }
 
   async testEmbedding(ref: ModelRef) {
@@ -810,7 +836,8 @@ export class AiService implements OnApplicationBootstrap {
   }
 
   // The context window Yana counts for a model: a smaller limit learned from the provider, a size the admin entered,
-  // the size in the connection's model list, the catalog's (never for the person's own server), else UNKNOWN_WINDOW.
+  // the size in the connection's model list, what the person's own server says of a loaded model, the catalog's (never
+  // for that server), else UNKNOWN_WINDOW.
   async windowOf(ref: ModelRef): Promise<ModelWindow> {
     const [row] = await this.db
       .select({ provider: aiConnections.provider, models: aiConnections.models, limits: aiConnections.limits })
@@ -820,7 +847,7 @@ export class AiService implements OnApplicationBootstrap {
     const own = row?.provider === 'openai-compatible';
     const entry = row && !own ? this.catalog.current()?.lookup(row.provider, ref.model) : undefined;
     const limits = (row?.limits as Limits | undefined)?.[ref.model] ?? {};
-    const known = (own ? limits.entered : undefined) ?? listed?.contextWindow ?? entry?.contextWindow ?? UNKNOWN_WINDOW;
+    const known = (own ? ownWindow(listed, limits) : listed?.contextWindow) ?? entry?.contextWindow ?? UNKNOWN_WINDOW;
     return {
       window: limits.learned !== undefined ? Math.min(limits.learned, known) : known,
       maxOutput: entry?.maxOutputTokens ?? null,
@@ -962,6 +989,8 @@ export class AiService implements OnApplicationBootstrap {
     this.noOwnSearch.add(`${ref.connectionId}:${ref.model}`);
   }
   private readonly noOwnSearch = new Set<string>();
+  // When the person's own server was last asked for a model's window.
+  private readonly windowAsked = new Map<string, number>();
 
   // Keeps a limit that the provider named when it refused a request as too long: the smaller of it and any before.
   async learnLimit(ref: ModelRef, tokens: number): Promise<void> {
@@ -972,6 +1001,31 @@ export class AiService implements OnApplicationBootstrap {
         limits: sql`${aiConnections.limits} || jsonb_build_object(${model}::text, coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb) || jsonb_build_object('learned', least(coalesce((${aiConnections.limits} -> ${model}::text ->> 'learned')::int, ${tokens}::int), ${tokens}::int)))`,
       })
       .where(eq(aiConnections.id, ref.connectionId));
+  }
+
+  // Asks the person's own server what window it gave a model that just answered, so that it is loaded: only when the
+  // admin entered none and the server's list says none, and once a minute at most. A new size replaces a learned one.
+  async askWindow(ref: ModelRef): Promise<void> {
+    const key = `${ref.connectionId}:${ref.model}`;
+    if (Date.now() - (this.windowAsked.get(key) ?? 0) < ASK_WINDOW_MS) return;
+    this.windowAsked.set(key, Date.now());
+    try {
+      const { row, credential } = await this.credential(ref.connectionId);
+      const limits = (row.limits as Limits)[ref.model];
+      const listed = (row.models as ListedModel[]).find((item) => item.id === ref.model);
+      if (row.provider !== 'openai-compatible' || limits?.entered || !listed || listed.contextWindow) return;
+      const loaded = await serverWindow(credential(), ref.model);
+      if (loaded === null || loaded === limits?.loaded) return;
+      const model = ref.model;
+      await this.db
+        .update(aiConnections)
+        .set({
+          limits: sql`${aiConnections.limits} || jsonb_build_object(${model}::text, (coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb) - 'learned') || jsonb_build_object('loaded', ${loaded}::int))`,
+        })
+        .where(eq(aiConnections.id, ref.connectionId));
+    } catch (error) {
+      this.logger.warn(`The size of a model could not be asked: ${kindOf(error)}`);
+    }
   }
 
   // The pieces of a model's reply to a conversation, with what each model call took, which is also recorded. It ends
@@ -1071,6 +1125,8 @@ export class AiService implements OnApplicationBootstrap {
     // How much of the input was pictures to change (null: not known).
     pictureInput?: number | null,
   ): Promise<void> {
+    // The model just answered, so its own server holds it now and can say its window.
+    if (provider === 'openai-compatible') void this.askWindow(ref);
     const at = new Date();
     const cost: UsageCost = usd
       ? { provider, earlier: false, status: 'priced', usd }
