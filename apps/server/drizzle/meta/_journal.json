@@ -743,6 +743,13 @@
       "when": 1798331963771,
       "tag": "0105_first_review_week",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1798336409375,
+      "tag": "0106_account_notices",
+      "breakpoints": true
     }
   ]
 }

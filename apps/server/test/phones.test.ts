@@ -314,10 +314,16 @@ describe('phones', () => {
     await vi.waitFor(() => expect(news()).toHaveLength(2), 15_000);
     expect(news()[1]?.message).toMatchObject({ kind: 'couldnt_finish', id: paused });
 
+    // An account of a plugin that stopped working.
+    const broken = await came('', { kind: 'account', pluginId: space, accountId: space, name: 'Mail', needs: 'key' });
+    await vi.waitFor(() => expect(news()).toHaveLength(3), 15_000);
+    expect(news()[2]?.message).toMatchObject({ kind: 'needs_you', id: broken });
+    expect((await yana.browser().get(`/api/phone/news/${broken}`, phone)).json).not.toHaveProperty('answers');
+
     await owner.put('/api/me/notifications', { off: ['result'] });
     await came('Quiet.', work);
     await settled();
-    expect(news()).toHaveLength(2);
+    expect(news()).toHaveLength(3);
     await owner.put('/api/me/notifications', { off: [] });
   }, 60_000);
 

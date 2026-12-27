@@ -48,6 +48,7 @@ import { LocationAsks } from './places/location-asks';
 import { PlaceRoutinesController, PlacesController, PlacesSettingsController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
 import { PlaceTriggers } from './places/triggers';
+import { AccountNotices } from './plugins/account-notices';
 import { PluginCatalogService } from './plugins/catalog';
 import { PluginsController, SignInBackController } from './plugins/plugins.controller';
 import { PluginsService } from './plugins/plugins.service';
@@ -201,6 +202,7 @@ export class AppModule {
         LocationAsks,
         PlaceTriggers,
         PluginsService,
+        AccountNotices,
         ProgramsService,
         PluginCatalogService,
         PluginSuggestions,

@@ -6,6 +6,7 @@ import { hiddenIn } from '../chat/tools';
 import type { Config } from '../config';
 import { BadRequestException } from '../errors';
 import { looksLikeSecret } from '../memory/secret-like';
+import { AccountNotices } from '../plugins/account-notices';
 import { connect, MCP_TIMEOUT_MS, problemOf } from '../plugins/mcp';
 import { PluginsService } from '../plugins/plugins.service';
 import { endedOf, programProblem } from '../plugins/program';
@@ -15,7 +16,7 @@ import { CONFIG } from '../tokens';
 import { hidden } from '../vault/tools';
 import { CheckProblem, itemsOf } from './plugin-check';
 
-type Owner = { userId: string; assistantId: string };
+type Owner = { userId: string; assistantId: string; groupId?: string | null };
 
 // Calls the tool of a plugin that a routine checks, as the routine's owner and with the assistant's plugins. The person
 // agreed to this tool with these arguments when they saved the routine, so a check asks nobody.
@@ -23,6 +24,7 @@ type Owner = { userId: string; assistantId: string };
 export class PluginChecks {
   constructor(
     @Inject(PluginsService) private readonly plugins: PluginsService,
+    @Inject(AccountNotices) private readonly accountNotices: AccountNotices,
     @Inject(ProgramsService) private readonly programs: ProgramsService,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
@@ -61,7 +63,8 @@ export class PluginChecks {
   }
 
   // The items that the tool gives now. `known`: an earlier check read a list from it.
-  async items({ userId, assistantId }: Owner, check: Omit<PluginCheck, 'every'>, known: boolean, signal?: AbortSignal) {
+  async items(owner: Owner, check: Omit<PluginCheck, 'every'>, known: boolean, signal?: AbortSignal) {
+    const { userId, assistantId } = owner;
     const { pluginId, accountId, tool, plugin } = check;
     // As the person accepted it, still only reading, and not blocked since.
     const same = (await this.plugins.serverTools(assistantId)).some(
@@ -109,12 +112,12 @@ export class PluginChecks {
         ? programProblem(error, who, endedOf(client), secrets)
         : problemOf(error, address, Boolean(access.auth));
       const message = program ? problem.message : hidden(problem.message, secrets).replace(/^\S+/, who);
-      await this.plugins
-        .noteServer(pluginId, message, undefined, { id: accountId, badKey: problem.badKey })
-        .catch(() => {});
+      const told = await this.accountNotices
+        .noted(owner, pluginId, message, undefined, { id: accountId, badKey: problem.badKey })
+        .catch(() => false);
       // The details are for the person, on the plugin's page.
       throw problem.kind === 'signIn' || problem.kind === 'refused'
-        ? new CheckProblem('tool_sign_in', untranslated(`${who} needs the person to sign in again in Plugins.`))
+        ? new CheckProblem('tool_sign_in', untranslated(`${who} needs the person to sign in again in Plugins.`), told)
         : new CheckProblem('tool_down', untranslated(`${who} did not answer. Its page in Plugins says why.`));
     } finally {
       await client?.close().catch(() => {});

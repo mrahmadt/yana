@@ -590,7 +590,7 @@ export class PluginsService {
       if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
       await tx
         .update(pluginAccounts)
-        .set({ signIn: this.box.sealJson(signIn), headers: null, needsSignIn: false })
+        .set({ signIn: this.box.sealJson(signIn), headers: null, needsSignIn: false, toldAt: null })
         .where(eq(pluginAccounts.id, accountId));
       await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
       return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
@@ -666,7 +666,7 @@ export class PluginsService {
       if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
       const changed = await tx
         .update(pluginAccounts)
-        .set({ headers: headers ? this.box.sealJson(headers) : null, needsSignIn: false })
+        .set({ headers: headers ? this.box.sealJson(headers) : null, needsSignIn: false, toldAt: null })
         .where(and(eq(pluginAccounts.id, accountId), isNull(pluginAccounts.signIn)))
         .returning({ id: pluginAccounts.id });
       if (changed.length === 0) return { error: 'signedIn' as const };
@@ -796,7 +796,7 @@ export class PluginsService {
     if (account?.id && (account.badKey || !error))
       await this.db
         .update(pluginAccounts)
-        .set({ needsSignIn: error !== null })
+        .set({ needsSignIn: error !== null, toldAt: null })
         .where(
           and(
             eq(pluginAccounts.id, account.id),
