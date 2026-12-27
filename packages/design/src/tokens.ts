@@ -143,10 +143,18 @@ export type LookValues = {
   composerRadius: number;
   // The page under a header as a sheet: its round top corners and the line on its edge, or 0.
   sheet: { radius: number; edge: number };
-} & Record<Theme, { colors: Record<LookRole, string>; surfaces: Record<Surface, string> }>;
+} & Record<
+  Theme,
+  {
+    colors: Record<LookRole, string>;
+    surfaces: Record<Surface, string>;
+    // Its own main button, instead of the one in `buttons`.
+    primary?: Record<ButtonState, ButtonLook>;
+  }
+>;
 
 // A look is a set of values on one design: it changes color, font and background, never the layout.
-export type Look = 'sky';
+export type Look = 'sky' | 'navy' | 'saffron';
 
 export const defaultLook: Look = 'sky';
 
@@ -225,6 +233,174 @@ export const looks: Record<Look, LookValues> = {
         'page-fill': 'linear-gradient(180deg, #193654 0%, #152b42 22%, #111f2c 58%, #111e29 100%)',
         'header-fill': 'transparent',
         'scroll-fade': 'var(--page-fill)',
+        'shadow-card': 'none',
+        'shadow-bubble': 'none',
+        'shadow-composer': 'none',
+        'shadow-tab-open': 'none',
+      },
+    },
+  },
+  // A navy band with fine kite strings, and the page under it as a sheet with a gold edge.
+  navy: {
+    lightClock: true,
+    titles: { font: 'sans', weight: 600 },
+    composerRadius: 16,
+    sheet: { radius: 22, edge: 1.5 },
+    light: {
+      colors: {
+        canvas: '#f3f5f8',
+        subtle: '#eef1f5',
+        'ink-muted': '#4a5f75',
+        separator: '#dde4eb',
+        'control-border': '#7a8899',
+        'card-border': '#dbe2ea',
+        'composer-border': '#cfd9e3',
+        header: '#102d49',
+        'on-header': '#ffffff',
+        'on-header-muted': '#aebfd1',
+        'header-mark': '#f4b948',
+        'header-ring': '#f4b94899',
+        selection: '#dfe6ec',
+        tonal: '#d9e1e8',
+        'tonal-pressed': '#c8d3dc',
+        'user-bubble': '#15324c',
+        'on-user-bubble': '#ffffff',
+        'tab-open': '#314a62',
+        'on-tab-open': '#ffffff',
+        danger: '#b0234f',
+        success: '#23704a',
+        warning: '#8a5300',
+      },
+      surfaces: {
+        'page-fill': 'var(--color-canvas)',
+        'header-fill': 'var(--pattern-strings), var(--color-header)',
+        'scroll-fade': 'none',
+        'shadow-card': 'none',
+        'shadow-bubble': 'none',
+        'shadow-composer': '0 1px 2px rgb(21 50 76 / 5%)',
+        'shadow-tab-open': 'none',
+      },
+    },
+    dark: {
+      colors: {
+        canvas: '#111e29',
+        subtle: '#22313f',
+        'ink-muted': '#a7b6c7',
+        separator: '#425466',
+        'control-border': '#8394a5',
+        'card-border': '#425466',
+        'composer-border': '#8394a5',
+        header: '#15324c',
+        'on-header': '#f4f6f8',
+        'on-header-muted': '#a7b6c7',
+        'header-mark': '#f4b948',
+        'header-ring': '#f4b94899',
+        selection: '#293744',
+        tonal: '#2c3d4d',
+        'tonal-pressed': '#384b5d',
+        'user-bubble': '#21476b',
+        'on-user-bubble': '#f4f6f8',
+        'tab-open': '#364f65',
+        'on-tab-open': '#f4f6f8',
+        danger: '#ff7a9a',
+        success: '#5cc48a',
+        warning: '#f5c46b',
+      },
+      surfaces: {
+        'page-fill': 'var(--color-canvas)',
+        'header-fill': 'var(--pattern-strings), var(--color-header)',
+        'scroll-fade': 'none',
+        'shadow-card': 'none',
+        'shadow-bubble': 'none',
+        'shadow-composer': 'none',
+        'shadow-tab-open': 'none',
+      },
+    },
+  },
+  // The page starts in saffron, with navy for what the person does.
+  saffron: {
+    lightClock: false,
+    titles: { font: 'display', weight: 700 },
+    composerRadius: 16,
+    sheet: { radius: 0, edge: 0 },
+    light: {
+      colors: {
+        canvas: '#f5f3ee',
+        subtle: '#efece5',
+        'ink-muted': '#4a5f75',
+        separator: '#e2ddd2',
+        'control-border': '#7a8899',
+        'card-border': '#e4dfd4',
+        'composer-border': '#dcd6c9',
+        header: '#f4b948',
+        'on-header': '#15324c',
+        'on-header-muted': '#3d4a4b',
+        'header-mark': '#15324c',
+        'header-ring': 'transparent',
+        selection: '#fbe9c2',
+        tonal: '#ebe7dd',
+        'tonal-pressed': '#ded9cc',
+        'user-bubble': '#15324c',
+        'on-user-bubble': '#ffffff',
+        'tab-open': '#15324c',
+        'on-tab-open': '#ffffff',
+        danger: '#b0234f',
+        success: '#23704a',
+        warning: '#8a5300',
+      },
+      surfaces: {
+        'page-fill': 'var(--color-canvas)',
+        'header-fill': 'var(--color-header)',
+        'scroll-fade': 'none',
+        'shadow-card': 'none',
+        'shadow-bubble': 'none',
+        'shadow-composer': 'none',
+        'shadow-tab-open': 'none',
+      },
+      // The main button is navy: saffron is for where you are.
+      primary: {
+        rest: { fill: 'ink', ink: 'panel', border: 'ink' },
+        hover: {
+          fill: { mix: ['ink', 'panel'], percent: 90 },
+          ink: 'panel',
+          border: { mix: ['ink', 'panel'], percent: 90 },
+        },
+        pressed: {
+          fill: { mix: ['ink', 'panel'], percent: 80 },
+          ink: 'panel',
+          border: { mix: ['ink', 'panel'], percent: 80 },
+        },
+      },
+    },
+    dark: {
+      colors: {
+        canvas: '#111e29',
+        subtle: '#22313f',
+        'ink-muted': '#a7b6c7',
+        separator: '#425466',
+        'control-border': '#8394a5',
+        'card-border': '#425466',
+        'composer-border': '#8394a5',
+        header: '#1b2936',
+        'on-header': '#f4f6f8',
+        'on-header-muted': '#a7b6c7',
+        'header-mark': '#f4b948',
+        'header-ring': 'transparent',
+        selection: '#3d3319',
+        tonal: '#2c3d4d',
+        'tonal-pressed': '#384b5d',
+        'user-bubble': '#f4b948',
+        'on-user-bubble': '#132d42',
+        'tab-open': '#f4b948',
+        'on-tab-open': '#132d42',
+        danger: '#ff7a9a',
+        success: '#5cc48a',
+        warning: '#f5c46b',
+      },
+      surfaces: {
+        'page-fill': 'var(--color-canvas)',
+        'header-fill': 'var(--color-header)',
+        'scroll-fade': 'none',
         'shadow-card': 'none',
         'shadow-bubble': 'none',
         'shadow-composer': 'none',

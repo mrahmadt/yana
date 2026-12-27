@@ -10,6 +10,7 @@ import {
   type EffortLevel,
   type EffortSettings,
   type Language,
+  LOOKS,
   type Me,
   type Person,
   type ServerDetails,
@@ -18,7 +19,7 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, House, Scale, Server, Telescope, UserRound, Zap } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useMemo, useReducer, useState } from 'react';
+import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
@@ -31,7 +32,7 @@ import { PhotoPicker } from '../components/photo-picker';
 import { PickList } from '../components/pick-list';
 import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
-import { Button, Field, Notice } from '../components/ui';
+import { Button, Field, Notice, SegmentedChoice } from '../components/ui';
 import { i18n } from '../i18n';
 import { LANGUAGE_NAMES, LANGUAGES } from '../i18n/languages';
 import { AiStep } from '../setup/step-ai';
@@ -254,11 +255,16 @@ export function ProfilePage() {
   const [photo, setPhoto] = useState<string | null>(me.user.photo);
   // The account's language is the one on the screen (account-language.ts).
   const [language, setLanguage] = useState(i18n.language as Language);
+  const [look, setLook] = useState(me.user.look);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saved = useSaved();
   const dirty =
-    name !== me.user.name || timeZone !== me.user.timeZone || photo !== me.user.photo || language !== i18n.language;
+    name !== me.user.name ||
+    timeZone !== me.user.timeZone ||
+    photo !== me.user.photo ||
+    language !== i18n.language ||
+    look !== me.user.look;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -269,8 +275,9 @@ export function ProfilePage() {
         name: name.trim(),
         timeZone,
         photo,
-        // Only a new choice: another device may have changed it since this page opened.
+        // Only a new choice: another device may have changed them since this page opened.
         ...(language !== i18n.language && { language }),
+        ...(look !== me.user.look && { look }),
       });
       setName(name.trim());
       await queryClient.invalidateQueries({ queryKey: ['me'] });
@@ -338,6 +345,30 @@ export function ProfilePage() {
             )}
           </Field>
         )}
+        <SegmentedChoice
+          label={t('settings.profile.look.title')}
+          hint={t('settings.profile.look.hint')}
+          options={LOOKS.map((each) => ({
+            value: each,
+            label: (
+              <>
+                <span
+                  className="look-swatch"
+                  aria-hidden="true"
+                  style={
+                    {
+                      '--swatch': `var(--look-${each}-swatch)`,
+                      '--swatch-mark': `var(--look-${each}-swatch-mark)`,
+                    } as CSSProperties
+                  }
+                />
+                {t(`settings.profile.look.${each}`)}
+              </>
+            ),
+          }))}
+          value={look}
+          onChange={setLook}
+        />
         <Field label={t('settings.profile.timeZone')} hint={t('settings.profile.timeZoneHint')}>
           {(props) => (
             <TimeZoneSelect

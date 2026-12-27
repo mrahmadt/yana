@@ -213,7 +213,7 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
     });
     const changed = () => bridge.setHostContext(surroundings());
     const themes = new MutationObserver(changed);
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-look'] });
     const dark = darkQuery();
     dark.addEventListener('change', changed);
     return () => {

@@ -1026,7 +1026,7 @@ describe('accounts of a server', () => {
       await client.query('drop table assistant_plugin_accounts');
       await client.query('drop index plugin_accounts_plugin_id_idx');
       await client.query(
-        readFileSync(new URL('../drizzle/0109_assistant_plugin_accounts.sql', import.meta.url), 'utf8'),
+        readFileSync(new URL('../drizzle/0110_assistant_plugin_accounts.sql', import.meta.url), 'utf8'),
       );
       await client.query("insert into plugin_accounts(plugin_id,label) values ($1,'Later')", [plugin.id]);
       const { rows } = await client.query(
