@@ -250,14 +250,14 @@ private struct Message: View {
   let foot: String?
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         Kite(kept: kept, chat: chat, size: kite)
         Text(title(chat)).font(face(15, .semibold)).lineLimit(1)
         Spacer(minLength: 0)
         Text(time(chat.at)).font(face(12)).foregroundStyle(Clarity.muted(scheme)).lineLimit(1).fixedSize()
       }
-      Text(said(chat)).font(face(size)).lineLimit(lines).privacySensitive()
+      Text(said(chat)).font(face(size)).lineLimit(lines).privacySensitive().padding(.top, 5)
       Spacer(minLength: 0)
       if let foot { Text(foot).font(face(12.5, .medium)).lineLimit(1) }
     }
@@ -306,7 +306,7 @@ private struct Number: View {
   var body: some View {
     let count = kept.glance.waiting
     VStack(alignment: .leading, spacing: 0) {
-      Text(count > 99 ? "99+" : String(count)).font(.custom("Gabarito-ExtraBold", fixedSize: 56))
+      Text(count > 99 ? "99+" : String(count)).font(drawn("Gabarito-Regular", 56, .extrabold))
         .minimumScaleFactor(0.5).lineLimit(1).frame(height: 54)
       Text(counted("label", count)).font(face(14, .medium)).lineLimit(1).minimumScaleFactor(0.8)
       if let foot { Text(foot).font(face(12)).foregroundStyle(Clarity.muted(scheme)).lineLimit(1) }
@@ -459,9 +459,20 @@ private func time(_ date: Date) -> String {
     Calendar.current.isDateInToday(date) ? form.hour().minute() : form.day().month(.abbreviated))
 }
 
-private func face(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+private enum Weight: Int { case regular = 400, medium = 500, semibold = 600, extrabold = 800 }
+
+private func face(_ size: CGFloat, _ weight: Weight = .regular) -> Font {
+  guard language == "ar" else { return drawn("RethinkSans-Regular", size, weight) }
   let name = [.semibold: "SemiBold", .medium: "Medium"][weight] ?? "Regular"
-  return .custom(language == "ar" ? "IBMPlexSansArabic-\(name)" : "RethinkSans-\(name)", fixedSize: size)
+  return .custom("IBMPlexSansArabic-\(name)", fixedSize: size)
+}
+
+// These fonts hold all their weights in one file, and iOS finds only the normal one by its name.
+private func drawn(_ name: String, _ size: CGFloat, _ weight: Weight) -> Font {
+  let axis = 0x7767_6874  // wght
+  let variation = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
+  let font = UIFontDescriptor(fontAttributes: [.name: name, variation: [axis: weight.rawValue]])
+  return Font(UIFont(descriptor: font, size: size))
 }
 
 private func words(_ key: String, _ values: [String: String] = [:]) -> String {
