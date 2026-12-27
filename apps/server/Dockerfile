@@ -6,7 +6,8 @@ COPY . .
 RUN pnpm --filter @app/root --filter @app/server... --filter @app/web... install --frozen-lockfile
 RUN pnpm exec turbo run build --filter @app/server... --filter @app/web
 RUN pnpm deploy --filter @app/server --prod /deploy && cp -r apps/web/dist /deploy/web \
-  && cp -r brand/assistants/png/256 /deploy/kites
+  && cp -r brand/assistants/png/256 /deploy/kites \
+  && cp LICENSE NOTICE THIRD_PARTY_NOTICES.txt /deploy/
 
 FROM node:24-slim
 ENV NODE_ENV=production WEB_DIR=/app/web KITES_DIR=/app/kites

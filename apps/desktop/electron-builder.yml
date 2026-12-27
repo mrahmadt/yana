@@ -9,6 +9,12 @@ files:
 extraResources:
   - from: ../../brand/app-icons/desktop
     to: tray
+  - from: ../../LICENSE
+    to: LICENSE
+  - from: ../../NOTICE
+    to: NOTICE
+  - from: ../../THIRD_PARTY_NOTICES.txt
+    to: THIRD_PARTY_NOTICES.txt
 npmRebuild: false
 afterPack: ./after-pack.mjs
 publish:

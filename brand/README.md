@@ -88,6 +88,9 @@ change, run `node brand/scripts/build.mjs outlines` first; it needs Swift on mac
 
 ## Licences
 
+The name, the logo, the kites and everything drawn from them are not under the repository's Apache License: `LICENSE` in
+this folder says what is allowed.
+
 Gabarito and Rethink Sans are free under the SIL Open Font License 1.1. Their licence texts are in `fonts/` and
 travel with the font files.
 
