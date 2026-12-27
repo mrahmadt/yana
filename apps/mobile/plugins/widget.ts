@@ -7,7 +7,7 @@ import { withExtension } from './extension.ts';
 
 const FONTS = '../../packages/design/fonts';
 const LOGO = '../../brand/logo/png/yana-kite-small';
-const KITES = '../../brand/assistants/png/256';
+const KITES = '../../brand/assistants/png-small';
 const fonts = [
   'RethinkSans-VF.ttf',
   'Gabarito-VF.ttf',
