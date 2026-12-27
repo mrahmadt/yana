@@ -226,6 +226,24 @@ export class PluginCatalogService implements OnApplicationShutdown {
     }
   }
 
+  // Tells Yana Cloud the name of a plugin that a person looked for: nothing of who asks. False: it was not taken.
+  async ask(name: string): Promise<boolean> {
+    if (this.off) return false;
+    try {
+      const response = await this.fetchImpl(new URL('/api/plugin-requests', this.config.YANA_CLOUD_URL), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'user-agent': 'Yana' },
+        body: JSON.stringify({ name }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000),
+      });
+      await response.body?.cancel();
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
   // The commit and folder the catalog gives for a package's address, while the catalog is on.
   package(source: string): { commit: string; folder: string } | undefined {
     const found = this.off

@@ -429,6 +429,10 @@ export type CatalogPlugin = z.output<typeof CatalogPluginSchema>;
 // `plugins` null: this server has no copy of the catalog yet. `off`: the admin turned it off.
 export type PluginCatalog = { plugins: CatalogPlugin[] | null; off?: true };
 
+// Asks Yana Cloud for a plugin that the catalog does not have. Only this name is sent.
+export const PLUGIN_ASK_MAX = 60;
+export const PluginAskSchema = z.object({ name: z.string().trim().min(2).max(PLUGIN_ASK_MAX) });
+
 // A plugin that would help an assistant with what it is for, and why. `key`: the catalog's id, or the id of a plugin that
 // the person added from elsewhere.
 export type PluginSuggestion = { key: string; name: string; reason: string };

@@ -235,6 +235,7 @@
     "needsSignIn": "{{server}} necesita que vuelvas a iniciar sesión en Plugins.",
     "noPackage": "{{where}} no tiene {{name}}.",
     "noPackageVersion": "{{where}} no tiene la versión {{version}} de {{name}}.",
+    "notAsked": "No se pudo conectar con Yana Cloud o ahora no acepta más nombres. Inténtalo más tarde.",
     "oneVersion": "Indica una sola versión de {{name}}, o ninguna para usar la más nueva.",
     "pasteSafely": "Pega la dirección solo a través de https o en la computadora donde funciona Yana. Activa el acceso remoto o abre Yana allí.",
     "pasteWhole": "Pega la dirección completa en la que terminó el inicio de sesión.",

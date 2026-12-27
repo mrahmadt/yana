@@ -3633,6 +3633,13 @@
       "server": "A server you added by its address. Yana has not reviewed it: its tools ask you first until you allow them.",
       "program": "A program you added. Yana has not reviewed it. It runs on the assistant’s computer."
     },
+    "ask": {
+      "title": "Ask for this plugin",
+      "name": "Name of the plugin",
+      "hint": "Only this name is sent to Yana Cloud. It is not told who asks.",
+      "send": "Send",
+      "sent": "Thank you. Yana Cloud has the name now. If the plugin is added, you will find it here."
+    },
     "browse": {
       "search": "Search plugins",
       "category": "Category",
