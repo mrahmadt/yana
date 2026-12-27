@@ -852,8 +852,7 @@
         },
         "needed": "Necesario",
         "canWait": "Puede esperar",
-        "github": "El proyecto en GitHub ↗",
-        "start": "Empezar"
+        "github": "El proyecto en GitHub ↗"
       },
       "checks": {
         "intro": "Las comprobaciones obligatorias deben salir bien antes de continuar. Las demás importan para las computadoras de los asistentes, que puedes configurar después.",
@@ -865,7 +864,8 @@
         "warning": "Requiere atención",
         "blocked": "Corrige las comprobaciones obligatorias de arriba y vuelve a revisar.",
         "again": "Revisar de nuevo",
-        "next": "Crear tu cuenta"
+        "next": "Crear tu cuenta",
+        "title": "Revisión del sistema"
       },
       "account": {
         "intro": "Esta primera cuenta es la del administrador del servidor. Después puedes agregar a otras personas; nadie puede registrarse por su cuenta.",
@@ -904,7 +904,10 @@
         "timeZoneHint": "Se usa para las rutinas y las horas, salvo que una persona o un espacio elija otra.",
         "submit": "Guardar y continuar",
         "analytics": "Enviar análisis anónimos para ayudar a mejorar Yana",
-        "analyticsHint": "Una vez al mes; por ejemplo, los proveedores de IA y los plugins en uso, el tamaño del servidor y el número de asistentes. Sin nombres, mensajes ni archivos. En Configuración, «Análisis», puedes ver qué se envía y cambiar esta opción."
+        "analyticsHint": "Una vez al mes; por ejemplo, los proveedores de IA y los plugins en uso, el tamaño del servidor y el número de asistentes. Sin nombres, mensajes ni archivos. En Configuración, «Análisis», puedes ver qué se envía y cambiar esta opción.",
+        "address": "Dirección del servidor",
+        "backupDir": "Carpeta de copias de seguridad en el servidor",
+        "backupHint": "Esta carpeta está dentro de la carpeta de Yana en tu servidor."
       }
     },
     "ai": {
@@ -943,7 +946,9 @@
         "recommended": "Recomendado ({{name}})",
         "recommendedNone": "Recomendado (ninguna de tus conexiones ofrece aún un modelo de confianza)",
         "more": "Más opciones",
-        "assistantEffort": "Nivel de esfuerzo del modelo predeterminado"
+        "assistantEffort": "Nivel de esfuerzo del modelo predeterminado",
+        "backgroundDefault": "Las tareas en segundo plano usan el mismo modelo de forma predeterminada.",
+        "setupHint": "Las tareas en segundo plano usan el mismo modelo de forma predeterminada. En «Más opciones» verás el modelo recomendado para el control de seguridad."
       },
       "connection": {
         "updating": "Actualizando…",
@@ -1136,25 +1141,25 @@
         "disconnect": "Desconectar de Yana Cloud"
       },
       "copy": "Copiar",
-      "copied": "Copiado"
+      "copied": "Copiado",
+      "explain": "El acceso remoto a través de Yana Cloud es gratis y requiere una cuenta de Yana Cloud. Yana Cloud recibe el nombre de tu servidor y dirige el tráfico hacia él. Tu proveedor de internet puede cobrar por el consumo de datos. Si omites este paso, conservas tu forma de acceso actual."
     },
     "page": {
       "steps": {
-        "checks": "Revisión del sistema",
         "account": "Tu cuenta",
         "server": "Ponle nombre a tu servidor",
         "ai": "Conecta tu IA",
         "memory": "Memoria de los asistentes",
         "search": "Búsqueda web",
         "remote": "Acceso desde cualquier lugar",
-        "assistant": "Conoce a tu asistente"
+        "assistant": "Conoce a tu asistente",
+        "security": "Protege tu cuenta"
       },
       "onlyAdmin": "Solo el administrador puede configurar este servidor. Iniciaste sesión como {{email}}.",
       "loading": "Cargando la configuración…",
       "progress": "Progreso de la configuración",
       "done": "Hecho",
       "welcome": "Te damos la bienvenida a {{name}}",
-      "protect": "Protege tu cuenta",
       "partOf": "Parte {{part}} de {{total}}: {{name}}",
       "parts": {
         "server": "Tu servidor",
@@ -1312,7 +1317,8 @@
       "noEmbeddings": "Ninguna de tus conexiones de IA ofrece un modelo de embeddings. Agrega una que lo ofrezca, como OpenAI o Google, o elige «Básica».",
       "saveAndContinue": "Guardar y continuar",
       "testAndSave": "Probar y guardar",
-      "testAndContinue": "Probar y continuar"
+      "testAndContinue": "Probar y continuar",
+      "explain": "Los asistentes pueden recordar tus preferencias entre chats. Los proveedores de IA pueden recibir detalles de los chats y cobrar por procesarlos. Si omites este paso, la memoria seguirá desactivada a menos que ya la hayas activado."
     },
     "search": {
       "loading": "Cargando la búsqueda web…",
@@ -1334,7 +1340,8 @@
       "foundWithBackup_one": "El buscador principal falló, y {{engine}} encontró {{count}} resultado en su lugar.",
       "foundWithBackup_many": "El buscador principal falló, y {{engine}} encontró {{count}} resultados en su lugar.",
       "foundWithBackup_other": "El buscador principal falló, y {{engine}} encontró {{count}} resultados en su lugar.",
-      "saveAndContinue": "Guardar y continuar"
+      "saveAndContinue": "Guardar y continuar",
+      "explain": "Los asistentes pueden buscar información actualizada. Los buscadores o proveedores de IA reciben los términos de búsqueda y pueden cobrar por consulta. Si omites este paso, la búsqueda web seguirá desactivada a menos que ya la hayas configurado."
     }
   },
   "units": {
