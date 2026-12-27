@@ -17,7 +17,7 @@ import { AddEntryDialog } from './catalog-page';
 import { usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
 import { ConnectDialog, connectedTo } from './package-servers';
-import { PluginIcon, TierBadge, useHolds } from './parts';
+import { accountNeeds, brokenAccount, PluginIcon, TierBadge, useHolds } from './parts';
 import { ProgramDialog } from './program-dialog';
 import { ServerDialog } from './server-dialog';
 import { SkillDialog } from './skill-dialog';
@@ -336,9 +336,12 @@ function Yours({ base, spaceId }: { base: string; spaceId: string }) {
         {plugins.data.map((plugin) => {
           const users = (assistants.data ?? []).filter((assistant) => plugin.assistants.includes(assistant.id));
           const does = catalog?.find((entry) => isOf(plugin, entry))?.summary ?? plugin.skills[0]?.description;
+          const broken = plugin.blocked ? undefined : brokenAccount(plugin);
           const state = plugin.blocked
             ? t('plugins.blocked.short')
-            : updateReady(plugin, catalog) && t('plugins.update.ready');
+            : broken
+              ? t(accountNeeds(broken))
+              : updateReady(plugin, catalog) && t('plugins.update.ready');
           return (
             <li key={plugin.id}>
               <Link className="plugin-row" to={`${base}/${plugin.id}`}>
@@ -350,7 +353,9 @@ function Yours({ base, spaceId }: { base: string; spaceId: string }) {
                   <span className="supporting plugin-does" dir="auto">
                     {does ?? holds.plugin(plugin)}
                   </span>
-                  {state && <span className={`pill ${plugin.blocked ? 'danger' : ''}`}>{state}</span>}
+                  {state && (
+                    <span className={`pill ${plugin.blocked ? 'danger' : broken ? 'warning' : ''}`}>{state}</span>
+                  )}
                 </span>
                 {users.length > 0 ? (
                   <AssistantStack assistants={users} />

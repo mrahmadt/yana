@@ -52,6 +52,11 @@ export function useHolds() {
   };
 }
 
+// What an account that stopped working needs, and the first such account of a plugin.
+export const accountNeeds = ({ signIn }: { signIn: boolean }) =>
+  signIn ? ('plugins.accounts.needsSignIn' as const) : ('plugins.accounts.needsKey' as const);
+export const brokenAccount = (plugin: PluginView) => plugin.server?.accounts.find((account) => account.needsSignIn);
+
 // The tools that say they only read, and the ones that can change things.
 const groupsOf = (tools: PluginToolView[]) =>
   [

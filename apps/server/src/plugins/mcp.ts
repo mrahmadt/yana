@@ -51,6 +51,8 @@ export class ServerProblem extends Error {
     readonly kind: 'address' | 'unreachable' | 'refused' | 'timeout' | 'server' | 'signIn',
     // With its key, for a common failure.
     said: Said | string,
+    // The server does not accept the key (401). A 403 can be about the one action.
+    readonly badKey = false,
   ) {
     super(typeof said === 'string' ? said : said.message);
     this.said = typeof said === 'string' ? { message: said } : said;
@@ -217,7 +219,7 @@ export function problemOf(error: unknown, address: string, signedIn = false): Se
   if (error instanceof UnauthorizedError || status === 401 || status === 403)
     return signedIn
       ? new ServerProblem('signIn', say('plugins.needsSignIn', { server: host }))
-      : new ServerProblem('refused', say('plugins.keyRefused', { server: host }));
+      : new ServerProblem('refused', say('plugins.keyRefused', { server: host }), status !== 403);
   if (/timed? ?out|timeout/i.test(text)) return new ServerProblem('timeout', say('plugins.slow', { server: host }));
   if (/EBLOCKED|blocked address/.test(text))
     return new ServerProblem('address', `${host} is not a public address, so Yana does not connect to it.`);

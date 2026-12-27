@@ -126,6 +126,7 @@ import { PhonesService } from '../phones/phones.service';
 import { LocationAsks, locationTool } from '../places/location-asks';
 import { PlacesService } from '../places/places.service';
 import { placesTools } from '../places/tools';
+import { AccountNotices } from '../plugins/account-notices';
 import { HELD_QUESTION_MS } from '../plugins/mcp';
 import { PluginsService } from '../plugins/plugins.service';
 import { ProgramsService } from '../plugins/programs.service';
@@ -768,6 +769,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(PhonesService) private readonly phones: PhonesService,
     @Inject(BackgroundAsks) private readonly background: BackgroundAsks,
     @Inject(PluginsService) private readonly plugins: PluginsService,
+    @Inject(AccountNotices) private readonly accountNotices: AccountNotices,
     @Inject(ProgramsService) private readonly programs: ProgramsService,
     @Inject(ComputerJobs) private readonly jobs: ComputerJobs,
     @Inject(VideoJobs) private readonly videos: VideoJobs,
@@ -4569,7 +4571,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           if (!program) throw new Error('Not a program');
           return this.programs.connect(assistant.id, program, access.headers, name, options);
         },
-        noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
+        noted: (pluginId, error, of, account) =>
+          this.accountNotices.noted(
+            { userId: person.id, assistantId: assistant.id, groupId: run.groupId },
+            pluginId,
+            error && hide(error),
+            of,
+            account,
+          ),
         allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
         maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
         used: (text) => {

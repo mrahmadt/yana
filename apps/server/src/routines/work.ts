@@ -37,6 +37,7 @@ import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { looksLikeSecret } from '../memory/secret-like';
 import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
+import { AccountNotices } from '../plugins/account-notices';
 import { PluginsService } from '../plugins/plugins.service';
 import { ProgramsService } from '../plugins/programs.service';
 import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
@@ -114,6 +115,7 @@ export class RoutineWork {
     @Inject(VaultTools) private readonly vault: VaultTools,
     @Inject(RoutineAsks) private readonly asks: RoutineAsks,
     @Inject(PluginsService) private readonly plugins: PluginsService,
+    @Inject(AccountNotices) private readonly accountNotices: AccountNotices,
     @Inject(ProgramsService) private readonly programs: ProgramsService,
     @Inject(PluginSuggestions) private readonly suggestions: PluginSuggestions,
     @Inject(FilesService) private readonly files: FilesService,
@@ -124,7 +126,7 @@ export class RoutineWork {
   // The tools of the assistant's plugins, as a reply offers them. A server cannot ask the person questions here, and no
   // view is kept.
   private async serverTools(
-    { userId, assistantId }: Task,
+    { userId, assistantId, groupId }: Task,
     choices: ServerChoice[],
     room: { maxChars: () => number; used: (text: string) => void },
   ) {
@@ -138,7 +140,8 @@ export class RoutineWork {
         if (!program) throw new Error('Not a program');
         return this.programs.connect(assistantId, program, access.headers, name, options);
       },
-      noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
+      noted: (pluginId, error, of, account) =>
+        this.accountNotices.noted({ userId, assistantId, groupId }, pluginId, error && hide(error), of, account),
       allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
       secrets,
       ...room,

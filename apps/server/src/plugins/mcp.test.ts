@@ -114,7 +114,12 @@ describe('server tools', () => {
   });
 
   it('says why a server could not be used', () => {
-    expect(problemOf(Object.assign(new Error('x'), { status: 401 }), 'https://a.example/mcp').kind).toBe('refused');
+    expect(problemOf(Object.assign(new Error('x'), { status: 401 }), 'https://a.example/mcp')).toMatchObject({
+      kind: 'refused',
+      badKey: true,
+    });
+    // It may be about this one action.
+    expect(problemOf(Object.assign(new Error('x'), { status: 403 }), 'https://a.example/mcp').badKey).toBe(false);
     expect(problemOf(new Error('fetch failed'), 'https://a.example/mcp').message).toBe(
       'a.example could not be reached.',
     );

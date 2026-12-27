@@ -3858,6 +3858,15 @@
       "newKey": "Clave nueva",
       "signedIn": "Sesión iniciada",
       "needsSignIn": "Necesita que vuelvas a iniciar sesión",
+      "needsKey": "Necesita una clave nueva",
+      "notice": {
+        "signIn": "<name>{{name}}</name> necesita que vuelvas a iniciar sesión",
+        "signInText": "Su sesión ha caducado. Tus asistentes y rutinas podrán volver a usarlo cuando inicies sesión.",
+        "key": "<name>{{name}}</name> necesita una clave nueva",
+        "keyText": "Ya no acepta la clave guardada. Tus asistentes y rutinas podrán volver a usarlo cuando cambies la clave.",
+        "fixed": "<name>{{name}}</name> vuelve a funcionar",
+        "removed": "Has quitado esta cuenta desde entonces."
+      },
       "signInAgain": "Volver a iniciar sesión"
     },
     "signIn": {

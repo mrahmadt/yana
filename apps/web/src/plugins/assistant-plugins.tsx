@@ -4,7 +4,7 @@ import { SuggestionsSwitch, withAssistant } from '../app/assistant-settings';
 import { SettingsPage } from '../app/settings-pages';
 import { LoadProblem } from '../components/page-state';
 import { usePlugins } from './data';
-import { PluginIcon, useHolds } from './parts';
+import { accountNeeds, brokenAccount, PluginIcon, useHolds } from './parts';
 import { UseSwitch } from './plugin-page';
 
 // An assistant's settings: which of the person's plugins this assistant uses. The same choice as on a plugin's page,
@@ -32,25 +32,30 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
         <p className="supporting">{t('plugins.yours.none')}</p>
       ) : (
         <div className="stack">
-          {plugins.data?.map((plugin) => (
-            <div key={plugin.id} className="plugin-choice">
-              <PluginIcon plugin={plugin} small />
-              <div className="grow">
-                <UseSwitch
-                  plugin={plugin}
-                  assistantId={assistant.id}
-                  label={plugin.name}
-                  description={
-                    plugin.blocked
-                      ? t('plugins.blocked.text')
-                      : plugin.server?.program && !assistant.computerOn
-                        ? t('plugins.program.needsComputer')
-                        : holds.plugin(plugin)
-                  }
-                />
+          {plugins.data?.map((plugin) => {
+            const broken = brokenAccount(plugin);
+            return (
+              <div key={plugin.id} className="plugin-choice">
+                <PluginIcon plugin={plugin} small />
+                <div className="grow">
+                  <UseSwitch
+                    plugin={plugin}
+                    assistantId={assistant.id}
+                    label={plugin.name}
+                    description={
+                      plugin.blocked
+                        ? t('plugins.blocked.text')
+                        : plugin.server?.program && !assistant.computerOn
+                          ? t('plugins.program.needsComputer')
+                          : broken
+                            ? t(accountNeeds(broken))
+                            : holds.plugin(plugin)
+                    }
+                  />
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
       <p>

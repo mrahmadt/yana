@@ -35,7 +35,7 @@ const SETTLE_MS = 4_000;
 // A reminder rings also when it was seen, but only as it comes: not for a change to it later.
 const REMINDER_FRESH_MS = 60_000;
 // What came by itself and is no longer news once seen.
-const UNTIL_SEEN = new Set<RoutineMessage['kind']>(['job', 'work', 'failure']);
+const UNTIL_SEEN = new Set<RoutineMessage['kind']>(['job', 'work', 'failure', 'account']);
 // When the relay does not answer, or Apple or Google is busy.
 const RETRY_MS = [5_000, 30_000];
 
@@ -382,6 +382,7 @@ function newsOfRoutine(routine: RoutineMessage, tools: ChatMessage['tools']): No
   if (routine.kind === 'reminder') return routine.revision ? null : 'reminder';
   if (routine.kind === 'work') return 'result';
   if (routine.kind === 'failure') return routine.paused ? 'couldnt-finish' : null;
+  if (routine.kind === 'account') return 'needs-you';
   if (routine.kind === 'video') return routine.failed ? 'couldnt-finish' : 'replied';
   return routine.kind === 'asks' && tools[0]?.status === 'waiting' ? 'needs-you' : null;
 }

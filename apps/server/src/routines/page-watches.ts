@@ -20,8 +20,8 @@ import { runTransaction } from './run-transaction';
 
 type Tx = Pick<Db, 'insert' | 'select' | 'update' | 'delete'>;
 type Row = typeof routines.$inferSelect;
-type Problem = ReturnType<typeof pageProblem>;
-type Due = Pick<Row, 'id' | 'watch' | 'userId' | 'assistantId'> & {
+type Problem = ReturnType<typeof pageProblem> & { told?: boolean };
+type Due = Pick<Row, 'id' | 'watch' | 'userId' | 'assistantId' | 'groupId'> & {
   version: string;
   plugin: Row['pluginCheck'];
   known: boolean;
@@ -68,6 +68,7 @@ export class PageWatches implements OnModuleDestroy {
           plugin: routines.pluginCheck,
           userId: routines.userId,
           assistantId: routines.assistantId,
+          groupId: routines.groupId,
           // A first look has nothing to compare with.
           known: sql<boolean>`${routines.watchText} is not null`,
         })
@@ -115,14 +116,15 @@ export class PageWatches implements OnModuleDestroy {
       .where(and(eq(routineRuns.routineId, id), eq(routineRuns.status, 'running')));
   }
 
-  private async check({ id, version, watch, plugin, userId, assistantId, known }: Due) {
+  private async check({ id, version, watch, plugin, userId, assistantId, groupId, known }: Due) {
     let look: Look | null = null;
     let items: unknown[] | null = null;
     let problem: unknown;
     try {
       const { signal } = this.closing;
       if (watch) look = await lookAt(watch, this.config.WEB_ALLOW_LOOPBACK === true, signal);
-      else if (plugin) items = (await this.plugins.items({ userId, assistantId }, plugin, known, signal)).items;
+      else if (plugin)
+        items = (await this.plugins.items({ userId, assistantId, groupId }, plugin, known, signal)).items;
     } catch (error) {
       if (this.closing.signal.aborted) return;
       problem = error;
@@ -188,11 +190,12 @@ export class PageWatches implements OnModuleDestroy {
   }
 
   // A failed check is never "no change". What passes by itself is told once, after a few in a row, and pauses the
-  // routine after a day; anything else pauses it at once.
-  private async failed(tx: Tx, row: Row, { reason, passing }: Problem, at: Date, nextCheckAt: Date) {
-    const failures = (row.watchState?.failures ?? 0) + 1;
-    const failingSince = row.watchState?.failingSince ?? at.toISOString();
-    const paused = !passing || (failures >= TELL_AFTER && at.getTime() - Date.parse(failingSince) >= GIVE_UP_MS);
+  // routine after a day; anything else pauses it at once. One that waits for the person's sign-in or key (`told`) says
+  // no more and goes on: it works again after that.
+  private async failed(tx: Tx, row: Row, { reason, passing, told }: Problem, at: Date, nextCheckAt: Date) {
+    const failures = told ? 0 : (row.watchState?.failures ?? 0) + 1;
+    const failingSince = told ? null : (row.watchState?.failingSince ?? at.toISOString());
+    const paused = !passing || (failures >= TELL_AFTER && at.getTime() - Date.parse(failingSince ?? '') >= GIVE_UP_MS);
     await tx
       .update(routines)
       .set({

@@ -177,9 +177,12 @@ describe('what Yana Desktop is asked to tell', () => {
     came(6, { kind: 'failure', paused: false });
     came(7, { kind: 'failure', paused: true });
     came(7, { kind: 'failure', paused: true });
+    came(8, { kind: 'account', name: 'Notes', needs: 'key' });
+    came(8, { kind: 'account', name: 'Notes', needs: 'key' });
     expect(told).toMatchObject([
       { assistantId: 'eve', news: 'result', text: 'The price dropped.', messageId: 'w5' },
       { assistantId: 'eve', news: 'couldnt-finish' },
+      { assistantId: 'eve', news: 'needs-you' },
     ]);
   });
 

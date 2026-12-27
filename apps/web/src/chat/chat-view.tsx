@@ -132,6 +132,7 @@ import { DICTATE } from '../phone/icon-actions';
 import { takeShared } from '../phone/shared';
 import { MenuBox } from '../phone/sheet';
 import { haptic } from '../phone/touch';
+import { AccountNotice } from '../plugins/account-notice';
 import { PutInBox } from '../plugins/put-in-box';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
@@ -1404,6 +1405,7 @@ export function Reply({
       </Notice>
     );
   }
+  if (message.routine?.kind === 'account') return <AccountNotice notice={message.routine} />;
   if (message.routine?.kind === 'failure') {
     const { name: taskName, reason, paused, assistantId, routineId } = message.routine;
     return (
