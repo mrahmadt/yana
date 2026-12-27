@@ -2986,6 +2986,7 @@ export default interface Resources {
           "assistantEffort": "Reasoning effort of the default model",
           "assistantHint": "New assistants and their routines use this model.",
           "background": "Background work",
+          "backgroundDefault": "Background work uses the same model by default.",
           "backgroundHint": "Memory and conversation summaries. A small, fast model keeps costs down.",
           "choose": "Choose a model",
           "judge": "Safety check",
@@ -2994,6 +2995,7 @@ export default interface Resources {
           "recommended": "Recommended ({{name}})",
           "recommendedNone": "Recommended (none of your connections offers a trusted model yet)",
           "sameAsAssistant": "Same as the assistant model",
+          "setupHint": "Background work uses the same model by default. See More settings for the recommended safety check model.",
           "title": "Your models"
         },
         "noConnections": "No AI connections yet.",
@@ -3167,11 +3169,15 @@ export default interface Resources {
           "optional": "Optional",
           "passed": "Passed",
           "required": "Required",
+          "title": "System check",
           "warning": "Needs attention"
         },
         "server": {
+          "address": "Server address",
           "analytics": "Send anonymous analytics to help improve Yana",
           "analyticsHint": "Once a month, for example the AI providers and plugins in use, the size of the server and the number of assistants. No names, messages or files. In Settings, Analytics, you can see what is sent and change this.",
+          "backupDir": "Backup folder on the server",
+          "backupHint": "This folder is inside the Yana folder on your server.",
           "name": "Server name",
           "nameHint": "People see this name when they sign in.",
           "submit": "Save and continue",
@@ -3208,8 +3214,7 @@ export default interface Resources {
             "ai": "Connect the AI you already use, then memory and web search",
             "assistant": "Reach it from your phone, then choose what it helps with",
             "server": "A quick check, your account and a name"
-          },
-          "start": "Start"
+          }
         }
       },
       "footer": {
@@ -3221,6 +3226,7 @@ export default interface Resources {
         "connectFirst": "Connect an AI first. Advanced memory uses models from your AI connections.",
         "embeddingModel": "Embedding model",
         "embeddingModelHint": "Finds remembered facts by meaning. Tested when you save.",
+        "explain": "Assistants can remember preferences across chats. AI providers may receive chat details and charge for processing them. If you skip this step, memory stays off unless you already turned it on.",
         "intro": "How assistants remember what matters across conversations. You can change it later.",
         "legend": "Memory",
         "loading": "Loading memory settings…",
@@ -3256,15 +3262,14 @@ export default interface Resources {
           "server": "Your server"
         },
         "progress": "Setup progress",
-        "protect": "Protect your account",
         "steps": {
           "account": "Your account",
           "ai": "Connect your AI",
           "assistant": "Meet your assistant",
-          "checks": "System check",
           "memory": "Assistant memory",
           "remote": "Access from anywhere",
           "search": "Web search",
+          "security": "Protect your account",
           "server": "Name your server"
         },
         "welcome": "Welcome to {{name}}"
@@ -3325,6 +3330,7 @@ export default interface Resources {
         "customText": "Advanced: an address you already route to this server.",
         "customTitle": "My own HTTPS address",
         "disconnected": "This server has been disconnected from Yana Cloud. Use the local address to continue.",
+        "explain": "Remote access through Yana Cloud is free and requires a Yana Cloud account. Yana Cloud receives your server name and routes traffic to your server. Your internet provider may charge for data. If you skip this step, your current access stays unchanged.",
         "intro": "Reach this server from your phone and other computers, wherever you are.",
         "legend": "How to reach this server",
         "linkStops": "The Yana Cloud link stops working until you choose Yana Cloud again. Your account keeps this server.",
@@ -3384,6 +3390,7 @@ export default interface Resources {
         "apiKey": "{{engine}} API key",
         "backupEngine": "Backup engine",
         "engine": "Search engine",
+        "explain": "Assistants can look up current information. Search engines or AI providers receive search terms and may charge per search. If you skip this step, web search stays off unless you already set it up.",
         "foundWithBackup_one": "The main engine failed, and {{engine}} found {{count}} results instead.",
         "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead.",
         "found_one": "{{engine}} found {{count}} results.",

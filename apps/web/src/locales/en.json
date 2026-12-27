@@ -831,8 +831,7 @@
         },
         "needed": "Needed",
         "canWait": "Can wait",
-        "github": "The project on GitHub ↗",
-        "start": "Start"
+        "github": "The project on GitHub ↗"
       },
       "checks": {
         "intro": "Required checks must pass before you continue. The others matter for assistant computers, which you can set up later.",
@@ -844,7 +843,8 @@
         "warning": "Needs attention",
         "blocked": "Fix the required checks above, then check again.",
         "again": "Check again",
-        "next": "Create your account"
+        "next": "Create your account",
+        "title": "System check"
       },
       "account": {
         "intro": "This first account is the admin of the server. You add other people later; nobody can sign up on their own.",
@@ -883,7 +883,10 @@
         "timeZoneHint": "Used for routines and times, unless a person or a space chooses another one.",
         "submit": "Save and continue",
         "analytics": "Send anonymous analytics to help improve Yana",
-        "analyticsHint": "Once a month, for example the AI providers and plugins in use, the size of the server and the number of assistants. No names, messages or files. In Settings, Analytics, you can see what is sent and change this."
+        "analyticsHint": "Once a month, for example the AI providers and plugins in use, the size of the server and the number of assistants. No names, messages or files. In Settings, Analytics, you can see what is sent and change this.",
+        "address": "Server address",
+        "backupDir": "Backup folder on the server",
+        "backupHint": "This folder is inside the Yana folder on your server."
       }
     },
     "ai": {
@@ -922,7 +925,9 @@
         "recommended": "Recommended ({{name}})",
         "recommendedNone": "Recommended (none of your connections offers a trusted model yet)",
         "more": "More settings",
-        "assistantEffort": "Reasoning effort of the default model"
+        "assistantEffort": "Reasoning effort of the default model",
+        "backgroundDefault": "Background work uses the same model by default.",
+        "setupHint": "Background work uses the same model by default. See More settings for the recommended safety check model."
       },
       "connection": {
         "updating": "Updating…",
@@ -1114,25 +1119,25 @@
         "disconnect": "Disconnect from Cloud"
       },
       "copy": "Copy",
-      "copied": "Copied"
+      "copied": "Copied",
+      "explain": "Remote access through Yana Cloud is free and requires a Yana Cloud account. Yana Cloud receives your server name and routes traffic to your server. Your internet provider may charge for data. If you skip this step, your current access stays unchanged."
     },
     "page": {
       "steps": {
-        "checks": "System check",
         "account": "Your account",
         "server": "Name your server",
         "ai": "Connect your AI",
         "memory": "Assistant memory",
         "search": "Web search",
         "remote": "Access from anywhere",
-        "assistant": "Meet your assistant"
+        "assistant": "Meet your assistant",
+        "security": "Protect your account"
       },
       "onlyAdmin": "Only the admin can set up this server. You’re signed in as {{email}}.",
       "loading": "Loading setup…",
       "progress": "Setup progress",
       "done": "Done",
       "welcome": "Welcome to {{name}}",
-      "protect": "Protect your account",
       "partOf": "Part {{part}} of {{total}}: {{name}}",
       "parts": {
         "server": "Your server",
@@ -1289,7 +1294,8 @@
       "noEmbeddings": "None of your AI connections offers an embedding model. Add a connection that does, such as OpenAI or Google, or choose Basic.",
       "saveAndContinue": "Save and continue",
       "testAndSave": "Test and save",
-      "testAndContinue": "Test and continue"
+      "testAndContinue": "Test and continue",
+      "explain": "Assistants can remember preferences across chats. AI providers may receive chat details and charge for processing them. If you skip this step, memory stays off unless you already turned it on."
     },
     "search": {
       "loading": "Loading web search…",
@@ -1309,7 +1315,8 @@
       "found_other": "{{engine}} found {{count}} results.",
       "foundWithBackup_one": "The main engine failed, and {{engine}} found {{count}} results instead.",
       "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead.",
-      "saveAndContinue": "Save and continue"
+      "saveAndContinue": "Save and continue",
+      "explain": "Assistants can look up current information. Search engines or AI providers receive search terms and may charge per search. If you skip this step, web search stays off unless you already set it up."
     }
   },
   "units": {
