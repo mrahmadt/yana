@@ -230,7 +230,8 @@ export function TextField({
   );
 }
 
-export function Foot({ busy, onClose }: { busy: boolean; onClose: () => void }) {
+// `anyway`: a warning is shown, and saving goes on in spite of it.
+export function Foot({ busy, anyway, onClose }: { busy: boolean; anyway?: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="row spread vault-foot">
@@ -238,7 +239,7 @@ export function Foot({ busy, onClose }: { busy: boolean; onClose: () => void }) 
         {t('common.cancel')}
       </button>
       <Button type="submit" variant="primary" busy={busy}>
-        {t('common.save')}
+        {t(anyway ? 'vault.unencrypted.save' : 'common.save')}
       </Button>
     </div>
   );

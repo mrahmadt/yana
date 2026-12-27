@@ -16,6 +16,8 @@ export type SecretFill = {
   // A code that the person typed for this page: the page itself must be on the sites, and the box may also be in a frame
   // of any site, as a bank's check of a payment is.
   inFrames?: boolean;
+  // A saved login with a site without HTTPS, a device on the person's network: it may be typed on exactly that site.
+  http?: boolean;
   // A detail of a payment card: the page itself must be on the sites, and the box may also be in a frame of a payment
   // company. The expiry comes as MM/YY, the month as MM and the year as YYYY; the box gets it as it wants it.
   card?: CardDetail;
@@ -79,16 +81,20 @@ const ON_SITE = `function (url, sites) {
     let saved;
     try { saved = new URL(site); } catch { continue; }
     if (saved.protocol !== page.protocol || saved.port !== page.port) continue;
+    if (page.hostname === saved.hostname) return true;
+    // Without HTTPS, or for a name without a dot (a device's, or a whole top-level domain), only the host itself.
+    if (page.protocol === 'http:' || !saved.hostname.includes('.')) continue;
     const host = saved.hostname.replace(/^www\\./, '');
-    if (page.hostname === saved.hostname || page.hostname === host || page.hostname.endsWith('.' + host)) return true;
+    if (page.hostname === host || page.hostname.endsWith('.' + host)) return true;
   }
   return false;
 }`;
 export const onSite = new Function(`return ${ON_SITE}`)() as (url: string, sites: string[]) => boolean;
 
-// Whether the document is on HTTPS; with `http`, a page on the computer itself may go without.
-const SECURE = `function (http) {
-  return location.protocol === 'https:' ||
+// Whether the document is on HTTPS; with `http`, a page on the computer itself may go without. With `site`, any may: the
+// caller also checks that it is on the login's own site.
+const SECURE = `function (http, site) {
+  return location.protocol === 'https:' || (site && location.protocol === 'http:') ||
     (http && location.protocol === 'http:' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost'));
 }`;
 
@@ -235,9 +241,9 @@ const FILL_DOCUMENT = `function (value, date, iso, events) {
 }`;
 
 // Runs in the field's frame, with the focused element as \`this\`. One step: the site, the field, the value.
-const FILL = `async function (sites, value, hidden, http, code, card, date, iso) {
+const FILL = `async function (sites, value, hidden, http, code, card, date, iso, site) {
   const host = location.host;
-  if (!(${SECURE})(http)) return { ok: false, reason: 'https', host };
+  if (!(${SECURE})(http, site)) return { ok: false, reason: 'https', host };
   if (sites && !(${ON_SITE})(location.href, sites)) return { ok: false, reason: 'site', host };
   const events = (el) => {
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -277,7 +283,7 @@ const FILL = `async function (sites, value, hidden, http, code, card, date, iso)
   }
   return { ok: true };
 }`;
-const TOP = (http: boolean) => `({ secure: (${SECURE})(${http}), url: location.href })`;
+const TOP = (http: boolean, site: boolean) => `({ secure: (${SECURE})(${http}, ${site}), url: location.href })`;
 
 type Answer = {
   id?: number;
@@ -384,6 +390,7 @@ export async function fillFocused(
   options: { http?: boolean; timeoutMs?: number } = {},
 ): Promise<SecretResult> {
   const http = options.http === true;
+  const site = fill.http === true && !fill.card && !fill.document && !fill.inFrames;
   const date = fill.document?.date;
   const tunnel = await open();
   let tab: Awaited<ReturnType<typeof connect>>;
@@ -408,11 +415,14 @@ export async function fillFocused(
       if (depth === 0) {
         const top = await call<Remote>(
           'Runtime.evaluate',
-          { expression: TOP(http), contextId, returnByValue: true },
+          { expression: TOP(http, site), contextId, returnByValue: true },
           sessionId,
         );
         const { secure, url } = (top.result.value ?? {}) as { secure?: boolean; url?: string };
         if (secure !== true) return { ok: false, reason: 'https' };
+        // A box of the login's site inside a page without HTTPS of another one.
+        if (site && url?.startsWith('http:') && !onSite(url, fill.sites))
+          return { ok: false, reason: 'site', host: URL.parse(url)?.host };
         if ((fill.card || fill.document || fill.inFrames) && !onSite(url ?? '', fill.sites))
           return { ok: false, reason: 'page', host: URL.parse(url ?? '')?.host };
       }
@@ -445,6 +455,7 @@ export async function fillFocused(
             { value: fill.card ?? null },
             { value: fill.document ? (date ?? '') : null },
             { value: date ? fill.value : null },
+            { value: site },
           ],
           returnByValue: true,
           awaitPromise: true,

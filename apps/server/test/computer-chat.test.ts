@@ -788,6 +788,37 @@ describe('signing in with a login of the vault', () => {
     }
   });
 
+  it('types a login of a device without https there, and no emailed code on a page without https', async () => {
+    const router = await owner.post(vaultOf(), {
+      kind: 'login',
+      title: 'Router',
+      address: 'http://192.168.1.1',
+      username: 'admin',
+      password: PASSWORD,
+      unencrypted: true,
+    });
+    expect(router.status).toBe(201);
+    const chat = await newChat('Jana');
+    const before = fake.browsers.length;
+    const code = { kind: 'fill_code', ref: 'e2', from: 'email', code: '418295' };
+    ai.script.push(
+      { calls: [{ name: 'browser_act', args: { steps: [fill('Password', 'e2', 'Router')] } }] },
+      { calls: [{ name: 'browser_act', args: { steps: [code] } }] },
+    );
+    await chat.ended(await chat.send('Sign in to my router.'));
+    const secrets = fake.browsers.slice(before).flatMap((one) => (one.tool === 'act' ? one.steps : []));
+    expect(secrets[0]).toEqual({
+      kind: 'secret',
+      ref: 'e2',
+      value: PASSWORD,
+      sites: ['http://192.168.1.1'],
+      hidden: true,
+      http: true,
+    });
+    for (const one of secrets.slice(1)) expect(one).not.toHaveProperty('http');
+    expect((await owner.request('DELETE', `${vaultOf()}/${router.json.id}`)).status).toBeLessThan(300);
+  });
+
   it('asks on a card for a login set to Ask me each time, and types only what was allowed', async () => {
     const chat = await newChat('Karim');
     expect((await owner.put(`${vaultOf()}/${id}/access`, { except: [], ask: true })).status).toBeLessThan(300);

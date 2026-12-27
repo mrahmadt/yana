@@ -116,6 +116,7 @@ export type BrowserStep =
       hidden: boolean;
       code?: boolean;
       inFrames?: boolean;
+      http?: boolean;
       card?: CardDetail;
       document?: { date?: DateFormat };
     };

@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 import {
   addressProblem,
+  isLocalSite,
   keyAddress,
   plainCode,
   type QuestionAnswer,
@@ -79,10 +80,19 @@ const AskInput = z.object({
   note: z.string().trim().max(1000).optional().describe('When to use the key, for the vault.'),
   reason: z.string().trim().min(1).max(300).describe('Why you need it, in a short sentence for the person.'),
 });
+// Whether a login cannot be for this address.
+const badSite = (raw: string) => !isLocalSite(raw) && addressProblem(raw, true) !== null;
 const NOT_GIVEN = 'The person did not give a key. Do not ask again in this reply unless the person asks you to.';
 const AskLoginInput = z.object({
   title: z.string().trim().min(1).max(100).describe('The site’s name, such as “Amazon”.'),
-  address: z.string().trim().min(1).max(2048).describe('The https address of the site, as the browser shows it.'),
+  address: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2048)
+    .describe(
+      'The https address of the site, as the browser shows it. For a device on the person’s own network, such as a router, http is fine too.',
+    ),
   username: z.string().trim().max(200).optional().describe('The user name or email, if you know it.'),
   reason: z
     .string()
@@ -1468,7 +1478,7 @@ export class VaultTools {
             pending: 'Asking you for a login…',
             approval: (raw) => {
               const parsed = AskLoginInput.safeParse(raw);
-              if (!parsed.success || addressProblem(parsed.data.address, true)) return null;
+              if (!parsed.success || badSite(parsed.data.address)) return null;
               const { title, username, reason } = parsed.data;
               const address = siteAddress(parsed.data.address) ?? parsed.data.address;
               return {
@@ -1488,9 +1498,12 @@ export class VaultTools {
             },
             run: async (raw, { callId }): Promise<ToolOutcome> => {
               const parsed = AskLoginInput.safeParse(raw);
-              if (!parsed.success || addressProblem(parsed.data.address, true))
+              if (!parsed.success || badSite(parsed.data.address))
                 return {
-                  output: { error: 'Not asked: use the https address of the site’s sign-in page on the internet.' },
+                  output: {
+                    error:
+                      'Not asked: use the https address of the site’s sign-in page, or the address of a device on the person’s own network.',
+                  },
                   status: 'failed',
                   summary: 'Couldn’t ask for a login',
                 };
