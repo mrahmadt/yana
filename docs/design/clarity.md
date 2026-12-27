@@ -98,7 +98,8 @@ Surfaces:
 
 - A card, a list in a card, a tile or a user message on the canvas: `panel`, a `card-border` line and `--shadow-card`.
 - The same inside a dialog, which is white already: a `separator` line and no shadow.
-- An input, or a card that is chosen by pressing it, keeps its line: the line says that it can be used.
+- An input, or a card that is chosen by pressing it, keeps its line: the line says that it can be used. The
+  chat's message box is the exception (`composer-border`).
 - `subtle` is for a quiet part inside a white surface. Avoid it for a box on the canvas, where it hardly shows.
 - The header has `header` and `--shadow-header`. What opens from it, such as a menu, has the usual colors. The side
   menu stays `panel`. In the phone app the header goes behind the clock (`LightClock` in
@@ -216,7 +217,7 @@ Icons come from one family, Lucide, on every platform.
 | File versions | `FileVersionsLine` in `apps/web/src/files/versions.tsx`. Above a changed file's preview, and in File details: who changed it and when, which other version is kept, and View, Download and Restore for it. Restore asks nothing, because Restore again undoes it. A file card whose file changed since says so under the name. |
 | Made picture | `MadePicture` in `apps/web/src/files/files.tsx`. A picture the assistant made, under its answer: whole, at most `--picture-height` high, with `card` corners. The whole picture opens its preview, where Download is. |
 | Sources | Under an answer: up to three sites as small chips, then "2 more", which lists every page by its title. |
-| Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. On a phone the settings button opens the menu as a page of its own, with every group closed. |
+| Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. On a phone the settings button opens the menu as a page of its own, on the canvas, with every group closed and each a white card. |
 | File tile | `FileTile` in `apps/web/src/app/files-page.tsx`. A file as a picture (a thumbnail, or the icon and ending of its kind), its name, short details and the start of its description. The whole tile opens it; everything else is in its ⋯ menu, with Delete last. Two in a row on a phone. |
 | Computer window | `ScreenPanel` in `apps/web/src/chat/screen-panel.tsx`. An assistant's computer with two tabs: Screen, live, and Files, its newest files (`ComputerFilesView`), each with Download and a ⋯ menu. The screen stays connected while Files is open, so that the person's control stays too. |
 | One row for each fact | Basic memory in `apps/web/src/app/memory-page.tsx`. A box at the top adds one; each row is changed or deleted by itself and saved at once. |

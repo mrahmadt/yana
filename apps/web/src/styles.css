@@ -1280,6 +1280,7 @@ p.vault-mono[dir],
   align-items: flex-start;
   gap: var(--space-12);
   padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
   background: var(--color-panel);
   box-shadow: var(--shadow-card);
@@ -1633,6 +1634,7 @@ p.vault-mono[dir],
 
 .meet-preview {
   padding: var(--space-24) var(--space-16);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
   background: var(--color-panel);
   box-shadow: var(--shadow-card);
@@ -1799,6 +1801,7 @@ p.vault-mono[dir],
   align-items: center;
   gap: var(--space-12) var(--space-16);
   padding: var(--space-16);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
   background: var(--color-panel);
   box-shadow: var(--shadow-card);
@@ -2241,7 +2244,7 @@ a.row-card-row {
     background: var(--color-canvas);
   }
 
-  .app > .sidebar.whole .settings-group:not(.open) {
+  .app > .sidebar.whole .settings-group {
     border-color: var(--color-card-border);
     background: var(--color-panel);
     box-shadow: var(--shadow-card);
@@ -4681,8 +4684,10 @@ a.mention-chip:hover {
   align-items: center;
   gap: var(--space-8);
   padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
-  background: var(--color-subtle);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 .page {
@@ -8066,6 +8071,7 @@ a.file-card:hover {
 }
 /* What it asks is a part of the view, not a box inside it. */
 .plugin-view .approval-card {
+  box-shadow: none;
   padding: var(--space-12) 0 0;
   border: 0;
   border-block-start: 1px solid var(--color-separator);
@@ -8811,7 +8817,6 @@ fieldset:disabled .row-card-row {
 }
 
 .card.effort-limit {
-  border: 1px solid var(--color-separator);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
