@@ -46,6 +46,8 @@ export function useHoldPhotos(
     let from = { x: 0, y: 0 };
     // The hold that is going on; an answer for an earlier one comes too late.
     let hold: { shown: RecentPhoto[]; over: number | null } | null = null;
+    // The finger that is down has held: lifting it is not a tap, also when there was nothing to show.
+    let held = false;
 
     const stop = () => {
       clearTimeout(timer);
@@ -56,10 +58,15 @@ export function useHoldPhotos(
     const begin = async () => {
       const mine: NonNullable<typeof hold> = { shown: [], over: null };
       hold = mine;
+      held = true;
       haptic('medium');
-      // An older app does not know the question: then holding does nothing.
       const answer = await iphone.call('recent-photos').catch(() => null);
-      if (hold !== mine || !answer) return;
+      if (hold !== mine) return;
+      // An older app does not know the question: then lifting the finger is a tap, as before.
+      if (!answer) {
+        held = false;
+        return stop();
+      }
       // The phone's question took the finger's place: the next hold shows the photos.
       if (answer.asked) return stop();
       if (!answer.allowed) {
@@ -72,6 +79,7 @@ export function useHoldPhotos(
     };
     const start = ({ touches }: TouchEvent) => {
       stop();
+      held = false;
       const [touch] = touches;
       if (!touch || touches.length > 1) return;
       from = { x: touch.clientX, y: touch.clientY };
@@ -97,10 +105,8 @@ export function useHoldPhotos(
     const end = (event: TouchEvent) => {
       const done = hold;
       stop();
-      if (!done) return;
-      // A hold is not a tap: the choice of files stays closed.
-      event.preventDefault();
-      const photo = done.over === null ? undefined : done.shown[done.over];
+      if (held) event.preventDefault();
+      const photo = done?.shown[done.over ?? -1];
       if (!photo) return;
       const file = { name: photo.name, type: 'image/jpeg' };
       now.current.onChoose({
