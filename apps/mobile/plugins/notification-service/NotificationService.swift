@@ -2,6 +2,7 @@ import Foundation
 import Intents
 import Security
 import UserNotifications
+import WidgetKit
 
 // A push carries a kind and IDs only (Yana Cloud passes it on and must not see more). This fetches what it is about
 // from the person's own server and writes the notification's words, with the assistant's picture: iOS puts Yana's icon
@@ -78,6 +79,7 @@ final class NotificationService: UNNotificationServiceExtension {
       guard let deliver = self.deliver, let content = self.content else { return }
       self.deliver = nil
       self.server.invalidateAndCancel()
+      WidgetCenter.shared.reloadAllTimelines()
       self.withPicture(content, deliver)
     }
   }
@@ -103,7 +105,7 @@ final class NotificationService: UNNotificationServiceExtension {
   }
 
   private func words(_ key: String, _ values: [String: String] = [:]) -> String {
-    let text = NSLocalizedString(key, tableName: "Words", bundle: texts, comment: "")
+    let text = NSLocalizedString(key, tableName: "NotificationServiceWords", bundle: texts, comment: "")
     // In an Arabic text each value keeps its own order, as `fill` in src/news-words.ts does.
     let arabic = text.unicodeScalars.contains { (0x600...0x6FF).contains($0.value) }
     return values.reduce(text) { text, value in
