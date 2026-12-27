@@ -5,6 +5,7 @@ import type { Computers } from './computers';
 import { type Docker, DockerError, docker } from './docker';
 import { handler } from './main';
 import { managed, managedStream, stopBlocked } from './managed';
+import { volumes } from './volumes';
 
 const id = '35c5d5f2-c823-40a0-83e2-9c76533044cc';
 const pin = `ghcr.io/acme/pages@sha256:${'a'.repeat(64)}`;
@@ -46,6 +47,8 @@ function fixture() {
     if (path === '/info') return info;
     if (path === `/images/${pull.mock.lastCall?.[0]}/json`) return image;
     if (path === '/networks') return [];
+    if (path.startsWith('/volumes?filters='))
+      return { Volumes: [...resources].filter(([key]) => key.endsWith('-data')).map(([, resource]) => resource) };
     const [, kind, name = '', action] = path.split(/[/?]/);
     if (name === 'create') {
       const key = body.Name ?? path.split('name=')[1];
@@ -72,6 +75,16 @@ function fixture() {
   return { resources, download, pull, proof, info, image, run, ensure, docker };
 }
 const identity = { owner: request.owner, plugin: request.plugin };
+
+it('keeps plugin storage out of ordinary computer backups, including after removal with storage retained', async () => {
+  const f = fixture();
+  await f.ensure();
+  const backup = volumes(f.docker, 'site');
+  expect(await backup.list()).toEqual([]);
+  await f.run(id, { action: 'remove', ...identity, deleteData: false });
+  expect(f.resources.size).toBe(1);
+  expect(await backup.list()).toEqual([]);
+});
 
 it('answers status while another installation is downloading', async () => {
   const f = fixture();

@@ -246,6 +246,119 @@ it('persists restart backoff, checks upgrades and holds explicitly blocked relea
   expect((await service.get('alice', a.id))?.state).toBe('blocked');
 });
 
+async function upgrading() {
+  const service = manager();
+  const a = await service.install('alice', 'test', image);
+  if (!a) throw new Error('Missing installation');
+  command.mockResolvedValue({ state: 'running', image, port: '8080' });
+  await service.tick();
+  await service.change('alice', a.id, { action: 'upgrade', image: next });
+  command.mockClear();
+  return { service, id: a.id };
+}
+
+it('keeps the previous release usable during a download failure and retries the approved replacement', async () => {
+  const { service, id } = await upgrading();
+  command
+    .mockResolvedValueOnce({ state: 'running', image })
+    .mockRejectedValueOnce(new ComputerServiceError('catalog', 'offline'));
+  await service.tick();
+  const pending = await service.get('alice', id);
+  expect(pending).toMatchObject({ previousImage: image, image: next, failures: 1 });
+  if (!service.client) throw new Error('Missing manager');
+  const tunnel = vi.spyOn(service.client, 'managedStream').mockRejectedValue(new Error('test ends at socket'));
+  await expect(service.connect('alice', id, {})).rejects.toThrow();
+  expect(tunnel).toHaveBeenCalledWith(id, { owner: 'alice', plugin: 'test', image });
+  await db.db.update(managedPlugins).set({ retryAt: new Date(0) });
+  await manager().tick();
+  expect(command).toHaveBeenLastCalledWith(id, { action: 'ensure', owner: 'alice', plugin: 'test', image: next });
+  command.mockResolvedValue({ state: 'running', image: next, health: 'healthy' });
+  await service.tick();
+  expect(await service.get('alice', id)).toMatchObject({ state: 'running', image: next, previousImage: null });
+});
+
+it('holds a replacement that exits just after its first status check without a health probe', async () => {
+  const { service, id } = await upgrading();
+  await service.tick();
+  command.mockResolvedValueOnce({ state: 'running', image: next });
+  await service.tick();
+  expect(await service.get('alice', id)).toMatchObject({ state: 'running', previousImage: image });
+  command.mockResolvedValueOnce({ state: 'stopped', image: next });
+  await manager().tick();
+  expect(await service.get('alice', id)).toMatchObject({ state: 'attention', retryAt: null });
+});
+
+it('settles an upgrade after two running checks without a probe', async () => {
+  const { service, id } = await upgrading();
+  await service.tick();
+  command.mockResolvedValue({ state: 'running', image: next });
+  await service.tick();
+  await manager().tick();
+  expect(await service.get('alice', id)).toMatchObject({ state: 'running', previousImage: null });
+});
+
+it('distinguishes an intentional pause from a failed replacement', async () => {
+  const { service, id } = await upgrading();
+  await service.tick();
+  await service.change('alice', id, { action: 'pause' });
+  await service.tick();
+  await service.change('alice', id, { action: 'enable' });
+  command.mockResolvedValue({ state: 'stopped', image: next });
+  await service.tick();
+  expect(await service.get('alice', id)).toMatchObject({ state: 'starting' });
+});
+
+it('holds a failed replacement across restarts until the owner retries without deleting data', async () => {
+  const { service, id } = await upgrading();
+  await service.tick();
+  command.mockResolvedValue({ state: 'stopped', image: next });
+  await manager().tick();
+  expect(await service.get('alice', id)).toMatchObject({ state: 'attention', retryAt: null });
+  command.mockClear();
+  await manager().tick();
+  expect(command).not.toHaveBeenCalled();
+  expect(await service.change('bob', id, { action: 'retry' })).toBeNull();
+  command.mockResolvedValue({ state: 'absent' });
+  await service.change('alice', id, { action: 'retry' });
+  expect(command).toHaveBeenCalledWith(id, { action: 'remove', owner: 'alice', plugin: 'test', deleteData: false });
+  await service.tick();
+  expect(command.mock.calls.map(([, c]) => c.action)).toEqual(['remove', 'status', 'ensure']);
+  expect(command).toHaveBeenLastCalledWith(id, { action: 'ensure', owner: 'alice', plugin: 'test', image: next });
+});
+
+it('stops an unhealthy replacement and requires current owner confirmation to reset storage', async () => {
+  const { service, id } = await upgrading();
+  command.mockResolvedValue({ state: 'running', image: next, health: 'unhealthy' });
+  await service.tick();
+  expect(command).toHaveBeenLastCalledWith(id, { action: 'stop', owner: 'alice', plugin: 'test' });
+  const row = await service.get('alice', id);
+  if (!row) throw new Error('Missing installation');
+  expect(row.state).toBe('attention');
+  const reset = { action: 'reset' as const, confirmDeleteData: true, revision: row.revision };
+  expect(await service.change('bob', id, reset)).toBeNull();
+  expect(await service.change('alice', id, { ...reset, confirmDeleteData: false })).toBeNull();
+  expect(await service.change('alice', id, { ...reset, revision: row.revision - 1 })).toBeNull();
+  command.mockResolvedValue({ state: 'absent' });
+  await service.change('alice', id, reset);
+  expect(command).toHaveBeenLastCalledWith(id, { action: 'remove', owner: 'alice', plugin: 'test', deleteData: true });
+  expect(await service.change('alice', id, reset)).toBeNull();
+  await manager().tick();
+  expect(command).toHaveBeenLastCalledWith(id, { action: 'ensure', owner: 'alice', plugin: 'test', image: next });
+});
+
+it('holds an upgrade when creation fails after the old container has been removed', async () => {
+  const { service, id } = await upgrading();
+  command
+    .mockResolvedValueOnce({ state: 'running', image })
+    .mockRejectedValueOnce(new ComputerServiceError('docker', 'disk full'))
+    .mockResolvedValueOnce({ state: 'absent' });
+  await service.tick();
+  expect(await service.get('alice', id)).toMatchObject({ state: 'attention', retryAt: null });
+  command.mockClear();
+  await manager().tick();
+  expect(command).not.toHaveBeenCalled();
+});
+
 it('does not reset healthy installations on redundant enable or manager outages', async () => {
   const service = manager();
   const a = await service.install('alice', 'test', image);
