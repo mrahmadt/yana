@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listModels } from './ai';
+import { listModels, serverWindow } from './ai';
 import { AiError } from './errors';
 import { json, stubFetch } from './test-helpers';
 
@@ -161,5 +161,52 @@ describe('listModels', () => {
     const list = (apiKey: string) => listModels({ provider: 'openrouter', apiKey }, 'chat', { fetch });
     expect(await list('good')).toHaveLength(1);
     await expect(list('bad')).rejects.toMatchObject({ code: 'auth' });
+  });
+
+  it('reads the size of a model on the person’s own server from vLLM’s and llama.cpp’s lists', async () => {
+    const { fetch } = stubFetch(() =>
+      json({
+        data: [
+          { id: 'on-vllm', max_model_len: 40960 },
+          { id: 'on-llama-cpp', meta: { n_ctx: 8192, n_ctx_train: 131072 } },
+          { id: 'loading', meta: null },
+        ],
+      }),
+    );
+    const models = await listModels({ provider: 'openai-compatible', baseUrl: 'http://h:8000/v1' }, 'chat', { fetch });
+    expect(models.map((model) => model.contextWindow)).toEqual([40960, 8192, null]);
+  });
+});
+
+describe('serverWindow', () => {
+  const server = { provider: 'openai-compatible', baseUrl: 'http://h:1234/v1/', apiKey: 'k' };
+  const answers = (bodies: Record<string, unknown>) =>
+    stubFetch((call) => {
+      const body = bodies[new URL(call.url).pathname];
+      return body === undefined ? json({ error: 'not found' }, 404) : json(body);
+    });
+
+  it('asks Ollama, then LM Studio, what a loaded model was given', async () => {
+    const ollama = answers({ '/api/ps': { models: [{ name: 'qwen3:8b', context_length: 4096 }] } });
+    expect(await serverWindow(server, 'qwen3:8b', ollama)).toBe(4096);
+    expect(ollama.calls[0]?.headers.get('authorization')).toBe('Bearer k');
+    // LM Studio also names the most a model could take, which is not what it was given.
+    const studio = answers({
+      '/api/v0/models': {
+        data: [
+          { id: 'loaded', loaded_context_length: 16384, max_context_length: 131072 },
+          { id: 'waiting', max_context_length: 131072 },
+        ],
+      },
+    });
+    expect(await serverWindow(server, 'loaded', studio)).toBe(16384);
+    expect(await serverWindow(server, 'waiting', studio)).toBeNull();
+  });
+
+  it('gives nothing for another server, and asks no hosted provider', async () => {
+    expect(await serverWindow(server, 'model', answers({}))).toBeNull();
+    const hosted = answers({});
+    expect(await serverWindow({ provider: 'openai', apiKey: 'k' }, 'gpt-5.1', hosted)).toBeNull();
+    expect(hosted.calls).toHaveLength(0);
   });
 });

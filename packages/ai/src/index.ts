@@ -19,6 +19,7 @@ export {
   type PdfRef,
   type ReplyPart,
   type SavedStep,
+  serverWindow,
   streamReply,
   takesPdf,
   takesToolImages,

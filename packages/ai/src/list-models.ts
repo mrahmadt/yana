@@ -134,7 +134,8 @@ function isVideo(item: Record<string, unknown>): boolean {
 }
 
 // OpenAI and every provider that copies its API: GET {base}/models. Together AI answers with a bare array. Context
-// windows come as OpenRouter's `context_length`, Groq's `context_window` or Mistral's `max_context_length`.
+// windows come as OpenRouter's `context_length`, Groq's `context_window` or Mistral's `max_context_length`; on the person's
+// own server as vLLM's `max_model_len` or llama.cpp's `meta.n_ctx`.
 export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKind): Promise<ListedModel[]> {
   const headers: Record<string, string> = request.apiKey ? { authorization: `Bearer ${request.apiKey}` } : {};
   // OpenRouter lists its speech-to-text models only when asked for them.
@@ -159,7 +160,12 @@ export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKin
   };
   return items.flatMap((item) => {
     if (!isRecord(item) || typeof item.id !== 'string' || item.id === '' || !wanted(item, item.id)) return [];
-    const window = item.context_length ?? item.context_window ?? item.max_context_length;
+    const window =
+      item.context_length ??
+      item.context_window ??
+      item.max_context_length ??
+      item.max_model_len ??
+      (isRecord(item.meta) ? item.meta.n_ctx : undefined);
     const model = listed(
       item.id,
       item.name,
@@ -170,6 +176,24 @@ export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKin
     const inputs = isRecord(item.architecture) ? item.architecture.input_modalities : undefined;
     return [kind === 'chat' && Array.isArray(inputs) ? { ...model, vision: inputs.includes('image') } : model];
   });
+}
+
+// The context window that the person's own server gave a model it holds in memory, from Ollama's or LM Studio's own API
+// beside the OpenAI-style one: their lists say nothing of it. Null when neither tells.
+export async function loadedWindow(request: ListRequest, model: string): Promise<number | null> {
+  const root = request.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+  const headers: Record<string, string> = request.apiKey ? { authorization: `Bearer ${request.apiKey}` } : {};
+  const ask = (path: string) =>
+    getModelList(`${root}${path}`, headers, request.label, request.options).catch(() => undefined);
+  const held = (body: unknown, list: string, name: string, size: string) => {
+    const items = isRecord(body) ? body[list] : undefined;
+    const item = Array.isArray(items) ? items.find((each) => isRecord(each) && each[name] === model) : undefined;
+    return listed(model, undefined, item?.[size]).contextWindow;
+  };
+  return (
+    held(await ask('/api/ps'), 'models', 'name', 'context_length') ??
+    held(await ask('/api/v0/models'), 'data', 'id', 'loaded_context_length')
+  );
 }
 
 // Anthropic returns 20 models unless it is told how many it may return.

@@ -10,10 +10,18 @@ import { PUBLIC_URL, startYana, type Yana } from './harness';
 // chat request asked for.
 function startFakeAi() {
   const asked: string[] = [];
+  const state: { loaded: number | null } = { loaded: null };
   const server: Server = createServer((request, response) => {
     if (request.url === '/v1/models') {
       response.setHeader('content-type', 'application/json');
       response.end(JSON.stringify({ data: [{ id: 'model-a' }, { id: 'model-b' }] }));
+      return;
+    }
+    // Ollama's list of the models in its memory.
+    if (request.method === 'GET') {
+      const loaded = request.url === '/api/ps' && state.loaded !== null;
+      response.statusCode = loaded ? 200 : 404;
+      response.end(JSON.stringify({ models: [{ name: 'model-a', context_length: state.loaded }] }));
       return;
     }
     let body = '';
@@ -39,10 +47,11 @@ function startFakeAi() {
       response.end('data: [DONE]\n\n');
     });
   });
-  return new Promise<{ asked: string[]; url: string; close(): void }>((resolve) =>
+  return new Promise<{ asked: string[]; state: typeof state; url: string; close(): void }>((resolve) =>
     server.listen(0, '127.0.0.1', () =>
       resolve({
         asked,
+        state,
         url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
         close: () => {
           server.closeAllConnections();
@@ -65,7 +74,7 @@ let first: string;
 let second: string;
 
 beforeAll(async () => {
-  yana = await startYana();
+  yana = await startYana({}, { asksWindow: true });
   ai = await startFakeAi();
   const link = await createSetupLink(yana.db.db, PUBLIC_URL);
   const token = new URL(link ?? '').searchParams.get('token') ?? '';
@@ -310,5 +319,46 @@ describe('assistant settings', () => {
     });
     expect((await admin.request('DELETE', `/api/ai/connections/${second}`)).status).toBe(204);
     expect(await detail()).toMatchObject({ model: null, backgroundModel: null });
+  });
+});
+
+describe('the size of a model on the person’s own server', () => {
+  let own: string;
+  beforeAll(async () => {
+    const input = { provider: 'openai-compatible', baseUrl: ai.url, label: 'Own' };
+    own = (await admin.post('/api/ai/connections', input)).json.id;
+  });
+  const size = async () => {
+    const view = (await admin.get('/api/ai/connections')).json.find((item: { id: string }) => item.id === own);
+    return view.models.find((model: { id: string }) => model.id === 'model-a').contextWindow;
+  };
+  const counted = () => yana.app.get(AiService).windowOf({ connectionId: own, model: 'model-a' });
+
+  it('is asked once the model answered, gives way to what the admin enters, and is asked anew after a refresh', async () => {
+    expect(await size()).toBeNull();
+    expect((await counted()).window).toBe(32_000);
+    ai.state.loaded = 65_536;
+    try {
+      const tested = await admin.post('/api/ai/test', { connectionId: own, model: 'model-a' });
+      expect(tested.json.ok).toBe(true);
+      expect(await size()).toBe(65_536);
+      expect((await counted()).window).toBe(65_536);
+      const enter = (tokens: number | null) =>
+        admin.put(`/api/ai/connections/${own}/window`, { model: 'model-a', tokens });
+      await enter(20_000);
+      expect((await counted()).window).toBe(20_000);
+      await enter(null);
+      // A refusal named a smaller limit; the admin then gave the model more room and refreshed the list.
+      await yana.app.get(AiService).learnLimit({ connectionId: own, model: 'model-a' }, 8_192);
+      expect(await size()).toBe(8_192);
+      await admin.post(`/api/ai/connections/${own}/refresh`);
+      expect(await size()).toBeNull();
+      expect((await counted()).window).toBe(32_000);
+      ai.state.loaded = 131_072;
+      await admin.post('/api/ai/test', { connectionId: own, model: 'model-a' });
+      expect(await size()).toBe(131_072);
+    } finally {
+      ai.state.loaded = null;
+    }
   });
 });
