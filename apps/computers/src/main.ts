@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { hostname } from 'node:os';
 import { pipeline } from 'node:stream/promises';
+import { type ManagedCommand, ManagedCommandSchema } from '@app/contracts';
 import type { BrowserStep } from './browser';
 import {
   ComputerError,
@@ -14,6 +15,7 @@ import {
   type Spec,
 } from './computers';
 import { docker } from './docker';
+import { managed, stopBlocked } from './managed';
 import { installationOf, isId } from './names';
 import { MAX_OFFICE_BYTES, type Office, office } from './office';
 import { isVersion, type Updates, updates } from './update';
@@ -34,6 +36,8 @@ const STATUS = {
   file: 422,
   lost: 502,
   image: 503,
+  blocked: 403,
+  catalog: 503,
   network: 503,
   docker: 503,
   'not-ready': 504,
@@ -51,6 +55,7 @@ export function handler(
   reader?: Office,
   updater?: Updates,
   usage?: Usages,
+  manage?: (id: string, command: ManagedCommand) => Promise<unknown>,
 ) {
   const expected = Buffer.from(`Bearer ${secret}`);
   const allowed = (header: string | undefined) => {
@@ -86,6 +91,12 @@ export function handler(
     }
     const [kind, id, action] = parts;
     if (!isId(id)) return { status: 404 };
+    if (manage && kind === 'managed' && method === 'POST' && parts.length === 3) {
+      if (!body || typeof body !== 'object' || 'action' in body) return { status: 400 };
+      const command = ManagedCommandSchema.safeParse({ ...body, action }).data;
+      if (!command) return { status: 400 };
+      return { status: 200, body: await manage(id, command) };
+    }
     if (kind === 'computers') {
       if (method === 'GET' && !action) return { status: 200, body: await service.one(id) };
       if (method === 'POST' && action === 'ensure') {
@@ -420,6 +431,12 @@ function main() {
   const service = computers(docker(socket), installation, undefined, {
     restricted: process.env.COMPUTERS_NETWORK === 'restricted',
   });
+  const pluginDocker = docker(socket, 120_000);
+  const checkBlocks = () => {
+    void stopBlocked(pluginDocker, installation).catch(() => console.error('Managed plugin block check failed'));
+  };
+  checkBlocks();
+  setInterval(checkBlocks, 60 * 60 * 1000).unref();
   const server = http.createServer(
     handler(
       service,
@@ -429,6 +446,7 @@ function main() {
       updates(docker(socket), hostname(), socket),
       // Reading the size of many files takes long.
       usages(docker(socket, 120_000), installation, project),
+      managed(pluginDocker, installation, { restricted: process.env.COMPUTERS_NETWORK === 'restricted' }),
     ),
   );
   // The files of a computer may take hours to come in.
