@@ -39,13 +39,14 @@ the [brand book](../../brand/brand-book.html) and a [guide to which file to use 
   Each assistant gets a default kite from its id, as the brand book's Default kite rule sets.
 - What an assistant is doing: `brand/motion/<state>.svg`, with `<state>-still.svg` when reduced motion is on.
 - Do not recolour, stretch, outline or redraw the logo or the kites. Their colours are the brand's own and are not
-  screen colours; everything else on a screen uses the Clarity names. In the navy header an assistant's picture has a
-  thin ring (`header-ring`) around its tile, because the tile is navy too; the kite itself stays as it is.
+  screen colours; everything else on a screen uses the Clarity names. In a header an assistant's picture may have a
+  thin ring (`header-ring`) around its tile, which is navy; the kite itself stays as it is.
 
 ## Visual identity
 
-- Light mode: a soft gray page (`canvas`), white surfaces on it (`panel`) with a soft shadow, navy reading text and a
-  navy header. Dark mode: navy surfaces with a line around them and no shadow.
+- Sky is Yana's look. Light mode: a page that is a sky, from blue at the top to nearly white, with the header lying on
+  it, white surfaces (`panel`) with a soft shadow, and navy reading text. Dark mode: a night sky, and navy surfaces with
+  a line around them and no shadow. See "Looks" below.
 - Golden yellow `action` for the primary action, with dark navy words on it. Keep most surfaces neutral.
 - User messages sit in a rounded bubble, white in light mode. Assistant replies are unboxed readable text; rich results and
   approvals have their own bounded surfaces.
@@ -61,6 +62,29 @@ the [brand book](../../brand/brand-book.html) and a [guide to which file to use 
 - Calm, concrete language. No canned enthusiasm, decorative sparkles, fake activity, generic prompt grids or slogans
   on task screens.
 
+## Looks
+
+A look is a set of values on one design, in `looks` in `tokens.ts`. It changes color, font and background, never the
+layout. A screen uses only the names below and the color roles; it never asks which look is on, and `styles.css` never
+names one (a test holds this).
+
+| Name | What a look gives |
+| --- | --- |
+| Color roles | Its own page, header, tabs, message, selection, tonal and status colors. The others are shared |
+| `--page-fill` | The page: a color, or a gradient that ends in `canvas`. What stays at the bottom of a page is painted in `canvas` |
+| `--header-fill` | The header: a color, a pattern over a color, or transparent |
+| `--strip-fill` | Behind the phone's clock, before the app shows the clock in light letters |
+| `--scroll-fade` | What the text that scrolls under a header fades into: the page's fill, or `none` |
+| `--shadow-card`, `--shadow-bubble`, `--shadow-composer`, `--shadow-tab-open` | Shadows, or `none` |
+| `--sheet-radius`, `--sheet-edge-width` | The page under a header as a sheet: its round top corners and the line on its edge, or 0 |
+| `--radius-composer` | The corners of the message box |
+| `--font-title`, `--text-page-title-weight`, `--text-section-title-weight` | Titles |
+| `--light-clock` | `1` where the header is dark in light mode: the page asks the phone app for light clock letters (`LightClock` in `apps/web/src/phone/bridge.ts`) |
+
+- What stands on the page itself, such as supporting text, an error, a line or a field, is read on the darkest part of
+  the sky too. The package test checks the text and the borders of controls on every color of the page's fill.
+- The apps' own screens, their first picture and the widgets have the default look, on a plain `canvas`.
+
 ## Colors
 
 Each role has a light and a dark value in `tokens.ts`. Use a role for its meaning, never for its look: an action color
@@ -68,7 +92,7 @@ is never a link, status or focus color.
 
 | Role | Use |
 | --- | --- |
-| `canvas` | Main app background |
+| `canvas` | Main app background, where `--page-fill` cannot be |
 | `panel` | Dialog, editor or distinct content surface |
 | `subtle` | Quiet secondary surface |
 | `ink` | Main text and meaningful icons |
@@ -78,7 +102,8 @@ is never a link, status or focus color.
 | `card-border` | Edge of a card on the canvas: none in light mode, where the shadow is the edge; a line in dark mode |
 | `composer-border` | Edge of the chat's message box and of a card that asks, in the same way |
 | `header`, `on-header`, `on-header-muted` | The bar at the top of a page with its tabs: its fill, its words and icons, and its quieter words |
-| `header-mark` | The line under the open tab and the unread dot in the header |
+| `header-mark` | The unread dot in the header, and the line on the edge of the sheet under it |
+| `tab-open`, `on-tab-open` | The open tab of an assistant: its pill and its word |
 | `header-ring` | The ring around an assistant's picture in the header |
 | `action`, `action-hover`, `action-pressed` | Primary action fill at rest, under the pointer, pressed |
 | `on-action` | Words and icons on `action` |
@@ -86,7 +111,7 @@ is never a link, status or focus color.
 | `link` | Text links, always with an underline |
 | `selection` | Selected row or tab, with `ink` |
 | `tonal`, `tonal-pressed` | Tonal button fill at rest; under the pointer and pressed |
-| `user-bubble` | User messages only, with `ink` |
+| `user-bubble`, `on-user-bubble` | User messages only: the bubble and its words |
 | `danger`, `danger-soft`, `on-danger` | Errors and losses; words on a solid danger button. Never a success message |
 | `success`, `success-soft` | Confirmed success |
 | `warning`, `warning-soft` | Caution that needs attention |
@@ -96,14 +121,13 @@ is never a link, status or focus color.
 
 Surfaces:
 
-- A card, a list in a card, a tile or a user message on the canvas: `panel`, a `card-border` line and `--shadow-card`.
+- A card, a list in a card or a tile on the page: `panel`, a `card-border` line and `--shadow-card`.
 - The same inside a dialog, which is white already: a `separator` line and no shadow.
 - An input, or a card that is chosen by pressing it, keeps its line: the line says that it can be used. The
   chat's message box is the exception (`composer-border`).
 - `subtle` is for a quiet part inside a white surface. Avoid it for a box on the canvas, where it hardly shows.
-- The header has `header` and `--shadow-header`. What opens from it, such as a menu, has the usual colors. The side
-  menu stays `panel`. In the phone app the header goes behind the clock (`LightClock` in
-  `apps/web/src/phone/bridge.ts`).
+- The header has `--header-fill`, with no line and no shadow. What opens from it, such as a menu, has the usual colors.
+  The side menu stays `panel`. In the phone app the header goes on behind the clock.
 
 Accessibility:
 
@@ -117,8 +141,9 @@ Accessibility:
 
 ## Fonts and text
 
-Use Rethink Sans (`--font-sans`) for reading, controls and page titles. Gabarito (`--font-display`) is only for brand and
-display uses set by the brand kit. IBM Plex Sans Arabic is the Arabic font: it follows both in their variables, so Arabic
+Use Rethink Sans (`--font-sans`) for reading and controls, and `--font-title` for titles: Rethink Sans too, unless the
+look has another. Gabarito (`--font-display`) is only for brand and display uses set by the brand kit, and for such
+titles. IBM Plex Sans Arabic is the Arabic font: it follows both in their variables, so Arabic
 letters use it while Latin letters and digits stay as they are, and it loads only when a page shows Arabic letters. Keep
 its files unmodified: a changed file may not carry its name. On mobile, `Words` in `apps/mobile/src/ui.tsx` does the same. Serve the font files from `packages/design/fonts` with the app; sign-in and other
 sensitive pages make no third-party font, image or analytics requests.
@@ -204,8 +229,8 @@ Icons come from one family, Lucide, on every platform.
 | Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. An item that cannot be chosen now stays, with the reason under it. A long one has groups with a small heading (`.menu-label`), what most people need first. A small setting (the theme) can be one row of icon segments, each with an accessible name and a tooltip; choosing one keeps the menu open. |
 | Page header | `PageHead` in `apps/web/src/components/page-head.tsx`. The start of every page but a chat: one `page-title`, at most one short line under it, and the main action at the end. Always in the page's own column, never in a bar above it. |
 | Side menu | `apps/web/src/app/sidebar.tsx`. Chats first: each row has its picture, name and time, with the newest message, or what the assistant is doing, under them. + beside a heading makes a new one. The other places are one row of small tiles, with a second row only when the words of a language need it, and Settings is beside the person's name. On a phone it is a drawer. In the iPhone app a swipe from the edge opens it on an assistant's page, a group's chat, the places of the menu and the settings pages (there the settings menu), and goes back on every other page (`menu-swipe.ts`). |
-| Assistant tabs | `apps/web/src/app/assistant-page.tsx`. An assistant's page has one head (picture, name, what it is doing) with tabs under it: Chat, Files, Open work, Routines, Memory, with the number of each. How it is set up is in Settings, behind the gear. |
-| Vault tabs | `VaultTabs` in `apps/web/src/app/vault-page.tsx`. The same tabs as an assistant's page, under the page header: Items and Payments, with the number of each, on a phone too. |
+| Assistant tabs | `apps/web/src/app/assistant-page.tsx`. An assistant's page has one head (picture, name, what it is doing) with tabs under it: Chat, Files, Open work, Routines, Memory, with the number of each. The open one is a pill (`tab-open`). How it is set up is in Settings, behind the gear. |
+| Vault tabs | `VaultTabs` in `apps/web/src/app/vault-page.tsx`. Tabs with a line under the open one, under the page header: Items and Payments, with the number of each, on a phone too. |
 | Page outside the app | `AuthFrame` in `apps/web/src/components/auth-frame.tsx`. Sign-in and every short page before or outside the app: the logo over one card in the middle, with a centered title and one line under it. On a phone the page itself is the card. Help that few people need, such as for a lost password, opens under the card with a Text toggle. |
 | Find box | `.find-box` around an input. A search that runs when asked, such as for an address: the magnifier at the start and a quiet Find button inside the box at its end, the one quiet button that stands alone. Enter does the same. |
 | Explained choice | `PickList` in `apps/web/src/components/pick-list.tsx`. One of a few options that each need a line of explanation, chosen where they are explained: rows that fill one card, with an icon tile at the start and the radio at the end. The chosen row has the `selection` fill. |

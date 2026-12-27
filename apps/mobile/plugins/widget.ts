@@ -18,6 +18,7 @@ const fonts = [
 const COLORS = { canvas: 'canvas', ink: 'ink', muted: 'ink-muted', line: 'separator' } as const;
 // In light mode a widget is white, like a card.
 const light = { ...clarity.colors.light, canvas: clarity.colors.light.panel };
+const looks = { light, dark: clarity.colors.dark };
 
 const color = (hex: string) => {
   const [red, green, blue] = [1, 3, 5].map((at) => `${Number.parseInt(hex.slice(at, at + 2), 16)} / 255`);
@@ -89,7 +90,7 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
       const colors = Object.fromEntries(
         (['light', 'dark'] as const).map((look) => [
           look,
-          Object.fromEntries(Object.entries(COLORS).map(([name, token]) => [name, clarity.colors[look][token]])),
+          Object.fromEntries(Object.entries(COLORS).map(([name, token]) => [name, looks[look][token]])),
         ]),
       );
       write('assets/yana-widget', 'widget.json', JSON.stringify({ colors, words }));
@@ -107,7 +108,7 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
         write(
           folder,
           'yana_widget_colors.xml',
-          resources(`  <color name="yana_widget_canvas">${clarity.colors[look].canvas}</color>`),
+          resources(`  <color name="yana_widget_canvas">${looks[look].canvas}</color>`),
         );
       // Android's list of widgets is in the phone's language.
       for (const [language, texts] of Object.entries(words)) {
