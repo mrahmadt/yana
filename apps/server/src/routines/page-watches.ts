@@ -7,7 +7,7 @@ import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, routineEvents, routineRuns, routines } from '../db/schema';
 import { looksLikeSecret } from '../memory/secret-like';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { CONFIG, DB } from '../tokens';
 import { deliver } from './delivery';
 import { matchesFilter } from './filter';
@@ -93,19 +93,19 @@ export class PageWatches implements OnModuleDestroy {
         const check = this.check(task)
           // Never the error's text: it can hold the page's address.
           .catch(async (error) => {
-            this.logger.warn(`Could not check a page or plugin: ${kindOf(error)}`);
+            this.logger.warn(`Could not check a page or plugin: ${noteError('routines', error)}`);
             // Not again at the next scan: a fault here must not read the site every few seconds.
             await this.db
               .update(routines)
               .set({ nextCheckAt: new Date(Date.now() + every * 60_000) })
               .where(and(eq(routines.id, id), eq(routines.occurrenceId, version)));
           })
-          .catch((error) => this.logger.warn(`Could not put off a check: ${kindOf(error)}`))
+          .catch((error) => this.logger.warn(`Could not put off a check: ${noteError('routines', error)}`))
           .finally(() => this.checking.delete(id));
         this.checking.set(id, check);
       }
     } catch (error) {
-      this.logger.warn(`Could not look for pages to check: ${kindOf(error)}`);
+      this.logger.warn(`Could not look for pages to check: ${noteError('routines', error)}`);
     }
   }
 

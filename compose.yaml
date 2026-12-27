@@ -19,7 +19,7 @@ services:
       retries: 30
 
   server:
-    build: { context: ., dockerfile: apps/server/Dockerfile }
+    build: { context: ., dockerfile: apps/server/Dockerfile, args: { YANA_COMMIT: "${YANA_COMMIT:-}" } }
     image: yana-server:local
     restart: unless-stopped
     depends_on: { postgres: { condition: service_healthy } }

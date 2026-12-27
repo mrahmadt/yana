@@ -139,27 +139,29 @@ export const RoutineDecisionSchema = z.strictObject({ decision: z.enum(['save', 
 
 export type RoutineInput = z.input<typeof RoutineInputSchema>;
 export type WorkDraft = z.output<typeof WorkInputSchema>;
-export type RoutineFailure =
-  | 'auth'
-  | 'model'
-  | 'offline'
-  | 'limit'
-  | 'size'
-  | 'sensitive'
-  | 'check'
-  | 'provider'
-  | 'interrupted'
+export const ROUTINE_FAILURES = [
+  'auth',
+  'model',
+  'offline',
+  'limit',
+  'size',
+  'sensitive',
+  'check',
+  'provider',
+  'interrupted',
   // The saved place of an arrive or leave routine was deleted.
-  | 'place_deleted'
+  'place_deleted',
   // The checks of a watched page: it did not answer, it no longer exists, or it cannot be read.
-  | 'page_down'
-  | 'page_gone'
-  | 'page_unreadable'
+  'page_down',
+  'page_gone',
+  'page_unreadable',
   // The checks of a plugin's tool: it did not answer, it needs a sign-in, it is gone or changed, or it gives no list.
-  | 'tool_down'
-  | 'tool_sign_in'
-  | 'tool_gone'
-  | 'tool_unreadable';
+  'tool_down',
+  'tool_sign_in',
+  'tool_gone',
+  'tool_unreadable',
+] as const;
+export type RoutineFailure = (typeof ROUTINE_FAILURES)[number];
 export const isPageFailure = (reason: RoutineFailure) => reason.startsWith('page_');
 export const isToolFailure = (reason: RoutineFailure) => reason.startsWith('tool_');
 export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {

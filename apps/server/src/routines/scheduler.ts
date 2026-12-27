@@ -7,7 +7,7 @@ import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, routineRuns, routines, serverSettings, spaces, user } from '../db/schema';
 import { AssistantReviews } from '../plugins/review';
-import { kindOf } from '../quiet-errors';
+import { kindOf, noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { VaultReminders } from '../vault/reminders';
 import { dueInstant } from './clock';
@@ -97,7 +97,7 @@ export class RoutineScheduler implements OnModuleDestroy {
   check(): Promise<void> {
     if (this.closing) return Promise.resolve();
     this.checking ??= this.scan()
-      .catch((error) => this.logger.warn(`Timer check failed: ${kindOf(error)}`))
+      .catch((error) => this.logger.warn(`Timer check failed: ${noteError('routines', error)}`))
       .finally(() => {
         this.checking = undefined;
       });
@@ -117,7 +117,7 @@ export class RoutineScheduler implements OnModuleDestroy {
         const handle = await DBOS.startWorkflow(scheduled)(occurrence);
         await handle.getResult();
       } catch (error) {
-        this.logger.warn(`Could not run routine: ${kindOf(error)}`);
+        this.logger.warn(`Could not run routine: ${noteError('routines', error)}`);
       }
     }
     const ended = await DBOS.listWorkflows({

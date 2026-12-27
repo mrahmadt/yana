@@ -33,7 +33,7 @@ import { parseBody } from '../http';
 import { AssistantReviews } from '../plugins/review';
 import { SkillSuggestions } from '../plugins/skill-suggestions';
 import { PluginSuggestions } from '../plugins/suggestions';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { DRAFT_MAX_OUTPUT_TOKENS, draftPrompt, draftSystem, parseDraft } from './drafts';
 import { FirstIdeas } from './first-ideas';
@@ -106,7 +106,7 @@ export class AssistantsController {
     if (enabled)
       await this.chat
         .pluginEnabled(userId, enabled.assistantId, enabled.replyId, id)
-        .catch((error) => this.logger.warn(`No reply after Enable: ${kindOf(error)}`));
+        .catch((error) => this.logger.warn(`No reply after Enable: ${noteError('plugins', error)}`));
   }
 
   // The same for the skills it wrote: Save, as they are or as the person edited them, or Don't save.

@@ -19,7 +19,7 @@ import { FactsService, factLine } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
@@ -399,7 +399,7 @@ export class AskWork {
             reason: error instanceof AiError ? error.said : { message: error.message },
           }),
         );
-      this.logger.error(`An ask failed: ${kindOf(error)}`);
+      this.logger.error(`An ask failed: ${noteError('chat', error)}`);
       return failed(`${name} could not answer.`, `${name} couldn’t answer`);
     } finally {
       stopWaiting?.();

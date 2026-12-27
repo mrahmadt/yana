@@ -48,6 +48,7 @@ export async function startYana(options: Partial<Config> = {}, { asksWindow = fa
     MODEL_CATALOG: 'off',
     UPDATE_CHECK: 'off',
     YANA_INSTALL: 'release',
+    YANA_COMMIT: '',
     MODEL_CATALOG_SOURCE: 'models.dev',
     WEB_ADDRESS_RULE: 'on',
     // A folder of its own for each server's files.

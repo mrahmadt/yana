@@ -12,6 +12,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { fromNodeHeaders } from 'better-auth/node';
 import { createWebSocketStream, type WebSocket, WebSocketServer } from 'ws';
 import type { Auth } from '../auth';
+import { noteError } from '../quiet-errors';
 import { DirectService } from '../remote/direct.service';
 import { AUTH } from '../tokens';
 import { ComputersService } from './computers.service';
@@ -54,6 +55,7 @@ export class ScreenService implements OnApplicationBootstrap, BeforeApplicationS
       // The rules of the direct way are for requests, and an upgrade passes them by: the screen stays on Yana Cloud.
       if (this.direct.owns(socket)) return socket.destroy();
       void this.upgrade(req, socket, head).catch((error) => {
+        noteError('computers', error);
         this.logger.warn(`Screen view failed: ${error instanceof Error ? error.message : error}`);
         socket.destroy();
       });

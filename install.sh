@@ -204,6 +204,9 @@ if grep -q '^x-yana-version:' compose.yaml; then
   say "Downloading and starting Yana. The first time takes a few minutes…"
 else
   get=build
+  # The debug report names it. Not known without Git.
+  YANA_COMMIT="$(git describe --always --dirty --abbrev=8 --exclude '*' 2>/dev/null || true)"
+  export YANA_COMMIT
   say "Building and starting Yana. The first time takes a few minutes…"
 fi
 # The computers' image needs the internet and about 3 GB of disk. When it cannot be built, Yana is still updated, with
