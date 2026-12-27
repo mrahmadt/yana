@@ -74,8 +74,8 @@ names one (a test holds this).
 | Navy | Navy and gold: a navy header with fine lines like kite strings, and the page under it as a sheet with a gold edge |
 | Saffron | A saffron header, titles in Gabarito, and navy for the open tab, the person's message and the main button. In dark mode saffron and navy change places there |
 
-A person chooses it in the account menu, under the theme. It is kept in the browser, like the theme
-(`apps/web/src/look.ts`), and `<html>` has `data-look` for a look that is not the default. In the generated CSS each such
+A person chooses it in Your account, Profile. It belongs to the account, on every device; the browser keeps a copy for the
+first paint (`apps/web/src/look.ts`), and `<html>` has `data-look` for a look that is not the default. In the generated CSS each such
 look is a whole set, so that no value of another look is left.
 
 | Name | What a look gives |
@@ -91,7 +91,7 @@ look is a whole set, so that no value of another look is left.
 | `--font-title`, `--text-page-title-weight`, `--text-section-title-weight` | Titles |
 | `--button-primary-…` | Its own main button, where it has one |
 | `--pattern-strings` | Shared: the fine lines on Navy's header |
-| `--look-…-swatch`, `--look-…-swatch-mark` | Shared: the two colors that show each look in the switch |
+| `--look-…-swatch`, `--look-…-swatch-mark` | Shared: the two colors that show each look in the settings |
 | `--light-clock` | `1` where the header is dark in light mode: the page asks the phone app for light clock letters (`LightClock` in `apps/web/src/phone/bridge.ts`) |
 
 - What stands on the page itself, such as supporting text, an error, a line or a field, is read on the darkest part of
@@ -240,7 +240,7 @@ Icons come from one family, Lucide, on every platform.
 | Settings in rows | `.setting-rows`. A few settings with one control each, in a card: the words, and the control at the row's end; under the words on a phone. What most people never change is under More settings. |
 | Segmented choice | `SegmentedChoice` in `apps/web/src/components/ui.tsx`. One of a few short options (up to about four) shown side by side as segments that share the row, for a setting saved with its form. A radio group with a visible label: arrow keys move the choice; the chosen segment has the `selection` fill and an `ink` border; segments wrap when they do not fit. A disabled option says why in the hint. A hint that changes with the choice is announced. For longer options with a description, use choice cards. |
 | Tabs and navigation | Visible and announced selected state, clear focus, predictable back. `Tabs` in `apps/web/src/components/tabs.tsx` groups related views in equal segments. Tab enters on the selected view. Left and Right follow the visual order; Home and End select the first and last views. |
-| Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. An item that cannot be chosen now stays, with the reason under it. A long one has groups with a small heading (`.menu-label`), what most people need first. A small setting (the theme, the look) can be one row of icon segments, each with an accessible name and a tooltip; choosing one keeps the menu open. |
+| Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. An item that cannot be chosen now stays, with the reason under it. A long one has groups with a small heading (`.menu-label`), what most people need first. A small setting (the theme) can be one row of icon segments, each with an accessible name and a tooltip; choosing one keeps the menu open. |
 | Page header | `PageHead` in `apps/web/src/components/page-head.tsx`. The start of every page but a chat: one `page-title`, at most one short line under it, and the main action at the end. Always in the page's own column, never in a bar above it. |
 | Side menu | `apps/web/src/app/sidebar.tsx`. Chats first: each row has its picture, name and time, with the newest message, or what the assistant is doing, under them. + beside a heading makes a new one. The other places are one row of small tiles, with a second row only when the words of a language need it, and Settings is beside the person's name. On a phone it is a drawer. In the iPhone app a swipe from the edge opens it on an assistant's page, a group's chat, the places of the menu and the settings pages (there the settings menu), and goes back on every other page (`menu-swipe.ts`). |
 | Assistant tabs | `apps/web/src/app/assistant-page.tsx`. An assistant's page has one head (picture, name, what it is doing) with tabs under it: Chat, Files, Open work, Routines, Memory, with the number of each. The open one is a pill (`tab-open`). How it is set up is in Settings, behind the gear. |

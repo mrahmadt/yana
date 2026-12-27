@@ -125,7 +125,7 @@ export function renderCss() {
     ...Object.entries(width).map(([name, value]) => `  --width-${name}: ${rem(value)};`),
     ...Object.entries(radius).map(([name, value]) => `  --radius-${name}: ${rem(value)};`),
     `  --pattern-strings: ${strings};`,
-    // What shows a look in the switch, whichever is on: its header and its mark in light mode.
+    // What shows a look in the settings, whichever is on: its header and its mark in light mode.
     ...(Object.keys(looks) as Look[]).flatMap((look) => [
       `  --look-${look}-swatch: ${looks[look].light.colors.header};`,
       `  --look-${look}-swatch-mark: ${looks[look].light.colors['header-mark']};`,
