@@ -59,6 +59,15 @@
   --edge-bottom: max(0px, calc(var(--phone-bottom, env(safe-area-inset-bottom, 0px)) - var(--keyboard, 0px)));
 }
 
+/* Android's web view draws soft shadows slowly, and left old text on the chat while it scrolled (seen with WebView 133
+   on an emulator): the app there has none. */
+:root[data-phone="android"] {
+  --shadow-card: none;
+  --shadow-bubble: none;
+  --shadow-composer: none;
+  --shadow-tab-open: none;
+}
+
 html,
 body {
   margin: 0;
@@ -4875,6 +4884,14 @@ a.mention-chip:hover {
   margin-inline-start: var(--space-16);
 }
 
+/* It stops where the form ends, and shows the page's own fill there. iPads do not paint a fixed background: without a
+   mouse it keeps the canvas. */
+@media (min-width: 48rem) and (hover: hover) {
+  .save-bar {
+    background: var(--page-fill) top / 100% 100dvh no-repeat fixed;
+  }
+}
+
 @media (max-width: 47.99rem) {
   .page:has(.save-bar) {
     padding-block-end: calc(2 * var(--space-48) + var(--edge-bottom));
@@ -9305,7 +9322,8 @@ fieldset:disabled .row-card-row {
 .assistant-head,
 .mobile-bar {
   position: relative;
-  z-index: 1;
+  /* Over what scrolls into the fade under it, such as the buttons of a file. */
+  z-index: 3;
   background: var(--header-fill);
   background-position-y: calc(-1 * var(--edge-top));
   color: var(--color-on-header);
@@ -9313,6 +9331,11 @@ fieldset:disabled .row-card-row {
 
 .assistant-head > .page-head {
   background: none;
+}
+
+/* An open menu lies over the corner card. */
+:is(.page-head, .assistant-head, .mobile-bar):has([aria-expanded="true"]) {
+  z-index: 10;
 }
 
 /* What scrolls under a header with no edge fades out: a still strip of the page's own fill, from the top of the screen
@@ -9330,8 +9353,8 @@ fieldset:disabled .row-card-row {
 
 /* The page under a header: in some looks a sheet with round corners and a line on its edge. The shadow fills the corners
    with the header's color. */
-.assistant-head + *,
-.page-area > .page-head + * {
+.assistant-head ~ :is(.assistant-chat, .assistant-tab),
+.page-area > .page-head ~ .chat {
   border-block-start: var(--sheet-edge-width) solid var(--color-header-mark);
   border-start-start-radius: var(--sheet-radius);
   border-start-end-radius: var(--sheet-radius);
@@ -9380,6 +9403,14 @@ fieldset:disabled .row-card-row {
   color: var(--color-on-tab-open);
   box-shadow: var(--shadow-tab-open);
   font-weight: 600;
+}
+
+@media (forced-colors: active) {
+  .assistant-head .page-tab[aria-current="page"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 .assistant-head .page-tab > .unread-dot {

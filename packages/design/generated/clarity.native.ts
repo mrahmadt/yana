@@ -233,7 +233,7 @@ export const clarity = {
       "disabled": {
         "fill": "#e9f1f9",
         "ink": "#3f5871",
-        "border": "#184a782e"
+        "border": "#d5dee7"
       }
     },
     "dark": {
