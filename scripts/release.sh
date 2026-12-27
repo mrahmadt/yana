@@ -77,7 +77,7 @@ else
 fi
 
 node scripts/release-files.mjs compose "$version" "$server" "$computers" "$computer" >"$out/yana/compose.yaml"
-cp install.sh .env.example LICENSE NOTICE "$out/yana/"
+cp install.sh .env.example LICENSE NOTICE THIRD_PARTY_NOTICES.txt "$out/yana/"
 cp scripts/restore.sh scripts/restrict-computers.sh scripts/update.sh "$out/yana/scripts/"
 rules="$(git rev-parse HEAD:scripts/restrict-computers.sh)"
 node scripts/release-files.mjs manifest "$version" "$computer" "$tree" "$rules" ${before:+"$before"} >"$out/yana-release.json"
