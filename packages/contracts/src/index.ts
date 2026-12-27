@@ -691,6 +691,7 @@ export * from './secret-like';
 export * from './sign-ins';
 export * from './skill-file';
 export * from './speech';
+export * from './status';
 export * from './updates';
 export * from './usage';
 export * from './vault';

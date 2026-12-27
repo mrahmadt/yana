@@ -167,6 +167,14 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     return { ...base, state: !live.exists ? 'none' : live.running ? 'ready' : 'asleep', jobs: running?.n ?? 0 };
   }
 
+  // What every computer and every part of Yana uses now, and their storage, which takes seconds to measure.
+  async usage() {
+    return this.need().usage();
+  }
+  async storage() {
+    return this.need().storage();
+  }
+
   // Makes or wakes the assistant's computer and waits until it is ready. A start that fails for a lasting reason is
   // tried once more; then the failure is kept as the computer's problem and thrown.
   start(assistantId: string): Promise<void> {

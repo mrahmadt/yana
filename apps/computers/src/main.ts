@@ -17,6 +17,7 @@ import { docker } from './docker';
 import { installationOf, isId } from './names';
 import { MAX_OFFICE_BYTES, type Office, office } from './office';
 import { isVersion, type Updates, updates } from './update';
+import { type Usages, usages } from './usage';
 import { isKind, type Volumes, volumes } from './volumes';
 
 // The computer service: the only part of Yana that holds Docker's socket. The main server calls it on Yana's
@@ -43,7 +44,14 @@ const MAX_BODY = 700_000;
 
 type Answer = { status: number; body?: unknown };
 
-export function handler(service: Computers, secret: string, folders?: Volumes, reader?: Office, updater?: Updates) {
+export function handler(
+  service: Computers,
+  secret: string,
+  folders?: Volumes,
+  reader?: Office,
+  updater?: Updates,
+  usage?: Usages,
+) {
   const expected = Buffer.from(`Bearer ${secret}`);
   const allowed = (header: string | undefined) => {
     const given = Buffer.from(header ?? '');
@@ -54,6 +62,8 @@ export function handler(service: Computers, secret: string, folders?: Volumes, r
     const parts = path.split('/').filter(Boolean);
     if (method === 'GET' && path === '/status') return { status: 200, body: await service.status() };
     if (method === 'GET' && path === '/computers') return { status: 200, body: await service.list() };
+    if (usage && method === 'GET' && path === '/usage') return { status: 200, body: await usage.now() };
+    if (usage && method === 'GET' && path === '/storage') return { status: 200, body: await usage.storage() };
     if (updater && path === '/update') {
       if (method === 'GET') return { status: 200, body: { update: await updater.state() } };
       if (method === 'DELETE') {
@@ -401,7 +411,8 @@ function main() {
   }
   const socket = process.env.DOCKER_SOCKET_PATH ?? '/var/run/docker.sock';
   const port = Number(process.env.PORT ?? 4000);
-  const installation = installationOf(secret, process.env.YANA_PROJECT || 'yana');
+  const project = process.env.YANA_PROJECT || 'yana';
+  const installation = installationOf(secret, project);
   const folders = volumes(docker(socket), installation);
   void folders
     .tidy()
@@ -416,6 +427,8 @@ function main() {
       folders,
       office(docker(socket), installation),
       updates(docker(socket), hostname(), socket),
+      // Reading the size of many files takes long.
+      usages(docker(socket, 120_000), installation, project),
     ),
   );
   // The files of a computer may take hours to come in.

@@ -2734,6 +2734,7 @@ export default interface Resources {
           "plugins": "Plugins",
           "remote": "Access from anywhere",
           "search": "Web search",
+          "status": "Server status",
           "updates": "Updates",
           "usage": "Usage"
         },
@@ -2884,6 +2885,52 @@ export default interface Resources {
         "timeZone": "Time zone",
         "timeZoneHint": "Routines and times of this space's assistants use it.",
         "yourTimeZone": "Your time zone ({{zone}})"
+      },
+      "status": {
+        "almostFull": "Almost full: {{used}} of {{total}}",
+        "bars": "A bar shows how much of its own limit a computer uses. The parts of Yana have no limit: their bars show the share of the server.",
+        "behind_one": "More than its {{count}} CPU can do",
+        "behind_other": "More than its {{count}} CPUs can do",
+        "cpu": "CPU",
+        "cpusOf_one": "{{used}} of {{count}} CPU",
+        "cpusOf_other": "{{used}} of {{count}} CPUs",
+        "intro": "What this server and its computers use right now.",
+        "keepsUp": "Keeps up until {{count}}",
+        "live": "Live",
+        "load": "Load",
+        "loading": "Loading server status…",
+        "measuring": "Measuring…",
+        "memory": "Memory",
+        "name": "Name",
+        "notLive": "Not updating",
+        "notMeasured": "Not measured",
+        "notUsed": "Not in use",
+        "of": "{{used}} of {{total}}",
+        "off": {
+          "docker": "Docker does not answer, so only the totals can be shown.",
+          "not-set-up": "Computers are off on this server, so only the totals can be shown. Run ./install.sh on the server to turn them on.",
+          "unreachable": "The computer service does not answer, so only the totals can be shown."
+        },
+        "partOfYana": "Part of Yana",
+        "parts": {
+          "computers": "Computer service",
+          "database": "Database",
+          "server": "Yana server"
+        },
+        "running": "What is running",
+        "server": "Server",
+        "sort": "Most first",
+        "state": "State",
+        "states": {
+          "asleep": "Asleep",
+          "awake": "Awake",
+          "memoryFull": "Memory almost full",
+          "problem": "Problem",
+          "running": "Running",
+          "starting": "Starting…"
+        },
+        "storage": "Storage",
+        "storageNote": "Storage is a computer’s own files and the programs installed on it. Shared folders and backups are only in the server’s total."
       },
       "title": "Settings",
       "updates": {
