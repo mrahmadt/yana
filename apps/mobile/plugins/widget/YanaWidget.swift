@@ -257,10 +257,25 @@ private struct Message: View {
         Spacer(minLength: 0)
         Text(time(chat.at)).font(face(12)).foregroundStyle(Clarity.muted(scheme)).lineLimit(1).fixedSize()
       }
-      Text(said(chat)).font(face(size)).lineLimit(lines).privacySensitive().padding(.top, 5)
+      Said(chat: chat, size: size, lines: lines).padding(.top, 5)
       Spacer(minLength: 0)
       if let foot { Text(foot).font(face(12.5, .medium)).lineLimit(1) }
     }
+  }
+}
+
+// A message in its own direction, which may not be the one of Yana's language.
+private struct Said: View {
+  let chat: Glance.Chat
+  let size: CGFloat
+  let lines: Int
+
+  var body: some View {
+    let text = chat.text.isEmpty ? unsaid(chat) : chat.text
+    let arabic = isArabic(text)
+    Text(text).font(face(size, arabic: arabic)).lineLimit(lines).privacySensitive()
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .environment(\.layoutDirection, arabic ? .rightToLeft : .leftToRight)
   }
 }
 
@@ -290,7 +305,7 @@ private struct Rows: View {
             Text(time(chat.at)).font(face(12)).foregroundStyle(Clarity.muted(scheme)).fixedSize()
           }
         }
-        Text(said(chat)).font(face(12)).foregroundStyle(Clarity.muted(scheme)).lineLimit(1).privacySensitive()
+        Said(chat: chat, size: 12, lines: 1).foregroundStyle(Clarity.muted(scheme))
       }
       Spacer(minLength: 0)
     }
@@ -420,8 +435,14 @@ extension Image {
 
 private func title(_ chat: Glance.Chat) -> String { chat.group ?? chat.name ?? words("someone") }
 
-private func said(_ chat: Glance.Chat) -> String {
-  chat.text.isEmpty ? words("\(chat.kind.replacingOccurrences(of: "-", with: "_"))_text") : chat.text
+// What a message without words is about.
+private func unsaid(_ chat: Glance.Chat) -> String {
+  words("\(chat.kind.replacingOccurrences(of: "-", with: "_"))_text")
+}
+
+// By its first letter.
+private func isArabic(_ text: String) -> Bool {
+  text.unicodeScalars.first(where: \.properties.isAlphabetic).map { (0x600...0x6FF).contains($0.value) } ?? false
 }
 
 // Read by the app in src/widget.ts.
@@ -461,8 +482,8 @@ private func time(_ date: Date) -> String {
 
 private enum Weight: Int { case regular = 400, medium = 500, semibold = 600, extrabold = 800 }
 
-private func face(_ size: CGFloat, _ weight: Weight = .regular) -> Font {
-  guard language == "ar" else { return drawn("RethinkSans-Regular", size, weight) }
+private func face(_ size: CGFloat, _ weight: Weight = .regular, arabic: Bool = language == "ar") -> Font {
+  guard arabic else { return drawn("RethinkSans-Regular", size, weight) }
   let name = [.semibold: "SemiBold", .medium: "Medium"][weight] ?? "Regular"
   return .custom("IBMPlexSansArabic-\(name)", fixedSize: size)
 }
