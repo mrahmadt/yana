@@ -82,8 +82,8 @@ const ON_SITE = `function (url, sites) {
     try { saved = new URL(site); } catch { continue; }
     if (saved.protocol !== page.protocol || saved.port !== page.port) continue;
     if (page.hostname === saved.hostname) return true;
-    // Without HTTPS, only the host itself.
-    if (page.protocol === 'http:') continue;
+    // Without HTTPS, or for a name without a dot (a device's, or a whole top-level domain), only the host itself.
+    if (page.protocol === 'http:' || !saved.hostname.includes('.')) continue;
     const host = saved.hostname.replace(/^www\\./, '');
     if (page.hostname === host || page.hostname.endsWith('.' + host)) return true;
   }

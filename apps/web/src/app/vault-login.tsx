@@ -37,7 +37,7 @@ import {
   VaultPromise,
 } from './vault-parts';
 
-// An address without its https://, which every one here has.
+// An address without its https://; an http:// one keeps it.
 export const bare = (address: string) => address.replace(/^https:\/\//, '').replace(/\/$/, '');
 
 // A login: a website's user name and password, the other sites where it works, and more fields the site asks for.

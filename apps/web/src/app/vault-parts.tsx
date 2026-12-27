@@ -16,7 +16,7 @@ import {
   SquareTerminal,
   StickyNote,
 } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
@@ -93,13 +93,18 @@ export function useHttpWarning(login: { address: string; more?: string[] }, save
 }
 export function HttpWarning() {
   const { t } = useTranslation();
+  // On a phone it would open under the form's foot.
+  const place = useRef<HTMLDivElement>(null);
+  useEffect(() => place.current?.scrollIntoView({ block: 'center' }), []);
   return (
-    <Notice tone="warning">
-      <p>
-        <strong>{t('vault.unencrypted.title')}</strong>
-      </p>
-      <p>{t('vault.unencrypted.body')}</p>
-    </Notice>
+    <div ref={place}>
+      <Notice tone="warning">
+        <p>
+          <strong>{t('vault.unencrypted.title')}</strong>
+        </p>
+        <p>{t('vault.unencrypted.body')}</p>
+      </Notice>
+    </div>
   );
 }
 
