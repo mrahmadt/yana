@@ -3895,9 +3895,19 @@
       "needsKey": "Necesita una clave",
       "needsKeyWhat": "Solo si el servidor pide una"
     },
+    "access": {
+      "title": "Acceso para {{name}}",
+      "hint": "Elige al menos una cuenta para este asistente. Puedes limitar aún más las herramientas que usa en cada cuenta.",
+      "edit": "Editar acceso",
+      "editLabel": "Editar acceso para {{name}}",
+      "rules": "Permisos de las herramientas para {{name}}",
+      "default": "Ajuste del plugin: {{rule}}",
+      "ask": "Preguntarme cada vez",
+      "choose": "Elegir cuentas para los asistentes"
+    },
     "accounts": {
       "title": "Cuentas",
-      "text": "Cada cuenta tiene su propia clave o inicio de sesión. Si hay dos o más, el asistente indica por su etiqueta la cuenta que va a usar, y todos los asistentes con este servidor pueden usarlas todas.",
+      "text": "Cada cuenta tiene su propia clave o inicio de sesión. Cuando añades una cuenta, ningún asistente puede usarla hasta que la elijas para él.",
       "unlabelled": "Tu cuenta",
       "keySaved": "Clave guardada",
       "keyNone": "Sin clave",
@@ -3915,6 +3925,7 @@
       "addAction": "Agregar cuenta",
       "removeTitle": "¿Quitar {{name}}?",
       "removeText": "Se eliminan su clave o inicio de sesión y sus reglas. Los asistentes ya no podrán usar esta cuenta.",
+      "removeAccess": "Los asistentes que solo usan esta cuenta perderán el acceso al plugin.",
       "removeSignIn": "Yana elimina su inicio de sesión. Para cancelarlo del todo, quita también Yana en la configuración del propio servicio, en las apps conectadas.",
       "changeKey": "Cambiar clave",
       "changeSettings": "Cambiar claves y ajustes",

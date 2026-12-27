@@ -50,6 +50,7 @@ export class PluginChecks {
         throw refused(`Name the account in "${key}": ${choice.accounts?.map((each) => each.label).join(', ')}.`);
     }
     if (!account) throw refused(`${choice.plugin} has no account.`);
+    if (account.onceOnly) throw refused('This tool needs approval for each call. Choose another tool.');
     const { pluginId, plugin, tool, hash } = choice;
     return {
       pluginId,
@@ -73,7 +74,7 @@ export class PluginChecks {
         each.name === tool &&
         each.hash === check.hash &&
         each.readOnly &&
-        each.accounts.some((account) => account.id === accountId),
+        each.accounts.some((account) => account.id === accountId && !account.onceOnly),
     );
     const server = same && (await this.plugins.accountFor(userId, assistantId, pluginId, accountId));
     if (!server) throw new CheckProblem('tool_gone', untranslated(`${tool} of ${plugin} is no longer available.`));

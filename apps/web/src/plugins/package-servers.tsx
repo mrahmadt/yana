@@ -6,6 +6,7 @@ import { errorText } from '../api';
 import { useAssistants } from '../app/data';
 import { Button } from '../components/ui';
 import { commaList } from '../i18n/format';
+import { needsAccountChoice } from './account-access';
 import { usePluginActions, usePlugins } from './data';
 import { ProgramDialog } from './program-dialog';
 import { ServerDialog } from './server-dialog';
@@ -60,7 +61,7 @@ export function PackageServers({ plugin, base, spaceId }: { plugin: PluginView; 
   const actions = usePluginActions();
   const onAdded = async (added: PluginView) => {
     // One that is refused shows on the server's line, with the button to try again.
-    if (!added.server?.program)
+    if (!added.server?.program && !needsAccountChoice(added))
       await Promise.allSettled(plugin.assistants.map((id) => actions.assign(added.id, id, true)));
     setConnecting(null);
   };
@@ -152,24 +153,28 @@ function GiveToo({ plugin, server, spaceId }: { plugin: PluginView; server: Plug
           components={{ names: <span /> }}
         />
       </span>
-      <span>
-        <Button
-          busy={busy}
-          onClick={async () => {
-            setBusy(true);
-            setFailed(null);
-            try {
-              for (const assistant of without) await actions.assign(server.id, assistant.id, true);
-            } catch (error) {
-              setFailed(errorText(error));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {t('plugins.package.give', { count: without.length })}
-        </Button>
-      </span>
+      {needsAccountChoice(server) ? (
+        <Link to={`/s/${spaceId}/plugins/${server.id}`}>{t('plugins.access.choose')}</Link>
+      ) : (
+        <span>
+          <Button
+            busy={busy}
+            onClick={async () => {
+              setBusy(true);
+              setFailed(null);
+              try {
+                for (const assistant of without) await actions.assign(server.id, assistant.id, true);
+              } catch (error) {
+                setFailed(errorText(error));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {t('plugins.package.give', { count: without.length })}
+          </Button>
+        </span>
+      )}
       {failed && (
         <span className="field-error" role="alert">
           {failed}

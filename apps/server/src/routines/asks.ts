@@ -109,7 +109,7 @@ export class RoutineAsks {
       if (denied.has(key)) return refusal('earlier', ask.action);
       const at = seq++;
       const opened: Opened = await savedOnce(`approval:${at}`, async () =>
-        this.open(run, at, call.id, name, ask, await this.checked(run, ask)),
+        this.open(run, at, call.id, name, ask, ask.onceOnly ? null : await this.checked(run, ask)),
       );
       if (opened === 'unasked') {
         ask.unasked?.();
@@ -201,7 +201,7 @@ export class RoutineAsks {
         .where(and(eq(routineRuns.id, runId), eq(routineRuns.status, 'running')));
       if (!live) return 'ended';
       const mode = await this.mode(tx, task.userId);
-      if (mode === 'never' || (mode === 'auto' && checked)) return 'unasked';
+      if (!ask.onceOnly && (mode === 'never' || (mode === 'auto' && checked))) return 'unasked';
       const now = Date.now();
       const next =
         live.enabled && !live.done && live.date && live.time
@@ -244,7 +244,7 @@ export class RoutineAsks {
           id: row.id,
           action: ask.action,
           ...(ask.detail && { detail: ask.detail }),
-          ...((ask.pluginToolId || ask.vault) && !ask.again && { always: true as const }),
+          ...((ask.pluginToolId || ask.vault) && !ask.again && !ask.onceOnly && { always: true as const }),
           ...(ask.vault && { vaultUse: ask.vault.use }),
           ...(ask.again && { again: true as const }),
           ...(checked === false && { unsure: true as const }),

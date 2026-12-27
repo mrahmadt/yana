@@ -2012,6 +2012,10 @@ describe('a plugin that is a program', () => {
     expect(fake.programs.at(-1)?.env).toEqual({ NOTES_KEY: 'key-second' });
     // Its variables are changed as a whole, after the program started with them.
     const work = second.json.server.accounts[1].id;
+    await owner.put(`/api/plugins/${plugin.id}/assistants/${chat.assistantId}`, { accounts: { [work]: {} } });
+    fake.programs.length = 0;
+    expect((await check()).status).toBe(200);
+    expect(fake.programs.at(-1)?.env).toEqual({ NOTES_KEY: 'key-second' });
     const changed = await owner.put(`/api/plugins/${plugin.id}/accounts/${work}/key`, { env: { NOTES_MODE: 'read' } });
     expect(changed.json.server.accounts[1]).toMatchObject({ label: 'Work', variables: ['NOTES_MODE'] });
     expect(fake.programs.at(-1)?.env).toEqual({ NOTES_MODE: 'read' });

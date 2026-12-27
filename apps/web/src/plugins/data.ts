@@ -6,6 +6,7 @@ import type {
   GitHubList,
   GitHubPreview,
   OwnPluginInput,
+  PluginAccountGrants,
   PluginUpdate,
   PluginUpdateInput,
   PluginView,
@@ -68,7 +69,13 @@ export function usePluginActions() {
     checkServer: (id: string) => api<ServerCheck>('POST', `/api/plugins/${id}/check`, {}),
     acceptServer: (id: string, seen: string) => after(api<PluginView>('POST', `/api/plugins/${id}/accept`, { seen })),
     remove: (id: string) => after(api('DELETE', `/api/plugins/${id}`)),
-    assign: (id: string, assistantId: string, on: boolean) =>
-      after(api(on ? 'PUT' : 'DELETE', `/api/plugins/${id}/assistants/${assistantId}`, on ? {} : undefined)),
+    assign: (id: string, assistantId: string, selection: boolean | PluginAccountGrants) =>
+      after(
+        api(
+          selection ? 'PUT' : 'DELETE',
+          `/api/plugins/${id}/assistants/${assistantId}`,
+          typeof selection === 'object' ? { accounts: selection } : selection ? {} : undefined,
+        ),
+      ),
   };
 }

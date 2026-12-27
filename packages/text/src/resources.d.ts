@@ -212,10 +212,12 @@ export default interface Resources {
       "questionEnded": "This question has ended."
     },
     "plugins": {
+      "accessChanged": "Access changed. You can no longer always allow this call. Deny it or try allowing it once.",
       "accountGone": "This account no longer exists",
       "accountsFull": "A server can have at most 20 accounts.",
       "blocked": "The plugin catalog blocks this plugin. {{reason}}",
       "changedAgain": "The server changed again. Check it again.",
+      "checkAccess": "Choose at least one account and check that the accounts and tools are still available.",
       "enterAddress": "Enter the server’s address, starting with https://.",
       "enterGitHub": "Enter the address of a GitHub repository or folder, as https://github.com/owner/repository.",
       "firstLabel": "Give the first account a label too.",
