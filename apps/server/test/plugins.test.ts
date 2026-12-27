@@ -1948,6 +1948,24 @@ describe('the plugin catalog', () => {
     again.onApplicationShutdown();
     expect((await again.read()).plugins).toHaveLength(1);
     expect((await yana.browser().get('/api/plugins/catalog')).status).toBe(401);
+    // A picture of the catalog is fetched once, for who is signed in, and one it does not name never.
+    const icon = `${'a'.repeat(32)}.svg`;
+    answer = () => Response.json({ format: 1, plugins: [{ ...entry, icon }] });
+    await catalog().refresh();
+    answer = () => new Response('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const asks = asked.length;
+    for (let n = 0; n < 2; n++) {
+      const { status, headers } = await admin.raw('GET', `/api/plugins/icons/${icon}`);
+      expect([status, headers['content-type']]).toEqual([200, 'image/svg+xml']);
+      expect(headers['content-security-policy']).toContain('sandbox');
+    }
+    expect(asked.slice(asks)).toEqual([`http://cloud.invalid/plugins/icons/${icon}`]);
+    expect((await admin.get(`/api/plugins/icons/${'b'.repeat(32)}.svg`)).status).toBe(404);
+    expect((await yana.browser().get(`/api/plugins/icons/${icon}`)).status).toBe(401);
+    // A kind of picture that this Yana does not know costs the plugin only its picture.
+    answer = () => Response.json({ format: 1, plugins: [{ ...entry, icon: 'new.avif' }] });
+    await catalog().refresh();
+    expect(await read()).toEqual({ plugins: [entry] });
     // Turned off by the admin: nothing to browse and nothing asked for, but known servers still sign in as they do.
     const turn = (on: boolean) => admin.put('/api/settings/plugins', { catalog: on });
     expect((await turn(false)).status).toBe(204);
