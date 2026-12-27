@@ -14,6 +14,8 @@ export const COMPUTER_PROBLEMS = ['image', 'docker', 'network', 'not-ready', 'no
 export const ERROR_AREAS = [
   'requests',
   'chat',
+  // A tool of a reply, a routine or an asked assistant.
+  'tools',
   'ai',
   'memory',
   'files',
