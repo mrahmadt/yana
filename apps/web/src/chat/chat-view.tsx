@@ -130,6 +130,7 @@ import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { formatDate, isolate } from '../i18n/format';
 import { lineText, saidText } from '../i18n/said';
 import { selectText, useHold } from '../phone/hold';
+import { type LaterFile, useHoldPhotos } from '../phone/hold-photos';
 import { DICTATE } from '../phone/icon-actions';
 import { takeShared } from '../phone/shared';
 import { MenuBox } from '../phone/sheet';
@@ -458,7 +459,7 @@ export function ChatView({
 
   // Files picked in the box are added to the assistant's Files at once (in a group's chat, to the group's), three at
   // a time, and wait there for the message. Each chip shows how its own upload went.
-  async function attach(picked: File[]) {
+  async function attach(picked: (File | LaterFile)[]) {
     const to = assistant?.id ?? (group && { groupId: group.id });
     if (!to || picked.length === 0) return;
     const {
@@ -482,8 +483,13 @@ export function ChatView({
     );
     await queue.current.add(
       added.map((chip, index) => async () => {
-        const file = picked[from[index] ?? -1];
-        if (!file) return;
+        const one = picked[from[index] ?? -1];
+        if (!one) return;
+        const file = one instanceof File ? one : await one.read().catch(() => null);
+        if (!file) {
+          setAttached((list) => settleUpload(list, chip.key, { error: t('chat.photos.failed'), computerOff: false }));
+          return;
+        }
         try {
           const view = await uploadFile(to, file, 'chat');
           setAttached((list) => settleUpload(list, chip.key, view));
@@ -498,6 +504,13 @@ export function ChatView({
     void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
     void queryClient.invalidateQueries({ queryKey: ['assistant-counts', assistant.id] });
   }
+  const paperclip = useRef<HTMLButtonElement>(null);
+  const [photosDenied, setPhotosDenied] = useState(false);
+  const recentPhotos = useHoldPhotos(
+    paperclip,
+    (photo) => void attach([photo]),
+    () => setPhotosDenied(true),
+  );
   const putOnMessage = (file: FileRef) => {
     setAttachProblem(
       imagesFull(now.current.attached, file) ? t('files.tooManyImages', { max: MESSAGE_IMAGES_MAX }) : null,
@@ -757,6 +770,7 @@ export function ChatView({
     setDraft('');
     setAttached([]);
     setAttachProblem(null);
+    setPhotosDenied(false);
     setReplyingTo(null);
     box.current?.focus();
     setSending({ text, files, after: newest?.seq ?? 0, ...(answers && { quote: quoteOf(answers) }) });
@@ -1163,6 +1177,16 @@ export function ChatView({
           {problem}
         </p>
       )}
+      {photosDenied && (
+        <div className="row composer-problem">
+          <p className="field-error" role="alert">
+            {t('chat.photos.denied')}
+          </p>
+          <Button onClick={() => void window.yanaPhone?.call('settings').catch(() => {})}>
+            {t('chat.voice.settings')}
+          </Button>
+        </div>
+      )}
       {voice?.problem && (
         <div className="row composer-problem">
           <p className="field-error" role="alert">
@@ -1215,13 +1239,18 @@ export function ChatView({
             ))}
           </ul>
         )}
+        {recentPhotos}
         <button
+          ref={paperclip}
           type="button"
           className="icon-button composer-attach"
           aria-label={t('files.attach')}
           title={t('files.attach')}
           disabled={chat.phase !== 'ready'}
-          onClick={() => picker.current?.click()}
+          onClick={() => {
+            setPhotosDenied(false);
+            picker.current?.click();
+          }}
         >
           <Paperclip size={18} aria-hidden="true" />
         </button>

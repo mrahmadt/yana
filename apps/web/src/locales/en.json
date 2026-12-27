@@ -1327,6 +1327,10 @@
     "terabytes": "{{value}} TB"
   },
   "chat": {
+    "photos": {
+      "denied": "Yana may not see your photos. Allow it in the device’s settings, or tap the paperclip to choose one.",
+      "failed": "The photo could not be read. Try again."
+    },
     "voice": {
       "start": "Speak your message",
       "listening": "Listening",
@@ -4256,6 +4260,7 @@
       "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
       "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
       "photos": "Yana saves a picture to your photos when you choose to.",
+      "photoLibrary": "Yana shows your newest photos when you hold the paperclip, so that you can send one to an assistant.",
       "faceId": "Yana uses Face ID to make sure it is you who opens it or approves a sign-in."
     }
   }

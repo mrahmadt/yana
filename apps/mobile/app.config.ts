@@ -44,11 +44,12 @@ const widgetTexts = Object.fromEntries(
 );
 const locales = Object.fromEntries(
   LANGUAGES.map((language) => {
-    const { localNetwork, photos, camera, microphone, speech, location, locationAlways, faceId } =
+    const { localNetwork, photos, photoLibrary, camera, microphone, speech, location, locationAlways, faceId } =
       texts[language].mobile.permissions;
     const ios = {
       NSLocalNetworkUsageDescription: localNetwork,
       NSPhotoLibraryAddUsageDescription: photos,
+      NSPhotoLibraryUsageDescription: photoLibrary,
       NSCameraUsageDescription: camera,
       NSMicrophoneUsageDescription: microphone,
       NSSpeechRecognitionUsageDescription: speech,
@@ -87,6 +88,9 @@ const config: ExpoConfig = {
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
       NSLocalNetworkUsageDescription: reasons.localNetwork,
       NSPhotoLibraryAddUsageDescription: reasons.photos,
+      NSPhotoLibraryUsageDescription: reasons.photoLibrary,
+      // Who chose a few photos is not asked again at each start.
+      PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true,
       ITSAppUsesNonExemptEncryption: false,
     },
   },
