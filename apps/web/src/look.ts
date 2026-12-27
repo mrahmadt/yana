@@ -15,7 +15,8 @@ const listeners = new Set<() => void>();
 
 // Shows the account's look, or Yana's own when nobody is signed in.
 export function showLook(look: Look) {
-  if (look === savedLook()) return;
+  // The page, not the kept copy, which another tab may have changed.
+  if (look === (document.documentElement.getAttribute('data-look') ?? 'sky')) return;
   if (look === 'sky') {
     localStorage.removeItem(LOOK_KEY);
     document.documentElement.removeAttribute('data-look');

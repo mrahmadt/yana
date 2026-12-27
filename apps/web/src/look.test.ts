@@ -13,6 +13,7 @@ const localStorage = {
 };
 const document = {
   documentElement: {
+    getAttribute: (name: string) => marks.get(name) ?? null,
     setAttribute: (name: string, value: string) => marks.set(name, value),
     removeAttribute: (name: string) => marks.delete(name),
   },
@@ -37,6 +38,12 @@ it('keeps a look and puts it on the page, and Yana’s own leaves no mark', () =
   expect([savedLook(), marks.get('data-look')]).toEqual(['navy', 'navy']);
   showLook('sky');
   expect([savedLook(), kept.size, marks.size]).toEqual(['sky', 0, 0]);
+});
+
+it('changes a page whose browser has the look already, from another tab', () => {
+  kept.set(LOOK_KEY, 'navy');
+  showLook('navy');
+  expect(marks.get('data-look')).toBe('navy');
 });
 
 it('is on the page before the first paint, and a look that is gone is not', () => {
