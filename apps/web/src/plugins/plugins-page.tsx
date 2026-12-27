@@ -1,6 +1,6 @@
 import type { CatalogPlugin, PackageServer, PluginView } from '@app/contracts';
 import { ArrowLeft, Blocks, ChevronDown, GitBranch, Plus, Server, Terminal, Trash2 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { errorText } from '../api';
@@ -247,6 +247,7 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
   const [asking, setAsking] = useState(false);
   // The words that were asked for last.
   const [asked, setAsked] = useState('');
+  const search = useRef<HTMLInputElement>(null);
   const id = useId();
   if (catalog.isPending)
     return (
@@ -278,6 +279,7 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
           </label>
           <input
             id={`${id}-search`}
+            ref={search}
             className="input"
             type="search"
             value={words}
@@ -304,12 +306,15 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
         </div>
       </div>
       <p className="visually-hidden" role="status">
-        {looked || category ? t('plugins.browse.found', { count: found.length }) : ''}
+        {missing && asked === looked
+          ? t('plugins.ask.sent')
+          : looked || category
+            ? t('plugins.browse.found', { count: found.length })
+            : ''}
       </p>
       {found.length === 0 ? (
         <div className="stack">
-          <p className="supporting">{t('plugins.browse.none')}</p>
-          <div role="status">{missing && asked === looked && <p>{t('plugins.ask.sent')}</p>}</div>
+          <p className="supporting">{t(missing && asked === looked ? 'plugins.ask.sent' : 'plugins.browse.none')}</p>
           {missing && asked !== looked && (
             <div>
               <Button onClick={() => setAsking(true)}>{t('plugins.ask.title')}</Button>
@@ -322,6 +327,8 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
               onSent={() => {
                 setAsked(looked);
                 setAsking(false);
+                // The button that opened the dialog is gone.
+                requestAnimationFrame(() => search.current?.focus());
               }}
             />
           )}
