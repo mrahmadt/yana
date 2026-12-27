@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget is one picture (Page.kt), with what is tapped over it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/yana_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/yana_widget_empty">
+
+  <ImageView
+    android:id="@+id/yana_widget_picture"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY" />
+
+  <LinearLayout
+    android:id="@+id/yana_widget_rows"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp"
+    android:visibility="gone">
+    <FrameLayout
+      android:id="@+id/yana_widget_rows_0"
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1" />
+    <FrameLayout
+      android:id="@+id/yana_widget_rows_1"
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1" />
+    <FrameLayout
+      android:id="@+id/yana_widget_rows_2"
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:id="@+id/yana_widget_kites"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom|start"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingBottom="8dp"
+    android:visibility="gone">
+    <FrameLayout
+      android:id="@+id/yana_widget_kites_0"
+      android:layout_width="39dp"
+      android:layout_height="50dp" />
+    <FrameLayout
+      android:id="@+id/yana_widget_kites_1"
+      android:layout_width="39dp"
+      android:layout_height="50dp" />
+    <FrameLayout
+      android:id="@+id/yana_widget_kites_2"
+      android:layout_width="39dp"
+      android:layout_height="50dp" />
+  </LinearLayout>
+</FrameLayout>

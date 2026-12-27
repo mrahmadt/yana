@@ -24,14 +24,14 @@ async function readKept(key: string): Promise<Phone | null> {
 
 export async function savePhone(phone: Phone): Promise<void> {
   await SecureStore.setItemAsync(KEY, JSON.stringify(phone), OPTIONS);
-  reloadWidgets();
+  void reloadWidgets();
 }
 
 // The app leaves this server: it stops telling this phone anything.
 export async function forgetPhone(): Promise<void> {
   const phone = await readPhone();
   await SecureStore.deleteItemAsync(KEY, OPTIONS);
-  reloadWidgets();
+  void reloadWidgets();
   if (!phone) return;
   await SecureStore.setItemAsync(OLD, JSON.stringify(phone), OPTIONS);
   await forgetOldPhone();

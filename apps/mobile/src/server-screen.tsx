@@ -174,7 +174,7 @@ export function ServerScreen({
   // What the person read here no longer waits.
   useEffect(() => {
     const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'background') reloadWidgets();
+      if (state === 'background') void reloadWidgets();
     });
     return () => listener.remove();
   }, []);
