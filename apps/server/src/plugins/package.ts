@@ -92,6 +92,7 @@ export const LIST_FILES = [
   '.claude-plugin/marketplace.json',
   '.codex-plugin/marketplace.json',
   '.agents/plugins/marketplace.json',
+  '.github/plugin/marketplace.json',
 ];
 export const LISTED_MAX = 1_000;
 

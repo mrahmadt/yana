@@ -152,9 +152,14 @@ export class PluginsService {
     return rows.map((row) => {
       const server = servers.find((each) => each.pluginId === row.id);
       const blocked = this.blocked(row, server?.address);
+      const icon = this.catalog.iconOf({
+        ...(row.kind === 'github' && { source: row.source }),
+        ...(server && { server: server.address }),
+      });
       return {
         ...this.view(row, skills, uses),
         ...(blocked && { blocked }),
+        ...(icon && { icon }),
         ...(server && {
           accountGrants: Object.fromEntries(
             uses
