@@ -164,7 +164,9 @@ class Page(
     val arabic = isArabic(words)
     val line = text(words, size, REGULAR, ink, room, 1, arabic).dp
     val lines = (tall / line).toInt()
-    if (lines > 0) put(text(words, size, REGULAR, ink, room, lines, arabic), start, top)
+    if (lines == 0) return
+    val text = text(words, size, REGULAR, ink, room, lines, arabic)
+    put(text, if (arabic == rtl) start else start + room - text.wide, top)
   }
 
   private fun row(index: Int, chat: Chat) {
@@ -174,13 +176,13 @@ class Page(
     val time = if (medium) text(time(chat.at), 12f, REGULAR, "muted", width, 1) else null
     val name =
       text(title(chat), if (medium) 15f else 14f, SEMIBOLD, "ink", width - PAD - start - (time?.let { it.wide + 8 } ?: 0f), 1)
-    val said = text(said(chat), 12f, REGULAR, "muted", width - PAD - start, 1, isArabic(said(chat)))
+    val line = text(said(chat), 12f, REGULAR, "muted", width - PAD - start, 1, isArabic(said(chat))).dp
     val middle = ROWS_PAD + tall * index + tall / 2
-    val top = middle - (name.dp + said.dp) / 2
+    val top = middle - (name.dp + line) / 2
     kite(chat, PAD, middle - kite / 2, kite)
     put(name, start, top)
     time?.let { put(it, width - PAD - it.wide, top + (name.dp - it.dp) / 2) }
-    put(said, start, top + name.dp)
+    said(chat, 12f, "muted", width - PAD - start, start, top + name.dp, line)
   }
 
   private fun number(foot: String?) {
