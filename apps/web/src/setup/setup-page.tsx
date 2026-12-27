@@ -67,6 +67,7 @@ export function SetupPage() {
   const requested = params.get('step') as SetupStep | null;
   // Only the enabled button on welcome opens the form. Reloads and old links run checks again.
   const [checked, setChecked] = useState(false);
+  const [finishingSignup, setFinishingSignup] = useState(false);
   useEffect(() => {
     if (requested !== 'account') setChecked(false);
   }, [requested]);
@@ -75,7 +76,7 @@ export function SetupPage() {
     heading.current?.focus();
   }, [requested, checked]);
 
-  if (linkToken || status.isPending || session.pending) return <AppLoading />;
+  if (linkToken || finishingSignup || status.isPending || session.pending) return <AppLoading />;
   if (status.error)
     return (
       <AuthFrame>
@@ -142,10 +143,16 @@ export function SetupPage() {
         <AccountStep
           onBack={() => go('welcome')}
           onNext={async () => {
+            // The token is consumed, but status can still say needs-admin until both requests finish.
+            setFinishingSignup(true);
             setupToken.clear();
-            await session.refetch();
-            await refresh();
-            go('security');
+            try {
+              await session.refetch();
+              await refresh();
+              go('security');
+            } finally {
+              setFinishingSignup(false);
+            }
           }}
         />
       );
