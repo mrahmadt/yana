@@ -139,6 +139,10 @@ export function useVoiceTyping(model: string | null, onText: (text: string) => v
     finish: () => void finish(),
     cancel,
     again: kept && (() => void write(kept)),
+    // The message went out without it. A recording that can be tried again keeps its problem.
+    sent: () => {
+      if (!kept) setProblem(null);
+    },
     openSettings: () => void phone.call('settings').catch(() => {}),
   };
 }
