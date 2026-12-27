@@ -28,6 +28,16 @@ export const KITE_COLOURS = {
   rose: '#F28DA6',
   cloud: CORE.cloud,
 };
+// The two tones a kite's sail is folded in: its colour and one more. Red is already near the least contrast with the
+// tile, so its second tone is lighter, and warm rather than pink, so that a red kite stays apart from a rose one.
+export const KITE_TONES = {
+  saffron: { lit: KITE_COLOURS.saffron, shade: '#DC8212' },
+  red: { lit: '#F5684A', shade: KITE_COLOURS.red },
+  meadow: { lit: KITE_COLOURS.meadow, shade: '#2E9C62' },
+  sky: { lit: KITE_COLOURS.sky, shade: '#4A9AD6' },
+  rose: { lit: KITE_COLOURS.rose, shade: '#DD6183' },
+  cloud: { lit: KITE_COLOURS.cloud, shade: '#D6D0C2' },
+};
 
 export const TYPE_SCALE = {
   display: { family: 'Gabarito', weight: 800, size: 56, line: 60 },
@@ -40,13 +50,13 @@ export const TYPE_SCALE = {
   caption: { family: 'Rethink Sans', weight: 400, size: 13, line: 18 },
 };
 
+// Both tones of every kite, named after its colour; the one that is not the colour itself is its second tone.
+const KITE_FILLS = Object.entries(KITE_TONES).flatMap(([name, { lit, shade }]) =>
+  [lit, shade].map((hex) => ({ name: hex === KITE_COLOURS[name] ? name : `${name}, second tone`, hex })),
+);
+
 // The pairs the kit promises. Clarity's own tests check the screen colours.
 export const CONTRAST_PAIRS = [
-  ...Object.entries(KITE_COLOURS).map(([name, hex]) => ({
-    label: `tile: ${name} on tile`,
-    fg: hex,
-    bg: KITE_TILE,
-    min: 3,
-  })),
-  ...Object.entries(KITE_COLOURS).map(([name, hex]) => ({ label: `eyes on ${name}`, fg: KITE_EYES, bg: hex, min: 3 })),
+  ...KITE_FILLS.map(({ name, hex }) => ({ label: `tile: ${name} on tile`, fg: hex, bg: KITE_TILE, min: 3 })),
+  ...KITE_FILLS.map(({ name, hex }) => ({ label: `eyes on ${name}`, fg: KITE_EYES, bg: hex, min: 3 })),
 ];

@@ -37,6 +37,8 @@ export async function run(ctx) {
       await ctx.write(`assistants/png/${size}/${name}.png`, png);
       cell[size] = png.toString('base64');
     }
+    // Phones show this one at 30 to 48 points, on dense screens.
+    await ctx.write(`assistants/png-small/${name}.png`, await raster.svgToPng(small, 256, 256));
     cells.set(name, cell);
   }
   for (const expression of EXPRESSIONS) {
