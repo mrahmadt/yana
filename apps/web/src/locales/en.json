@@ -541,6 +541,11 @@
     "inGroup": "Writes in the group <name>{{name}}</name>",
     "ideas": {
       "title": "Start with an idea",
+      "morningBrief": {
+        "name": "Morning brief",
+        "description": "Every morning at 8:00, your day in a few lines and what needs you. Only when there is something.",
+        "message": "Give me a short brief of my day. Look at today’s events in my calendar, at new mail and at tasks that are due, with the plugins you have, and at your open work. Start with the day in one or two sentences. Then at most three points that need me, the most urgent first, each with what to do. Leave out newsletters and what your earlier reports already told me, unless it changed or is due today. Only read: change, send and answer nothing. You may have no plugin for my calendar, mail or tasks: then use what you do have, and do not say what is missing. If you find nothing planned today and nothing that needs me, there is nothing to report."
+      },
       "checkIn": {
         "name": "Open work check-in",
         "description": "Every morning, a short update on what is still open. Only when there is something.",

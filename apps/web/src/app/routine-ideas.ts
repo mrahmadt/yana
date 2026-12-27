@@ -1,7 +1,7 @@
 import type { ReminderInput, Repeat } from '@app/contracts';
 
 // A ready-made routine that fills in the Add form. Its words come from `routines.ideas.<id>` in en.json.
-export type IdeaId = 'checkIn' | 'planWeek' | 'stretch';
+export type IdeaId = 'morningBrief' | 'checkIn' | 'planWeek' | 'stretch';
 export type RoutineStart = {
   work: boolean;
   draft: ReminderInput;
@@ -10,6 +10,7 @@ export type RoutineStart = {
 };
 
 const ideas: { id: IdeaId; work: boolean; time: string; repeat: Repeat; onlyWhenNeeded?: true; openWork?: true }[] = [
+  { id: 'morningBrief', work: true, time: '08:00', repeat: { kind: 'daily' }, onlyWhenNeeded: true, openWork: true },
   { id: 'checkIn', work: true, time: '08:00', repeat: { kind: 'daily' }, onlyWhenNeeded: true, openWork: true },
   { id: 'planWeek', work: false, time: '09:00', repeat: { kind: 'weekly', days: [0] } },
   {
