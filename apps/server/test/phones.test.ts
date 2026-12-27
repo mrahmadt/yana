@@ -327,6 +327,77 @@ describe('phones', () => {
     await owner.put('/api/me/notifications', { off: [] });
   }, 60_000);
 
+  it('gives a widget the chats that wait, newest first, and only to their person', async () => {
+    // The messages of the tests before were deleted without their chats.
+    await yana.db.db.update(chats).set({ routineSeq: 0 });
+    const phone = await register(owner);
+    const theirs = await register(other, 'theirs');
+    const glance = async (headers = phone) => (await yana.browser().get('/api/phone/glance', headers)).json;
+    expect(await glance()).toEqual({ waiting: 0, chats: [] });
+    expect((await yana.browser().get('/api/phone/glance')).status).toBe(401);
+
+    const made = (await owner.post('/api/spaces', { name: 'School', assistantName: 'Tutor' })).json;
+    const came = (assistantId: string, text: string, routine: Parameters<typeof deliver>[3]) =>
+      yana.db.db.transaction((tx) => deliver(tx, { userId: chat.userId, assistantId, groupId: null }, text, routine));
+    await reply({ status: 'complete', text: 'An **answer**.' });
+    const quiz = await came(made.mainAssistantId, 'Your quiz is ready.', {
+      kind: 'work',
+      name: 'Quiz',
+      timeZone: 'UTC',
+    });
+    const nora = { name: 'Nora', group: null, path: `/s/${space}/a/${assistant}`, assistantId: assistant };
+    expect(await glance()).toEqual({
+      waiting: 2,
+      chats: [
+        {
+          kind: 'result',
+          name: 'Tutor',
+          group: null,
+          text: 'Your quiz is ready.',
+          path: `/s/${made.id}/a/${made.mainAssistantId}`,
+          assistantId: made.mainAssistantId,
+          at: quiz.message.createdAt,
+        },
+        { ...nora, kind: 'replied', text: 'An answer.', at: expect.any(String) },
+      ],
+    });
+    // A failure that no notification tells: its chat is marked in Yana, so it is here too.
+    await came(assistant, '', {
+      kind: 'failure',
+      assistantId: assistant,
+      routineId: assistant,
+      name: 'Prices',
+      timeZone: 'UTC',
+      reason: 'interrupted',
+      paused: false,
+    });
+    expect((await glance()).chats[0]).toEqual({ ...nora, kind: 'couldnt-finish', text: '', at: expect.any(String) });
+
+    // So is a login that expires soon; a notice that marks no chat does not take its place.
+    await came(assistant, '', {
+      kind: 'vault',
+      spaceId: space,
+      itemId: space,
+      title: 'Passport',
+      expires: '2099-01-01',
+    });
+    await yana.db.db.insert(messages).values({
+      chatId: chat.id,
+      role: 'assistant',
+      routine: { kind: 'enabled', pluginId: space, name: 'Mail' } as never,
+    });
+    expect((await glance()).chats[0]).toEqual({ ...nora, kind: 'needs-you', text: '', at: expect.any(String) });
+
+    await owner.post(`/api/chats/${quiz.chatId}/read`, { messageId: quiz.message.id, attempt: 1 });
+    expect(await glance()).toMatchObject({ waiting: 1, chats: [{ name: 'Nora' }] });
+    // A question that waits counts also after the chat was read.
+    await yana.db.db.delete(messages);
+    await yana.db.db.update(chats).set({ routineSeq: 0 }).where(eq(chats.id, chat.id));
+    await reply({ status: 'streaming', tools: [{ id: 'c1', status: 'waiting' }] });
+    expect(await glance()).toMatchObject({ waiting: 1, chats: [{ ...nora, kind: 'needs-you' }] });
+    expect(await glance(theirs)).toEqual({ waiting: 0, chats: [] });
+  });
+
   it('takes an answer to a routine’s result from its notification, in a private chat and in a group', async () => {
     const phone = await register(owner);
     const send = vi.spyOn(yana.app.get(ChatService), 'send').mockResolvedValue({} as never);
@@ -453,6 +524,8 @@ describe('phones', () => {
     answer = 410;
     await reply({ status: 'complete', text: 'Hi' });
     await vi.waitFor(async () => expect(await yana.db.db.select().from(phones)).toEqual([]), 15_000);
+    // The number on the icon can come first and remove the phone: the reply's push would then arrive in the next test.
+    await vi.waitFor(() => expect(news()).toHaveLength(1), 15_000);
   }, 40_000);
 });
 

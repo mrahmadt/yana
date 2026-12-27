@@ -2,6 +2,7 @@ import {
   PhoneApprovalSchema,
   type PhoneApprovals,
   PhoneApprovalsSchema,
+  type PhoneGlance,
   PhoneInputSchema,
   type PhoneNews,
   type PhoneRegistered,
@@ -134,6 +135,12 @@ export class PhoneController {
     if (!news) throw new NotFoundException(untranslated('This is no longer news'));
     const { chatId: _chat, assistantId: _assistant, createdAt: _created, ...words } = news;
     return words;
+  }
+
+  @Get('glance')
+  @UseGuards(PhoneGuard)
+  glance(@Req() request: PhoneRequest): Promise<PhoneGlance> {
+    return this.phones.glance(request.phone?.userId ?? '');
   }
 
   // The person's answer on a notification, which also counts as having seen it. In a group it answers that reply.
