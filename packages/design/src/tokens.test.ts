@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { renderCss, renderNative, resolvePaint } from './generate.ts';
-import { buttons, disabledButton, lookColors, looks, type ColorRole, type Look, type Theme } from './tokens.ts';
+import { buttons, defaultLook, disabledButton, lookColors, looks, type ColorRole, type Look, type Theme } from './tokens.ts';
 
 function contrast(a: string, b: string) {
   const luminance = (hex: string) => {
@@ -20,6 +20,28 @@ describe('generated files', () => {
     const generated = (name: string) => readFileSync(new URL(`../generated/${name}`, import.meta.url), 'utf8');
     assert.equal(generated('clarity.css'), renderCss());
     assert.equal(generated('clarity.native.ts'), renderNative());
+  });
+});
+
+describe('looks', () => {
+  const blocks = [...renderCss().matchAll(/:root\[data-look="(\w+)"\][^{]*\{([^}]*)\}/g)];
+  const names = (block: string) => [...block.matchAll(/^\s*(--[\w-]+):/gm)].map(([, name]) => name).sort();
+
+  it('are whole sets: no value of another look is left', () => {
+    const others = Object.keys(looks).filter((look) => look !== defaultLook);
+    assert.deepEqual(
+      blocks.map(([, look]) => look),
+      others.flatMap((look) => [look, look, look]),
+    );
+    for (const [, look, block] of blocks) assert.deepEqual(names(block ?? ''), names(blocks[0]?.[2] ?? ''), look);
+  });
+
+  it('cast no shadow in dark mode, as the rule for the Android app expects (styles.css)', () => {
+    for (const [name, look] of Object.entries(looks)) {
+      for (const [surface, value] of Object.entries(look.dark.surfaces)) {
+        if (surface.startsWith('shadow-')) assert.equal(value, 'none', `${name}: ${surface}`);
+      }
+    }
   });
 });
 
@@ -97,14 +119,14 @@ for (const [look, theme] of each) {
     });
 
     it('keeps button words readable in every state (4.5:1)', () => {
-      for (const states of Object.values(buttons)) {
-        for (const look of Object.values(states)) {
-          const fill = look.fill === 'transparent' ? 'canvas' : look.fill;
-          const actual = contrast(resolvePaint(look.ink, theme), resolvePaint(fill, theme));
-          assert.ok(actual >= 4.5, `${JSON.stringify(look)} is ${actual.toFixed(2)}:1`);
+      for (const states of [...Object.values(buttons), looks[look][theme].primary ?? {}]) {
+        for (const button of Object.values(states)) {
+          const fill = button.fill === 'transparent' ? 'canvas' : button.fill;
+          const actual = contrast(resolvePaint(button.ink, c), resolvePaint(fill, c));
+          assert.ok(actual >= 4.5, `${JSON.stringify(button)} is ${actual.toFixed(2)}:1`);
         }
       }
-      const disabled = contrast(resolvePaint(disabledButton.ink, theme), resolvePaint(disabledButton.fill, theme));
+      const disabled = contrast(resolvePaint(disabledButton.ink, c), resolvePaint(disabledButton.fill, c));
       assert.ok(disabled >= 4.5, `disabled button is ${disabled.toFixed(2)}:1`);
     });
   });

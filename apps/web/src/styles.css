@@ -1,5 +1,13 @@
 @import "@app/design/clarity.css";
 
+/* The titles of a look that asks for it (`--font-title`): only then does it load. */
+@font-face {
+  font-family: "Gabarito";
+  src: url("../../../packages/design/fonts/Gabarito-VF.ttf") format("truetype");
+  font-weight: 400 900;
+  font-display: swap;
+}
+
 @font-face {
   font-family: "Rethink Sans";
   src: url("../../../packages/design/fonts/RethinkSans-VF.ttf") format("truetype");
@@ -6472,6 +6480,16 @@ a.file-card:hover {
   background: transparent;
 }
 
+/* A look in the switch: its header's color with its mark in the middle. The line shows it on every surface. */
+.look-swatch {
+  inline-size: var(--space-16);
+  block-size: var(--space-16);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--swatch-mark) 34%, var(--swatch) 36%);
+  box-shadow: 0 0 0 1px var(--color-control-border);
+  forced-color-adjust: none;
+}
+
 /* The Model and effort page, and More settings of AI and voice: model and reasoning effort side by side, chat search cards in a row, where they fit. */
 .model-settings {
   container: model-settings / inline-size;
@@ -9628,6 +9646,7 @@ fieldset:disabled .row-card-row {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
+    outline-color: CanvasText;
   }
 }
 
