@@ -1,25 +1,3 @@
-diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
-index 80c68034b193a47bedb56ca527352de9548e8ac6..f921b9960ee1b73e98f99db23f37253497d3fb3b 100644
---- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
-+++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
-@@ -9,6 +9,7 @@ import android.view.Menu;
- import android.view.MenuItem;
- import android.view.MotionEvent;
- import android.view.View;
-+import android.webkit.CookieManager;
- import android.webkit.JavascriptInterface;
- import android.webkit.ValueCallback;
- import android.webkit.WebChromeClient;
-@@ -114,7 +115,8 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
- 
-     @Override
-     public void onHostPause() {
--        // do nothing
-+        // Android writes a new sign-in to the disk only after half a minute: an app closed before that would lose it.
-+        CookieManager.getInstance().flush();
-     }
- 
-     @Override
 diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
 index 209b85525f0ceadae168b7575de00eafe4dba1d0..9e317ab15ae08375be313126a5735df45602f468 100644
 --- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
