@@ -280,6 +280,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       const mark = this.writing.get(event.messageId);
       if (!mark || mark.attempt !== event.attempt || (event.call.status !== 'waiting' && !event.call.approval)) return;
       const { needsYou: _was, ...rest } = mark;
+      this.tellWidgets(userId);
       this.follow(userId, event.call.status === 'waiting' ? { ...rest, needsYou: true } : rest);
     } else if (event.type === 'message' || event.type === 'group-message') {
       const { message } = event;
