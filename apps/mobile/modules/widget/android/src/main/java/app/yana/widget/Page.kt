@@ -44,8 +44,8 @@ class Page(
   private val height: Float,
 ) {
   private val density = context.resources.displayMetrics.density
-  private val language = saved?.language ?: context.resources.configuration.locales[0].language.takeIf { it in texts(context) } ?: "en"
-  private val texts = texts(context).getValue(language)
+  private val language = saved?.language ?: context.resources.configuration.locales[0].language.takeIf { it in words(context) } ?: "en"
+  private val texts = words(context).getValue(language)
   private val signedOut = saved == null || news?.status == 401
   private val waiting = news?.waiting ?: 0
   private val locked = saved?.lock == true
@@ -310,7 +310,7 @@ class Page(
 
     fun colors(context: Context): JSONObject = read(context).getJSONObject("colors")
 
-    fun texts(context: Context): Map<String, JSONObject> =
+    fun words(context: Context): Map<String, JSONObject> =
       read(context).getJSONObject("words").let { all -> all.keys().asSequence().associateWith(all::getJSONObject) }
 
     // By its first letter.
