@@ -381,13 +381,11 @@ describe('phones', () => {
       title: 'Passport',
       expires: '2099-01-01',
     });
-    await yana.db.db
-      .insert(messages)
-      .values({
-        chatId: chat.id,
-        role: 'assistant',
-        routine: { kind: 'enabled', pluginId: space, name: 'Mail' } as never,
-      });
+    await yana.db.db.insert(messages).values({
+      chatId: chat.id,
+      role: 'assistant',
+      routine: { kind: 'enabled', pluginId: space, name: 'Mail' } as never,
+    });
     expect((await glance()).chats[0]).toEqual({ ...nora, kind: 'needs-you', text: '', at: expect.any(String) });
 
     await owner.post(`/api/chats/${quiz.chatId}/read`, { messageId: quiz.message.id, attempt: 1 });
@@ -526,6 +524,8 @@ describe('phones', () => {
     answer = 410;
     await reply({ status: 'complete', text: 'Hi' });
     await vi.waitFor(async () => expect(await yana.db.db.select().from(phones)).toEqual([]), 15_000);
+    // The number on the icon can come first and remove the phone: the reply's push would then arrive in the next test.
+    await vi.waitFor(() => expect(news()).toHaveLength(1), 15_000);
   }, 40_000);
 });
 
