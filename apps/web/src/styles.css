@@ -238,6 +238,11 @@ a {
     /* From inside the button's border of 1px. */
     inset: calc((var(--control-small-height) - var(--control-touch-target)) / 2 - 1px) -1px;
   }
+
+  /* Room for that area above the buttons under the message. */
+  .snooze {
+    padding-block-end: var(--space-4);
+  }
 }
 
 .button:hover {

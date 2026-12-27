@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startI18n } from '../i18n';
 import { listTime, reminderTime, replyTime } from './reply-time';
 
@@ -44,6 +44,9 @@ describe('listTime', () => {
 });
 
 describe('reminderTime', () => {
+  // The same words on a machine of any region.
+  beforeAll(() => void vi.stubGlobal('navigator', { languages: ['en-US'] }));
+  afterAll(() => void vi.unstubAllGlobals());
   // The browser writes a narrow space before AM and PM.
   const when = (iso: string, device = 'Asia/Riyadh') =>
     reminderTime(iso, 'Asia/Riyadh', now, device).replace(/\u202f/g, ' ');

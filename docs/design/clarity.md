@@ -170,7 +170,7 @@ sensitive pages make no third-party font, image or analytics requests.
 | `body` | Reading text and editable inputs |
 | `label` | Field labels, button words, dense list row labels |
 | `supporting` | Hints and secondary text |
-| `metadata` | Timestamps and similar small details only |
+| `metadata` | Timestamps and similar small details, and the words of a small button |
 | `status-code` | The large status number on an error page (404, 500), in `--font-display`, once per page |
 
 Honor browser zoom and native text scaling; these are defaults, not fixed heights. Never shrink essential content to
@@ -198,7 +198,7 @@ Honor browser zoom and native text scaling; these are defaults, not fixed height
 - Button looks per variant and state are in `tokens.ts` (`--button-<variant>-<state>-fill|ink|border` in CSS,
   `clarity.buttons[theme]` on mobile). Touch screens have no hover and use `pressed`.
 - An optional action under a line of the chat, such as Undo or Snooze, is a small button: `.button.small`,
-  `--control-small-height` high, with the full `--control-touch-target` as its tap area on touch screens. An answer the
+  `--control-small-height` high, its words in the `metadata` size, with the full `--control-touch-target` as its tap area on touch screens. An answer the
   chat waits for, and every button outside the chat, keeps the full size.
 - Disabled buttons use `--button-disabled-*`, real disabled semantics and no hover or press response.
 - A busy control keeps its variant, words and width and shows a busy indicator that assistive technology announces.
