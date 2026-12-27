@@ -1,6 +1,7 @@
 import {
   type AssistantDraft,
   AssistantDraftInputSchema,
+  type FirstIdea,
   PluginIgnoreSchema,
   PluginSuggestionAnswerSchema,
   type PluginSuggestionStates,
@@ -35,6 +36,7 @@ import { PluginSuggestions } from '../plugins/suggestions';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { DRAFT_MAX_OUTPUT_TOKENS, draftPrompt, draftSystem, parseDraft } from './drafts';
+import { FirstIdeas } from './first-ideas';
 
 @Controller('api/assistants')
 @UseGuards(SignedInGuard)
@@ -48,6 +50,7 @@ export class AssistantsController {
     @Inject(SkillSuggestions) private readonly skills: SkillSuggestions,
     @Inject(AssistantReviews) private readonly reviews: AssistantReviews,
     @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(FirstIdeas) private readonly ideas: FirstIdeas,
   ) {}
 
   // Writing help: nothing is saved; the person keeps, edits or undoes the draft in the form. One more try when the
@@ -79,6 +82,12 @@ export class AssistantsController {
       if (draft) return draft;
     }
     throw new ServiceUnavailableException('assistants.draftFailed');
+  }
+
+  // Ideas for a first message, for its empty chat. Made now when there are none yet.
+  @Get(':id/first-ideas')
+  firstIdeas(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FirstIdea[]> {
+    return this.ideas.of(request.user?.id ?? '', id);
   }
 
   // How the cards for plugins in its chat stand.

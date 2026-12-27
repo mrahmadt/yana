@@ -48,8 +48,19 @@ export function readIconActions(args: unknown): IconAction[] {
   });
 }
 
-// A page that a notification or the app's icon may open.
+// A page that a notification, a widget or the app's icon may open.
 export const isChatPath = (path: unknown): path is string => typeof path === 'string' && path.startsWith('/s/');
+
+// The link of a widget. Any app or web page can send one, so it opens a chat and nothing else.
+export function widgetPath(url: string | null | undefined): string | null {
+  const path = /^yana:\/\/open\?path=(.+)$/.exec(url ?? '')?.[1];
+  try {
+    const page = path && decodeURIComponent(path);
+    return page && /^\/s\/[\w-]+\/[ag]\/[\w-]+$/.test(page) ? page : null;
+  } catch {
+    return null;
+  }
+}
 
 export function fileName(name: string): string {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes.
