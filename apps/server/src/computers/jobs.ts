@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleD
 import { and, desc, eq, lt, ne } from 'drizzle-orm';
 import type { Db } from '../db';
 import { computerJobs } from '../db/schema';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { ComputerServiceError, type JobAnswer } from './client';
 import { ComputersService } from './computers.service';
@@ -80,7 +81,10 @@ export class ComputerJobs implements OnApplicationBootstrap, OnModuleDestroy {
   // One look at every running job. A look asked for during another one waits for it. Never throws.
   check(): Promise<void> {
     this.checking ??= this.look()
-      .catch((error) => this.logger.warn(`Check failed: ${error instanceof Error ? error.message : error}`))
+      .catch((error) => {
+        noteError('computers', error);
+        this.logger.warn(`Check failed: ${error instanceof Error ? error.message : error}`);
+      })
       .finally(() => {
         this.checking = null;
       });
@@ -94,8 +98,9 @@ export class ComputerJobs implements OnApplicationBootstrap, OnModuleDestroy {
       [...byAssistant].map(([assistantId, rows]) =>
         this.lookAt(assistantId, rows).catch((error) => {
           // The computer service is away: the next look asks again.
-          if (!(error instanceof ComputerServiceError))
-            this.logger.warn(`Jobs of ${assistantId}: ${error instanceof Error ? error.message : error}`);
+          if (error instanceof ComputerServiceError) return;
+          noteError('computers', error);
+          this.logger.warn(`Jobs of ${assistantId}: ${error instanceof Error ? error.message : error}`);
         }),
       ),
     );

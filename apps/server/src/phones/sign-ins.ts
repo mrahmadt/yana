@@ -162,29 +162,3 @@ export class SignIns {
     return { state, userId: link.userId };
   }
 }
-
-// A browser's own words about itself, as names a person knows. It is a hint only: anyone can write anything there.
-export function deviceOf(agent = ''): Device {
-  const app = (
-    [
-      [/Electron\//, 'Yana Desktop'],
-      [/Edg(A|iOS)?\//, 'Edge'],
-      [/OPR\//, 'Opera'],
-      [/Firefox\/|FxiOS\//, 'Firefox'],
-      [/Chrome\/|CriOS\//, 'Chrome'],
-      [/Safari\//, 'Safari'],
-    ] as const
-  ).find(([words]) => words.test(agent))?.[1];
-  const system = (
-    [
-      [/iPhone/, 'iPhone'],
-      [/iPad/, 'iPad'],
-      [/Android/, 'Android'],
-      [/Windows/, 'Windows'],
-      [/Mac OS X|Macintosh/, 'Mac'],
-      [/CrOS/, 'ChromeOS'],
-      [/Linux/, 'Linux'],
-    ] as const
-  ).find(([words]) => words.test(agent))?.[1];
-  return { app: app ?? null, system: system ?? null };
-}

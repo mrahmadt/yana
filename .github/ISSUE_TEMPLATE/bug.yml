@@ -1,0 +1,65 @@
+name: Report a problem
+description: Something in Yana does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Do not add passwords, keys or private chats, also not in a screenshot.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Add the words of the error message, if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: The steps, one on each line.
+      placeholder: |
+        1. Open a group chat
+        2. Attach a PDF and send it
+        3. The reply fails
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - It happened once
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Browser on a computer
+        - Browser on a phone or tablet
+        - Yana Desktop
+        - Yana on iPhone or iPad
+        - Yana on Android
+        - The server itself (installing, updating, backups)
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Debug report
+      description: >-
+        In Yana, an admin opens Settings, This server, About, Report a problem, presses Copy report and pastes it here.
+        If Yana does not start, write the version, how you installed it and the system of the server.
+    validations:
+      required: true

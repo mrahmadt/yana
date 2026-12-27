@@ -20,7 +20,7 @@ export default interface Resources {
       "reportCopied": "Report copied.",
       "reportCopy": "Copy report",
       "reportCopyFailed": "The report could not be copied. Select it and copy it yourself.",
-      "reportIntro": "The report says how this server is set up and what went wrong lately. Yana sends it nowhere: read it, copy it, and paste it where you report the problem.",
+      "reportIntro": "The report says how this server is set up, which browser or app you use, and what went wrong lately. Yana sends it nowhere: read it, copy it, and paste it where you report the problem.",
       "reportIssue": "Open a new issue",
       "reportLoading": "Making the report…",
       "reportPublic": "Issues on GitHub are public. Do not add passwords or private chats.",

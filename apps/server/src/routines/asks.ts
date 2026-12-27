@@ -11,7 +11,7 @@ import type { Config } from '../config';
 import type { Db } from '../db';
 import { approvals, chats, messages, routineRuns, routines, user } from '../db/schema';
 import { looksLikeSecret } from '../memory/secret-like';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { CONFIG, DB } from '../tokens';
 import { allowKey } from '../vault/tools';
 import { dueInstant } from './clock';
@@ -173,7 +173,7 @@ export class RoutineAsks {
         routineRunId: runId,
       });
     } catch (error) {
-      this.logger.warn(`The safety check of an action failed: ${kindOf(error)}`);
+      this.logger.warn(`The safety check of an action failed: ${noteError('routines', error)}`);
       return false;
     }
   }

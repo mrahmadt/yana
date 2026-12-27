@@ -13,7 +13,7 @@ import { enqueueWork } from '../chat/durable';
 import type { Db } from '../db';
 import { assistants, routineEvents, routineRuns, routines } from '../db/schema';
 import { ConflictException } from '../errors';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { RemoteAccessService } from '../remote/remote.service';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
@@ -356,7 +356,9 @@ export class RoutineHooks {
       .from(routineEvents)
       .where(eq(routineEvents.claimed, false));
     for (const { id } of waiting) {
-      await this.next(id).catch((error) => this.logger.warn(`Could not start routine: ${kindOf(error)}`));
+      await this.next(id).catch((error) =>
+        this.logger.warn(`Could not start routine: ${noteError('routines', error)}`),
+      );
     }
   }
 
@@ -380,7 +382,7 @@ export async function acceptHooks(fastify: FastifyInstance, hooks: () => Routine
       if (status === 413) return reply.status(413).send({ error: 'too_large' });
       if (status === 415) return reply.status(415).send({ error: 'not_text' });
       if (status && status >= 400 && status < 500) return reply.status(400).send({ error: 'bad_request' });
-      logger.warn(`Request failed: ${kindOf(error)}`);
+      logger.warn(`Request failed: ${noteError('routines', error)}`);
       return reply.status(503).header('retry-after', '60').send({ error: 'unavailable' });
     });
     scope.removeAllContentTypeParsers();

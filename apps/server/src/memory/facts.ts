@@ -6,7 +6,7 @@ import { AiService, type UsageMeta } from '../ai/ai.service';
 import { toolLine } from '../chat/tools';
 import type { Db } from '../db';
 import { assistants, memoryFacts, memoryNotes, messages, serverSettings } from '../db/schema';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { looksLikeSecret } from './secret-like';
@@ -203,7 +203,7 @@ export class FactsService {
         );
       } catch (error) {
         options.signal?.throwIfAborted();
-        this.logger.warn(`Memory searched by words only: ${kindOf(error)}`);
+        this.logger.warn(`Memory searched by words only: ${noteError('memory', error)}`);
       }
     }
     const pick = { id: memoryFacts.id, content: memoryFacts.content, kind: memoryFacts.kind };
@@ -299,7 +299,7 @@ export class FactsService {
     const previous = this.learning.get(job.assistantId) ?? Promise.resolve();
     const next = previous
       .then(() => this.learn(job, tell, queued))
-      .catch((error) => this.logger.error(`Learning after a reply failed: ${kindOf(error)}`))
+      .catch((error) => this.logger.error(`Learning after a reply failed: ${noteError('memory', error)}`))
       .finally(() => {
         if (this.learning.get(job.assistantId) === next) this.learning.delete(job.assistantId);
       });
@@ -523,7 +523,7 @@ export class FactsService {
         { kind: 'embed', assistantId },
       );
     } catch (error) {
-      this.logger.warn(`Facts were saved without embeddings: ${kindOf(error)}`);
+      this.logger.warn(`Facts were saved without embeddings: ${noteError('memory', error)}`);
       return;
     }
     for (const [index, fact] of wanted.entries()) {

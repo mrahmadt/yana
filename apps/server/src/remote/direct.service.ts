@@ -8,6 +8,7 @@ import { untranslated } from '@app/text';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import type { FastifyInstance } from 'fastify';
 import type { Config } from '../config';
+import { noteError } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG } from '../tokens';
 import { createCertificate, createKey, fingerprint } from './certificate';
@@ -126,6 +127,7 @@ export class DirectService implements OnApplicationShutdown {
       await this.listen();
     } catch (error) {
       this.server = null;
+      noteError('remote', error);
       this.logger.warn(`The direct way at home is off: ${error instanceof Error ? error.message : error}`);
     }
   }

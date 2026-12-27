@@ -8,7 +8,7 @@ import type { Config } from '../config';
 import type { Db } from '../db';
 import { backgroundAsks } from '../db/schema';
 import { OpenWorkService } from '../open-work/open-work.service';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { runTransaction } from '../routines/run-transaction';
 import { CONFIG, DB } from '../tokens';
 import { AskFailure, AskWork, BACKGROUND_MAX, type Handoff, type TeamMember } from './ask';
@@ -165,7 +165,7 @@ export class BackgroundAsks implements OnModuleDestroy {
       if (controller.signal.aborted) return null;
       if (error instanceof AskFailure || error instanceof AiError)
         return { failed: `It could not answer: ${error.message}` };
-      this.logger.error(`A background ask failed: ${kindOf(error)}`);
+      this.logger.error(`A background ask failed: ${noteError('chat', error)}`);
       return { failed: 'It could not answer.' };
     } finally {
       this.live.delete(row.id);

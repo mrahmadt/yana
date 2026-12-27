@@ -7,7 +7,7 @@ import type { Db } from '../db';
 import { chatSummaries, chats, memoryNotes, messageFiles, messages, serverSettings } from '../db/schema';
 import { MemoryService } from '../memory/memory.service';
 import { looksLikeSecret } from '../memory/secret-like';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { ChatSearch } from './chat-search';
 import { ChatEvents } from './events';
@@ -158,7 +158,7 @@ export class SummaryService {
         try {
           result = await this.run(current.job, requested);
         } catch (error) {
-          this.logger.error(`A summary failed: ${kindOf(error)}`);
+          this.logger.error(`A summary failed: ${noteError('memory', error)}`);
         }
         if (requested) outcome = result;
         // A new reply gets its normal automatic check. Don't repeat a paid manual request on different messages.
@@ -279,7 +279,7 @@ export class SummaryService {
       }
     }
     const written = await this.write(job, previous?.text ?? null, part, later, keep).catch((error) => {
-      this.logger.warn(`A summary was not written: ${kindOf(error)}`);
+      this.logger.warn(`A summary was not written: ${noteError('memory', error)}`);
       return null;
     });
     // Kept only when it is smaller than half of what it replaces: the previous summary and the summarized messages.
@@ -526,7 +526,7 @@ export class SummaryService {
         // Only what remember saved counts.
       }
     } catch (error) {
-      this.logger.warn(`Memory was not saved before a summary: ${kindOf(error)}`);
+      this.logger.warn(`Memory was not saved before a summary: ${noteError('memory', error)}`);
       return 'skipped';
     } finally {
       clearTimeout(timer);

@@ -1,6 +1,7 @@
 import {
   type ApprovalAsked,
   ApprovalCheckSchema,
+  deviceOf,
   type PhoneLink,
   PhoneLinkAnswerSchema,
   PhoneLinkCheckSchema,
@@ -30,7 +31,7 @@ import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { AUTH } from '../tokens';
 import { PhonesService } from './phones.service';
-import { deviceOf, SignIns } from './sign-ins';
+import { SignIns } from './sign-ins';
 
 // What a browser or phone that is not signed in yet asks. Better Auth's own cookie from the password step says whose
 // sign-in it is, and Better Auth makes the session.
