@@ -45,6 +45,7 @@ export function ServerScreen({
   onUnreachable,
   onChangeServer,
   onTheme,
+  onLightClock,
   lock,
   onLock,
   locked,
@@ -65,6 +66,8 @@ export function ServerScreen({
   onUnreachable: () => void;
   onChangeServer: () => void;
   onTheme: (theme: 'light' | 'dark' | null) => void;
+  // The page's dark header is under the clock.
+  onLightClock: (on: boolean) => void;
   lock: boolean;
   onLock: (on: boolean) => void;
   // The lock stands over the page now.
@@ -307,6 +310,8 @@ export function ServerScreen({
       case 'edges':
         onFills();
         return edges;
+      case 'light-clock':
+        return onLightClock(args === true);
       case 'icon-actions':
         return offerActions(readIconActions(args));
       case 'direct':
@@ -351,6 +356,7 @@ export function ServerScreen({
         // The page starts again: what it was listening to is over, and it asks for the edge again.
         onLoadStart={() => {
           setBackSwipe(true);
+          onLightClock(false);
           void dictation.cancel().catch(() => {});
         }}
         // Also after an error, which then has a code: nothing arrived, and the page to open is still wanted.

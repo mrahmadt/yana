@@ -573,9 +573,16 @@ a {
 
 .card {
   padding: var(--space-16);
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
   background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+/* On a white dialog a line is the edge of a card. */
+.dialog .card {
+  border-color: var(--color-separator);
+  box-shadow: none;
 }
 
 .list {
@@ -2237,7 +2244,7 @@ a.row-card-row {
     align-items: center;
     gap: var(--space-8);
     padding: var(--space-8) var(--space-12);
-    border-block-end: 1px solid var(--color-separator);
+    border-block-end: 1px solid var(--color-card-border);
   }
 }
 
@@ -2617,6 +2624,9 @@ html[data-move="back"]::view-transition-new(root) {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-control);
+  background: var(--color-danger-soft);
   color: var(--color-danger);
 }
 
@@ -2774,7 +2784,7 @@ html[data-move="back"]::view-transition-new(root) {
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-8) var(--space-24);
-  border-block-end: 1px solid var(--color-separator);
+  border-block-end: 1px solid var(--color-card-border);
 }
 
 .page-head h1,
@@ -2786,7 +2796,7 @@ html[data-move="back"]::view-transition-new(root) {
 
 /* An assistant's page: its head with its tabs, always in view, and the tab that is open under them. */
 .assistant-head {
-  border-block-end: 1px solid var(--color-separator);
+  border-block-end: 1px solid var(--color-card-border);
 }
 
 .assistant-head > .chat-head {
@@ -3054,9 +3064,10 @@ html[data-move="back"]::view-transition-new(root) {
   inline-size: 100%;
   block-size: 100%;
   padding: var(--space-12);
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
   background: var(--color-panel);
+  box-shadow: var(--shadow-card);
   color: var(--color-ink);
   font: inherit;
   text-align: start;
@@ -3196,6 +3207,7 @@ html[data-move="back"]::view-transition-new(root) {
   border-end-end-radius: var(--radius-bubble-tail);
   background: var(--color-user-bubble);
   color: var(--color-ink);
+  box-shadow: var(--shadow-card);
 }
 
 .bubble p,
@@ -4194,9 +4206,10 @@ html[data-move="back"]::view-transition-new(root) {
   align-items: flex-end;
   gap: var(--space-8);
   padding: var(--space-8);
-  border: 1px solid var(--color-control-border);
+  border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-dialog);
   background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 /* The ring of the box is drawn around the whole composer. */
@@ -4301,9 +4314,9 @@ html[data-move="back"]::view-transition-new(root) {
   font-weight: 700;
 }
 
-/* The bubble has nearly the chip's gray. */
+/* The bubble is white, and in dark mode has nearly the chip's gray. */
 .bubble .mention-chip {
-  background: var(--color-panel);
+  background: var(--color-canvas);
 }
 
 a.mention-chip:hover {
@@ -6270,8 +6283,10 @@ a.file-card:hover {
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 /* Rounded here rather than clipped on the list, so a row's menu can open past the card. */
@@ -9155,5 +9170,64 @@ fieldset:disabled .row-card-row {
 
   :root[data-phone] .chat-subtitle {
     justify-content: flex-start;
+  }
+}
+
+/* The header of a page: navy in light mode. What opens from it, such as a menu, keeps its own colors. */
+.page-head,
+.assistant-head,
+.mobile-bar {
+  position: relative;
+  background: var(--color-header);
+  box-shadow: var(--shadow-header);
+  color: var(--color-on-header);
+}
+
+.assistant-head > .page-head {
+  box-shadow: none;
+}
+
+:is(.page-head, .mobile-bar) .icon-button {
+  color: var(--color-on-header);
+}
+
+.page-head > .supporting,
+.page-head .chat-title :is(.supporting, .chat-words),
+.assistant-head .page-tab {
+  color: var(--color-on-header-muted);
+}
+
+:is(.page-head, .mobile-bar) .icon-button:hover {
+  background: color-mix(in srgb, var(--color-on-header) 14%, transparent);
+}
+
+:is(.page-head, .mobile-bar) :is(.icon-button, .computer-problem):focus-visible,
+.assistant-head .page-tab:focus-visible {
+  outline-color: var(--color-on-header);
+}
+
+/* A kite's own tile is navy too. */
+.page-head .assistant-mark > img {
+  border-radius: 22%;
+  box-shadow: 0 0 0 1px var(--color-header-ring);
+}
+
+.assistant-head .page-tab:hover,
+.assistant-head .page-tab[aria-current="page"] {
+  color: var(--color-on-header);
+}
+
+.assistant-head .page-tab[aria-current="page"] {
+  border-color: var(--color-header-mark);
+}
+
+.assistant-head .page-tab > .unread-dot {
+  background: var(--color-header-mark);
+}
+
+@media (max-width: 47.99rem) {
+  /* Behind the phone's clock too, once the app shows the clock in light letters (phone/bridge.ts). */
+  :root[data-clock] .app-main {
+    background: linear-gradient(var(--color-header) 0 0) top / 100% var(--edge-top) no-repeat;
   }
 }
