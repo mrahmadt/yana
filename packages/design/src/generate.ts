@@ -8,6 +8,7 @@ import {
   gutter,
   picture,
   radius,
+  shadows,
   space,
   text,
   width,
@@ -39,7 +40,10 @@ function lookLines(prefix: string, look: ButtonLook) {
 }
 
 function colorLines(theme: Theme, indent: string) {
-  return Object.entries(colors[theme]).map(([role, value]) => `${indent}--color-${role}: ${value};`);
+  return [
+    ...Object.entries(colors[theme]).map(([role, value]) => `${indent}--color-${role}: ${value};`),
+    ...Object.entries(shadows[theme]).map(([name, value]) => `${indent}--shadow-${name}: ${value};`),
+  ];
 }
 
 export function renderCss() {
@@ -133,6 +137,7 @@ function nativeButtons(theme: Theme) {
 export function renderNative() {
   const clarity = {
     colors,
+    shadows,
     buttons: { light: nativeButtons('light'), dark: nativeButtons('dark') },
     fonts: { sans: fonts.sans.family, display: fonts.display.family },
     text: Object.fromEntries(

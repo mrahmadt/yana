@@ -7,7 +7,7 @@ to it from the start.
 
 | What | Where |
 | --- | --- |
-| Values: colors, fonts, text styles, spacing, gutters, widths, corners, control sizes, focus ring, button looks | [`packages/design/src/tokens.ts`](../../packages/design/src/tokens.ts), the only source |
+| Values: colors, fonts, text styles, spacing, gutters, widths, corners, control sizes, shadows, focus ring, button looks | [`packages/design/src/tokens.ts`](../../packages/design/src/tokens.ts), the only source |
 | Web, desktop and Yana Cloud | [`packages/design/generated/clarity.css`](../../packages/design/generated/clarity.css): CSS variables, light and dark |
 | Mobile (React Native) | [`packages/design/generated/clarity.native.ts`](../../packages/design/generated/clarity.native.ts): the same values, resolved per theme |
 | Fonts | [`packages/design/fonts`](../../packages/design/fonts): Rethink Sans, Gabarito and IBM Plex Sans Arabic, with their licenses |
@@ -39,13 +39,15 @@ the [brand book](../../brand/brand-book.html) and a [guide to which file to use 
   Each assistant gets a default kite from its id, as the brand book's Default kite rule sets.
 - What an assistant is doing: `brand/motion/<state>.svg`, with `<state>-still.svg` when reduced motion is on.
 - Do not recolour, stretch, outline or redraw the logo or the kites. Their colours are the brand's own and are not
-  screen colours; everything else on a screen uses the Clarity names.
+  screen colours; everything else on a screen uses the Clarity names. In the navy header an assistant's picture has a
+  thin ring (`header-ring`) around its tile, because the tile is navy too; the kite itself stays as it is.
 
 ## Visual identity
 
-- White light backgrounds, navy reading text and navy dark surfaces.
+- Light mode: a soft gray page (`canvas`), white surfaces on it (`panel`) with a soft shadow, navy reading text and a
+  navy header. Dark mode: navy surfaces with a line around them and no shadow.
 - Golden yellow `action` for the primary action, with dark navy words on it. Keep most surfaces neutral.
-- User messages sit in a neutral gray rounded bubble. Assistant replies are unboxed readable text; rich results and
+- User messages sit in a rounded bubble, white in light mode. Assistant replies are unboxed readable text; rich results and
   approvals have their own bounded surfaces.
 - The Yana kite artwork, wordmark and fonts are brand assets. Clarity does not recolor them.
 - English first, for a global audience, with Arabic and Spanish. Keep right-to-left support: use logical layout
@@ -72,7 +74,12 @@ is never a link, status or focus color.
 | `ink` | Main text and meaningful icons |
 | `ink-muted` | Readable supporting text |
 | `separator` | Decorative dividers; never the only boundary of an input |
-| `control-border` | Boundary of an unfilled input or control |
+| `control-border` | Boundary of an input or control |
+| `card-border` | Edge of a card on the canvas: none in light mode, where the shadow is the edge; a line in dark mode |
+| `composer-border` | Edge of the chat's message box and of a card that asks, in the same way |
+| `header`, `on-header`, `on-header-muted` | The bar at the top of a page with its tabs: its fill, its words and icons, and its quieter words |
+| `header-mark` | The line under the open tab and the unread dot in the header |
+| `header-ring` | The ring around an assistant's picture in the header |
 | `action`, `action-hover`, `action-pressed` | Primary action fill at rest, under the pointer, pressed |
 | `on-action` | Words and icons on `action` |
 | `focus` | The focus ring |
@@ -86,6 +93,17 @@ is never a link, status or focus color.
 | `information`, `information-soft` | Context that is not an error |
 | `github`, `on-github` | GitHub's button look: its fill, and the words and mark on it |
 | `linkedin`, `facebook`, `reddit`, `whatsapp` | The mark of that site on a link to it, and nothing else. Changed a little where the site's own color is hard to see, for 3:1. The X mark is `ink` |
+
+Surfaces:
+
+- A card, a list in a card, a tile or a user message on the canvas: `panel`, a `card-border` line and `--shadow-card`.
+- The same inside a dialog, which is white already: a `separator` line and no shadow.
+- An input, or a card that is chosen by pressing it, keeps its line: the line says that it can be used. The
+  chat's message box is the exception (`composer-border`).
+- `subtle` is for a quiet part inside a white surface. Avoid it for a box on the canvas, where it hardly shows.
+- The header has `header` and `--shadow-header`. What opens from it, such as a menu, has the usual colors. The side
+  menu stays `panel`. In the phone app the header goes behind the clock (`LightClock` in
+  `apps/web/src/phone/bridge.ts`).
 
 Accessibility:
 
@@ -199,13 +217,13 @@ Icons come from one family, Lucide, on every platform.
 | File versions | `FileVersionsLine` in `apps/web/src/files/versions.tsx`. Above a changed file's preview, and in File details: who changed it and when, which other version is kept, and View, Download and Restore for it. Restore asks nothing, because Restore again undoes it. A file card whose file changed since says so under the name. |
 | Made picture | `MadePicture` in `apps/web/src/files/files.tsx`. A picture the assistant made, under its answer: whole, at most `--picture-height` high, with `card` corners. The whole picture opens its preview, where Download is. |
 | Sources | Under an answer: up to three sites as small chips, then "2 more", which lists every page by its title. |
-| Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. On a phone the settings button opens the menu as a page of its own, with every group closed. |
+| Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. On a phone the settings button opens the menu as a page of its own, on the canvas, with every group closed and each a white card. |
 | File tile | `FileTile` in `apps/web/src/app/files-page.tsx`. A file as a picture (a thumbnail, or the icon and ending of its kind), its name, short details and the start of its description. The whole tile opens it; everything else is in its ⋯ menu, with Delete last. Two in a row on a phone. |
 | Computer window | `ScreenPanel` in `apps/web/src/chat/screen-panel.tsx`. An assistant's computer with two tabs: Screen, live, and Files, its newest files (`ComputerFilesView`), each with Download and a ⋯ menu. The screen stays connected while Files is open, so that the person's control stays too. |
 | One row for each fact | Basic memory in `apps/web/src/app/memory-page.tsx`. A box at the top adds one; each row is changed or deleted by itself and saved at once. |
 | Agenda | Routines in `apps/web/src/app/routines-page.tsx`, in the order of `routine-agenda.ts`: what needs the person, what runs now, then day by day, and last what has no day. The time starts the row; the icon's color tells a task (`information`) from a reminder (`warning`). A row says how the last run went only when it failed. |
 | Filter chips | `FilterChips` in `apps/web/src/components/filter-chips.tsx`. Choices over a list, one chosen and filled with `ink`, with counts where they are known. They wrap; on a phone they are one line that scrolls sideways. For Files, Vault and Activity. |
-| Mention chip | `MentionChip` in `apps/web/src/chat/mention-chip.tsx`, and the same in the chat's message box (`message-box.tsx`). An assistant named with "@": its picture and its name in bold, in a `tonal` chip inside the line (`panel` in the user's bubble). In a message it is a link to the assistant's page, which its shape says without an underline; in the box it is one piece that Backspace takes whole. The "@" is not seen, but is copied and read aloud. Everyone has some of the group's pictures and no page. |
+| Mention chip | `MentionChip` in `apps/web/src/chat/mention-chip.tsx`, and the same in the chat's message box (`message-box.tsx`). An assistant named with "@": its picture and its name in bold, in a `tonal` chip inside the line (`canvas` in the user's bubble). In a message it is a link to the assistant's page, which its shape says without an underline; in the box it is one piece that Backspace takes whole. The "@" is not seen, but is copied and read aloud. Everyone has some of the group's pictures and no page. |
 | Card that asks | `AskShell`, `AskFacts` and `AskEnd` in `apps/web/src/chat/ask-shell.tsx`. Every card in the chat that waits for an answer: an icon, a question as its title and who asks, the facts as names and values, then the buttons, and the notes in one quiet place under them. A card about money has the `warning` icon. What the person must know before they answer (no total could be read) stays above the buttons. |
 | Held paperclip | `useHoldPhotos` in `apps/web/src/phone/hold-photos.tsx`. In the iPhone app holding the paperclip shows the five newest photos above the message box; the finger slides to one and lifts to attach it. The photo under the finger is larger with an `ink` border. A shortcut only: a tap on the paperclip opens the phone's own choice, which has every photo. |
 | Days | A list by day (Routines, Activity): a small heading for each day, "Today" and "Yesterday" in words, and one card of rows under it with the time in each row. |
