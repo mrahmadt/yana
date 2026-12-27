@@ -96,11 +96,11 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
         cpSync(join(projectRoot, `${LOGO}-color-${look}.png`), join(main, `assets/yana-widget/kite-${look}.png`));
 
       // Until the first answer: an empty widget.
-      write('drawable', 'yana_widget_empty.xml', readFileSync(join(from, 'empty.xml'), 'utf8'));
-      write('layout', 'yana_widget.xml', readFileSync(join(from, 'layout.xml'), 'utf8'));
+      write('res/drawable', 'yana_widget_empty.xml', readFileSync(join(from, 'empty.xml'), 'utf8'));
+      write('res/layout', 'yana_widget.xml', readFileSync(join(from, 'layout.xml'), 'utf8'));
       for (const [folder, look] of [
-        ['values', 'light'],
-        ['values-night', 'dark'],
+        ['res/values', 'light'],
+        ['res/values-night', 'dark'],
       ] as const)
         write(
           folder,
@@ -109,13 +109,13 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
         );
       // Android's list of widgets is in the phone's language.
       for (const [language, texts] of Object.entries(words)) {
-        const folder = language === 'en' ? 'values' : `values-${language}`;
+        const folder = language === 'en' ? 'res/values' : `res/values-${language}`;
         const lines = KINDS.flatMap(({ id }) => [
           `  <string name="yana_widget_${id}">${escaped(texts[id] ?? '')}</string>`,
           `  <string name="yana_widget_${id}_text">${escaped(texts[`${id}Text`] ?? '')}</string>`,
         ]);
         write(folder, 'yana_widget.xml', resources(lines.join('\n')));
-        const pictures = language === 'en' ? 'drawable-nodpi' : `drawable-${language}-nodpi`;
+        const pictures = language === 'en' ? 'res/drawable-nodpi' : `res/drawable-${language}-nodpi`;
         mkdirSync(join(main, pictures), { recursive: true });
         for (const { id } of KINDS)
           cpSync(join(from, 'previews', `${id}-${language}.png`), join(main, pictures, `yana_widget_${id}.png`));
@@ -123,7 +123,7 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
       const provider = readFileSync(join(from, 'provider.xml'), 'utf8');
       for (const { id, cells, width } of KINDS)
         write(
-          'xml',
+          'res/xml',
           `yana_widget_${id}.xml`,
           provider.replaceAll('{{id}}', id).replaceAll('{{cells}}', `${cells}`).replaceAll('{{width}}', `${width}`),
         );
