@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "look" text DEFAULT 'sky' NOT NULL;

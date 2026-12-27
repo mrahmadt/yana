@@ -233,6 +233,7 @@ export class AppController {
         role: row.role,
         timeZone: row.timeZone,
         language: row.language,
+        look: row.look,
         photo: row.photo,
         twoFactorEnabled: row.twoFactorEnabled === true,
         notificationsOff: row.notificationsOff,

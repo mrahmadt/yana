@@ -1,5 +1,5 @@
 {
-  "id": "cc66cc8f-3c40-402d-a9c7-3eecaf31b129",
+  "id": "140ff66b-1cba-47ed-9145-622c2eeeedfb",
   "prevId": "2b499d2d-4d58-4d02-9044-6ed8b13ec530",
   "version": "7",
   "dialect": "postgresql",
@@ -912,84 +912,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.assistant_plugin_accounts": {
-      "name": "assistant_plugin_accounts",
-      "schema": "",
-      "columns": {
-        "assistant_id": {
-          "name": "assistant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "plugin_id": {
-          "name": "plugin_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "restrictions": {
-          "name": "restrictions",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "grant_assignment_fk": {
-          "name": "grant_assignment_fk",
-          "tableFrom": "assistant_plugin_accounts",
-          "tableTo": "assistant_plugins",
-          "columnsFrom": [
-            "assistant_id",
-            "plugin_id"
-          ],
-          "columnsTo": [
-            "assistant_id",
-            "plugin_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "grant_account_fk": {
-          "name": "grant_account_fk",
-          "tableFrom": "assistant_plugin_accounts",
-          "tableTo": "plugin_accounts",
-          "columnsFrom": [
-            "plugin_id",
-            "account_id"
-          ],
-          "columnsTo": [
-            "plugin_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "assistant_plugin_accounts_pk": {
-          "name": "assistant_plugin_accounts_pk",
-          "columns": [
-            "assistant_id",
-            "plugin_id",
-            "account_id"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -4191,27 +4113,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "plugin_accounts_plugin_id_idx": {
-          "name": "plugin_accounts_plugin_id_idx",
-          "columns": [
-            {
-              "expression": "plugin_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -7171,6 +7072,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "look": {
+          "name": "look",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'sky'"
         },
         "photo": {
           "name": "photo",

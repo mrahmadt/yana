@@ -385,6 +385,7 @@ export type Me = {
     timeZone: string | null;
     // null: not known yet; the app saves the device's at the first use.
     language: Language | null;
+    look: Look;
     photo: string | null;
     twoFactorEnabled: boolean;
     // The notifications the person turned off.
@@ -404,6 +405,10 @@ export type Me = {
   spaces: SpaceView[];
 };
 
+// Yana's looks (`looks` in packages/design); the first is the one of a new account.
+export const LOOKS = ['sky', 'navy', 'saffron'] as const;
+export type Look = (typeof LOOKS)[number];
+
 const timeZoneSchema = z.string().refine((value) => {
   try {
     new Intl.DateTimeFormat('en', { timeZone: value });
@@ -421,8 +426,9 @@ export const ProfileSchema = z.object({
   timeZone: timeZoneSchema.nullable(),
   // null removes the photo; left out, it stays as it is.
   photo: PhotoSchema.nullable().optional(),
-  // Left out, it stays as it is.
+  // Left out, they stay as they are.
   language: languageSchema.optional(),
+  look: z.enum(LOOKS).optional(),
 });
 // The device's language at the first use, kept only while the account has none.
 export const FirstLanguageSchema = z.object({ language: languageSchema });
