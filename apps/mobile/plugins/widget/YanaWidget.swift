@@ -107,9 +107,8 @@ struct Moments: TimelineProvider {
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<Moment>) -> Void) {
     Task {
-      async let told: Void = tellServer()
       let moment = await now()
-      await told
+      if case .news(_, stale: false) = moment.state { await tellServer() }
       completion(Timeline(entries: [moment], policy: .after(.now.addingTimeInterval(15 * 60))))
     }
   }
