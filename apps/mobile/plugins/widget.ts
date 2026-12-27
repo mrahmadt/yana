@@ -12,7 +12,8 @@ const fonts = [
   'IBMPlexSansArabic-Medium.ttf',
   'IBMPlexSansArabic-SemiBold.ttf',
 ];
-const COLORS = { canvas: 'canvas', ink: 'ink', muted: 'ink-muted', line: 'separator' } as const;
+// A widget is a card: its background is the white one of the cards.
+const COLORS = { canvas: 'panel', ink: 'ink', muted: 'ink-muted', line: 'separator' } as const;
 
 const color = (hex: string) => {
   const [red, green, blue] = [1, 3, 5].map((at) => `${Number.parseInt(hex.slice(at, at + 2), 16)} / 255`);
