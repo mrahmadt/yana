@@ -12,6 +12,7 @@ import { type FormEvent, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Foot, Peek, TextField } from '../app/vault-card';
+import { HttpWarning, useHttpWarning } from '../app/vault-parts';
 import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 
@@ -62,6 +63,7 @@ export function SaveSecretDialog({
   const [secret, setSecret] = useState(value);
   const [peek, setPeek] = useState(false);
   const [problems, setProblems] = useState<VaultProblems>({});
+  const http = useHttpWarning({ address });
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const problem = (field: string) => {
@@ -76,7 +78,13 @@ export function SaveSecretDialog({
       kind === 'apiKey'
         ? { title: title.trim(), address: address.trim(), key: secret.trim(), sentAs: 'bearer' as const, note: '' }
         : kind === 'login'
-          ? { title: title.trim(), address: address.trim(), username: username.trim(), password: secret.trim() }
+          ? {
+              title: title.trim(),
+              address: address.trim(),
+              username: username.trim(),
+              password: secret.trim(),
+              unencrypted: http.accepted,
+            }
           : { title: title.trim(), text: secret };
     const found =
       kind === 'apiKey'
@@ -84,6 +92,10 @@ export function SaveSecretDialog({
         : kind === 'login'
           ? loginProblems(LoginInputSchema.parse(body), null)
           : noteProblems(NoteInputSchema.parse(body), false);
+    if (found.address === 'addressUnencrypted') {
+      setProblems({});
+      return http.warn();
+    }
     setProblems(found);
     if (Object.keys(found).length > 0) return;
     setBusy(true);
@@ -157,7 +169,8 @@ export function SaveSecretDialog({
           input={{ type: peek ? 'text' : 'password', dir: 'ltr', spellCheck: false, className: 'input vault-mono' }}
           after={<Peek peek={peek} onToggle={() => setPeek(!peek)} />}
         />
-        <Foot busy={busy} onClose={onClose} />
+        {kind === 'login' && http.shown && <HttpWarning />}
+        <Foot busy={busy} anyway={kind === 'login' && http.shown} onClose={onClose} />
       </form>
     </Dialog>
   );

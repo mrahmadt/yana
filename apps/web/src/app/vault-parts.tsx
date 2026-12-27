@@ -1,4 +1,4 @@
-import type { VaultItem, VaultUnlock, VaultValue } from '@app/contracts';
+import { httpSites, type VaultItem, type VaultUnlock, type VaultValue } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Contact,
@@ -79,6 +79,28 @@ export function VaultPromise({ open = false, children }: { open?: boolean; child
 export function showProblems(form: EventTarget, show: () => void) {
   flushSync(show);
   (form as HTMLElement).querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+}
+
+// The warning before a login of a device on the person's network is saved without https: once for each such address, and
+// not for one that is `saved` already. The first Save shows it, the next one goes on.
+export function useHttpWarning(login: { address: string; more?: string[] }, saved: string[] = []) {
+  const sites = httpSites(login)
+    .filter((site) => !saved.includes(site))
+    .join(' ');
+  const [warned, setWarned] = useState('');
+  const shown = sites !== '' && warned === sites;
+  return { shown, accepted: shown || sites === '', warn: () => setWarned(sites) };
+}
+export function HttpWarning() {
+  const { t } = useTranslation();
+  return (
+    <Notice tone="warning">
+      <p>
+        <strong>{t('vault.unencrypted.title')}</strong>
+      </p>
+      <p>{t('vault.unencrypted.body')}</p>
+    </Notice>
+  );
 }
 
 // A value in the open; `copy` adds a Copy button, which needs no Confirm it's you.

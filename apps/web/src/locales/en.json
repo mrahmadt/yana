@@ -3070,6 +3070,11 @@
       "promise": "Your assistants can use the key. They never see it.",
       "promiseCommands": "Your assistants can use the key. Commands on their computer can read it."
     },
+    "unencrypted": {
+      "title": "This address isn’t encrypted",
+      "body": "Someone on your network could read the password when an assistant signs in. Save it only for a device of your own.",
+      "save": "Save anyway"
+    },
     "problems": {
       "titleMissing": "Give it a name.",
       "addressMissing": "Enter the address of the service.",
@@ -3077,6 +3082,7 @@
       "addressNotHttps": "Use an address that starts with https://, so the key is sent encrypted.",
       "addressHasExtras": "Use the address without a user name, a password, ? or #.",
       "addressPrivate": "This address is inside a network. Use the address of a service on the internet.",
+      "addressUnencrypted": "This address isn’t encrypted. Save it again to use it anyway.",
       "keyMissing": "Paste the key.",
       "keyLines": "A key has no line breaks. Check what you pasted.",
       "headerNameMissing": "Enter the name of the header.",
@@ -3084,7 +3090,7 @@
       "headerNameNotAllowed": "This header can’t carry a key.",
       "basicUserMissing": "Enter the user name.",
       "headersNotValid": "Check the fixed headers: each needs a name and a value, once, and none can be Authorization or the key’s own header.",
-      "moreNotValid": "Check the other addresses: each must start with https:// and be a site on the internet.",
+      "moreNotValid": "Check the other addresses: each must start with https://, or be a device on your own network.",
       "passwordMissing": "Enter the password.",
       "fieldsNotValid": "Check the extra fields: each needs a label, used once, and a value.",
       "totpNotValid": "This isn’t an authenticator key. It has the letters A–Z and the digits 2–7, usually 16 or 32 of them.",
@@ -3210,7 +3216,7 @@
       "addTitle": "Add a login",
       "titleHint": "Such as “Amazon” or “Bank”.",
       "website": "Website",
-      "websiteHint": "The login is used only on this site, over https.",
+      "websiteHint": "The login is used only on this site. A device on your own network can also use http://.",
       "websitePlaceholder": "https://www.example.com",
       "alsoOn": "Also works on",
       "otherAddressN": "Other address {{n}}",

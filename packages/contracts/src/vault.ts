@@ -205,6 +205,8 @@ export const LoginInputSchema = z.object({
   backup: z.string().max(10_000).optional(),
   // What an edit removes.
   clear: z.array(z.enum(['totp', 'backup'])).default([]),
+  // The person was told that an http address of their own network is not encrypted, and saves it anyway.
+  unencrypted: z.boolean().default(false),
 });
 export type LoginInput = z.input<typeof LoginInputSchema>;
 
@@ -485,6 +487,7 @@ export type VaultProblem =
   | 'addressNotHttps'
   | 'addressHasExtras'
   | 'addressPrivate'
+  | 'addressUnencrypted'
   | 'keyMissing'
   | 'keyLines'
   | 'headerNameMissing'
@@ -609,6 +612,23 @@ export function addressProblem(raw: string, extras = false): VaultProblem | null
   return null;
 }
 
+// Whether a login's site is a device on the person's own network, such as a router: a private address, or a name that
+// means nothing on the internet. Never the machine itself. It may also be without https (see `httpSites`).
+export function isLocalSite(raw: string): boolean {
+  const url = URL.parse(raw);
+  if (!url?.hostname || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
+  const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (/^[\d.]+$|:/.test(host)) return isInsideAddress(host) && !/^(0|127|169\.254)\.|^::|^fe[89ab]/.test(host);
+  return !/(^|\.)localhost$/.test(host) && (!host.includes('.') || LOCAL_NAMES.test(host));
+}
+const siteProblem = (raw: string) => (isLocalSite(raw) ? null : addressProblem(raw, true));
+// A login's sites without https, where what is typed can be read on the way.
+export const httpSites = (login: { address: string; more?: string[] }) =>
+  [login.address, ...(login.more ?? [])].flatMap((one) => {
+    const site = siteAddress(one);
+    return site?.startsWith('http:') ? [site] : [];
+  });
+
 export function loginProblems(
   input: z.output<typeof LoginInputSchema>,
   // The ids of the hidden fields that have a saved value; empty when adding.
@@ -616,9 +636,9 @@ export function loginProblems(
 ): VaultProblems {
   const problems: VaultProblems = {};
   if (!input.title) problems.title = 'titleMissing';
-  const address = addressProblem(input.address, true);
+  const address = siteProblem(input.address);
   if (address) problems.address = address;
-  if (input.more.some((one) => addressProblem(one, true))) problems.more = 'moreNotValid';
+  if (input.more.some(siteProblem)) problems.more = 'moreNotValid';
   if (!input.password && !saved) problems.password = 'passwordMissing';
   const labels = new Set<string>();
   for (const field of input.fields) {
@@ -633,6 +653,9 @@ export function loginProblems(
     if (codes.length > VAULT_BACKUP_CODES || codes.some((code) => code.length > 100))
       problems.backup = 'backupNotValid';
   }
+  // Asked last, when the rest is right.
+  if (!Object.keys(problems).length && !input.unencrypted && httpSites(input).length)
+    problems.address = 'addressUnencrypted';
   return problems;
 }
 

@@ -676,6 +676,29 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(inFrame).toMatchObject({ ok: true, completed: 2 });
     expect(inFrame.page).toContain(' pw 17 ');
 
+    // A device without HTTPS on the network: only with a login saved for exactly that address, never by a code for a page.
+    const device = `http://${(await run('hostname -I')).output.trim().split(' ')[0]}:8771`;
+    const local = await service.browser(a, { tool: 'open', url: `${device}/form.html` });
+    const box = { ...secret(refs(local.page)('Password'), PASSWORD, true), sites: [device] };
+    for (const [step, said] of [
+      [box, 'not on HTTPS'],
+      [{ ...box, http: true, inFrames: true, code: true }, 'not on HTTPS'],
+      [{ ...box, http: true, sites }, 'the login is for 127.0.0.1:8771'],
+    ] as const) {
+      const refused = await service.browser(a, { tool: 'act', steps: [step] });
+      expect(refused).toMatchObject({ ok: false, completed: 0 });
+      expect(refused.error).toContain(said);
+    }
+    const onDevice = await service.browser(a, {
+      tool: 'act',
+      steps: [
+        { ...box, http: true },
+        { kind: 'click', ref: refs(local.page)('Check') },
+      ],
+    });
+    expect(onDevice).toMatchObject({ ok: true, completed: 2 });
+    expect(onDevice.page).toContain(' pw 17 ');
+
     // The value is on no command line and in no file of the computer.
     const looked = await run(
       'ps -eo args | grep -c "S3cret[!]vault"; sudo grep -rl "S3cret[!]vault" /tmp /home/yana /run 2>/dev/null | wc -l',
