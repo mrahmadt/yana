@@ -10,6 +10,13 @@ export type ColorRole =
   | 'ink-muted'
   | 'separator'
   | 'control-border'
+  | 'card-border'
+  | 'composer-border'
+  | 'header'
+  | 'on-header'
+  | 'on-header-muted'
+  | 'header-mark'
+  | 'header-ring'
   | 'action'
   | 'on-action'
   | 'action-hover'
@@ -40,23 +47,31 @@ export type Theme = 'light' | 'dark';
 
 export const colors: Record<Theme, Record<ColorRole, string>> = {
   light: {
-    canvas: '#fcfcfc',
+    canvas: '#edf1f5',
     panel: '#ffffff',
-    subtle: '#f4f6f8',
+    subtle: '#e4eaef',
     ink: '#15324c',
     'ink-muted': '#4a5f75',
     separator: '#d5dde4',
     'control-border': '#7a8899',
+    // On the gray canvas the shadow is the edge of a white card.
+    'card-border': 'transparent',
+    'composer-border': 'transparent',
+    header: '#15324c',
+    'on-header': '#ffffff',
+    'on-header-muted': '#b3c3d3',
+    'header-mark': '#f4b948',
+    'header-ring': '#5b7186',
     action: '#f4b948',
     'on-action': '#132d42',
     'action-hover': '#e9ac35',
     'action-pressed': '#dda02b',
     focus: '#15324c',
     link: '#15324c',
-    selection: '#eef0f3',
-    tonal: '#e6eaee',
-    'tonal-pressed': '#d5dde4',
-    'user-bubble': '#eef0f3',
+    selection: '#dfe6ec',
+    tonal: '#d9e1e8',
+    'tonal-pressed': '#c8d3dc',
+    'user-bubble': '#ffffff',
     danger: '#b0234f',
     'danger-soft': '#fbe8ee',
     'on-danger': '#ffffff',
@@ -66,13 +81,13 @@ export const colors: Record<Theme, Record<ColorRole, string>> = {
     'warning-soft': '#fdf1dc',
     information: '#15324c',
     'information-soft': '#e8f1f6',
-    // The marks of other sites, in their own colors; WhatsApp's green is darker, to be seen on white.
+    // The marks of other sites, in their own colors; Reddit's and WhatsApp's are darker, to be seen on light surfaces.
     github: '#24292f',
     'on-github': '#ffffff',
     linkedin: '#0a66c2',
     facebook: '#0866ff',
-    reddit: '#ff4500',
-    whatsapp: '#1a9c4e',
+    reddit: '#ee4000',
+    whatsapp: '#18924a',
   },
   dark: {
     canvas: '#111e29',
@@ -82,6 +97,13 @@ export const colors: Record<Theme, Record<ColorRole, string>> = {
     'ink-muted': '#a7b6c7',
     separator: '#425466',
     'control-border': '#8394a5',
+    'card-border': '#425466',
+    'composer-border': '#8394a5',
+    header: '#111e29',
+    'on-header': '#f4f6f8',
+    'on-header-muted': '#a7b6c7',
+    'header-mark': '#f4f6f8',
+    'header-ring': 'transparent',
     action: '#f4b948',
     'on-action': '#132d42',
     'action-hover': '#e9ac35',
@@ -110,6 +132,17 @@ export const colors: Record<Theme, Record<ColorRole, string>> = {
     whatsapp: '#25d366',
   },
 };
+
+// Shadows, only on light surfaces: in dark mode the borders are the edges.
+export const shadows = {
+  light: {
+    // A card, a list, the composer or a user message on the canvas.
+    card: '0 1px 2px rgb(21 50 76 / 8%), 0 4px 16px rgb(21 50 76 / 7%)',
+    // The header over the page under it.
+    header: '0 2px 12px rgb(21 50 76 / 14%)',
+  },
+  dark: { card: 'none', header: 'none' },
+} as const satisfies Record<Theme, Record<string, string>>;
 
 export const fonts = {
   // Screens, controls and page titles.

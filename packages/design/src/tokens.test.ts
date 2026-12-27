@@ -50,6 +50,8 @@ for (const theme of ['light', 'dark'] as const satisfies Theme[]) {
         ['warning', 'warning-soft'],
         ['information', 'canvas'],
         ['information', 'information-soft'],
+        ['on-header', 'header'],
+        ['on-header-muted', 'header'],
       ]);
     });
 
@@ -59,6 +61,7 @@ for (const theme of ['light', 'dark'] as const satisfies Theme[]) {
         ['control-border', 'panel'],
         ['focus', 'canvas'],
         ['focus', 'panel'],
+        ['header-mark', 'header'],
       ]);
     });
 
