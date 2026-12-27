@@ -47,6 +47,13 @@ it('a QR code gives the server, and the page that signs the phone in', () => {
 it('opens only a page of Yana from a widget’s link', () => {
   expect(widgetPath('yana://open?path=%2Fs%2F1%2Fa%2F2')).toBe('/s/1/a/2');
   expect(widgetPath('yana://open?path=/s/1/g/2')).toBe('/s/1/g/2');
-  for (const url of [null, 'yana://expo-sharing', 'yana://open?path=//evil.example', 'yana://open?path=%E0%A4'])
+  for (const url of [
+    null,
+    'yana://expo-sharing',
+    'yana://open?path=//evil.example',
+    'yana://open?path=/s/../sign-in',
+    'yana://open?path=/s/1/a/2?dictate',
+    'yana://open?path=%E0%A4',
+  ])
     expect(widgetPath(url)).toBeNull();
 });

@@ -135,7 +135,7 @@ struct Moments: TimelineProvider {
 
 private func ask(_ phone: Phone, _ path: String) async -> (data: Data?, status: Int) {
   guard let url = URL(string: "\(phone.server)/api/phone/\(path)") else { return (nil, 0) }
-  var get = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+  var get = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
   get.httpShouldHandleCookies = false
   get.setValue("Bearer \(phone.secret)", forHTTPHeaderField: "Authorization")
   guard let (data, response) = try? await URLSession.shared.data(for: get) else { return (nil, 0) }
@@ -226,7 +226,7 @@ struct Framed: View {
           Rows(kept: kept, medium: family == .systemMedium)
         } else if design == .count && count > 1 {
           HStack(spacing: 14) {
-            Number(kept: kept, links: true, foot: stale ? foot : nil).frame(width: 126, alignment: .leading)
+            Number(kept: kept, links: true, foot: stale ? foot : nil).frame(width: 114, alignment: .leading)
             Rectangle().fill(Clarity.line(scheme)).frame(width: 1)
             Message(kept: kept, chat: first, kite: 24, size: 14, lines: 5, foot: nil)
           }
@@ -256,7 +256,7 @@ private struct Message: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         Kite(kept: kept, chat: chat, size: kite)
-        Text(title(chat)).font(face(15, .semibold)).lineLimit(1)
+        Text(title(chat)).font(face(15, .semibold)).lineLimit(1).privacySensitive()
         Spacer(minLength: 0)
         Text(time(chat.at)).font(face(12)).foregroundStyle(Clarity.muted(scheme)).lineLimit(1).fixedSize()
       }
@@ -302,7 +302,7 @@ private struct Rows: View {
       Kite(kept: kept, chat: chat, size: medium ? 34 : 30)
       VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text(title(chat)).font(face(medium ? 15 : 14, .semibold)).lineLimit(1)
+          Text(title(chat)).font(face(medium ? 15 : 14, .semibold)).lineLimit(1).privacySensitive()
           if medium {
             Spacer(minLength: 0)
             Text(time(chat.at)).font(face(12)).foregroundStyle(Clarity.muted(scheme)).fixedSize()
@@ -324,9 +324,12 @@ private struct Number: View {
   var body: some View {
     let count = kept.glance.waiting
     VStack(alignment: .leading, spacing: 0) {
-      Text(count > 99 ? "99+" : String(count)).font(drawn("Gabarito-Regular", 56, .extrabold))
-        .minimumScaleFactor(0.5).lineLimit(1).frame(height: 54)
-      Text(counted("label", count)).font(face(14, .medium)).lineLimit(1).minimumScaleFactor(0.8)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(count > 99 ? "99+" : String(count)).font(drawn("Gabarito-Regular", 56, .extrabold))
+          .minimumScaleFactor(0.5).lineLimit(1).frame(height: 54)
+        Text(counted("label", count)).font(face(14, .medium)).lineLimit(1).minimumScaleFactor(0.8)
+      }
+      .accessibilityElement(children: .ignore).accessibilityLabel(counted("waiting", count))
       if let foot { Text(foot).font(face(12)).foregroundStyle(Clarity.muted(scheme)).lineLimit(1) }
       Spacer(minLength: 0)
       Kites(kept: kept, links: links)
@@ -390,7 +393,7 @@ private struct Notice: View {
       YanaKite().frame(width: 44, height: 44, alignment: .leading)
       Spacer(minLength: 0)
       Text(title).font(face(16, .semibold)).lineLimit(1)
-      Text(text).font(face(12)).foregroundStyle(Clarity.muted(scheme)).lineLimit(2)
+      Text(text).font(face(12)).foregroundStyle(Clarity.muted(scheme)).lineLimit(3)
     }
   }
 }
