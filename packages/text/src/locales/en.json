@@ -186,8 +186,8 @@
     "twoStepFirst": "Turn on two-step sign-in for your own account first"
   },
   "phones": {
-    "notConnected": "This phone is not connected yet. Close Yana, open it again, then try again.",
-    "openAgain": "Open Yana on this phone to sign in again",
+    "notConnected": "This device is not connected yet. Close Yana, open it again, then try again.",
+    "openAgain": "Open Yana on this device to sign in again",
     "signInEnded": "This sign-in has ended. Start again.",
     "twoStepFirst": "Turn on two-step sign-in first."
   },

@@ -5,7 +5,7 @@ import { follow } from './lock';
 import { unlock } from './sign-in-screen';
 import { Button, Frame } from './ui';
 
-// The person's own lock on Yana (Settings › Phone app). `locked`: it waits for Face ID, a fingerprint or the passcode.
+// The person's own lock on Yana (Settings › Mobile app). `locked`: it waits for Face ID, a fingerprint or the passcode.
 // `covered`: the app is not in front, and the phone's list of open apps does not show what is in it.
 export function useLock(on: boolean): { locked: boolean; covered: boolean; open: () => void } {
   const [locked, setLocked] = useState(on);

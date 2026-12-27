@@ -15,7 +15,7 @@ fail() {
 }
 ask() {
   local prompt="$1" default="$2" answer
-  read -r -p "$prompt [$default]: " answer || true
+  read -r -p "$prompt [$default]: " answer || fail "Input ended. Run ./install.sh again in a terminal."
   printf '%s' "${answer:-$default}"
 }
 random() {
@@ -32,6 +32,14 @@ local_address() {
   if command -v ipconfig >/dev/null 2>&1; then ip="$(ipconfig getifaddr en0 2>/dev/null || true)"; fi
   if [ -z "$ip" ] && command -v hostname >/dev/null 2>&1; then ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"; fi
   printf '%s' "${ip:-localhost}"
+}
+# Suggest free host ports on a new installation. Compose checks again when binding them.
+available_port() {
+  local candidate="$1"
+  while grep -qx "$candidate" <<<"$listening" || [[ $candidate == "${2:-}" ]]; do
+    ((candidate+=1))
+  done
+  printf '%s' "$candidate"
 }
 # The path of Docker's socket on this machine.
 docker_socket() {
@@ -54,7 +62,8 @@ if [ "${1:-}" = update ]; then SOCKET="$(docker_socket || true)" exec ./scripts/
 say "Yana installer"
 say ""
 
-command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Docker, then run ./install.sh again."
+command -v docker >/dev/null 2>&1 || bash scripts/install-docker.sh
+command -v curl >/dev/null 2>&1 || fail "Install curl, then run ./install.sh again."
 docker info >/dev/null 2>&1 || fail "Docker is not running, or this user cannot use it. Start Docker and try again."
 docker compose version >/dev/null 2>&1 || fail "Docker Compose is missing. Install the Docker Compose plugin and try again."
 [ -f compose.yaml ] || fail "Run this script from the Yana folder."
@@ -65,23 +74,49 @@ write_env=yes
 if [ -f .env ]; then
   keep="$(ask "Yana is already set up here. Keep the current settings?" "yes")"
   case "$keep" in [Nn]*) write_env=yes ;; *) write_env=no ;; esac
+else
+  volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-yana}")
+  [ -z "$volumes" ] || fail "Found existing Yana volumes. Use the original installation folder and its .env. If lost, recover from a backup on a clean host. Removing volumes permanently deletes data."
 fi
 
 if [ "$write_env" = yes ]; then
   # The present answers are offered again.
   kept() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -1 | sed 's/^"\(.*\)"$/\1/' || true; }
   name="$(kept SERVER_NAME)" port="$(kept YANA_PORT)" address="$(kept PUBLIC_URL)" backups="$(kept BACKUP_DIR)"
-  old_port="$port"
-  name="$(ask "Server name" "${name:-Yana}")"
-  name="${name//\"/\'}"
-  port="$(ask "Port" "${port:-3000}")"
-  [[ "$port" =~ ^[0-9]+$ ]] || fail "The port must be a number."
-  # An address with the old port follows the new one.
-  if [ -n "$old_port" ]; then address="${address/%:$old_port/:$port}"; fi
-  address="$(ask "Address people open in a browser" "${address:-http://$(local_address):$port}")"
-  [[ "$address" =~ ^https?:// ]] || fail "The address must start with http:// or https://"
-
-  backups="$(ask "Folder for backups on this machine" "${backups:-./backups}")"
+  direct="$(kept YANA_DIRECT_PORT)"
+  edit=yes
+  if [ ! -f .env ]; then
+    listening=""
+    if command -v ss >/dev/null; then
+      listening=$(ss -H -ltn | awk '{sub(/^.*:/, "", $4); print $4}')
+    elif command -v lsof >/dev/null; then
+      listening=$(lsof -nP -iTCP -sTCP:LISTEN -Fn | sed -n 's/^n.*://p' || true)
+    fi
+    port=$(available_port 3000)
+    direct=$(available_port 3443 "$port")
+    address="http://$(local_address):$port"
+    backups=./backups
+    say "Browser address: $address"
+    say "Ports: $port (web), $direct (direct connections). Both are published on all interfaces."
+    say "HTTP is unencrypted. Press Ctrl-C now if you need to restrict outside access before starting Yana."
+    say "Backups: $PWD/backups"
+    change=$(ask "Change these settings?" "no")
+    case "$change" in [Yy]*) ;; *) edit=no ;; esac
+  fi
+  if [ "$edit" = yes ]; then
+    old_port="$port"
+    port="$(ask "Web port" "${port:-3000}")"
+    direct="$(ask "Direct connections port" "${direct:-3443}")"
+    for p in "$port" "$direct"; do
+      [[ "$p" =~ ^[1-9][0-9]{0,4}$ && $p -le 65535 ]] || fail "Use a port from 1 to 65535."
+    done
+    [ "$port" != "$direct" ] || fail "Choose different ports for web and direct connections."
+    if [ -n "$old_port" ]; then address="${address/%:$old_port/:$port}"; fi
+    address="$(ask "Address people open in a browser" "${address:-http://$(local_address):$port}")"
+    backups="$(ask "Dedicated folder for backups on this machine" "${backups:-./backups}")"
+  fi
+  [[ "$address" =~ ^https?://[a-zA-Z0-9._-]+(:[0-9]+)?/?$ || "$address" =~ ^https?://\[[0-9a-fA-F:]+\](:[0-9]+)?/?$ ]] || fail "Enter a browser address such as https://yana.example.org without a path."
+  [[ "$backups" != *['"$\:']* && "$backups" != / ]] || fail "Use a dedicated backup folder without quotes, colons, backslashes or dollar signs."
   case "$backups" in
   /* | ./backups) ;;
   *) fail "The backup folder must be a full path that starts with /, or ./backups." ;;
@@ -89,7 +124,7 @@ if [ "$write_env" = yes ]; then
 
   # Every other setting stays, above all the secrets: with new ones Yana could not open its database.
   if [ -f .env ]; then
-    rest="$(grep -vE '^(SERVER_NAME|PUBLIC_URL|YANA_PORT|BACKUP_DIR)=' .env)"
+    rest="$(grep -vE '^(SERVER_NAME|PUBLIC_URL|YANA_PORT|YANA_DIRECT_PORT|BACKUP_DIR)=' .env)"
   else
     rest="# Written by ./install.sh. Keep this file private: it holds the secrets of this server.
 EXTRA_ORIGINS=
@@ -100,9 +135,10 @@ SECRETS_KEY=$(random base64 32)"
   umask 077
   cat >.env.new <<EOF
 $rest
-SERVER_NAME="$name"
+SERVER_NAME="${name:-Yana}"
 PUBLIC_URL=$address
 YANA_PORT=$port
+YANA_DIRECT_PORT=$direct
 BACKUP_DIR="$backups"
 EOF
   mv .env.new .env
@@ -150,7 +186,8 @@ if grep -qE '^COMPUTERS_SECRET=.+' .env; then
       say ""
       say "Assistants' computers can be kept off this server and its private network (your router, file servers and smart"
       say "home). They still reach the internet. This adds firewall rules and needs sudo."
-      case "$(ask "Keep them off the private network?" "yes")" in
+      block=$(ask "Keep them off the private network?" "yes")
+      case "$block" in
       [Nn]*) "$restrict" open chosen ;;
       *) restrict_computers ;;
       esac
@@ -177,14 +214,16 @@ if grep -qE '^COMPOSE_PROFILES=.*computers' .env && ! docker compose "$get" comp
   export COMPOSE_PROFILES=
 fi
 docker compose up -d --build || fail "Yana did not start (see above). When it says that a port is in use:
-Port 3443: add a line with a free port to .env, such as YANA_DIRECT_PORT=3444, and run ./install.sh again.
-Port $port: run ./install.sh again, answer no to keeping the settings, and give another port."
+Run ./install.sh again, answer no to keeping the settings, and choose a different web or direct connections port."
 
 # The server runs as user 1000 in its container. Docker makes a new backup folder for root, and without root it maps
 # users, so the owner is set from inside.
-if ! docker compose exec -T server test -w /data/backups 2>/dev/null &&
-  ! docker compose exec -T --user 0 server chown 1000:1000 /data/backups 2>/dev/null; then
-  say "Yana cannot write in the backup folder. Everything else works; see Settings, Backups."
+if ! docker compose exec -T server test -w /data/backups 2>/dev/null; then
+  backup_path=$(sed -n 's/^BACKUP_DIR=//p' .env | tail -1 | tr -d '"')
+  if [[ ${BACKUP_DIR:-${backup_path:-./backups}} != ./backups ]] ||
+    ! docker compose exec -T --user 0 server chown 1000:1000 /data/backups 2>/dev/null; then
+    say "Yana cannot write backups. Give the server container's user (1000:1000) write access to the dedicated backup folder. See install.md, step 5."
+  fi
 fi
 
 say "Waiting for Yana to start…"

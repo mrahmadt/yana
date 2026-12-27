@@ -77,8 +77,8 @@ else
 fi
 
 node scripts/release-files.mjs compose "$version" "$server" "$computers" "$computer" >"$out/yana/compose.yaml"
-cp install.sh .env.example "$out/yana/"
-cp scripts/restore.sh scripts/restrict-computers.sh scripts/update.sh "$out/yana/scripts/"
+cp install.sh .env.example docs/install.md LICENSE NOTICE THIRD_PARTY_NOTICES.txt "$out/yana/"
+cp scripts/restore.sh scripts/restrict-computers.sh scripts/update.sh scripts/install-docker.sh "$out/yana/scripts/"
 rules="$(git rev-parse HEAD:scripts/restrict-computers.sh)"
 node scripts/release-files.mjs manifest "$version" "$computer" "$tree" "$rules" ${before:+"$before"} >"$out/yana-release.json"
 
@@ -90,8 +90,12 @@ tar --owner=0 --group=0 --numeric-owner -czf "$out/yana-server-$version.tar.gz" 
 
 if [ "$registry" = "$OFFICIAL" ]; then
   # Not GitHub's "latest": that is Desktop's.
+  checksum=$(sha256sum "$out/yana-server-$version.tar.gz")
+  sed "s/@VERSION@/$version/g; s/@SHA256@/${checksum%% *}/g" scripts/bootstrap.sh >"$out/install.sh"
+  cp "$notes" "$out/notes.md"
+  printf '\n\n### Install Yana Server\n\nRun in a private, writable directory on a trusted network (requires Bash, curl and tar):\n\n```bash\ncurl -qfsSL --proto "=https" https://github.com/mrahmadt/yana/releases/download/server-v%s/install.sh | bash\n```\n\nFor manual Docker Compose installation, see `yana/install.md` in the server archive.\n' "$version" >>"$out/notes.md"
   gh release create "server-v$version" --draft --latest=false --target "$(git rev-parse HEAD)" --title "Yana $version" \
-    --notes-file "$notes" "$out/yana-server-$version.tar.gz" "$out/yana-release.json"
+    --notes-file "$out/notes.md" "$out/install.sh" "$out/yana-server-$version.tar.gz" "$out/yana-release.json"
 fi
 printf 'Yana %s is ready in %s/.\n' "$version" "$out"
 if [ "$registry" = "$OFFICIAL" ]; then

@@ -11,7 +11,7 @@ let db: Yana['db'];
 const browser = () => yana.browser();
 
 beforeAll(async () => {
-  yana = await startYana();
+  yana = await startYana({ BACKUP_DIR: '/mnt/server-backups' });
   db = yana.db;
 });
 
@@ -32,6 +32,7 @@ describe('setup', () => {
     expect((await stranger.post('/api/auth/sign-up/email', ADMIN, { 'x-setup-token': 'wrong' })).status).toBe(403);
 
     const admin = browser();
+    expect((await admin.get('/api/setup/progress', { 'x-setup-token': token })).status).toBe(401);
     const checks = await admin.get('/api/setup/checks', { 'x-setup-token': token });
     expect(checks.json.find((check: { id: string }) => check.id === 'database').status).toBe('passed');
     const signUp = await admin.post('/api/auth/sign-up/email', ADMIN, { 'x-setup-token': token });
@@ -100,6 +101,8 @@ describe('setup', () => {
     const progress = await admin.get('/api/setup/progress');
     expect(progress.json).toMatchObject({
       serverName: 'Home',
+      publicUrl: PUBLIC_URL,
+      backupDir: '/mnt/server-backups',
       timeZone: 'Asia/Riyadh',
       finished: false,
       steps: { server: 'done', ai: 'later', memory: 'done', search: 'pending', remote: 'done', assistant: 'done' },
@@ -431,6 +434,7 @@ describe('people and spaces', () => {
       (await user.post('/api/auth/sign-in/email', { email: 'sara@example.com', password: sara.password })).status,
     ).toBe(200);
     expect((await user.get('/api/me')).json.spaces).toEqual([]);
+    expect((await user.get('/api/setup/progress')).status).toBe(403);
     expect((await user.get('/api/people')).status).toBe(403);
 
     // A person's photo: set, kept when left out, shown to the admin, kept out of the session, and removed.

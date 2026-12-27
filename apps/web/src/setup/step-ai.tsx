@@ -22,6 +22,7 @@ import { SpaceMark } from '../app/sidebar';
 import { asVoice, speakSample, useDeviceVoices } from '../chat/device-voice';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
+import { LoadProblem } from '../components/page-state';
 import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
@@ -228,13 +229,16 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
 
   const list = connections.data ?? [];
   const stored = saved.data?.defaults;
-  const firstModel = list[0]?.models[0];
+  const recommended = saved.data?.recommendedJudge;
+  const recommendedName = recommended && findModel(list, recommended)?.name;
+  const first = list.find((connection) => connection.models.length);
+  const firstModel = first?.models[0];
   const current: Omit<AiDefaults, 'assistantModel'> & { assistantModel: ModelRef | null } = {
-    // One connection is enough to continue: its first model is suggested.
+    // Start with the first connection that offers a chat model.
     assistantModel:
       draft.assistantModel ??
       stored?.assistantModel ??
-      (list[0] && firstModel ? { connectionId: list[0].id, model: firstModel.id, effort: null } : null),
+      (first && firstModel ? { connectionId: first.id, model: firstModel.id, effort: null } : null),
     backgroundModel: draft.backgroundModel !== undefined ? draft.backgroundModel : (stored?.backgroundModel ?? null),
     judgeModel: draft.judgeModel !== undefined ? draft.judgeModel : (stored?.judgeModel ?? null),
     dictation: draft.dictation ?? stored?.dictation ?? { kind: 'device' },
@@ -267,6 +271,8 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
   };
 
   if (connections.isPending || saved.isPending) return <Loading label={t('setup.ai.loading')} page />;
+  if (saved.error)
+    return <LoadProblem error={saved.error} busy={saved.isFetching} onRetry={() => void saved.refetch()} />;
   const differs = !same(current, stored);
   // A saved model that its connection no longer offers shows by its id, so that another can be chosen.
   const missing = (ref: ModelRef | null) => ref && t('setup.ai.effort.unavailable', { name: ref.model });
@@ -282,8 +288,6 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
       stored.pictures.kind !== 'automatic' ||
       stored.videos.kind !== 'automatic'
     );
-  const recommended = saved.data?.recommendedJudge;
-  const recommendedName = recommended && findModel(list, recommended)?.name;
 
   return (
     <div className="stack-24">
@@ -301,6 +305,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                 <ConnectionRow
                   key={connection.id}
                   connection={connection}
+                  defaultModel={findModel([connection], current.assistantModel) ?? null}
                   isDefault={stored?.assistantModel.connectionId === connection.id}
                   forMemory={
                     memory?.mode === 'advanced' &&
@@ -331,7 +336,16 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
         <>
           <section className="stack-24" aria-labelledby="models-title">
             <h2 id="models-title">{t('setup.ai.models.title')}</h2>
-            <Field label={t('setup.ai.models.assistant')} hint={t('setup.ai.models.assistantHint')}>
+            <Field
+              label={t('setup.ai.models.assistant')}
+              hint={
+                inSettings || current.backgroundModel || !current.assistantModel
+                  ? t('setup.ai.models.assistantHint')
+                  : recommendedName && !current.judgeModel
+                    ? t('setup.ai.models.setupHint')
+                    : t('setup.ai.models.backgroundDefault')
+              }
+            >
               {(props) => (
                 <ModelSelect
                   {...props}
@@ -394,7 +408,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
           </Disclosure>
 
           <Disclosure label={t('setup.ai.test.title')}>
-            <ModelTest connections={list} />
+            <ModelTest connections={list} onTested={changed} />
           </Disclosure>
         </>
       )}
@@ -427,14 +441,20 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
   );
 }
 
-// `isDefault`: the server's default model is one of this connection's. `forMemory`: Advanced memory uses one of them.
+// With less than this, Yana leaves out some abilities.
+const GOOD_WINDOW = 32_000;
+
+// `defaultModel`: the chosen or suggested default model, when it is one of this connection's. `isDefault`: the server's
+// default model is one of this connection's. `forMemory`: Advanced memory uses one of them.
 function ConnectionRow({
   connection,
+  defaultModel,
   isDefault,
   forMemory,
   onChanged,
 }: {
   connection: Connection;
+  defaultModel: Model | null;
   isDefault: boolean;
   forMemory: boolean;
   onChanged: () => Promise<void>;
@@ -458,6 +478,14 @@ function ConnectionRow({
   };
   const count = connection.models.length;
   const [windows, setWindows] = useState(false);
+  // On the admin's own server, a default model of unknown or small size gives poor long chats: the page says what helps.
+  const size = defaultModel?.contextWindow ?? null;
+  const sizeHint =
+    connection.provider === 'openai-compatible' && defaultModel && (size === null || size < GOOD_WINDOW)
+      ? size === null
+        ? t('setup.ai.windows.unknown', { model: defaultModel.name })
+        : t('setup.ai.windows.small', { model: defaultModel.name, amount: formatNumber(size) })
+      : null;
   const [replacing, setReplacing] = useState(false);
   const [removing, setRemoving] = useState(false);
   return (
@@ -468,6 +496,16 @@ function ConnectionRow({
           <span className="supporting">{connection.providerLabel}</span>
         )}
         {error && <span className="field-error">{error}</span>}
+        {sizeHint && (
+          <>
+            <span className="supporting">{sizeHint}</span>
+            {size === null && (
+              <div>
+                <Button onClick={() => setWindows(true)}>{t('setup.ai.windows.title')}</Button>
+              </div>
+            )}
+          </>
+        )}
       </div>
       <div className="row">
         {busy ? (
@@ -1224,7 +1262,7 @@ function VoiceSection({
   );
 }
 
-function ModelTest({ connections }: { connections: Connection[] }) {
+function ModelTest({ connections, onTested }: { connections: Connection[]; onTested: () => Promise<void> }) {
   const { t } = useTranslation();
   const [model, setModel] = useState<ModelRef | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1238,6 +1276,8 @@ function ModelTest({ connections }: { connections: Connection[] }) {
     setError(null);
     try {
       setResult(await api<ModelTestResult>('POST', '/api/ai/test', model));
+      // The person's own server says a model's size once the model runs.
+      void onTested();
     } catch (cause) {
       setError(errorText(cause));
     } finally {

@@ -222,9 +222,13 @@ export function ServerScreen({
     };
     const listeners = [
       Keyboard.addListener('keyboardWillChangeFrame', ({ endCoordinates, duration }) => {
+        // The keyboard's place is told from the top of the app's window, which on an iPad can be a small one.
         // A page that does not fill the screen ends above the phone's bottom edge already.
         const under = fills ? 0 : bottom;
-        tell(Math.max(0, Dimensions.get('screen').height - endCoordinates.screenY - under), duration);
+        // An iPad's small keyboard floats over the page, which keeps its size.
+        const floats = endCoordinates.width < Dimensions.get('screen').width;
+        const covered = Dimensions.get('window').height - endCoordinates.screenY - under;
+        tell(floats ? 0 : Math.max(0, covered), duration);
       }),
       Keyboard.addListener('keyboardWillHide', ({ duration }) => tell(0, duration)),
     ];

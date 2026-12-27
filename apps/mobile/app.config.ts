@@ -5,6 +5,7 @@ import ar from '../web/src/locales/ar.json';
 import en from '../web/src/locales/en.json';
 import es from '../web/src/locales/es.json';
 import { withHiddenRecents } from './plugins/hide-recents.ts';
+import { withLicenses } from './plugins/licenses.ts';
 import { withNotificationService } from './plugins/notification-service.ts';
 import { withWidget } from './plugins/widget.ts';
 import { pushWords, widgetWords } from './src/news-words.ts';
@@ -71,8 +72,15 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: APP_ID,
     appleTeamId: process.env.APPLE_TEAM_ID,
-    supportsTablet: false,
+    supportsTablet: true,
     infoPlist: {
+      // An iPad is used either way up, and its windows take any size; an iPhone stays upright (`orientation`).
+      'UISupportedInterfaceOrientations~ipad': [
+        'UIInterfaceOrientationPortrait',
+        'UIInterfaceOrientationPortraitUpsideDown',
+        'UIInterfaceOrientationLandscapeLeft',
+        'UIInterfaceOrientationLandscapeRight',
+      ],
       // A Yana server is the person's own, at an address they type, and at home it is often on plain http.
       // NSAllowsLocalNetworking stays out: with it, iOS ignores NSAllowsArbitraryLoads.
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
@@ -183,6 +191,6 @@ const config: ExpoConfig = {
   ],
 };
 
-export default withWidget(withHiddenRecents(withNotificationService(config, { words: pushTexts })), {
-  words: widgetTexts,
-});
+export default withLicenses(
+  withWidget(withHiddenRecents(withNotificationService(config, { words: pushTexts })), { words: widgetTexts }),
+);

@@ -13,7 +13,7 @@ cd "$DIR" || exit 1
 STATE="$DIR/.update"
 # How long the new version may take to answer. Its first start may change a large database.
 WAIT="${UPDATE_WAIT_SECONDS:-600}"
-FILES="compose.yaml install.sh .env.example scripts/restore.sh scripts/restrict-computers.sh scripts/update.sh"
+FILES="compose.yaml install.sh install.md .env.example scripts/restore.sh scripts/restrict-computers.sh scripts/update.sh scripts/install-docker.sh"
 
 say() { printf '%s\n' "$*"; }
 # Writes one word of the state, whole and on the disk.
@@ -159,8 +159,8 @@ while :; do
     if [ "$ready" = yes ] && start && keep step done; then continue; fi
     docker compose logs --no-color --tail 30 server
     # Said here: the ./install.sh that follows this log is the earlier version's.
-    say "When it says above that port 3443 is in use, add a line with a free port to .env, such as"
-    say "YANA_DIRECT_PORT=3444, and update again."
+    say "If the direct connections port is in use, wait until rollback finishes, then set a free port"
+    say "in .env (for example, YANA_DIRECT_PORT=3444) and update again."
     keep step back || stuck "the Yana folder cannot be written"
     ;;
   back)
