@@ -663,7 +663,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       steps: [secret(refs(other.page)('Password'), PASSWORD, true), { kind: 'click', ref: refs(other.page)('Check') }],
     });
     expect(wrong).toMatchObject({ ok: false, completed: 0, uncertain: false });
-    expect(wrong.error).toContain('This page is on 127.0.0.1:8772, and the login is for 127.0.0.1:8771');
+    expect(wrong.error).toContain('This page is on 127.0.0.1:8772, and the login is for http://127.0.0.1:8771');
     const still = await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: refs(wrong.page)('Check') }] });
     expect(still.page).toContain(' pw 0 ');
 
@@ -683,7 +683,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     for (const [step, said] of [
       [box, 'not on HTTPS'],
       [{ ...box, http: true, inFrames: true, code: true }, 'not on HTTPS'],
-      [{ ...box, http: true, sites }, 'the login is for 127.0.0.1:8771'],
+      [{ ...box, http: true, sites }, 'the login is for http://127.0.0.1:8771'],
     ] as const) {
       const refused = await service.browser(a, { tool: 'act', steps: [step] });
       expect(refused).toMatchObject({ ok: false, completed: 0 });
