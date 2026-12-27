@@ -267,7 +267,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     if (!row) return null;
     const [, type, data] = /^data:([^;]+);base64,(.+)$/.exec(row.photo ?? '') ?? [];
     if (type && data) return { type, bytes: Buffer.from(data, 'base64') };
-    const kites = this.config.KITES_DIR ?? join(import.meta.dirname, '../../../../brand/assistants/png/256');
+    const kites = this.config.KITES_DIR ?? join(import.meta.dirname, '../../../../brand/assistants/png-small');
     return { type: 'image/png', bytes: await readFile(join(kites, `${row.kite ?? defaultKite(assistantId)}.png`)) };
   }
 
