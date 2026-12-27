@@ -20,7 +20,7 @@ const IMAGES = import.meta.glob<string>('../../../../brand/assistants/svg/*.svg'
 });
 
 // The address of a kite's picture.
-export const kiteUrl = (kite: string) => IMAGES[`../../../../brand/assistants/svg/${kite}.svg`] ?? '';
+const kiteUrl = (kite: string) => IMAGES[`../../../../brand/assistants/svg/${kite}.svg`] ?? '';
 
 const SMALL_IMAGES = import.meta.glob<string>('../../../../brand/assistants/svg-small/*.svg', {
   eager: true,
@@ -28,7 +28,7 @@ const SMALL_IMAGES = import.meta.glob<string>('../../../../brand/assistants/svg-
   import: 'default',
 });
 
-// The same, drawn for the size of a line of text.
+// The same without its tail, for a picture under 48 px.
 export const smallKiteUrl = (kite: string) => SMALL_IMAGES[`../../../../brand/assistants/svg-small/${kite}.svg`] ?? '';
 
 // The names of the kites' shapes and colours, in the interface's language.
@@ -44,7 +44,7 @@ export function kiteName(kite: string): string {
 export function Kite({ kite, id, size }: { kite: string | null; id?: string; size: 'small' | 'large' }) {
   const shown = kite ?? (id ? defaultKite(id) : null);
   if (!shown) return null;
-  return <img className={`kite ${size}`} src={kiteUrl(shown)} alt="" />;
+  return <img className={`kite ${size}`} src={size === 'small' ? smallKiteUrl(shown) : kiteUrl(shown)} alt="" />;
 }
 
 // Whether the person asked their system for less motion: then every state shows as its still.
