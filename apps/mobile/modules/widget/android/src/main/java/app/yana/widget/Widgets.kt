@@ -130,7 +130,8 @@ object Widgets {
       for (index in 0..2) {
         val part = id("${group}_$index")
         val chat = parts.getOrNull(index)
-        views.setViewVisibility(part, if (chat == null) View.INVISIBLE else View.VISIBLE)
+        val none = if (index < page.slots) View.INVISIBLE else View.GONE
+        views.setViewVisibility(part, if (chat == null) none else View.VISIBLE)
         if (chat == null) continue
         views.setOnClickPendingIntent(part, open(context, chat))
         views.setContentDescription(part, if (group == "rows") page.spoken(chat) else page.title(chat))
