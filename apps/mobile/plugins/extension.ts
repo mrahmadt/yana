@@ -38,7 +38,7 @@ type Extension = {
   folder: string;
   // The rest of its Info.plist, with its `NSExtension`.
   info: string;
-  // Its texts in each language, as Words.strings: called Localizable.strings, the project would take the app's for it.
+  // Its texts in each language, in a file of its own name: the project takes two files of one name for the same.
   words: Record<string, Record<string, string>>;
   // Files that the build writes: Swift by its name, and resources by their name and where they come from.
   swift?: Record<string, string>;
@@ -65,7 +65,7 @@ export const withExtension: ConfigPlugin<Extension> = (config, extension) => {
       );
       for (const [language, texts] of Object.entries(words)) {
         mkdirSync(join(folder, `${language}.lproj`), { recursive: true });
-        writeFileSync(join(folder, `${language}.lproj`, 'Words.strings'), strings(texts));
+        writeFileSync(join(folder, `${language}.lproj`, `${name}Words.strings`), strings(texts));
       }
       return mod;
     },
@@ -80,7 +80,7 @@ export const withExtension: ConfigPlugin<Extension> = (config, extension) => {
     const target = project.addTarget(name, 'app_extension', name, `${appId}.${name}`);
     const sources = [`${name}.swift`, ...Object.keys(swift)];
     const bundled = [
-      ...Object.keys(words).map((language) => `${language}.lproj/Words.strings`),
+      ...Object.keys(words).map((language) => `${language}.lproj/${name}Words.strings`),
       ...Object.keys(resources),
     ];
     const group = project.addPbxGroup([...sources, 'Info.plist', `${name}.entitlements`, ...bundled], name, name);

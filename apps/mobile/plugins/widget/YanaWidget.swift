@@ -466,7 +466,7 @@ private func face(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
 
 private func words(_ key: String, _ values: [String: String] = [:]) -> String {
   let texts = Bundle.main.path(forResource: language, ofType: "lproj").flatMap { Bundle(path: $0) } ?? .main
-  let text = NSLocalizedString(key, tableName: "Words", bundle: texts, comment: "")
+  let text = NSLocalizedString(key, tableName: "YanaWidgetWords", bundle: texts, comment: "")
   return values.reduce(text) { $0.replacingOccurrences(of: "{{\($1.key)}}", with: $1.value) }
 }
 

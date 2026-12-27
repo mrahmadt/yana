@@ -105,7 +105,7 @@ final class NotificationService: UNNotificationServiceExtension {
   }
 
   private func words(_ key: String, _ values: [String: String] = [:]) -> String {
-    let text = NSLocalizedString(key, tableName: "Words", bundle: texts, comment: "")
+    let text = NSLocalizedString(key, tableName: "NotificationServiceWords", bundle: texts, comment: "")
     // In an Arabic text each value keeps its own order, as `fill` in src/news-words.ts does.
     let arabic = text.unicodeScalars.contains { (0x600...0x6FF).contains($0.value) }
     return values.reduce(text) { text, value in
