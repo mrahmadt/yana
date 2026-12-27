@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import { reloadWidgets } from './widget';
 
 // This phone as its Yana server knows it: the secret with which the app speaks for itself when its page is closed.
 // In the keychain, where the iOS notification extension reads it too (plugins/notification-service).
@@ -21,12 +22,16 @@ async function readKept(key: string): Promise<Phone | null> {
   }
 }
 
-export const savePhone = (phone: Phone) => SecureStore.setItemAsync(KEY, JSON.stringify(phone), OPTIONS);
+export async function savePhone(phone: Phone): Promise<void> {
+  await SecureStore.setItemAsync(KEY, JSON.stringify(phone), OPTIONS);
+  void reloadWidgets();
+}
 
 // The app leaves this server: it stops telling this phone anything.
 export async function forgetPhone(): Promise<void> {
   const phone = await readPhone();
   await SecureStore.deleteItemAsync(KEY, OPTIONS);
+  void reloadWidgets();
   if (!phone) return;
   await SecureStore.setItemAsync(OLD, JSON.stringify(phone), OPTIONS);
   await forgetOldPhone();

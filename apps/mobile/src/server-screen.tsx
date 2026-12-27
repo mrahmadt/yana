@@ -33,6 +33,7 @@ import { recentPhoto, recentPhotos } from './recent-photos';
 import { endShare, isShared, newShare, readShared, SHARE_PATH, sharedFile } from './shares';
 import { unlock } from './sign-in-screen';
 import { Downloading } from './ui';
+import { onWidget, reloadWidgets } from './widget';
 
 const ANSWER_MS = 10_000;
 
@@ -165,6 +166,19 @@ export function ServerScreen({
     const listener = onAction(go);
     return () => listener.remove();
   }, [go]);
+
+  useEffect(() => {
+    const listener = onWidget(go);
+    return () => listener.remove();
+  }, [go]);
+
+  // What the person read here no longer waits.
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'background') void reloadWidgets();
+    });
+    return () => listener.remove();
+  }, []);
 
   // Which way to the server is best has to be found out again (apps/web/src/direct.ts).
   useEffect(() => {

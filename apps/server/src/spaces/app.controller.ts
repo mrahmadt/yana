@@ -49,6 +49,7 @@ import {
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { AboutYouSuggestions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
+import { FirstIdeas } from '../assistants/first-ideas';
 import { ChatService } from '../chat/chat.service';
 import { ChatSearch } from '../chat/chat-search';
 import { ChatSnapshot } from '../chat/events';
@@ -128,6 +129,7 @@ export class AppController {
     @Inject(DescribeService) private readonly describer: DescribeService,
     @Inject(ChatSearch) private readonly search: ChatSearch,
     @Inject(UsageService) private readonly usage: UsageService,
+    @Inject(FirstIdeas) private readonly ideas: FirstIdeas,
     @Inject(ChatService) private readonly chat: ChatService,
     @Inject(ManualRuns) private readonly manual: ManualRuns,
     @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
@@ -462,6 +464,7 @@ export class AppController {
       .values({ ...input, userId: userId(request), spaceId: space.id })
       .returning();
     if (!row) throw new Error('The assistant was not created');
+    void this.ideas.prepare(row.userId, row.id);
     return assistantView(row, space.mainAssistantId);
   }
 
@@ -517,6 +520,7 @@ export class AppController {
       ? await this.db.update(assistants).set(input).where(eq(assistants.id, row.id)).returning()
       : [row];
     if (!updated) throw new NotFoundException('assistants.gone');
+    if (updated.instructions !== row.instructions) void this.ideas.prepare(row.userId, row.id);
     // Turned off: the files that waited to be described are not.
     if (input.describeFiles === false) await this.describer.cancel(row.id);
     if (input.chatSearch === 'semantic') this.search.schedule(row.id);

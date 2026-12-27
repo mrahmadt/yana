@@ -4,10 +4,12 @@ import { clarity } from '../../packages/design/generated/clarity.native.ts';
 import ar from '../web/src/locales/ar.json';
 import en from '../web/src/locales/en.json';
 import es from '../web/src/locales/es.json';
+import { withFold } from './plugins/fold.ts';
 import { withHiddenRecents } from './plugins/hide-recents.ts';
 import { withLicenses } from './plugins/licenses.ts';
 import { withNotificationService } from './plugins/notification-service.ts';
-import { pushWords } from './src/news-words.ts';
+import { withWidget } from './plugins/widget.ts';
+import { pushWords, widgetWords } from './src/news-words.ts';
 
 // The one ID of the app in both stores; it is also the topic of the push relay in Yana Cloud.
 const APP_ID = 'app.yana';
@@ -33,6 +35,12 @@ const googleServicesFile = process.env.GOOGLE_SERVICES_FILE;
 const texts = { en, ar, es };
 const pushTexts = Object.fromEntries(
   LANGUAGES.map((language) => [language, pushWords(texts[language].desktop.news, texts[language].mobile.news)]),
+);
+const widgetTexts = Object.fromEntries(
+  LANGUAGES.map((language) => {
+    const { desktop, mobile } = texts[language];
+    return [language, widgetWords(desktop.news, mobile.news, mobile.widget)];
+  }),
 );
 const locales = Object.fromEntries(
   LANGUAGES.map((language) => {
@@ -188,4 +196,8 @@ const config: ExpoConfig = {
   ],
 };
 
-export default withLicenses(withHiddenRecents(withNotificationService(config, { words: pushTexts })));
+export default withLicenses(
+  withWidget(withFold(withHiddenRecents(withNotificationService(config, { words: pushTexts }))), {
+    words: widgetTexts,
+  }),
+);

@@ -20,7 +20,7 @@ const PART_MAX = 4000;
 export const DRAFT_MAX_OUTPUT_TOKENS = 8192;
 
 // What Yana assistants can do once the person connects what they need, so that ideas stay within what works.
-const ABILITIES = [
+export const ABILITIES = [
   'read, sort and draft email, and send it when allowed',
   'read the calendar, find free times and add events',
   'look up and save contacts',
@@ -129,7 +129,7 @@ export function draftSystem(mode: AssistantDraftInput['mode'], plugins = false):
   ].join('\n\n');
 }
 
-const quoted = (text: string) => `"""\n${text.slice(0, PART_MAX)}\n"""`;
+export const quoted = (text: string) => `"""\n${text.slice(0, PART_MAX)}\n"""`;
 
 export function draftPrompt(
   input: AssistantDraftInput,
@@ -194,8 +194,8 @@ const RawDraft = z.object({
 });
 
 const clean = (text: string) => text.replace(/\r\n?/g, '\n').trim();
-const cut = (text: string, max: number) => [...text].slice(0, max).join('').trim();
-const oneLine = (text: string, max: number) => cut(clean(text).replace(/\n+/g, ' '), max);
+export const cut = (text: string, max: number) => [...text].slice(0, max).join('').trim();
+export const oneLine = (text: string, max: number) => cut(clean(text).replace(/\n+/g, ' '), max);
 
 // The draft in a model's answer, or null when it holds none: the JSON object, also inside a code fence or after a
 // sentence, with empty or extra items left out and every text kept within the limits of the fields.
