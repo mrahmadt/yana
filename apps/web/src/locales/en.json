@@ -3771,6 +3771,7 @@
       "newKey": "New key",
       "signedIn": "Signed in",
       "needsSignIn": "Needs you to sign in again",
+      "needsKey": "Needs a new key",
       "signInAgain": "Sign in again"
     },
     "signIn": {

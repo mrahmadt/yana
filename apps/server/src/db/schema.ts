@@ -1604,8 +1604,8 @@ export const pluginAccounts = pgTable(
       .references(() => plugins.id, { onDelete: 'cascade' }),
     label: text('label').notNull().default(''),
     headers: text('headers'),
-    // An account the person signed in to instead (sealed: the client, its tokens and when they expire), and whether a
-    // refresh failed, so that the person must sign in again.
+    // An account the person signed in to instead (sealed: the client, its tokens and when they expire). `needsSignIn`:
+    // a refresh failed, so the person must sign in again; or the server refused the key, so it needs a new one.
     signIn: text('sign_in'),
     needsSignIn: boolean('needs_sign_in').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

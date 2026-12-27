@@ -359,7 +359,7 @@ describe('skills in the chat', () => {
 async function startMcp(key?: string | string[]) {
   const keys = key === undefined ? null : [key].flat();
   // `changed`: add_note says more, read_notes is gone and count_notes is new.
-  const state = { notes: [] as string[], down: false, changed: false, lastKey: '' };
+  const state = { notes: [] as string[], down: false, changed: false, lastKey: '', keys };
   const handler = toNodeHandler(
     createMcpHandler(() => {
       const server = new McpServer({ name: 'Notes Service', version: '1.0.0' });
@@ -984,6 +984,44 @@ describe('accounts of a server', () => {
       },
       { timeout: 15_000, interval: 50 },
     );
+
+  it('marks an account whose key the server refuses, until it has a new key or a call works', async () => {
+    const plugin = (await admin.post('/api/plugins/servers', { address: keyed.url, header: header('work-key-111') }))
+      .json as PluginView;
+    const account = plugin.server?.accounts[0]?.id;
+    const assistantId = await newAssistant();
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {});
+    const read = plugin.tools?.find((tool) => tool.name === 'read_notes')?.id;
+    await admin.put(`/api/plugins/${plugin.id}/tools/${read}`, { rule: 'allow', accountId: account });
+    const chat = await chatOf(assistantId);
+    ai.script.push({ text: 'Hello.' });
+    await chat.say('Hi');
+    const name = toolsOf().find((each) => each.endsWith('__read_notes')) as string;
+    const call = async () => {
+      ai.script.push({ calls: [{ name, args: {} }] }, { text: 'Done.' });
+      await chat.say('Read my notes');
+      const now = ((await admin.get('/api/plugins')).json as PluginView[]).find((each) => each.id === plugin.id);
+      return now?.server?.accounts[0]?.needsSignIn;
+    };
+    const keys = keyed.keys as string[];
+    expect(await call()).toBe(false);
+    keyed.down = true;
+    expect(await call()).toBe(false);
+    keyed.down = false;
+    keys[0] = 'other-key-333';
+    try {
+      expect(await call()).toBe(true);
+      const key = `/api/plugins/${plugin.id}/accounts/${account}/key`;
+      const changed = await admin.put(key, { header: header('other-key-333') });
+      expect(changed.json.server.accounts[0].needsSignIn).toBe(false);
+      keys[0] = 'work-key-111';
+      expect(await call()).toBe(true);
+      keys[0] = 'other-key-333';
+      expect(await call()).toBe(false);
+    } finally {
+      keys[0] = 'work-key-111';
+    }
+  });
 
   it('adds, labels, renames and removes accounts; each key is tried first', async () => {
     const plugin = (await admin.post('/api/plugins/servers', { address: keyed.url, header: header('work-key-111') }))

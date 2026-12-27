@@ -52,6 +52,9 @@ export type ServerChoice = {
   several?: boolean;
 };
 
+// The account that a call used (null: in a reply from before accounts), and whether its server refused the key.
+export type NotedAccount = { id: string | null; badKey?: boolean };
+
 // Where a call goes: a server's address and what proves who calls, or a program.
 export type Reached = { address: string; access: Access; program?: PluginProgram | null };
 
@@ -159,7 +162,7 @@ export function serverRunTools(options: {
   account: (pluginId: string, accountId: string | null) => Promise<Reached | null>;
   // Starts a program and connects to it. Its account's headers are its variables.
   program?: (server: Reached, name: string, options: { signal: AbortSignal; held?: Held }) => Promise<Client>;
-  noted: (pluginId: string, error: string | null, of?: string) => Promise<void>;
+  noted: (pluginId: string, error: string | null, of?: string, account?: NotedAccount) => Promise<void>;
   allowLoopback: boolean;
   maxChars: () => number;
   used: (text: string) => void;
@@ -389,7 +392,9 @@ export function serverRunTools(options: {
           ? programProblem(error, who, endedOf(client), secrets)
           : problemOf(error, server.address, Boolean(server.access.auth));
         const message = server.program ? problem.message : hidden(problem.message, secrets).replace(/^\S+/, who);
-        await options.noted(choice.pluginId, message).catch(() => {});
+        await options
+          .noted(choice.pluginId, message, undefined, { id: account.id, badKey: problem.badKey })
+          .catch(() => {});
         return failed(
           problem.kind === 'signIn' ? `${message} Tell the person.` : `${message} Tell the person; it may work later.`,
           `Couldn’t use ${shown}`,
@@ -399,7 +404,7 @@ export function serverRunTools(options: {
         clearTimeout(timer);
         running.delete(opened);
       }
-      await options.noted(choice.pluginId, null, several ? who : undefined).catch(() => {});
+      await options.noted(choice.pluginId, null, several ? who : undefined, { id: account.id }).catch(() => {});
       const text = cutOutput(hidden(answer.text, secrets), Math.max(1_000, options.maxChars()));
       options.used(text);
       return answer.failed
