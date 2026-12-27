@@ -486,9 +486,11 @@ function ConnectionRow({
         {sizeHint && (
           <>
             <span className="supporting">{sizeHint}</span>
-            <div>
-              <Button onClick={() => setWindows(true)}>{t('setup.ai.windows.title')}</Button>
-            </div>
+            {size === null && (
+              <div>
+                <Button onClick={() => setWindows(true)}>{t('setup.ai.windows.title')}</Button>
+              </div>
+            )}
           </>
         )}
       </div>
