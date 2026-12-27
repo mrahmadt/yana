@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { LOOKS } from '@app/contracts';
 import { defaultLook, looks } from '@app/design/tokens';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { chooseLook, LOOK_KEY, LOOKS, savedLook } from './look';
+import { LOOK_KEY, savedLook, showLook } from './look';
 
 const kept = new Map<string, string>();
 const marks = new Map<string, string>();
@@ -32,9 +33,9 @@ it('has the looks of the design standard, Yana’s own first', () => {
 
 it('keeps a look and puts it on the page, and Yana’s own leaves no mark', () => {
   expect(savedLook()).toBe('sky');
-  chooseLook('navy');
+  showLook('navy');
   expect([savedLook(), marks.get('data-look')]).toEqual(['navy', 'navy']);
-  chooseLook('sky');
+  showLook('sky');
   expect([savedLook(), kept.size, marks.size]).toEqual(['sky', 0, 0]);
 });
 

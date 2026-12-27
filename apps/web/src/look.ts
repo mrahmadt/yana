@@ -1,9 +1,8 @@
+import { LOOKS, type Look } from '@app/contracts';
 import { useSyncExternalStore } from 'react';
 
-// The look: a set of colors, fonts and backgrounds (`looks` in packages/design). Kept in this browser, like the theme;
-// index.html applies it before the first paint. The first is Yana's own, which has no mark on the page.
-export const LOOKS = ['sky', 'navy', 'saffron'] as const;
-export type Look = (typeof LOOKS)[number];
+// The look: a set of colors, fonts and backgrounds (`looks` in packages/design). The account has it; this browser keeps
+// a copy, which index.html applies before the first paint. Yana's own look has no mark on the page.
 
 export const LOOK_KEY = 'yana.look';
 
@@ -14,7 +13,9 @@ export function savedLook(): Look {
 
 const listeners = new Set<() => void>();
 
-export function chooseLook(look: Look) {
+// Shows the account's look, or Yana's own when nobody is signed in.
+export function showLook(look: Look) {
+  if (look === savedLook()) return;
   if (look === 'sky') {
     localStorage.removeItem(LOOK_KEY);
     document.documentElement.removeAttribute('data-look');

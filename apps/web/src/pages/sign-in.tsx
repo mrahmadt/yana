@@ -10,6 +10,7 @@ import { Loading } from '../components/loading';
 import { TextToggle } from '../components/overlay';
 import { Button, Field, Notice, PasswordInput } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
+import { showLook } from '../look';
 import { usePhone } from '../phone/bridge';
 
 export function SignInPage() {
@@ -32,7 +33,9 @@ export function SignInPage() {
   const phone = usePhone();
   const signedOut = !session.pending && !session.failed && !session.user;
   useEffect(() => {
-    if (signedOut) void showDeviceLanguage();
+    if (!signedOut) return;
+    void showDeviceLanguage();
+    showLook('sky');
   }, [signedOut]);
 
   if (status.isPending || session.pending) return <Loading label={t('signIn.loading')} page />;

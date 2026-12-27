@@ -6480,8 +6480,10 @@ a.file-card:hover {
   background: transparent;
 }
 
-/* A look in the switch: its header's color with its mark in the middle. The line shows it on every surface. */
+/* A look among the colors to choose from: its header's color with its mark in the middle. The line shows it on every surface. */
 .look-swatch {
+  flex: none;
+  margin-inline-end: var(--space-8);
   inline-size: var(--space-16);
   block-size: var(--space-16);
   border-radius: 50%;
