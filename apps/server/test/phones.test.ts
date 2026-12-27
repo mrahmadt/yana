@@ -373,6 +373,23 @@ describe('phones', () => {
     });
     expect((await glance()).chats[0]).toEqual({ ...nora, kind: 'couldnt-finish', text: '', at: expect.any(String) });
 
+    // So is a login that expires soon; a notice that marks no chat does not take its place.
+    await came(assistant, '', {
+      kind: 'vault',
+      spaceId: space,
+      itemId: space,
+      title: 'Passport',
+      expires: '2099-01-01',
+    });
+    await yana.db.db
+      .insert(messages)
+      .values({
+        chatId: chat.id,
+        role: 'assistant',
+        routine: { kind: 'enabled', pluginId: space, name: 'Mail' } as never,
+      });
+    expect((await glance()).chats[0]).toEqual({ ...nora, kind: 'needs-you', text: '', at: expect.any(String) });
+
     await owner.post(`/api/chats/${quiz.chatId}/read`, { messageId: quiz.message.id, attempt: 1 });
     expect(await glance()).toMatchObject({ waiting: 1, chats: [{ name: 'Nora' }] });
     // A question that waits counts also after the chat was read.
