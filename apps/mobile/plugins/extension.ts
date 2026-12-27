@@ -36,8 +36,9 @@ type Extension = {
   // Its name in Xcode, and of its Swift file in `folder`.
   target: string;
   folder: string;
-  // The rest of its Info.plist, with its `NSExtension`.
+  // The rest of its Info.plist, with its `NSExtension`, and of its entitlements.
   info: string;
+  entitlements?: string;
   // Its texts in each language, in a file of its own name: the project takes two files of one name for the same.
   words: Record<string, Record<string, string>>;
   // Files that the build writes: Swift by its name, and resources by their name and where they come from.
@@ -61,7 +62,9 @@ export const withExtension: ConfigPlugin<Extension> = (config, extension) => {
       writeFileSync(join(folder, 'Info.plist'), info);
       writeFileSync(
         join(folder, `${name}.entitlements`),
-        plist(`<key>keychain-access-groups</key><array><string>${KEYCHAIN[0]}</string></array>`),
+        plist(
+          `<key>keychain-access-groups</key><array><string>${KEYCHAIN[0]}</string></array>${extension.entitlements ?? ''}`,
+        ),
       );
       for (const [language, texts] of Object.entries(words)) {
         mkdirSync(join(folder, `${language}.lproj`), { recursive: true });
