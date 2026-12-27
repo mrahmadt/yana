@@ -1,11 +1,12 @@
+import { constants } from 'node:os';
 import { join } from 'node:path';
-import { parseModelCatalog } from '@app/ai';
+import { AiError, parseModelCatalog } from '@app/ai';
 import { type DebugReport, DebugReportSchema, debugReportText } from '@app/contracts';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { ModelCatalogService } from '../src/ai/model-catalog';
 import * as tables from '../src/db/schema';
 import { PluginCatalogService, parseCatalog } from '../src/plugins/catalog';
-import { recentErrors } from '../src/quiet-errors';
+import { noteError, recentErrors } from '../src/quiet-errors';
 import { createSetupLink } from '../src/setup/links';
 import { UpdatesService } from '../src/updates/updates.service';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -87,17 +88,26 @@ it('is for admins only', async () => {
 });
 
 it('says of an empty server what is true', async () => {
-  expect(await report()).toMatchObject({
+  const view = await report();
+  // The plugin catalog cannot be downloaded here, which a report says.
+  expect(view.errors.filter(({ area }) => area !== 'plugins')).toEqual([]);
+  expect(view).toMatchObject({
     install: 'release',
+    commit: null,
     lastUpdate: 'none',
-    server: { cpus: expect.any(Number), memoryGb: expect.any(Number), freeDiskGb: expect.any(Number) },
+    server: {
+      cpus: expect.any(Number),
+      memoryGb: expect.any(Number),
+      freeDiskGb: expect.any(Number),
+      upMinutes: expect.any(Number),
+    },
     ai: { providers: [], chat: 'none', embedding: 'none' },
     setup: { memory: 'off', search: 'off', effort: 'balanced', plugins: [], remoteAccess: 'local' },
     computers: { on: false, network: 'restricted', ready: '0', problem: '0', problems: [] },
     backups: { on: false, last: 'none' },
     size: { people: '2-5', assistants: '0', groups: '0', routines: '0' },
-    errors: [],
     failedReplies: [],
+    failedRuns: [],
   });
 });
 
@@ -167,7 +177,14 @@ it('holds none of the secrets that a full server has', async () => {
     { assistantId: second ?? '', state: 'problem', problem: secret('computer-problem'), problemCode: 'not-ready' },
     { assistantId: third ?? '', state: 'problem', problem: 'x', problemCode: secret('problem-code') },
   ]);
-  await db.insert(tables.groups).values({ userId, spaceId, name: secret('group'), purpose: secret('group-purpose') });
+  const [group] = await db
+    .insert(tables.groups)
+    .values({ userId, spaceId, name: secret('group'), purpose: secret('group-purpose') })
+    .returning();
+  const [groupChat] = await db
+    .insert(tables.chats)
+    .values({ userId, groupId: group?.id ?? '' })
+    .returning();
   const [chat] = await db.insert(tables.chats).values({ userId, assistantId }).returning();
   const reply = { chatId: chat?.id ?? '', role: 'assistant' as const, status: 'failed' as const };
   await db.insert(tables.messages).values([
@@ -188,7 +205,34 @@ it('holds none of the secrets that a full server has', async () => {
       errorKey: `chat.${secret('reply-error-name')}`,
       model: secret('x'),
     },
+    {
+      ...reply,
+      chatId: groupChat?.id ?? '',
+      errorKey: 'providers.limited',
+      errorValues: { provider: secret('provider-name'), status: 429 },
+      model: `${openai?.id}:gpt-6.3-astra`,
+      createdAt: new Date('2027-01-01T10:00:00Z'),
+      endedAt: new Date('2027-01-01T10:00:07Z'),
+      tools: [{ name: 'web_search' }, { name: `${secret('plugin-tool')}__send` }],
+    },
   ]);
+  const [routine] = await db
+    .insert(tables.routines)
+    .values({ userId, assistantId, kind: 'work', name: secret('routine'), message: secret('routine-message') } as never)
+    .returning();
+  await db.insert(tables.routineRuns).values(
+    [
+      { failure: 'offline', attempts: 2, firedAt: new Date('2026-12-26T10:00:00Z') },
+      { failure: secret('run-failure'), firedAt: new Date('2026-12-26T09:00:00Z') },
+    ].map((run) => ({
+      ...run,
+      id: crypto.randomUUID(),
+      routineId: routine?.id,
+      dueAt: run.firedAt,
+      timeZone: secret('zone'),
+      status: 'failed',
+    })) as never,
+  );
   await db.insert(tables.memoryNotes).values({ assistantId, userId, content: secret('memory-notes') });
   await db.insert(tables.memoryFacts).values({ assistantId, userId, content: secret('fact'), source: 'chat' });
   await db.insert(tables.files).values({
@@ -245,9 +289,12 @@ it('holds none of the secrets that a full server has', async () => {
     expect((await admin.get('/api/settings/about')).status).toBe(500);
   }
   updates.about = about;
+  // And one in the background, twice.
+  const limited = () => Object.assign(new AiError('rate_limited', secret('provider-words')), { status: 429 });
+  for (let i = 0; i < 2; i++) noteError('memory', limited());
 
   const view = await report();
-  const text = debugReportText(view);
+  const text = debugReportText(view, { app: null, system: null, language: 'en', direction: 'ltr', theme: 'light' });
   const everything = JSON.stringify(view) + text;
   expect(planted.length).toBeGreaterThan(55);
   expect(planted.filter((value) => everything.includes(value))).toEqual([]);
@@ -278,11 +325,31 @@ it('holds none of the secrets that a full server has', async () => {
     },
     computers: { ready: '1', problem: '2-5', problems: ['not-ready', 'other'] },
     backups: { on: true, last: 'other' },
-    size: { people: '2-5', assistants: '2-5', groups: '1', routines: '0' },
+    size: { people: '2-5', assistants: '2-5', groups: '1', routines: '1' },
   });
-  expect(view.errors.map(({ code }) => code)).toEqual(['other', 'ECONNREFUSED', '23505']);
-  for (const { place } of view.errors) expect(place).toMatch(/^src\/about\/about\.controller\.ts:\d+$/);
-  expect(view.failedReplies.map(({ code, model: name }) => [code, name])).toEqual([
+  const [background, ...requests] = view.errors.filter(({ area }) => area !== 'plugins');
+  expect(background).toMatchObject({ area: 'memory', code: 'AiError.rate_limited', status: 429, count: 2 });
+  expect(requests.map(({ area, code }) => [area, code])).toEqual([
+    ['requests', 'other'],
+    ['requests', 'ECONNREFUSED'],
+    ['requests', '23505'],
+  ]);
+  for (const { place } of requests) expect(place).toMatch(/^src\/about\/about\.controller\.ts:\d+$/);
+  expect(view.failedRuns).toEqual([
+    { at: '2026-12-26T10:00:00.000Z', code: 'offline', tries: 3 },
+    { at: '2026-12-26T09:00:00.000Z', code: 'other', tries: 1 },
+  ]);
+  expect(view.failedReplies[0]).toEqual({
+    at: '2027-01-01T10:00:07.000Z',
+    code: 'providers.limited',
+    model: 'openai/gpt-6.3-astra',
+    status: 429,
+    chat: 'group',
+    attempt: 1,
+    seconds: 7,
+    tool: 'plugins',
+  });
+  expect(view.failedReplies.slice(1).map(({ code, model: name }) => [code, name])).toEqual([
     ['other', 'custom'],
     ['other', 'openai-compatible/custom'],
     ['chat.tooLong', 'openai/gpt-6.3-astra'],
@@ -293,14 +360,12 @@ it('holds none of the secrets that a full server has', async () => {
   expect(DebugReportSchema.safeParse({ ...view, ai: { ...view.ai, chat: 'two words' } }).success).toBe(false);
 });
 
-it('keeps the newest 20 errors', async () => {
-  const updates = yana.app.get(UpdatesService);
-  const { about } = updates;
-  updates.about = () => {
-    throw new TypeError('x');
-  };
-  for (let i = 0; i < 25; i++) await admin.get('/api/settings/about');
-  updates.about = about;
+it('keeps the newest 20 errors, and one that repeats once', async () => {
+  const codes = Object.keys(constants.errno).slice(0, 25);
+  for (const code of codes) noteError('files', Object.assign(new Error('x'), { code }));
+  for (let i = 0; i < 3; i++) noteError('files', Object.assign(new Error('x'), { code: codes[24] }));
   expect(recentErrors).toHaveLength(20);
-  expect((await report()).errors.map(({ code }) => code)).toEqual(Array(20).fill('TypeError'));
+  const { errors } = await report();
+  expect(errors.map(({ code }) => code)).toEqual(codes.slice(5).reverse());
+  expect(errors[0]?.count).toBe(4);
 });

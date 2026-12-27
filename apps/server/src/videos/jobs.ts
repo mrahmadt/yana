@@ -6,7 +6,7 @@ import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { videoJobs } from '../db/schema';
 import { NotFoundException } from '../errors';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 
 const CHECK_MS = 5_000;
@@ -94,7 +94,7 @@ export class VideoJobs implements OnApplicationBootstrap, OnModuleDestroy {
   // One look at every running video. A look asked for during another one waits for it. Never throws.
   check(): Promise<void> {
     this.checking ??= this.look()
-      .catch((error) => this.logger.warn(`Check failed: ${kindOf(error)}`))
+      .catch((error) => this.logger.warn(`Check failed: ${noteError('videos', error)}`))
       .finally(() => {
         this.checking = null;
       });
@@ -110,7 +110,8 @@ export class VideoJobs implements OnApplicationBootstrap, OnModuleDestroy {
         .filter(({ id }) => !starting.has(id) && !this.starting.has(id))
         .map((row) =>
           this.lookAt(row).catch((error) => {
-            if (!this.closing.signal.aborted) this.logger.warn(`A video was not looked at: ${kindOf(error)}`);
+            if (!this.closing.signal.aborted)
+              this.logger.warn(`A video was not looked at: ${noteError('videos', error)}`);
           }),
         ),
     );
@@ -150,6 +151,6 @@ export class VideoJobs implements OnApplicationBootstrap, OnModuleDestroy {
     if (!row.providerJob) return;
     await this.ai
       .leaveVideo({ connectionId: row.connectionId, model: row.model }, row.providerJob, stop)
-      .catch((error) => this.logger.warn(`A provider was not told of a video’s end: ${kindOf(error)}`));
+      .catch((error) => this.logger.warn(`A provider was not told of a video’s end: ${noteError('videos', error)}`));
   }
 }

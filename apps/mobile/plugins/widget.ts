@@ -39,10 +39,11 @@ ${Object.entries(COLORS)
 type Words = Record<string, Record<string, string>>;
 
 // Adds the widgets: the iPhone's (widget/YanaWidget.swift), and Android's (modules/widget/android).
-export const withWidget: ConfigPlugin<{ words: Words }> = (config, { words }) =>
-  withAndroid(withIphone(config, { words }), { words });
+// `apns`: which of Apple's two push services this build belongs to.
+export const withWidget: ConfigPlugin<{ words: Words; apns: string }> = (config, { words, apns }) =>
+  withAndroid(withIphone(config, { words, apns }), { words });
 
-const withIphone: ConfigPlugin<{ words: Words }> = (config, { words }) =>
+const withIphone: ConfigPlugin<{ words: Words; apns: string }> = (config, { words, apns }) =>
   withExtension(config, {
     target: 'YanaWidget',
     folder: 'plugins/widget',
@@ -58,9 +59,11 @@ const withIphone: ConfigPlugin<{ words: Words }> = (config, { words }) =>
       'sampleThree.png': `${KITES}/sled-meadow.png`,
     },
     info: `<key>UIAppFonts</key><array>${fonts.map((font) => `<string>${font}</string>`).join('')}</array>
+<key>YanaPushes</key><string>${apns}</string>
 <key>NSExtension</key><dict>
   <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
 </dict>`,
+    entitlements: `<key>aps-environment</key><string>${apns}</string>`,
   });
 
 // Android's list of widgets shows one entry for each, which the person makes larger or smaller. `cells`: its first size.

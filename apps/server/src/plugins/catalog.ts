@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { pluginCatalog } from '../db/schema';
+import { noteError } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import { type Blocked, blockedReason, parseBlocked } from './blocked';
@@ -174,6 +175,7 @@ export class PluginCatalogService implements OnApplicationShutdown {
       this.blocked = parseBlocked(data);
       this.fetchedAt = fetchedAt.getTime();
     } catch (error) {
+      noteError('plugins', error);
       this.logger.warn(
         `The plugin catalog could not be updated (${error instanceof Error ? error.message : 'unknown error'}). Yana keeps the last copy and tries again in an hour.`,
       );

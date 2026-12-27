@@ -503,12 +503,13 @@ describe('chat', () => {
     const changed = await subscribed(admin);
     expect(changed).not.toBe(start);
     expect(await snapshot(chat)).toBe(changed);
-    // An assistant edited in another tab need not cause a chat event.
+    // An assistant edited in another tab need not cause a chat event. Without instructions, no ideas for its first
+    // message are made in the background, which would change the database again.
     const other = await admin.post(`/api/spaces/${spaceId}/assistants`, {
       name: 'Other',
       personality: 'calm',
       kite: null,
-      instructions: 'Test',
+      instructions: '',
       about: '',
     });
     expect(other.status).toBe(201);
@@ -907,9 +908,15 @@ describe('chat', () => {
 
   it('shows why a reply failed and writes it again in the same message, once', async () => {
     const page = await listen(admin);
-    ai.fail = 500;
+    ai.fail = 401;
     const first = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Try that' });
     await page.ended(first.json.reply.id);
+    // The provider's status is kept for the debug report, also where the sentence does not say it.
+    const { rows } = await yana.db.pool.query('select error_key, error_values from messages where id = $1', [
+      first.json.reply.id,
+    ]);
+    expect(rows).toMatchObject([{ error_key: 'providers.refusedKey', error_values: { status: 401 } }]);
+    ai.fail = 500;
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Try this' });
     const reply = sent.json.reply.id;
     expect(await page.ended(reply)).toMatchObject({

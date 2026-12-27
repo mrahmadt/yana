@@ -28,6 +28,7 @@ import {
   writerId,
 } from '../db/schema';
 import { diskName } from '../files/text';
+import { noteError } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
@@ -511,6 +512,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
           ),
         );
       } catch (error) {
+        noteError('computers', error);
         this.logger.warn(`Old copies of files on the computer of ${assistantId}: ${(error as Error).message}`);
       }
     }
@@ -894,9 +896,10 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   tick(): Promise<void> {
     if (!this.client) return Promise.resolve();
     const run = () =>
-      this.check().catch((error) =>
-        this.logger.warn(`Computer check failed: ${error instanceof Error ? error.message : error}`),
-      );
+      this.check().catch((error) => {
+        noteError('computers', error);
+        this.logger.warn(`Computer check failed: ${error instanceof Error ? error.message : error}`);
+      });
     const next = (this.ticking ?? Promise.resolve()).then(run);
     this.ticking = next;
     void next.finally(() => {
@@ -911,6 +914,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     try {
       listed = await client.list();
     } catch (error) {
+      noteError('computers', error);
       if (!this.away) this.logger.warn(`The computer service does not answer: ${(error as Error).message}`);
       this.away = true;
       return;
@@ -1002,6 +1006,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
           if (downloading) this.browserUsed.set(each.assistantId, used);
         }
       } catch (error) {
+        noteError('computers', error);
         this.logger.warn(`Computer of ${each.assistantId}: ${(error as Error).message}`);
       }
     }
@@ -1031,6 +1036,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         }
       } catch (error) {
         // No room passes: tried each minute, logged once until it starts.
+        noteError('computers', error);
         const full = error instanceof ComputerServiceError && error.code === 'no-room';
         if (!full || !this.noRoom.has(each.id))
           this.logger.warn(`Starting the computer of ${each.id} again failed: ${(error as Error).message}`);
@@ -1064,6 +1070,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         await this.db.delete(computerRemovals).where(eq(computerRemovals.id, row.id));
         removed = true;
       } catch (error) {
+        noteError('computers', error);
         // Logged on the first failure and then once an hour.
         if (row.tries % 60 === 0)
           this.logger.warn(

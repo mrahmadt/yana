@@ -15,7 +15,7 @@ import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, files, groupMembers, groups, messages } from '../db/schema';
 import { NotFoundException } from '../errors';
-import { kindOf } from '../quiet-errors';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { type FileOwner, FilesService, shownName } from './files.service';
 import { heavy } from './images';
@@ -103,7 +103,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     const next = previous
       .then(() => this.drain(owner, limit, settled))
       .catch((error) => {
-        this.logger.error(`Describing files failed: ${kindOf(error)}`);
+        this.logger.error(`Describing files failed: ${noteError('files', error)}`);
         return 0;
       });
     const done = next.then(() => undefined);
@@ -135,7 +135,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
         left -= await this.kick(owner, left, true);
       }
     } catch (error) {
-      this.logger.warn(`The check of files to describe failed: ${kindOf(error)}`);
+      this.logger.warn(`The check of files to describe failed: ${noteError('files', error)}`);
     }
   }
 
@@ -188,7 +188,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
         failed.push(file.id);
         // Logged. A passing failure (the network, a timeout, 429, a server's 5xx, an empty answer) waits for the hourly
         // check, until it was tried DESCRIBE_TRIES times; any other (a refusal, another 4xx) is not tried again.
-        this.logger.warn(`A file could not be described: ${kindOf(error)}`);
+        this.logger.warn(`A file could not be described: ${noteError('files', error)}`);
         const passing =
           !(error instanceof AiError) ||
           error.code === 'network' ||

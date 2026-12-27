@@ -26,6 +26,7 @@ import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, serverSettings, spaces, user } from '../db/schema';
 import { BadRequestException, ConflictException, NotFoundException } from '../errors';
+import { noteError } from '../quiet-errors';
 import { dueInstant, localMinute } from '../routines/clock';
 import { schedule as slots } from '../routines/schedule';
 import { SettingsStore } from '../settings/settings-store';
@@ -137,11 +138,13 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
 
   onApplicationBootstrap(): void {
     this.tidied = this.tidy().catch((error) => {
+      noteError('backups', error);
       this.logger.warn(`The backup folder could not be read: ${error instanceof Error ? error.message : error}`);
     });
     void this.tidied
       .then(() => this.finishRestore())
       .catch((error) => {
+        noteError('backups', error);
         this.logger.warn(`A restore could not be finished: ${error instanceof Error ? error.message : error}`);
       });
     this.timer = setInterval(() => void this.check(), CHECK_MS);
@@ -159,6 +162,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
   check(): Promise<void> {
     this.checking ??= this.startDue()
       .catch((error) => {
+        noteError('backups', error);
         this.logger.warn(`The automatic backup did not start: ${error instanceof Error ? error.message : error}`);
       })
       .finally(() => {
@@ -424,12 +428,14 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
       const cause = signal.aborted ? signal.reason : error;
       // Stopped by the admin.
       if (signal.aborted && !(cause instanceof Failure)) return;
+      noteError('backups', cause);
       this.logger.warn(`The backup failed: ${cause instanceof Error ? cause.message : cause}`);
       await this.save({ failure: { at: new Date().toISOString(), reason: reasonOf(cause) } }).catch(() => undefined);
       return;
     }
     // The new backup is safe by now: a problem with an old one does not make it a failed one.
     await this.prune(key).catch((error) => {
+      noteError('backups', error);
       this.logger.warn(`Old backups could not be deleted: ${error instanceof Error ? error.message : error}`);
     });
   }
@@ -494,7 +500,10 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     if (this.running) throw new ConflictException(BUSY);
     const running = this.begin(by, ref);
     running.done = this.restoreOne(running, key, backup, ref)
-      .catch((error) => this.logger.warn(`The restore failed: ${error instanceof Error ? error.message : error}`))
+      .catch((error) => {
+        noteError('backups', error);
+        this.logger.warn(`The restore failed: ${error instanceof Error ? error.message : error}`);
+      })
       .finally(() => {
         this.running = null;
       });
@@ -555,7 +564,10 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
       unwatch();
       const cause = signal.aborted ? signal.reason : error;
       const stopped = signal.aborted && !(cause instanceof Failure);
-      if (!stopped) this.logger.warn(`The restore failed: ${cause instanceof Error ? cause.message : cause}`);
+      if (!stopped) {
+        noteError('backups', cause);
+        this.logger.warn(`The restore failed: ${cause instanceof Error ? cause.message : cause}`);
+      }
       // Nothing changed: the copy of the present state is of no use.
       await client?.discardVolume(ref).catch(() => undefined);
       if (saved) await this.erase(saved).catch(() => undefined);
@@ -589,6 +601,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
       await this.save({ restored: { ...state, state: 'done' } });
       if (state.saved) await this.pruneBefore(id);
     } catch (error) {
+      noteError('backups', error);
       this.logger.warn(`The restore broke off: ${error instanceof Error ? error.message : error}`);
       if (!done) await this.save({ restored: { ...state, state: 'broken', reason: 'failed' } }).catch(() => undefined);
     } finally {
