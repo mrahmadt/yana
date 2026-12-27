@@ -531,6 +531,10 @@ export default interface Resources {
         "title": "Pay <total>{{total}}</total>?",
         "titleNoTotal": "Pay on <host>{{host}}</host>?"
       },
+      "photos": {
+        "denied": "Yana may not see your photos. Allow it in the device’s settings, or tap the paperclip to choose one.",
+        "failed": "The photo could not be read. Try again."
+      },
       "question": {
         "choose": "Choose…",
         "decline": "Decline",
@@ -1069,6 +1073,7 @@ export default interface Resources {
         "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
         "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
         "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
+        "photoLibrary": "Yana shows your newest photos when you hold the paperclip, so that you can send one to an assistant.",
         "photos": "Yana saves a picture to your photos when you choose to.",
         "speech": "Yana uses the device’s speech service to write down what you dictate."
       },

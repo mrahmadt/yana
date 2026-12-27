@@ -69,9 +69,14 @@ export type PhoneCalls = {
   shared: { args: undefined; answer: SharedItem[] };
   'shared-file': { args: number; answer: string };
   'shared-done': { args: undefined; answer: null };
+  // iPhone: the newest photos, small (JPEG, base64), after asking the person once; `asked`: that was just now, and then
+  // there are none yet. `recent-photo`: one of them by its id, as it is sent (JPEG, base64).
+  'recent-photos': { args: undefined; answer: { asked: boolean; allowed: boolean; photos: RecentPhoto[] } };
+  'recent-photo': { args: string; answer: string };
   // The app's page in the phone's own settings.
   settings: { args: undefined; answer: null };
 };
+export type RecentPhoto = { id: string; name: string; picture: string };
 export type SharedItem = { text: string } | { file: { name: string; type: string; size: number } };
 // `url`: https, the host and the port, without a slash at the end. `key`: SHA-256 of the certificate's public key (SPKI),
 // 64 lowercase hex digits.
