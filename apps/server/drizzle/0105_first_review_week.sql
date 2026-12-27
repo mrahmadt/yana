@@ -1,0 +1,1 @@
+ALTER TABLE "assistants" ALTER COLUMN "review_at" SET DEFAULT now() + interval '7 days';

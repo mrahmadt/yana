@@ -284,9 +284,10 @@ export const assistants = pgTable(
     // Whether its computer stays awake when it is not used, and starts when Yana starts.
     alwaysOn: boolean('always_on').notNull().default(false),
     // The review of its chat every two weeks: the chat is read from `reviewedAt` on, when `reviewAt` has come.
+    // A new assistant has its first after a week: that is when people still set it up.
     // `reviewRetry`: the last one failed, and is tried once more.
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }).notNull().defaultNow(),
-    reviewAt: timestamp('review_at', { withTimezone: true }).notNull().default(sql`now() + interval '14 days'`),
+    reviewAt: timestamp('review_at', { withTimezone: true }).notNull().default(sql`now() + interval '7 days'`),
     reviewRetry: boolean('review_retry').notNull().default(false),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
