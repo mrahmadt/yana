@@ -2889,7 +2889,8 @@ export default interface Resources {
       "status": {
         "almostFull": "Almost full: {{used}} of {{total}}",
         "bars": "A bar shows how much of its own limit a computer uses. The parts of Yana have no limit: their bars show the share of the server.",
-        "behind": "More than its {{count}} CPUs can do",
+        "behind_one": "More than its {{count}} CPU can do",
+        "behind_other": "More than its {{count}} CPUs can do",
         "cpu": "CPU",
         "cpusOf_one": "{{used}} of {{count}} CPU",
         "cpusOf_other": "{{used}} of {{count}} CPUs",

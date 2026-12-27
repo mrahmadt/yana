@@ -117,6 +117,20 @@ it('adds the volume and the container of each, and measures once for two that as
   expect(calls).toHaveLength(2);
 });
 
+it('reads the newer form of the sizes, which will be the only one', async () => {
+  const { docker } = fake();
+  const newer = {
+    call: async (method: string, path: string) => {
+      const { Containers, Volumes } = (await docker.call(method, path)) as { Containers: unknown; Volumes: unknown };
+      return { ContainerUsage: { Items: Containers }, VolumeUsage: { Items: Volumes } };
+    },
+  };
+  expect(await usages(newer as unknown as Docker, ME, 'yana').storage()).toEqual({
+    computers: { [A]: 105, [B]: 0 },
+    parts: { server: 41, database: 32 },
+  });
+});
+
 it('answers only with the secret', async () => {
   const { docker, calls } = fake();
   const listen = handler(
