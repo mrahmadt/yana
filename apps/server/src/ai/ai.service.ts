@@ -111,6 +111,10 @@ type Pending<T> = { attempt: T; expiresAt: number };
 
 const ATTEMPT_LIFETIME_MS = 20 * 60 * 1000;
 // Read aloud's sound is kept for a day.
+// A voice takes about a second for each 100 characters, and the page plays a piece only when it is whole: the first ones
+// are short, and each is read for longer than the next one takes. Google's sound of 2,000 characters is too large.
+const SPEECH_FIRST = [150, 400];
+const SPEECH_PIECE = 1000;
 const SPEECH_KEPT_SINCE = sql`now() - interval '1 day'`;
 // A connection's voices are asked for again after an hour.
 const VOICES_KEPT_MS = 60 * 60 * 1000;
@@ -645,8 +649,7 @@ export class AiService implements OnApplicationBootstrap {
     }
   }
 
-  // One piece of a text read aloud, and how many pieces it has: the text is cut after sentences to what the voice
-  // reads at once. Groq's and Mistral's voices read bracketed words as directions, so brackets are left out for them.
+  // One piece of a text read aloud, and how many pieces it has: the text is cut after sentences. Groq's and Mistral's voices read bracketed words as directions, so brackets are left out for them.
   // A piece read in the last day is given again from the speech cache of `messageId`, with no call to the voice. The
   // voice: the assistant's own while the voice connection has it, else the default voice, else the standard one.
   async readAloud(
@@ -665,7 +668,7 @@ export class AiService implements OnApplicationBootstrap {
     const own = assistant?.voice as VoiceChoice | null | undefined;
     const voice = (own?.provider === connection.provider ? own : view.voice)?.id ?? '';
     const plain = ['groq', 'mistral'].includes(connection.provider) ? text.replace(/[[\]]/g, '') : text;
-    const pieces = speechPieces(plain, connection.provider === 'groq' ? 200 : 4000);
+    const pieces = speechPieces(plain, connection.provider === 'groq' ? 200 : SPEECH_PIECE, SPEECH_FIRST);
     const part = pieces[piece];
     if (!part) throw new BadRequestException('ai.nothingToRead');
     const key = createHash('sha256').update(`${connection.id}\n${voice}\n${part}`).digest('hex');

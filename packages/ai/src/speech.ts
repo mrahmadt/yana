@@ -10,6 +10,7 @@ export type Voice = { id: string; name: string; description: string };
 
 const MAX_WAV = 8 * 1024 * 1024;
 const TIMEOUT_MS = 60_000;
+const GOOGLE_MODEL = 'gemini-3.8-flash-lite-tts';
 
 // Groq lists no voices, so its voices are written here, each set with the model that speaks it.
 const GROQ_MODELS: { model: string; voices: [string, string][] }[] = [
@@ -45,7 +46,7 @@ function speechBody(provider: string, text: string, voice: string | undefined) {
   switch (provider) {
     case 'google':
       return {
-        model: 'gemini-3.8-flash-lite-tts',
+        model: GOOGLE_MODEL,
         store: false,
         input: [{ type: 'user_input', content: [{ type: 'text', text }] }],
         response_format: { type: 'audio', mime_type: 'audio/wav' },
@@ -230,6 +231,71 @@ export async function listVoices(credential: Credential, options: AiOptions = {}
   return voices.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
+// Google's streamed answer has a short text's sound in less than half the time. Null when it does not come whole.
+async function streamedGoogle(
+  baseUrl: string,
+  apiKey: string,
+  text: string,
+  { voice, fetch: send = fetch }: AiOptions & { voice?: string },
+  signal: AbortSignal,
+): Promise<Uint8Array | null> {
+  const response = await send(`${baseUrl}/models/${GOOGLE_MODEL}:streamGenerateContent?alt=sse`, {
+    method: 'POST',
+    redirect: 'error',
+    signal,
+    headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice ?? 'Kore' } } },
+      },
+    }),
+  });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  const sounds: Buffer[] = [];
+  let whole = false;
+  for (const line of (await readBytes(response, 'Google', MAX_WAV * 2)).toString('utf8').split('\n')) {
+    if (!line.startsWith('data:')) continue;
+    const [answer] = (JSON.parse(line.slice('data:'.length)) as GoogleSound).candidates ?? [];
+    for (const { inlineData } of answer?.content?.parts ?? []) {
+      if (!inlineData) continue;
+      if (!/^audio\/l16;.*rate=24000/i.test(inlineData.mimeType)) return null;
+      sounds.push(Buffer.from(inlineData.data, 'base64'));
+    }
+    if (answer?.finishReason) whole = answer.finishReason === 'STOP';
+  }
+  return whole ? checkWav(asWav(Buffer.concat(sounds)), 'Google') : null;
+}
+
+type GoogleSound = {
+  candidates?: {
+    content?: { parts?: { inlineData?: { mimeType: string; data: string } }[] };
+    finishReason?: string;
+  }[];
+};
+
+// 16-bit samples of one channel, 24,000 a second, as a WAV file.
+function asWav(samples: Buffer): Buffer {
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + samples.length, 4);
+  head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(24_000, 24);
+  head.writeUInt32LE(48_000, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(samples.length, 40);
+  return Buffer.concat([head, samples]);
+}
+
 // Reads `text` aloud with `voice`, else the provider's standard voice, as a WAV file.
 export async function speak(
   credential: Credential,
@@ -250,6 +316,10 @@ export async function speak(
   const path = google ? 'interactions' : id === 'xai' ? 'tts' : 'audio/speech';
   const signals = [AbortSignal.timeout(TIMEOUT_MS), ...(options.signal ? [options.signal] : [])];
   try {
+    if (google) {
+      const audio = await streamedGoogle(baseUrl, apiKey, text, options, AbortSignal.any(signals)).catch(() => null);
+      if (audio) return { audio, mimeType: 'audio/wav' };
+    }
     const response = await (options.fetch ?? fetch)(`${baseUrl}/${path}`, {
       method: 'POST',
       redirect: 'error',

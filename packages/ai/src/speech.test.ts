@@ -81,18 +81,40 @@ describe('speak', () => {
     });
   });
 
-  it("reads the base64 WAV of Google's interactions answer", async () => {
+  it("puts Google's streamed sound together as a WAV", async () => {
+    const part = (data: string, finishReason?: string) =>
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16; rate=24000; channels=1', data } }] }, finishReason }] })}\r\n\r\n`;
+    const streamed = (end?: string) =>
+      stubFetch(({ url }) =>
+        url.includes(':streamGenerateContent')
+          ? new Response(part('AQID') + part('BAUG', end), { headers: { 'content-type': 'text/event-stream' } })
+          : json({ error: 'busy' }, 500),
+      );
+    const { fetch, calls } = streamed('STOP');
+    const { audio } = await speak({ provider: 'google', apiKey: 'g' }, 'Hi.', { fetch, voice: 'Puck' });
+    expect([...audio.slice(44)]).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers.get('x-goog-api-key')).toBe('g');
+    expect(calls[0]?.body).toContain('"voiceName":"Puck"');
+    // A sound that broke off is not read: the other way is asked.
+    const cut = streamed('MAX_TOKENS');
+    await expect(speak({ provider: 'google', apiKey: 'g' }, 'Hi.', cut)).rejects.toBeInstanceOf(Error);
+    expect(cut.calls).toHaveLength(2);
+  });
+
+  it("reads the base64 WAV of Google's interactions answer when the streamed one is refused", async () => {
     const audio = wav();
-    const { fetch, calls } = stubFetch(() =>
-      json({
+    const { fetch, calls } = stubFetch(({ url }) => {
+      if (url.includes(':streamGenerateContent')) return json({ error: 'quota' }, 429);
+      return json({
         status: 'completed',
         steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio.toString('base64') }] }],
-      }),
-    );
+      });
+    });
     const result = await speak({ provider: 'google', apiKey: 'g' }, 'Hi.', { fetch });
     expect(result.audio).toEqual(new Uint8Array(audio));
-    expect(calls[0]?.url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
-    expect(calls[0]?.headers.get('x-goog-api-key')).toBe('g');
+    expect(calls[1]?.url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
+    expect(calls[1]?.headers.get('x-goog-api-key')).toBe('g');
   });
 
   it('refuses audio that is not a playable WAV', async () => {
@@ -134,7 +156,7 @@ describe('voices', () => {
   it("puts the chosen voice in each provider's own field", async () => {
     const google = voiced('google', 'achernar');
     await google.run();
-    expect(body(google.calls[0] ?? { body: '' }).generation_config).toEqual({ speech_config: [{ voice: 'achernar' }] });
+    expect(body(google.calls[1] ?? { body: '' }).generation_config).toEqual({ speech_config: [{ voice: 'achernar' }] });
     const openrouter = voiced('openrouter', 'Puck');
     await openrouter.run();
     expect(body(openrouter.calls[0] ?? { body: '' }).voice).toBe('Puck');
