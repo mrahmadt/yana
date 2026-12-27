@@ -111,6 +111,27 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 5_000));
 const news = () => pushes.filter((push) => push.message.kind !== 'badge');
 
 describe('phones', () => {
+  it("makes the iPhone's widgets ask again when what they show changed, and forgets widgets that are gone", async () => {
+    const phone = await register(owner, null);
+    const put = (relayToken: string | null) =>
+      yana.app.inject({ method: 'PUT', url: '/api/phone/widgets', headers: phone, payload: { relayToken } });
+    expect((await put('of the widgets')).statusCode).toBe(204);
+    await reply({ status: 'complete', text: 'Your week is planned.' });
+    await vi.waitFor(() => expect(pushes).toEqual([{ token: 'of the widgets', message: { kind: 'widgets' } }]), 15_000);
+    // Nothing new to show.
+    const again = () => yana.app.get(ChatEvents).publish(chat.userId, { type: 'groups' });
+    again();
+    await settled();
+    expect(pushes).toHaveLength(1);
+    answer = 410;
+    await reply({ status: 'complete', text: 'And your month.' });
+    await vi.waitFor(async () => {
+      const [row] = await yana.db.db.select().from(phones);
+      expect(pushes).toHaveLength(2);
+      expect(row?.widgetsToken).toBeNull();
+    }, 15_000);
+  });
+
   it('tells a phone of a finished reply by its kind and ids only, and gives the words to that phone alone', async () => {
     const phone = await register(owner);
     const theirs = await register(other, 'theirs');

@@ -1369,6 +1369,8 @@ export const phones = pgTable(
       .references(() => session.id, { onDelete: 'cascade' }),
     platform: text('platform', { enum: ['ios', 'android'] }).notNull(),
     relayToken: text('relay_token'),
+    // The relay's token for the iPhone's widgets; null: there are none, or iOS is older than 26.
+    widgetsToken: text('widgets_token'),
     secretHash: text('secret_hash').notNull().unique(),
     // Whether the person approves sign-ins elsewhere on it.
     approves: boolean('approves').notNull().default(false),
