@@ -1,3 +1,4 @@
+import { strings } from './strings.ts';
 import {
   buttons,
   colors,
@@ -69,6 +70,38 @@ function shapeLines(look: Look, indent: string) {
   return Object.entries(values).map(([name, value]) => `${indent}--${name}: ${value};`);
 }
 
+// The main button, which a look may have as its own in one theme.
+const primaryLines = (look: Look, theme: Theme) =>
+  Object.entries(looks[look][theme].primary ?? buttons.primary).flatMap(([state, button]) =>
+    lookLines(`button-primary-${state}`, button),
+  );
+
+// A look that is not the default is chosen with data-look on <html>. Each block is a whole set, so that no value of
+// another look is left.
+function lookBlocks(look: Look) {
+  const block = (theme: Theme) => [
+    ...themeLines(look, theme, '  '),
+    ...shapeLines(look, '  '),
+    ...primaryLines(look, theme),
+  ];
+  return [
+    `:root[data-look="${look}"] {`,
+    ...block('light'),
+    '}',
+    '',
+    '@media (prefers-color-scheme: dark) {',
+    `  :root[data-look="${look}"]:not([data-theme="light"]) {`,
+    ...block('dark').map((line) => `  ${line}`),
+    '  }',
+    '}',
+    '',
+    `:root[data-look="${look}"][data-theme="dark"] {`,
+    ...block('dark'),
+    '}',
+    '',
+  ];
+}
+
 export function renderCss() {
   const lines = [
     `/* ${header} */`,
@@ -91,6 +124,12 @@ export function renderCss() {
     ...Object.entries(gutter).map(([name, value]) => `  --gutter-${name}: ${rem(value)};`),
     ...Object.entries(width).map(([name, value]) => `  --width-${name}: ${rem(value)};`),
     ...Object.entries(radius).map(([name, value]) => `  --radius-${name}: ${rem(value)};`),
+    `  --pattern-strings: ${strings};`,
+    // What shows a look in the settings, whichever is on: its header and its mark in light mode.
+    ...(Object.keys(looks) as Look[]).flatMap((look) => [
+      `  --look-${look}-swatch: ${looks[look].light.colors.header};`,
+      `  --look-${look}-swatch-mark: ${looks[look].light.colors['header-mark']};`,
+    ]),
     `  --picture-height: ${rem(picture.height)};`,
     `  --control-height: ${rem(control.height)};`,
     `  --control-touch-target: ${rem(control['touch-target'])};`,
@@ -119,6 +158,7 @@ export function renderCss() {
     ...themeLines(defaultLook, 'dark', '  '),
     '}',
     '',
+    ...(Object.keys(looks) as Look[]).filter((look) => look !== defaultLook).flatMap(lookBlocks),
   ];
   return lines.join('\n');
 }
@@ -133,24 +173,26 @@ function mixHex(first: string, second: string, percent: number) {
     .join('')}`;
 }
 
+type Colors = Record<ColorRole, string>;
+
 // The apps' colors are opaque: a see-through one as it looks on `panel`.
-const opaque = (value: string, theme: Theme) =>
+const opaque = (value: string, set: Colors) =>
   /^#[0-9a-f]{8}$/.test(value)
-    ? mixHex(value, colors[theme].panel, (Number.parseInt(value.slice(7), 16) / 255) * 100)
+    ? mixHex(value, set.panel, (Number.parseInt(value.slice(7), 16) / 255) * 100)
     : value;
 
-export function resolvePaint(paint: Paint, theme: Theme) {
+export function resolvePaint(paint: Paint, set: Colors) {
   if (paint === 'transparent') return 'transparent';
-  if (typeof paint === 'string') return opaque(colors[theme][paint as ColorRole], theme);
+  if (typeof paint === 'string') return opaque(set[paint], set);
   const [first, second] = paint.mix;
-  return mixHex(colors[theme][first], colors[theme][second], paint.percent);
+  return mixHex(set[first], set[second], paint.percent);
 }
 
 function resolveLook(look: ButtonLook, theme: Theme) {
   return {
-    fill: resolvePaint(look.fill, theme),
-    ink: resolvePaint(look.ink, theme),
-    border: resolvePaint(look.border, theme),
+    fill: resolvePaint(look.fill, colors[theme]),
+    ink: resolvePaint(look.ink, colors[theme]),
+    border: resolvePaint(look.border, colors[theme]),
   };
 }
 
@@ -165,7 +207,7 @@ function nativeButtons(theme: Theme) {
 }
 
 const nativeColors = (theme: Theme) =>
-  Object.fromEntries(Object.entries(colors[theme]).map(([role, value]) => [role, opaque(value, theme)]));
+  Object.fromEntries(Object.entries(colors[theme]).map(([role, value]) => [role, opaque(value, colors[theme])]));
 
 export function renderNative() {
   const clarity = {

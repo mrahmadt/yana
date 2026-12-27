@@ -1,6 +1,7 @@
 import type { Location, PhoneInput, PhoneRegistered } from '@app/contracts';
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from '../api';
+import { useLook } from '../look';
 import { startTouch } from './touch';
 
 // What the phone app gives the server's page (apps/mobile/src/page-script.ts). Undefined in a browser and in Yana
@@ -136,6 +137,8 @@ export function usePhone(): PhoneBridge | undefined {
 // packages/design). Rendered by the app's frame; `on`: the header is under the clock.
 export function LightClock({ on }: { on: boolean }) {
   const phone = usePhone();
+  const look = useLook();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another look may need the other clock.
   useEffect(() => {
     if (!phone || !on) return;
     const page = document.documentElement;
@@ -153,7 +156,7 @@ export function LightClock({ on }: { on: boolean }) {
       delete dataset.clock;
       phone.call('light-clock', false).catch(() => {});
     };
-  }, [phone, on]);
+  }, [phone, on, look]);
   return null;
 }
 

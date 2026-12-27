@@ -2021,6 +2021,13 @@
       "emailHintMember": "Inicias sesión con él. Pide al administrador que lo cambie.",
       "language": "Idioma",
       "languageHint": "Para las pantallas, fechas y números de Yana, en todos tus dispositivos.",
+      "look": {
+        "title": "Colores",
+        "hint": "Para las pantallas de Yana, en todos tus dispositivos.",
+        "sky": "Cielo",
+        "navy": "Azul marino",
+        "saffron": "Azafrán"
+      },
       "timeZone": "Zona horaria",
       "timeZoneHint": "Se usa para las horas y las rutinas, salvo que un espacio elija otra.",
       "serverTimeZone": "La zona horaria del servidor ({{zone}})"
