@@ -1,4 +1,10 @@
-import { type CatalogPlugin, CatalogPluginSchema, type PluginCatalog } from '@app/contracts';
+import {
+  type CatalogPlugin,
+  CatalogPluginSchema,
+  type ManagedPlugin,
+  ManagedPluginSchema,
+  type PluginCatalog,
+} from '@app/contracts';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import type { Config } from '../config';
@@ -18,13 +24,33 @@ const MAX_BYTES = 5 * 1024 * 1024;
 // The entries of a catalog file that this Yana can read, each id once; null when it is no catalog of the form Yana
 // knows. An entry it cannot read is left out, so that the catalog can grow. `hidden` are those that Browse no longer
 // shows, while people who added them keep their version and sign-in.
-export function parseCatalog(data: unknown): { plugins: CatalogPlugin[]; hidden: CatalogPlugin[] } | null {
+export function parseCatalog(
+  data: unknown,
+  withdrawingManaged = false,
+): { plugins: CatalogPlugin[]; hidden: CatalogPlugin[]; managed: ManagedPlugin[] } | null {
   const file = data as { format?: unknown; plugins?: unknown; hidden?: unknown } | null;
   if (file?.format !== 1 || !Array.isArray(file.plugins)) return null;
   const listed = file.plugins.length;
   const entries: unknown[] = [...file.plugins, ...(Array.isArray(file.hidden) ? file.hidden : [])];
+  const managed: ManagedPlugin[] = [];
+  const counts = new Map<string, number>();
+  let hasManaged = false;
   const read = entries.flatMap((entry, at): { plugin: CatalogPlugin; shown: boolean }[] => {
     const shown = at < listed;
+    if (entry && typeof entry === 'object') {
+      if ('id' in entry && typeof entry.id === 'string') {
+        counts.set(entry.id, (counts.get(entry.id) ?? 0) + 1);
+      }
+      // A malformed managed record must never fall back to another installation method.
+      if ('managed' in entry) {
+        const plugin = ManagedPluginSchema.safeParse(entry).data;
+        if (plugin) {
+          hasManaged = true;
+          if (shown) managed.push(plugin);
+        }
+        return [];
+      }
+    }
     const plugin = CatalogPluginSchema.safeParse(entry).data;
     if (!plugin) return [];
     if (!('server' in plugin)) return [{ plugin, shown }];
@@ -41,9 +67,19 @@ export function parseCatalog(data: unknown): { plugins: CatalogPlugin[]; hidden:
         'server' in plugin ? { server: plugin.server.address } : { source: plugin.github.address },
       ),
   );
-  if (read.length === 0) return null;
+  // Keep the existing empty-file safeguard for ordinary catalogs. A managed catalog
+  // can explicitly withdraw its last release. An unreadable list is a failed refresh.
+  const empty = entries.length === 0 && (file.hidden === undefined || Array.isArray(file.hidden));
+  if (!(empty && withdrawingManaged) && read.length === 0 && !hasManaged) return null;
   const pick = (shown: boolean) => kept.filter((each) => each.shown === shown).map((each) => each.plugin);
-  return { plugins: pick(true), hidden: pick(false) };
+  const approved = managed.filter((plugin) => {
+    if (counts.get(plugin.id) !== 1) return false;
+    // Compare catalog blocks against the registry path, without contacting the registry.
+    const release = `https://${plugin.managed.packages[0].identifier}`;
+    const repository = release.slice(0, release.indexOf('@'));
+    return !blockedReason(blocked, { server: repository }) && !blockedReason(blocked, { server: release });
+  });
+  return { plugins: pick(true), hidden: pick(false), managed: approved };
 }
 
 // The catalog of plugins that Yana Cloud publishes, downloaded at first start and then once a day, kept in the database
@@ -107,6 +143,12 @@ export class PluginCatalogService implements OnApplicationShutdown {
     return this.off ? [] : (this.file?.plugins ?? []);
   }
 
+  // Resolve the exact reviewed release. A changed repository or digest requires a new choice.
+  managedPackage(id: string, image: string): ManagedPlugin | undefined {
+    if (this.off) return undefined;
+    return this.file?.managed.find((plugin) => plugin.id === id && plugin.managed.packages[0].identifier === image);
+  }
+
   private all(): CatalogPlugin[] {
     return this.file ? [...this.file.plugins, ...this.file.hidden] : [];
   }
@@ -158,13 +200,15 @@ export class PluginCatalogService implements OnApplicationShutdown {
     this.triedAt = Date.now();
     try {
       const response = await this.fetchImpl(new URL('/plugins/catalog.json', this.config.YANA_CLOUD_URL), {
+        redirect: 'error',
         signal: AbortSignal.timeout(20_000),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const text = await response.text();
       if (text.length > MAX_BYTES) throw new Error('the file is too large');
       const data: unknown = JSON.parse(text);
-      const file = parseCatalog(data);
+      const managedOnly = !!this.file?.managed.length && !this.file.plugins.length && !this.file.hidden.length;
+      const file = parseCatalog(data, managedOnly);
       if (!file) throw new Error('the file holds no plugin that this Yana can read');
       const fetchedAt = new Date();
       await this.db

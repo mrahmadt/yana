@@ -370,6 +370,42 @@ const ListingSchema = z.object({
   homepage: HttpsSchema,
 });
 
+// A reviewed subset of MCP Registry server.json. Only the catalog can supply the
+// image. The transport describes a listener inside the container, never a host URL to fetch.
+const ImageSchema = z
+  .string()
+  .max(255)
+  .regex(
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)+@sha256:[0-9a-f]{64}$/,
+  )
+  .refine((image) => !/^[^/]+\.(?:internal|localhost|local|lan|home\.arpa)\//.test(image));
+const ListenerSchema = z
+  .string()
+  .regex(/^http:\/\/(?:127\.0\.0\.1|localhost):[1-9]\d{0,4}\/mcp$/)
+  .refine((url) => Number(URL.parse(url)?.port) >= 1024);
+const RegistryPackageSchema = z.strictObject({
+  registryType: z.literal('oci'),
+  identifier: ImageSchema,
+  transport: z.strictObject({ type: z.literal('streamable-http'), url: ListenerSchema }),
+});
+export const ManagedPluginSchema = z.strictObject({
+  ...ListingSchema.shape,
+  managed: z.strictObject({
+    $schema: z.literal('https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json'),
+    name: z
+      .string()
+      .max(200)
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9.-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/),
+    description: z.string().min(1).max(100),
+    version: z
+      .string()
+      .max(255)
+      .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/),
+    packages: z.tuple([RegistryPackageSchema]),
+  }),
+});
+export type ManagedPlugin = z.output<typeof ManagedPluginSchema>;
+
 // A plugin of the catalog that Yana Cloud publishes: one server by its address, or a package on GitHub at one commit.
 // Fields that this Yana does not know are ignored.
 export const CatalogPluginSchema = z.union([
