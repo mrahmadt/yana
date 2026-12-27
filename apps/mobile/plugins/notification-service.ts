@@ -106,7 +106,7 @@ export const withNotificationService: ConfigPlugin<{ words: Record<string, Recor
         ...(mod.ios?.appleTeamId && { DEVELOPMENT_TEAM: mod.ios.appleTeamId }),
         IPHONEOS_DEPLOYMENT_TARGET: '16.4',
         SWIFT_VERSION: '5.0',
-        TARGETED_DEVICE_FAMILY: '"1"',
+        TARGETED_DEVICE_FAMILY: '"1,2"',
         SKIP_INSTALL: 'YES',
         GENERATE_INFOPLIST_FILE: 'NO',
       });
