@@ -971,6 +971,8 @@
       },
       "windows": {
         "title": "Ventanas de contexto",
+        "unknown": "Yana aún no sabe cuánto puede leer {{model}} a la vez, así que cuenta 32000 tokens. Si este aviso sigue aquí después de la primera respuesta, ingresa el tamaño que usa tu servidor.",
+        "small": "{{model}} solo puede leer {{amount}} tokens a la vez en tu servidor. Con menos de 32000, los asistentes pierden algunas funciones y los chats largos se resumen antes. Aumenta la longitud de contexto en tu servidor y luego elige Actualizar modelos.",
         "intro": "Cuántos tokens puede leer a la vez cada modelo de tu servidor. Ingresa la cantidad si tu servidor admite menos de lo que Yana supone, para que los chats largos se resuman a tiempo. Déjalo vacío para usar el valor del propio servidor, o 32000.",
         "done": "Listo",
         "saved": "Guardado",

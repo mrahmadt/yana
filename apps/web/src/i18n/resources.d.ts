@@ -3058,7 +3058,9 @@ export default interface Resources {
           "intro": "How many tokens each model of your server can read at once. Enter it when your server holds less than Yana assumes, so that long chats are summarized in time. Leave it empty for the server's own figure, or 32,000.",
           "notANumber": "Enter a number of tokens",
           "saved": "Saved",
-          "title": "Context windows"
+          "small": "{{model}} can read only {{amount}} tokens at once on your server. With less than 32,000, assistants lose some abilities and long chats are summarized sooner. Raise the context length on your server, then choose Refresh models.",
+          "title": "Context windows",
+          "unknown": "Yana does not know yet how much {{model}} can read at once, so it counts 32,000 tokens. If this is still here after a first reply, enter the size from your server."
         }
       },
       "assistant": {

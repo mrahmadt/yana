@@ -35,6 +35,7 @@ import {
   listAnthropicModels,
   listGoogleModels,
   listOpenAiStyleModels,
+  loadedWindow,
   type ModelKind,
 } from './list-models';
 import {
@@ -111,6 +112,17 @@ export async function listModels(
     default:
       return listOpenAiStyleModels(request, kind);
   }
+}
+
+// The context window of a model that the person's own server holds in memory; null elsewhere, or when it does not say.
+export async function serverWindow(
+  credential: Credential,
+  modelId: string,
+  options: AiOptions = {},
+): Promise<number | null> {
+  if (credential.provider !== 'openai-compatible' || subscriptionOf(credential) !== undefined) return null;
+  const { provider, baseUrl, apiKey } = resolve(credential);
+  return loadedWindow({ provider: provider.id, baseUrl, apiKey, label: labelOf(credential), options }, modelId);
 }
 
 export async function languageModel(
