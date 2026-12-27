@@ -51,6 +51,9 @@ export function ServerScreen({
   onLanguage,
   makesRoom,
   onMakesRoom,
+  edges,
+  fills,
+  onFills,
 }: {
   server: string;
   // The page to begin with: where a QR code or the app's icon led.
@@ -70,6 +73,10 @@ export function ServerScreen({
   // iPhone: the page makes room for the keyboard by itself. A page from before that does not say so.
   makesRoom: boolean;
   onMakesRoom: () => void;
+  // What the clock and the home bar cover. `fills`: the page goes behind them. One from before does not say so.
+  edges: { top: number; bottom: number };
+  fills: boolean;
+  onFills: () => void;
 }) {
   const { colors } = useLook();
   const web = useRef<WebView<object>>(null);
@@ -201,15 +208,23 @@ export function ServerScreen({
     };
     const listeners = [
       Keyboard.addListener('keyboardWillChangeFrame', ({ endCoordinates, duration }) => {
-        // The page ends above the phone's bottom edge already.
-        tell(Math.max(0, Dimensions.get('screen').height - endCoordinates.screenY - bottom), duration);
+        // A page that does not fill the screen ends above the phone's bottom edge already.
+        const under = fills ? 0 : bottom;
+        tell(Math.max(0, Dimensions.get('screen').height - endCoordinates.screenY - under), duration);
       }),
       Keyboard.addListener('keyboardWillHide', ({ duration }) => tell(0, duration)),
     ];
     return () => {
       for (const listener of listeners) listener.remove();
     };
-  }, [makesRoom, bottom]);
+  }, [makesRoom, bottom, fills]);
+
+  const { top: edgeTop, bottom: edgeBottom } = edges;
+  useEffect(() => {
+    if (!fills) return;
+    const event = `new CustomEvent('yana-edges', { detail: ${JSON.stringify({ top: edgeTop, bottom: edgeBottom })} })`;
+    web.current?.injectJavaScript(`window.dispatchEvent(${event}); true;`);
+  }, [fills, edgeTop, edgeBottom]);
 
   const outside = (address: string) => {
     if (linkTarget(address, server) !== 'refuse') void Linking.openURL(address).catch(() => {});
@@ -285,6 +300,9 @@ export function ServerScreen({
         return tap(args);
       case 'keyboard':
         return onMakesRoom();
+      case 'edges':
+        onFills();
+        return edges;
       case 'icon-actions':
         return offerActions(readIconActions(args));
       case 'direct':
@@ -365,7 +383,7 @@ export function ServerScreen({
         overScrollMode="never"
         bounces={false}
       />
-      {arriving > 0 && <Downloading />}
+      {arriving > 0 && <Downloading room={fills ? edgeBottom : 0} />}
     </>
   );
 }
