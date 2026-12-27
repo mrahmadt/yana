@@ -7,6 +7,7 @@ import { BackupsService } from '../backups/backups.service';
 import { type ComputerClient, ComputerServiceError, computerClient } from '../computers/client';
 import type { Config } from '../config';
 import { ConflictException, ServiceUnavailableException } from '../errors';
+import { noteError } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG } from '../tokens';
 import { isNewer, KnownReleaseSchema, newestRelease } from './releases';
@@ -129,6 +130,7 @@ export class UpdatesService implements OnApplicationShutdown {
     } catch (error) {
       if (error instanceof ComputerServiceError && error.code === 'busy')
         throw new ConflictException('updates.unfinished');
+      noteError('updates', error);
       this.logger.warn(`The computer service did not do it: ${error instanceof Error ? error.message : error}`);
       throw new ServiceUnavailableException('updates.noAnswer');
     }
@@ -185,6 +187,7 @@ export class UpdatesService implements OnApplicationShutdown {
       const release = await newestRelease(this.fetchImpl);
       await this.save({ release, failed: false, checkedAt: new Date().toISOString() });
     } catch (error) {
+      noteError('updates', error);
       // Said once: it may stay so for days.
       if (!(await this.stored()).failed)
         this.logger.warn(

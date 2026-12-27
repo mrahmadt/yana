@@ -187,6 +187,9 @@ the packaged Compose file and scripts, so keep settings in `.env`. Pulling the c
 alone will not upgrade Yana. If interrupted, rerun the update command. Keep `.update` and the updater
 container intact so recovery can finish.
 
+**Plugin catalog.** Yana downloads the catalog of plugins once a day. To download it now, run
+`docker compose exec server yana refresh-plugins`, then reload Yana in the browser.
+
 **Whole-server restore.** Use an installed release at least as new as the backup. Enable computers if
 you need to restore their files. Stop the original server if moving to another host. Allow downtime
 and space for both the current data and the incoming backup. Run the following maintenance command,

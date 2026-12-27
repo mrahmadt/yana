@@ -1,10 +1,12 @@
+import CryptoKit
 import ImageIO
 import Security
 import SwiftUI
 import WidgetKit
 
 // Yana's widgets: what is newest in the chats that wait for the person, from their own server. The app and the
-// notification extension ask iOS to draw them again when something changed; else iOS does so when it likes.
+// notification extension ask iOS to draw them again when something changed, and so does the server from iOS 26 on
+// (`Pushes`); else iOS does so when it likes.
 @main
 struct YanaWidgets: WidgetBundle {
   var body: some Widget {
@@ -20,6 +22,7 @@ struct NewestWidget: Widget {
       .configurationDisplayName(words("newest"))
       .description(words("newestText"))
       .supportedFamilies([.systemSmall, .systemMedium])
+      .refreshedByPushes()
   }
 }
 
@@ -29,6 +32,7 @@ struct ListWidget: Widget {
       .configurationDisplayName(words("list"))
       .description(words("listText"))
       .supportedFamilies([.systemSmall, .systemMedium])
+      .refreshedByPushes()
   }
 }
 
@@ -38,6 +42,7 @@ struct CountWidget: Widget {
       .configurationDisplayName(words("count"))
       .description(words("countText"))
       .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryInline])
+      .refreshedByPushes()
   }
 }
 
@@ -101,7 +106,11 @@ struct Moments: TimelineProvider {
   }
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<Moment>) -> Void) {
-    Task { completion(Timeline(entries: [await now()], policy: .after(.now.addingTimeInterval(15 * 60)))) }
+    Task {
+      let moment = await now()
+      if case .news(_, stale: false) = moment.state { await tellServer() }
+      completion(Timeline(entries: [moment], policy: .after(.now.addingTimeInterval(15 * 60))))
+    }
   }
 
   private func now() async -> Moment {
@@ -130,6 +139,86 @@ struct Moments: TimelineProvider {
     let news = Kept(server: phone.server, at: .now, glance: glance, pictures: pictures)
     news.write()
     return Moment(date: .now, state: .news(news, stale: false), locked: locked)
+  }
+}
+
+// MARK: - Pushes that make them ask again
+
+extension WidgetConfiguration {
+  fileprivate func refreshedByPushes() -> some WidgetConfiguration {
+    if #available(iOS 26.0, *) { return pushHandler(Pushes.self) }
+    return self
+  }
+}
+
+// iOS gives all widgets of the app one token, also a new one at times, and says when the last widget is removed.
+@available(iOS 26.0, *)
+struct Pushes: WidgetPushHandler {
+  func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {
+    let token = widgets.isEmpty ? nil : pushInfo.token
+    // iOS may stop the extension once this returns.
+    let done = DispatchSemaphore(value: 0)
+    Task.detached {
+      await Telling.shared.tell(token)
+      done.signal()
+    }
+    _ = done.wait(timeout: .now() + 16)
+  }
+}
+
+// Also each time they are drawn: the person may have signed in since, or the server did not answer.
+private func tellServer() async {
+  guard #available(iOS 26.0, *), let info = await WidgetCenter.shared.currentPushInfo else { return }
+  await Telling.shared.tell(info.token)
+}
+
+// Gives the Yana server Yana Cloud's name for the token, as the app does for its own (src/push.ts). One at a time: iOS
+// draws all widgets at once.
+private actor Telling {
+  static let shared = Telling()
+  private static let relay = "https://push.yana-assistants.com/v1/register"
+  private var last: Task<Void, Never>?
+
+  func tell(_ token: Data?) async {
+    let before = last
+    let task = Task {
+      await before?.value
+      await self.send(token.map { $0.map { String(format: "%02x", $0) }.joined() })
+    }
+    last = task
+    await task.value
+  }
+
+  private func send(_ token: String?) async {
+    guard let phone = Phone.saved() else { return }
+    let mark = SHA256.hash(data: Data("\(phone.server) \(phone.secret) \(token ?? "")".utf8)).description
+    guard UserDefaults.standard.string(forKey: "told") != mark else { return }
+    var relayToken: String?
+    if let token {
+      let environment = Bundle.main.object(forInfoDictionaryKey: "YanaPushes") as? String ?? "production"
+      let wanted = ["platform": "ios", "token": token, "environment": environment, "install": phone.server]
+      let (data, _) = await write("POST", Telling.relay, wanted)
+      relayToken = data.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }?["relayToken"]
+      if relayToken == nil { return }
+    }
+    let (_, status) = await write(
+      "PUT", "\(phone.server)/api/phone/widgets", ["relayToken": relayToken], secret: phone.secret)
+    // 404: a server from before these pushes. It is told again once the app was opened, which changes the secret.
+    if status == 204 || status == 404 { UserDefaults.standard.set(mark, forKey: "told") }
+  }
+
+  private func write(
+    _ method: String, _ address: String, _ body: [String: String?], secret: String? = nil
+  ) async -> (data: Data?, status: Int) {
+    guard let url = URL(string: address) else { return (nil, 0) }
+    var request = URLRequest(url: url, timeoutInterval: 7)
+    request.httpMethod = method
+    request.httpShouldHandleCookies = false
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    if let secret { request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization") }
+    request.httpBody = try? JSONEncoder().encode(body)
+    guard let (data, response) = try? await URLSession.shared.data(for: request) else { return (nil, 0) }
+    return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
   }
 }
 
