@@ -1848,6 +1848,7 @@
       "server": {
         "people": "People",
         "details": "Server details",
+        "status": "Server status",
         "ai": "AI and voice",
         "memory": "Memory",
         "search": "Web search",
@@ -2381,6 +2382,51 @@
         "never": "Never sent: names of people, assistants or this server, email addresses, messages, instructions, files, web addresses and keys."
       },
       "report": "The report as it is now"
+    },
+    "status": {
+      "loading": "Loading server status…",
+      "intro": "What this server and its computers use right now.",
+      "live": "Live",
+      "notLive": "Not updating",
+      "server": "Server",
+      "cpu": "CPU",
+      "memory": "Memory",
+      "load": "Load",
+      "storage": "Storage",
+      "of": "{{used}} of {{total}}",
+      "cpusOf_one": "{{used}} of {{count}} CPU",
+      "cpusOf_other": "{{used}} of {{count}} CPUs",
+      "keepsUp": "Keeps up until {{count}}",
+      "behind": "More than its {{count}} CPUs can do",
+      "almostFull": "Almost full: {{used}} of {{total}}",
+      "running": "What is running",
+      "sort": "Most first",
+      "name": "Name",
+      "state": "State",
+      "states": {
+        "awake": "Awake",
+        "asleep": "Asleep",
+        "starting": "Starting…",
+        "problem": "Problem",
+        "memoryFull": "Memory almost full",
+        "running": "Running"
+      },
+      "parts": {
+        "server": "Yana server",
+        "database": "Database",
+        "computers": "Computer service"
+      },
+      "partOfYana": "Part of Yana",
+      "notUsed": "Not in use",
+      "notMeasured": "Not measured",
+      "measuring": "Measuring…",
+      "bars": "A bar shows how much of its own limit a computer uses. The parts of Yana have no limit: their bars show the share of the server.",
+      "storageNote": "Storage is a computer’s own files and the programs installed on it. Shared folders and backups are only in the server’s total.",
+      "off": {
+        "not-set-up": "Computers are off on this server, so only the totals can be shown. Run ./install.sh on the server to turn them on.",
+        "unreachable": "The computer service does not answer, so only the totals can be shown.",
+        "docker": "Docker does not answer, so only the totals can be shown."
+      }
     }
   },
   "assistantSettings": {

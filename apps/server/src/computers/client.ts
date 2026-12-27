@@ -3,7 +3,7 @@ import type { Socket } from 'node:net';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
-import type { ComputerFiles } from '@app/contracts';
+import type { ComputerFiles, StatusComputer, StatusPart, StatusStorage } from '@app/contracts';
 import { type Said, say } from '@app/text';
 
 // Calls the computer service (apps/computers) on Yana's internal network.
@@ -59,6 +59,14 @@ export type JobAnswer = {
   output?: string;
 };
 export type JobOp = 'state' | 'read' | 'stop' | 'remove';
+
+// What each computer and each part of Yana uses now.
+export type ComputersUsage = {
+  computers: (Pick<StatusComputer, 'assistantId' | 'cpus' | 'memory' | 'cpuLimit' | 'memoryLimit'> & {
+    running: boolean;
+  })[];
+  parts: StatusPart[];
+};
 
 // The files of a computer (an assistant's home) or a space's shared folder.
 export type VolumeRef = { kind: 'home' | 'shared'; id: string };
@@ -297,6 +305,8 @@ export function computerClient(url: string, secret: string) {
     closeUpdate: () => call<null>('DELETE', '/update'),
     status: () => call<ComputerStatus>('GET', '/status', undefined, 5_000),
     list: () => call<ComputerListed[]>('GET', '/computers'),
+    usage: () => call<ComputersUsage>('GET', '/usage'),
+    storage: () => call<StatusStorage>('GET', '/storage', undefined, 130_000),
     one: (assistantId: string) => call<{ exists: boolean; running: boolean }>('GET', `/computers/${assistantId}`),
     // A first start may wait for Docker to make the network and the folders; a minute and a half at most.
     ensure: (assistantId: string, spec: ComputerSpec) =>
