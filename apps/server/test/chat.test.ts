@@ -7028,6 +7028,11 @@ describe('images', () => {
     });
     // A model that sees: the copy, then the line and the words.
     await route('openai');
+    // With room for the picture again in the follow-up: a model of unknown size has too little left for that.
+    await yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 200000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
+      [connectionId],
+    );
     expect((await admin.get(`/api/assistants/${assistant}/chat`)).json.seesImages).toBe(true);
     const sent = await say('What is the total on this one?', [receipt.id]);
     const turn = asked().at(-1)?.content as Part[];
@@ -7049,6 +7054,10 @@ describe('images', () => {
     await say('And the date?');
     expect(pictures().length).toBeGreaterThanOrEqual(1);
     expect((asked().at(-2)?.content as Part[] | undefined)?.[0]).toMatchObject({ type: 'image_url' });
+    await yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": null}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
+      [connectionId],
+    );
   });
 
   it('leaves a picture as its line when it leaves view, and names one deleted between replies', async () => {
