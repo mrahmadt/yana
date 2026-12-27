@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { createRasterizer } from '../scripts/lib/raster.mjs';
+import { SHAPES } from '../src/assistants.mjs';
 import { MOTION, motionSvg, STATES } from '../src/motion.mjs';
 
 const kit = new URL('../', import.meta.url);
@@ -262,6 +263,39 @@ test('nothing is drawn outside the tile', async () => {
       return count;
     });
     assert.equal(outside, 0, `${name} draws ${outside} pixels outside the tile`);
+  }
+});
+
+// The sail is drawn as large as its motion allows, so each shape is checked in every frame, not only the sample kite.
+test('every sail keeps its distance from the edge in every frame', async () => {
+  for (const state of STATES) {
+    const { durationMs, keyframes } = MOTION[state];
+    const svgs = SHAPES.map((shape) => motionSvg({ shape, colour: 'cloud', state }));
+    const page = await raster.page(`<!doctype html><body>${svgs.join('')}</body>`);
+    for (const ms of keyframes.length ? keyframes.map(({ at }) => Math.min(at * durationMs, durationMs - 1)) : [0]) {
+      const rooms = await page.evaluate((time) => {
+        for (const animation of document.getAnimations()) {
+          animation.pause();
+          animation.currentTime = time;
+        }
+        return Array.from(document.querySelectorAll('body > svg'), (svg) => {
+          const sail = svg.querySelector('.sail');
+          const box = svg.getBoundingClientRect();
+          const toScreen = sail.getScreenCTM();
+          let room = Number.POSITIVE_INFINITY;
+          for (let i = 0; i <= 80; i++) {
+            const { x, y } = sail.getPointAtLength((i / 80) * sail.getTotalLength()).matrixTransform(toScreen);
+            const [qx, qy] = [Math.abs(x - box.x - 128) - 72, Math.abs(y - box.y - 128) - 72];
+            room = Math.min(room, 56 - Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - Math.min(Math.max(qx, qy), 0));
+          }
+          return room;
+        });
+      }, ms);
+      for (const [i, room] of rooms.entries()) {
+        assert.ok(room >= 15.9, `${SHAPES[i]}, ${state} at ${ms} ms, leaves ${room.toFixed(1)} units`);
+      }
+    }
+    await page.close();
   }
 });
 

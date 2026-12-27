@@ -25,7 +25,7 @@ A4 landscape, for sharing.
 | An app icon | `app-icons/macos/yana.icns`, `app-icons/windows/yana.ico`, `app-icons/android/`, `app-icons/ios/AppIcon-1024.png` |
 | The small icon of an Android notification | `app-icons/android/ic_notification.png` |
 | Yana Desktop's menu bar or tray icon | `app-icons/desktop/trayTemplate.png` (with `@2x`) in the macOS menu bar; `app-icons/desktop/tray.png` in the Windows and Linux tray |
-| An assistant's avatar | `assistants/svg/<shape>-<colour>.svg`, and `assistants/svg-small/` below 48 px |
+| An assistant's avatar | `assistants/svg/<shape>-<colour>.svg`, and `assistants/svg-small/` below 48 px (as PNG for phones: `assistants/png-small/`) |
 | What an assistant is doing | `motion/<state>.svg`, and `motion/<state>-still.svg` when someone asked for less motion; both show one sample kite, the saffron rokkaku |
 | The line around an assistant while it works | `motion/working-outline.svg`, and `motion/working-outline-still.svg` for less motion: drawn 1.24 times the avatar's size, centred on its kite tile or photo |
 | A link preview | `social/og-image.png` (1200 × 630), and `social/social-preview.png` (1280 × 640) for GitHub |
@@ -45,8 +45,8 @@ The brand book has the rules for each: clear space, minimum sizes, what never to
 - `app-icons/`: macOS, Windows, web, Android, iOS and Yana Desktop's tray, and `inspect/small-sizes.png`, which checks the icon at 16, 24
   and 32 px.
 - `assistants/`: the 34 assistant kites, six shapes in six colours with the saffron and red diamonds left to the logo:
-  `svg/` with tails, `svg-small/` without, `png/` at 24, 32, 48, 64, 128 and 256 px, `expressions/` and
-  `overview.png`.
+  `svg/` with tails, `svg-small/` without, `png/` at 24, 32, 48, 64, 128 and 256 px,
+  `png-small/` without tails at 256 px, `expressions/` and `overview.png`.
 - `motion/`: the six states (ready, working, needs you, done, couldn't finish, paused) as animated SVG, each with a
   still, drawn on one sample kite: the saffron rokkaku. `src/motion.mjs` draws them for any assistant's kite. The
   working outline, a saffron line that runs around the kite tile or the assistant's photo while it works, with its
