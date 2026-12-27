@@ -69,11 +69,28 @@ body {
   line-height: var(--text-body-line-height);
 }
 
+/* As high as the screen: a sky does not stretch over a long page or shrink with the keyboard. */
+body {
+  background: var(--page-fill) top / 100% 100dvh no-repeat;
+}
+
 h1,
 h2,
 h3,
 p {
   margin: 0;
+}
+
+h1,
+h2,
+h3,
+.chat-name {
+  font-family: var(--font-title);
+}
+
+:is(h1, h2, h3) .supporting {
+  font-family: var(--font-sans);
+  font-weight: var(--text-supporting-weight);
 }
 
 h1 {
@@ -2239,9 +2256,9 @@ a.row-card-row {
     display: flex;
     flex: 1;
     max-inline-size: none;
-    border-block-start-color: var(--color-canvas);
+    border-block-start-color: transparent;
     border-inline-end: 0;
-    background: var(--color-canvas);
+    background: none;
   }
 
   .app > .sidebar.whole .settings-group {
@@ -2259,7 +2276,7 @@ a.row-card-row {
     align-items: center;
     gap: var(--space-8);
     padding: var(--space-8) var(--space-12);
-    border-block-end: 1px solid var(--color-card-border);
+    border-block-end: 1px solid transparent;
   }
 }
 
@@ -2799,7 +2816,7 @@ html[data-move="back"]::view-transition-new(root) {
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-8) var(--space-24);
-  border-block-end: 1px solid var(--color-card-border);
+  border-block-end: 1px solid transparent;
 }
 
 .page-head h1,
@@ -2811,7 +2828,7 @@ html[data-move="back"]::view-transition-new(root) {
 
 /* An assistant's page: its head with its tabs, always in view, and the tab that is open under them. */
 .assistant-head {
-  border-block-end: 1px solid var(--color-card-border);
+  border-block-end: 1px solid transparent;
 }
 
 .assistant-head > .chat-head {
@@ -3222,8 +3239,8 @@ html[data-move="back"]::view-transition-new(root) {
   border-radius: var(--radius-bubble);
   border-end-end-radius: var(--radius-bubble-tail);
   background: var(--color-user-bubble);
-  color: var(--color-ink);
-  box-shadow: var(--shadow-card);
+  color: var(--color-on-user-bubble);
+  box-shadow: var(--shadow-bubble);
 }
 
 .bubble p,
@@ -4223,9 +4240,9 @@ html[data-move="back"]::view-transition-new(root) {
   gap: var(--space-8);
   padding: var(--space-8);
   border: 1px solid var(--color-composer-border);
-  border-radius: var(--radius-dialog);
+  border-radius: var(--radius-composer);
   background: var(--color-panel);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-composer);
 }
 
 /* The ring of the box is drawn around the whole composer. */
@@ -4423,6 +4440,14 @@ a.mention-chip:hover {
 
 .markdown :where(ul, ol) {
   padding: 0;
+}
+
+.markdown ul {
+  list-style-type: disc;
+}
+
+.markdown ul > li::marker {
+  color: var(--color-ink-muted);
 }
 
 /* The marker of an item sits in a margin on the item's own start side, so that an item that reads the other way
@@ -4885,7 +4910,7 @@ a.mention-chip:hover {
   align-items: center;
   justify-content: center;
   gap: var(--space-24);
-  background: var(--color-canvas);
+  background: var(--page-fill);
 }
 
 .app-loading .app-loading-logo {
@@ -9274,18 +9299,43 @@ fieldset:disabled .row-card-row {
   }
 }
 
-/* The header of a page: navy in light mode. What opens from it, such as a menu, keeps its own colors. */
+/* The header of a page. What opens from it, such as a menu, keeps its own colors. A pattern in it begins at the top of
+   the screen, so that it goes on from the strip behind the phone's clock. */
 .page-head,
 .assistant-head,
 .mobile-bar {
   position: relative;
-  background: var(--color-header);
-  box-shadow: var(--shadow-header);
+  z-index: 1;
+  background: var(--header-fill);
+  background-position-y: calc(-1 * var(--edge-top));
   color: var(--color-on-header);
 }
 
 .assistant-head > .page-head {
-  box-shadow: none;
+  background: none;
+}
+
+/* What scrolls under a header with no edge fades out: a still strip of the page's own fill, from the top of the screen
+   to just below the header. A mask on what scrolls would be drawn again for each frame. */
+:is(.assistant-head, .page-area > .page-head, .mobile-bar)::before {
+  position: absolute;
+  inset: calc(-1 * var(--edge-top)) 0 calc(-1 * var(--space-24));
+  z-index: -1;
+  background: var(--scroll-fade) top / 100% 100dvh no-repeat;
+  content: "";
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 var(--space-24));
+  mask-image: linear-gradient(to top, transparent, #000 var(--space-24));
+  pointer-events: none;
+}
+
+/* The page under a header: in some looks a sheet with round corners and a line on its edge. The shadow fills the corners
+   with the header's color. */
+.assistant-head + *,
+.page-area > .page-head + * {
+  border-block-start: var(--sheet-edge-width) solid var(--color-header-mark);
+  border-start-start-radius: var(--sheet-radius);
+  border-start-end-radius: var(--sheet-radius);
+  box-shadow: 0 calc(-1 * var(--sheet-radius)) 0 0 var(--color-header);
 }
 
 :is(.page-head, .mobile-bar) .icon-button {
@@ -9313,13 +9363,23 @@ fieldset:disabled .row-card-row {
   box-shadow: 0 0 0 1px var(--color-header-ring);
 }
 
-.assistant-head .page-tab:hover,
-.assistant-head .page-tab[aria-current="page"] {
+/* An assistant's tabs: the open one is a pill. */
+.assistant-head .page-tab {
+  margin-block: calc(var(--space-4) / 2) var(--space-8);
+  padding-block: calc(var(--space-12) / 2);
+  border-block-end: 0;
+  border-radius: var(--radius-pill);
+}
+
+.assistant-head .page-tab:hover {
   color: var(--color-on-header);
 }
 
 .assistant-head .page-tab[aria-current="page"] {
-  border-color: var(--color-header-mark);
+  background: var(--color-tab-open);
+  color: var(--color-on-tab-open);
+  box-shadow: var(--shadow-tab-open);
+  font-weight: 600;
 }
 
 .assistant-head .page-tab > .unread-dot {
@@ -9327,8 +9387,29 @@ fieldset:disabled .row-card-row {
 }
 
 @media (max-width: 47.99rem) {
-  /* Behind the phone's clock too, once the app shows the clock in light letters (phone/bridge.ts). */
-  :root[data-clock] .app-main {
-    background: linear-gradient(var(--color-header) 0 0) top / 100% var(--edge-top) no-repeat;
+  /* Behind the phone's clock the header goes on: at once where the clock can be read on it as the theme has the clock,
+     otherwise once the app shows the clock in light letters (`data-clock`, phone/bridge.ts). */
+  .app-main::before {
+    flex: none;
+    block-size: var(--edge-top);
+    margin-block-start: calc(-1 * var(--edge-top));
+    background: var(--strip-fill);
+    content: "";
+  }
+
+  :root[data-clock] .app-main::before {
+    background: var(--header-fill);
+  }
+
+  /* Room for the round corners of the sheet under it. */
+  .mobile-bar {
+    padding-block-end: max(var(--space-8), calc(var(--sheet-radius) / 2));
+  }
+
+  .app-main:not(:has(.chat-head, .saved-reader-head)) > .page-area {
+    border-block-start: var(--sheet-edge-width) solid var(--color-header-mark);
+    border-start-start-radius: var(--sheet-radius);
+    border-start-end-radius: var(--sheet-radius);
+    box-shadow: 0 calc(-1 * var(--sheet-radius)) 0 0 var(--color-header);
   }
 }
