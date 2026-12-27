@@ -177,6 +177,11 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
       if (routine.kind === 'work') tellAbout(queryClient, event.assistantId, 'result', text, id);
       if (routine.kind === 'failure' && routine.paused) tellAbout(queryClient, event.assistantId, 'couldnt-finish');
     }
+    // An account of a plugin needs the person: the notice reads from the list whether it still does.
+    if (routine.kind === 'account') {
+      void queryClient.invalidateQueries({ queryKey: ['plugins'] });
+      if (seq > (known.get(event.assistantId)?.routineSeq ?? 0)) tellAbout(queryClient, event.assistantId, 'needs-you');
+    }
     // The assistant replied to job after job by itself, and goes on only when the person writes.
     if (routine.kind === 'job' && routine.waits && seq > (known.get(event.assistantId)?.routineSeq ?? 0))
       tellAbout(queryClient, event.assistantId, 'waiting');
@@ -252,6 +257,7 @@ function heardInGroup(queryClient: QueryClient, groupId: string, message: ChatMe
   if (message.role !== 'assistant') return;
   if (message.routine) {
     const news = newsOfRoutine(message);
+    if (message.routine.kind === 'account') void queryClient.invalidateQueries({ queryKey: ['plugins'] });
     if (news) tellOfGroup(queryClient, groupId, message.assistantId ?? null, news, message);
     void queryClient.invalidateQueries({ queryKey: ['routines'] });
     void queryClient.invalidateQueries({ queryKey: ['routine-history'] });
@@ -283,6 +289,7 @@ function newsOfRoutine({ routine, tools }: ChatMessage): News | null {
   if (routine?.kind === 'work') return 'result';
   if (routine?.kind === 'failure') return routine.paused ? 'couldnt-finish' : null;
   if (routine?.kind === 'job') return routine.waits ? 'waiting' : null;
+  if (routine?.kind === 'account') return 'needs-you';
   if (routine?.kind === 'video') return routine.failed ? 'couldnt-finish' : 'replied';
   return routine?.kind === 'asks' && tools[0]?.status === 'waiting' ? 'needs-you' : null;
 }

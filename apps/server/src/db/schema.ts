@@ -1608,6 +1608,8 @@ export const pluginAccounts = pgTable(
     // a refresh failed, so the person must sign in again; or the server refused the key, so it needs a new one.
     signIn: text('sign_in'),
     needsSignIn: boolean('needs_sign_in').notNull().default(false),
+    // When the person was told of that in a chat: once, until the account works again.
+    toldAt: timestamp('told_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex('plugin_accounts_plugin_label_idx').on(table.pluginId, table.label)],

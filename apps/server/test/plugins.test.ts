@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { z } from 'zod';
 import type { Config } from '../src/config';
 import { pluginCatalog, plugins } from '../src/db/schema';
+import { AccountNotices } from '../src/plugins/account-notices';
 import { PluginCatalogService } from '../src/plugins/catalog';
 import { PluginsController } from '../src/plugins/plugins.controller';
 import { PluginsService } from '../src/plugins/plugins.service';
@@ -964,6 +965,19 @@ describe('rules of server tools', () => {
   });
 });
 
+const noticesOf = async (assistantId: string) =>
+  ((await admin.get(`/api/assistants/${assistantId}/chat`)).json.messages as ChatMessage[]).flatMap((message) =>
+    message.routine?.kind === 'account' ? [message.routine] : [],
+  );
+// As a call that meets an account that does not work.
+const noteBroken = async (plugin: PluginView, assistantId: string) => {
+  const { rows } = await yana.db.pool.query('select user_id from plugins where id = $1', [plugin.id]);
+  const account = { id: plugin.server?.accounts[0]?.id ?? null };
+  return yana.app
+    .get(AccountNotices)
+    .noted({ userId: rows[0].user_id, assistantId }, plugin.id, 'It does not work', undefined, account);
+};
+
 describe('accounts of a server', () => {
   let keyed: Awaited<ReturnType<typeof startMcp>>;
   beforeAll(async () => {
@@ -1007,15 +1021,19 @@ describe('accounts of a server', () => {
     expect(await call()).toBe(false);
     keyed.down = true;
     expect(await call()).toBe(false);
+    expect(await noticesOf(assistantId)).toEqual([]);
     keyed.down = false;
     keys[0] = 'other-key-333';
     try {
       expect(await call()).toBe(true);
+      expect(await call()).toBe(true);
+      expect(await noticesOf(assistantId)).toMatchObject([{ kind: 'account', accountId: account, needs: 'key' }]);
       const key = `/api/plugins/${plugin.id}/accounts/${account}/key`;
       const changed = await admin.put(key, { header: header('other-key-333') });
       expect(changed.json.server.accounts[0].needsSignIn).toBe(false);
       keys[0] = 'work-key-111';
       expect(await call()).toBe(true);
+      expect(await noticesOf(assistantId)).toHaveLength(2);
       keys[0] = 'other-key-333';
       expect(await call()).toBe(false);
     } finally {
@@ -1396,6 +1414,12 @@ describe('servers with a sign-in', () => {
     const shown = (await admin.get('/api/plugins')).json.find((each: PluginView) => each.id === plugin.id);
     expect(shown.server.accounts[0].needsSignIn).toBe(true);
 
+    // Told once in this chat, however often it is needed; the model is not given the notice.
+    const toldOf = async () => (await noticesOf(assistantId)).map(({ name, needs }) => [name, needs]);
+    expect(await toldOf()).toEqual([['Signed Notes', 'signIn']]);
+    await Promise.all([1, 2].map(() => noteBroken(plugin, assistantId)));
+    expect(await toldOf()).toHaveLength(1);
+
     // Signing in again: the address pasted on this computer.
     const second = await signIn(open.url);
     expect(
@@ -1414,6 +1438,10 @@ describe('servers with a sign-in', () => {
     await chat.say('And now?');
     const now = (ai.requests.at(-1)?.messages ?? []).filter((m) => m.role === 'tool').map((m) => m.content);
     expect(now.join('\n')).toMatch(/Token access/);
+    // It works again: the next time it ends is told again, once, also when two calls find it together.
+    await yana.db.pool.query('update plugin_accounts set needs_sign_in = true where plugin_id = $1', [plugin.id]);
+    await Promise.all([1, 2].map(() => noteBroken(plugin, assistantId)));
+    expect(await toldOf()).toHaveLength(2);
   });
 
   it('finishes a sign-in only for its own person, its own server, and not when the service refused', async () => {
@@ -2481,6 +2509,18 @@ describe('a routine that starts when a plugin has something new', () => {
     ai.script.push({ text: 'A bill came.' });
     expect(await check()).toBe('changed');
     await vi.waitFor(async () => expect((await row()).running).toBeNull(), { timeout: 15_000 });
+
+    // An account that needs the person: told by its own notice, and the routine goes on, however long it takes.
+    box.locked = true;
+    await yana.db.pool.query(
+      `update routines set watch_state = watch_state || '{"failures": 9, "failingSince": "2026-01-01T00:00:00Z"}' where plugin_check is not null`,
+    );
+    for (let n = 0; n < 4; n++) expect(await check()).toBe('failed');
+    expect(await noticesOf(assistantId)).toMatchObject([{ name: 'Mail', needs: 'key' }]);
+    expect(await notes()).toHaveLength(1);
+    expect(await row()).toMatchObject({ enabled: true, failure: null });
+    box.locked = false;
+    expect(await check()).toBe('same');
 
     box.renamed = true;
     const again = await admin.post(`/api/plugins/${plugin.id}/check`, {});

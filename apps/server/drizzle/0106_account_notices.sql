@@ -1,0 +1,1 @@
+ALTER TABLE "plugin_accounts" ADD COLUMN "told_at" timestamp with time zone;

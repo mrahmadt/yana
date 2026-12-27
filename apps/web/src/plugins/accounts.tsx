@@ -293,7 +293,7 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
 
 // Gives an account another key in place of the one it has: the server is asked with it first. A program's account: all
 // its keys and settings, typed again, as the saved ones are never shown.
-function KeyDialog({ plugin, account, onClose }: { plugin: PluginView; account: Account; onClose: () => void }) {
+export function KeyDialog({ plugin, account, onClose }: { plugin: PluginView; account: Account; onClose: () => void }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
   const program = plugin.server?.program !== undefined;

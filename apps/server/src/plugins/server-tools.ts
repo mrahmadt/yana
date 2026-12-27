@@ -162,7 +162,7 @@ export function serverRunTools(options: {
   account: (pluginId: string, accountId: string | null) => Promise<Reached | null>;
   // Starts a program and connects to it. Its account's headers are its variables.
   program?: (server: Reached, name: string, options: { signal: AbortSignal; held?: Held }) => Promise<Client>;
-  noted: (pluginId: string, error: string | null, of?: string, account?: NotedAccount) => Promise<void>;
+  noted: (pluginId: string, error: string | null, of?: string, account?: NotedAccount) => Promise<unknown>;
   allowLoopback: boolean;
   maxChars: () => number;
   used: (text: string) => void;

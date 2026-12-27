@@ -284,6 +284,15 @@ export type RoutineMessage =
       document?: DocumentType;
     }
   | {
+      // An account of a plugin stopped working: its sign-in ended, or its key is refused. `name`: the plugin, with the
+      // account's label if it has one. As a failure, the model is not given it.
+      kind: 'account';
+      pluginId: string;
+      accountId: string;
+      name: string;
+      needs: 'signIn' | 'key';
+    }
+  | {
       // The space's main assistant asked this assistant to do a piece of work: `task` is what it asked, the message's
       // text is the answer. `askId` names the ask once (the main assistant's reply and its call). `direct`: the person
       // asked it in the main assistant's chat, with "@Name".
