@@ -101,20 +101,24 @@ export function usages(docker: Docker, installation: string, project: string) {
   }
 
   async function measure(): Promise<Storage> {
-    const { Containers, Volumes } = await docker.call<{
-      Containers: Container[] | null;
-      Volumes: { Name: string; Labels: Labels; UsageData?: { Size: number } }[] | null;
+    type Volume = { Name: string; Labels: Labels; UsageData?: { Size: number } };
+    // Docker 29 has both forms and will drop the older one, `Containers` and `Volumes`.
+    const sizes = await docker.call<{
+      Containers?: Container[] | null;
+      Volumes?: Volume[] | null;
+      ContainerUsage?: { Items?: Container[] | null };
+      VolumeUsage?: { Items?: Volume[] | null };
     }>('GET', '/system/df?type=container&type=volume');
     const storage: Storage = { computers: {}, parts: {} };
     const add = <K extends string>(to: Partial<Record<K, number>>, key: K, bytes = 0) => {
       to[key] = (to[key] ?? 0) + Math.max(0, bytes);
     };
-    for (const { Labels, SizeRw } of Containers ?? []) {
+    for (const { Labels, SizeRw } of sizes.ContainerUsage?.Items ?? sizes.Containers ?? []) {
       const [assistantId, part] = [computerOf(Labels), partOf(Labels)];
       if (assistantId) add(storage.computers, assistantId, SizeRw);
       else if (part) add(storage.parts, part, SizeRw);
     }
-    for (const { Name, Labels, UsageData } of Volumes ?? []) {
+    for (const { Name, Labels, UsageData } of sizes.VolumeUsage?.Items ?? sizes.Volumes ?? []) {
       const assistantId = computerOf(Labels);
       const part = Labels?.[COMPOSE.project] === project ? VOLUMES[Labels[COMPOSE.volume] ?? ''] : undefined;
       if (assistantId && Name === homeVolume(assistantId)) add(storage.computers, assistantId, UsageData?.Size);
