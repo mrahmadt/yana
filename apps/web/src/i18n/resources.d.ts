@@ -4076,7 +4076,7 @@ export default interface Resources {
         "twoStep": "Two-step sign-in",
         "username": "User name or email",
         "website": "Website",
-        "websiteHint": "The login is used only on this site, over https.",
+        "websiteHint": "The login is used only on this site. A device on your own network can also use http://.",
         "websitePlaceholder": "https://www.example.com"
       },
       "loginDetail": "{{user}} · {{address}}",
@@ -4156,6 +4156,7 @@ export default interface Resources {
         "addressNotHttps": "Use an address that starts with https://, so the key is sent encrypted.",
         "addressNotUrl": "This isn’t a web address.",
         "addressPrivate": "This address is inside a network. Use the address of a service on the internet.",
+        "addressUnencrypted": "This address isn’t encrypted. Save it again to use it anyway.",
         "backupNotValid": "Use at most 50 backup codes, one per line.",
         "basicUserMissing": "Enter the user name.",
         "contactNotFound": "Choose a contact from this vault.",
@@ -4173,7 +4174,7 @@ export default interface Resources {
         "keyMissing": "Paste the key.",
         "keyNotSsh": "This isn’t a private SSH key.",
         "keyPublic": "This is a public key. Paste the private one.",
-        "moreNotValid": "Check the other addresses: each must start with https:// and be a site on the internet.",
+        "moreNotValid": "Check the other addresses: each must start with https://, or be a device on your own network.",
         "nameMissing": "Enter the name.",
         "numberMissing": "Enter the card number.",
         "numberNotValid": "This card number isn’t right. Check the digits.",
@@ -4290,6 +4291,11 @@ export default interface Resources {
         "usernameHint": "The account on the server. What it may do there, your assistants may do."
       },
       "title": "Vault",
+      "unencrypted": {
+        "body": "Someone on your network could read the password when an assistant signs in. Save it only for a device of your own.",
+        "save": "Save anyway",
+        "title": "This address isn’t encrypted"
+      },
       "unlock": {
         "confirm": "Confirm",
         "left": "Values can be shown and copied for",

@@ -26,6 +26,10 @@ describe('a value of the vault', () => {
     ])
       expect(onSite(url, sites), url).toBe(false);
     expect(onSite('https://github.com/', ['nonsense'])).toBe(false);
+    // A device without HTTPS: that host only.
+    expect(onSite('http://nas.lan/login', ['http://nas.lan'])).toBe(true);
+    for (const url of ['http://evil.nas.lan/', 'https://nas.lan/', 'http://nas.lan:8080/', 'http://192.168.1.1/'])
+      expect(onSite(url, ['http://nas.lan']), url).toBe(false);
   });
 
   it('is a step only with a number, a value, its sites and its kind; a refusal never holds the value', () => {

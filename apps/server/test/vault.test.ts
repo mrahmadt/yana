@@ -348,7 +348,12 @@ describe('vault: API keys', () => {
     };
     expect(await refused({ password: '' })).toMatch(/^password:/);
     expect(await refused({ address: 'http://www.saudia.com' })).toMatch(/^address:/);
-    expect(await refused({ more: ['https://192.168.1.1'] })).toMatch(/^more:/);
+    expect(await refused({ more: ['http://www.saudia.com'] })).toMatch(/^more:/);
+    expect(await refused({ address: 'http://127.0.0.1', unencrypted: true })).toMatch(/^address:/);
+    // A device on the person's network: without https only when the person accepted that.
+    expect(await refused({ address: 'http://192.168.1.1' })).toMatch(/^address: .*not encrypted/);
+    const router = await owner.post(home.path, { ...login, address: 'http://192.168.1.1/login', unencrypted: true });
+    expect(router).toMatchObject({ status: 201, json: { address: 'http://192.168.1.1' } });
     expect(await refused({ more: Array.from({ length: 11 }, (_, n) => `https://s${n}.example.com`) })).toMatch(/more/);
     expect(await refused({ fields: [{ label: '', value: 'x', secret: false }] })).toMatch(/^fields:/);
     expect(await refused({ fields: [{ label: 'PIN', value: '', secret: true }] })).toMatch(/^fields:/);
@@ -458,7 +463,7 @@ describe('vault: API keys', () => {
       },
       { title: 'GitHub again', address: 'https://github.com/login', username: 'OMAR', password: 'b' },
       { title: 'Amazon twice', address: 'https://www.amazon.sa', username: 'omar@example.com', password: 'c' },
-      { title: 'Router', address: 'https://192.168.1.1', username: 'admin', password: 'd' },
+      { title: 'Router', address: 'http://192.168.1.1', username: 'admin', password: 'd' },
     ];
     const result = await owner.post(`${home.path}/import`, { logins });
     expect(result.status).toBe(201);
