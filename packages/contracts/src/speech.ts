@@ -34,12 +34,13 @@ export function speakable(markdown: string): string {
 }
 
 // A piece shorter than this is read before the next one is ready.
-const SHORT = 40;
+const SHORT = 80;
 
 // The text in pieces of at most `max` characters, cut after sentences where it can, then between words. `first`: about how
 // long the first pieces are instead, so that the reading starts early; a longer sentence stays whole.
 export function speechPieces(text: string, max: number, first: number[] = []): string[] {
-  const sentences = text.match(/[^.!?؟。\n]+(?:[.!?؟。]+|\n+|$)/g) ?? [];
+  // A mark inside a number or a name (3.50, notes.txt) ends no sentence.
+  const sentences = text.split(/(?<=[.!?؟]\s)|(?<=[。\n])/);
   const pieces: string[] = [];
   let current = '';
   const add = (part: string) => {
