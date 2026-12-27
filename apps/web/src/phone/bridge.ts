@@ -132,12 +132,15 @@ export function usePhone(): PhoneBridge | undefined {
 }
 
 // The header goes behind the phone's clock (`data-clock` in styles.css) once the app shows the clock in light letters.
-// With an older app the clock keeps its light strip. Rendered by the app's frame; `on`: the header is under the clock.
+// With an older app the clock keeps its light strip. Only in a look whose header needs it (`--light-clock`,
+// packages/design). Rendered by the app's frame; `on`: the header is under the clock.
 export function LightClock({ on }: { on: boolean }) {
   const phone = usePhone();
   useEffect(() => {
     if (!phone || !on) return;
-    const { dataset } = document.documentElement;
+    const page = document.documentElement;
+    if (getComputedStyle(page).getPropertyValue('--light-clock').trim() !== '1') return;
+    const { dataset } = page;
     let here = true;
     phone.call('light-clock', true).then(
       () => {
