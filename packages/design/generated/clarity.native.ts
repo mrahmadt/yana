@@ -457,6 +457,7 @@ export const clarity = {
   },
   "control": {
     "height": 40,
+    "small-height": 32,
     "touch-target": 44,
     "native-height": 48
   },

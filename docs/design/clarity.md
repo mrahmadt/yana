@@ -197,6 +197,9 @@ Honor browser zoom and native text scaling; these are defaults, not fixed height
   their tap area. Tap areas never overlap.
 - Button looks per variant and state are in `tokens.ts` (`--button-<variant>-<state>-fill|ink|border` in CSS,
   `clarity.buttons[theme]` on mobile). Touch screens have no hover and use `pressed`.
+- An optional action under a line of the chat, such as Undo or Snooze, is a small button: `.button.small`,
+  `--control-small-height` high, with the full `--control-touch-target` as its tap area on touch screens. An answer the
+  chat waits for, and every button outside the chat, keeps the full size.
 - Disabled buttons use `--button-disabled-*`, real disabled semantics and no hover or press response.
 - A busy control keeps its variant, words and width and shows a busy indicator that assistive technology announces.
 
