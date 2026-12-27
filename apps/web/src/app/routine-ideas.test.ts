@@ -25,11 +25,13 @@ describe('routine ideas', () => {
         : ReminderInputSchema.safeParse(start.draft);
       expect(parsed.success, id).toBe(true);
     }
-    expect(ideaStart('checkIn', { name: '', message: '' }, 'UTC')).toMatchObject({
-      work: true,
-      onlyWhenNeeded: true,
-      openWork: true,
-    });
+    expect(IDEAS[0]).toBe('morningBrief');
+    for (const id of ['morningBrief', 'checkIn'] as const)
+      expect(ideaStart(id, { name: '', message: '' }, 'UTC')).toMatchObject({
+        work: true,
+        onlyWhenNeeded: true,
+        openWork: true,
+      });
     expect(ideaStart('stretch', { name: '', message: '' }, 'UTC').draft.repeat).toMatchObject({ until: '17:00' });
   });
 });
