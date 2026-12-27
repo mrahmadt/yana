@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { renderCss, renderNative, resolvePaint } from './generate.ts';
-import { buttons, colors, disabledButton, type ColorRole, type Theme } from './tokens.ts';
+import { buttons, disabledButton, lookColors, looks, type ColorRole, type Look, type Theme } from './tokens.ts';
 
 function contrast(a: string, b: string) {
   const luminance = (hex: string) => {
@@ -23,9 +23,12 @@ describe('generated files', () => {
   });
 });
 
-for (const theme of ['light', 'dark'] as const satisfies Theme[]) {
-  describe(`${theme} contrast`, () => {
-    const c = colors[theme];
+const themes = ['light', 'dark'] as const satisfies Theme[];
+const each = (Object.keys(looks) as Look[]).flatMap((look) => themes.map((theme) => [look, theme] as const));
+
+for (const [look, theme] of each) {
+  describe(`${look}, ${theme}: contrast`, () => {
+    const c = lookColors(look, theme);
     const atLeast = (ratio: number, pairs: [ColorRole, ColorRole][]) => {
       for (const [fore, back] of pairs) {
         const actual = contrast(c[fore], c[back]);
@@ -34,23 +37,47 @@ for (const theme of ['light', 'dark'] as const satisfies Theme[]) {
     };
 
     it('keeps text readable on its surfaces (4.5:1)', () => {
-      const surfaces: ColorRole[] = ['canvas', 'panel', 'subtle', 'selection', 'user-bubble', 'tonal'];
+      const surfaces: ColorRole[] = ['canvas', 'panel', 'subtle', 'selection', 'tonal', 'tonal-pressed'];
       atLeast(4.5, surfaces.flatMap((surface): [ColorRole, ColorRole][] => [['ink', surface]]));
       atLeast(4.5, [
         ['ink-muted', 'canvas'],
         ['ink-muted', 'panel'],
         ['ink-muted', 'subtle'],
+        ['ink-muted', 'selection'],
         ['link', 'canvas'],
         ['link', 'panel'],
         ['danger', 'canvas'],
+        ['danger', 'panel'],
         ['danger', 'danger-soft'],
         ['success', 'canvas'],
+        ['success', 'panel'],
         ['success', 'success-soft'],
         ['warning', 'canvas'],
+        ['warning', 'panel'],
         ['warning', 'warning-soft'],
         ['information', 'canvas'],
         ['information', 'information-soft'],
+        ['on-header', 'header'],
+        ['on-header-muted', 'header'],
+        ['on-user-bubble', 'user-bubble'],
+        ['on-tab-open', 'tab-open'],
       ]);
+    });
+
+    it('keeps what stands on the page itself readable on every color of its fill', () => {
+      const stops = looks[look][theme].surfaces['page-fill'].match(/#[0-9a-f]{6}/g) ?? [];
+      const need = (ratio: number, roles: ColorRole[]) => {
+        for (const role of roles) {
+          for (const stop of stops) {
+            const actual = contrast(c[role], stop);
+            assert.ok(actual >= ratio, `${role} on the page at ${stop} is ${actual.toFixed(2)}:1, needs ${ratio}:1`);
+          }
+        }
+      };
+      need(4.5, ['ink', 'ink-muted', 'link', 'danger', 'success', 'warning', 'information']);
+      need(3, ['control-border', 'focus']);
+      // What stays at the bottom of the page is painted in `canvas`, and meets the page there without a step.
+      assert.equal(stops.at(-1) ?? c.canvas, c.canvas);
     });
 
     it('keeps control boundaries and the focus ring visible (3:1)', () => {
@@ -59,6 +86,7 @@ for (const theme of ['light', 'dark'] as const satisfies Theme[]) {
         ['control-border', 'panel'],
         ['focus', 'canvas'],
         ['focus', 'panel'],
+        ['header-mark', 'header'],
       ]);
     });
 

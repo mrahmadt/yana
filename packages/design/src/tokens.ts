@@ -10,6 +10,13 @@ export type ColorRole =
   | 'ink-muted'
   | 'separator'
   | 'control-border'
+  | 'card-border'
+  | 'composer-border'
+  | 'header'
+  | 'on-header'
+  | 'on-header-muted'
+  | 'header-mark'
+  | 'header-ring'
   | 'action'
   | 'on-action'
   | 'action-hover'
@@ -20,6 +27,9 @@ export type ColorRole =
   | 'tonal'
   | 'tonal-pressed'
   | 'user-bubble'
+  | 'on-user-bubble'
+  | 'tab-open'
+  | 'on-tab-open'
   | 'danger'
   | 'danger-soft'
   | 'on-danger'
@@ -38,66 +48,67 @@ export type ColorRole =
 
 export type Theme = 'light' | 'dark';
 
-export const colors: Record<Theme, Record<ColorRole, string>> = {
+// The roles that a look gives its own colors. Every other role is the same in every look.
+type LookRole =
+  | 'canvas'
+  | 'subtle'
+  | 'ink-muted'
+  | 'separator'
+  | 'control-border'
+  | 'card-border'
+  | 'composer-border'
+  | 'header'
+  | 'on-header'
+  | 'on-header-muted'
+  | 'header-mark'
+  | 'header-ring'
+  | 'selection'
+  | 'tonal'
+  | 'tonal-pressed'
+  | 'user-bubble'
+  | 'on-user-bubble'
+  | 'tab-open'
+  | 'on-tab-open'
+  | 'danger'
+  | 'success'
+  | 'warning';
+
+const sharedColors: Record<Theme, Record<Exclude<ColorRole, LookRole>, string>> = {
   light: {
-    canvas: '#fcfcfc',
     panel: '#ffffff',
-    subtle: '#f4f6f8',
     ink: '#15324c',
-    'ink-muted': '#4a5f75',
-    separator: '#d5dde4',
-    'control-border': '#7a8899',
     action: '#f4b948',
     'on-action': '#132d42',
     'action-hover': '#e9ac35',
     'action-pressed': '#dda02b',
     focus: '#15324c',
     link: '#15324c',
-    selection: '#eef0f3',
-    tonal: '#e6eaee',
-    'tonal-pressed': '#d5dde4',
-    'user-bubble': '#eef0f3',
-    danger: '#b0234f',
     'danger-soft': '#fbe8ee',
     'on-danger': '#ffffff',
-    success: '#23704a',
     'success-soft': '#e5f3eb',
-    warning: '#8a5300',
     'warning-soft': '#fdf1dc',
     information: '#15324c',
-    'information-soft': '#e8f1f6',
-    // The marks of other sites, in their own colors; WhatsApp's green is darker, to be seen on white.
+    'information-soft': '#d6e6f1',
+    // The marks of other sites, in their own colors; Reddit's and WhatsApp's are darker, to be seen on light surfaces.
     github: '#24292f',
     'on-github': '#ffffff',
     linkedin: '#0a66c2',
     facebook: '#0866ff',
-    reddit: '#ff4500',
-    whatsapp: '#1a9c4e',
+    reddit: '#ee4000',
+    whatsapp: '#18924a',
   },
   dark: {
-    canvas: '#111e29',
     panel: '#1b2936',
-    subtle: '#22313f',
     ink: '#f4f6f8',
-    'ink-muted': '#a7b6c7',
-    separator: '#425466',
-    'control-border': '#8394a5',
     action: '#f4b948',
     'on-action': '#132d42',
     'action-hover': '#e9ac35',
     'action-pressed': '#dda02b',
     focus: '#dce8f4',
     link: '#b5d5f2',
-    selection: '#293744',
-    tonal: '#2c3d4d',
-    'tonal-pressed': '#384b5d',
-    'user-bubble': '#293744',
-    danger: '#ff7a9a',
     'danger-soft': '#3d1424',
     'on-danger': '#3d1424',
-    success: '#5cc48a',
     'success-soft': '#123a2a',
-    warning: '#f5c46b',
     'warning-soft': '#3a2c10',
     information: '#b5d5f2',
     'information-soft': '#16314d',
@@ -111,6 +122,129 @@ export const colors: Record<Theme, Record<ColorRole, string>> = {
   },
 };
 
+// What a look paints and casts, as CSS values.
+type Surface =
+  // The page. A gradient ends in `canvas`: what stays at the bottom of the page is painted in that color.
+  | 'page-fill'
+  // The header of a page: a color, a pattern over a color, or transparent.
+  | 'header-fill'
+  // What scrolls under a header fades out into this: the page's fill, or `none` in a look whose header has an edge.
+  | 'scroll-fade'
+  | 'shadow-card'
+  | 'shadow-bubble'
+  | 'shadow-composer'
+  | 'shadow-tab-open';
+
+export type LookValues = {
+  // Its header is dark in the light theme: the phone shows its clock in light letters over it.
+  lightClock: boolean;
+  titles: { font: 'sans' | 'display'; weight: number };
+  // The corners of the message box.
+  composerRadius: number;
+  // The page under a header as a sheet: its round top corners and the line on its edge, or 0.
+  sheet: { radius: number; edge: number };
+} & Record<Theme, { colors: Record<LookRole, string>; surfaces: Record<Surface, string> }>;
+
+// A look is a set of values on one design: it changes color, font and background, never the layout.
+export type Look = 'sky';
+
+export const defaultLook: Look = 'sky';
+
+export const looks: Record<Look, LookValues> = {
+  // The page is a sky, and the header lies on it.
+  sky: {
+    lightClock: false,
+    titles: { font: 'sans', weight: 600 },
+    composerRadius: 22,
+    sheet: { radius: 0, edge: 0 },
+    light: {
+      colors: {
+        canvas: '#e3eef8',
+        subtle: '#e9f1f9',
+        'ink-muted': '#3f5871',
+        // See-through: it is a line on a white card and on the sky.
+        separator: '#184a782e',
+        // This one, `danger`, `success` and `warning` are also seen on the top of the sky, its darkest part.
+        'control-border': '#627182',
+        // On the sky the shadow is the edge of a white card.
+        'card-border': 'transparent',
+        'composer-border': 'transparent',
+        header: '#a9d2f1',
+        'on-header': '#15324c',
+        'on-header-muted': '#37506a',
+        'header-mark': '#15324c',
+        'header-ring': 'transparent',
+        selection: '#ddebf7',
+        tonal: '#d3e4f3',
+        'tonal-pressed': '#c2d8ec',
+        'user-bubble': '#ffffff',
+        'on-user-bubble': '#15324c',
+        'tab-open': '#ffffff',
+        'on-tab-open': '#15324c',
+        danger: '#a01d46',
+        success: '#1b6240',
+        warning: '#7a4900',
+      },
+      surfaces: {
+        'page-fill': 'linear-gradient(180deg, #a9d2f1 0%, #c2def5 26%, #d8e9f7 62%, #e3eef8 100%)',
+        'header-fill': 'transparent',
+        'scroll-fade': 'var(--page-fill)',
+        'shadow-card': '0 1px 2px rgb(24 74 120 / 7%), 0 8px 24px rgb(24 74 120 / 10%)',
+        'shadow-bubble': '0 1px 2px rgb(24 74 120 / 7%), 0 8px 24px rgb(24 74 120 / 10%)',
+        'shadow-composer': '0 1px 2px rgb(24 74 120 / 7%), 0 8px 24px rgb(24 74 120 / 10%)',
+        'shadow-tab-open': '0 1px 2px rgb(24 74 120 / 10%), 0 4px 14px rgb(24 74 120 / 12%)',
+      },
+    },
+    dark: {
+      colors: {
+        canvas: '#111e29',
+        subtle: '#22313f',
+        'ink-muted': '#a7b6c7',
+        separator: '#425466',
+        'control-border': '#8394a5',
+        'card-border': '#425466',
+        'composer-border': '#8394a5',
+        header: '#193654',
+        'on-header': '#f4f6f8',
+        'on-header-muted': '#a7b6c7',
+        'header-mark': '#f4f6f8',
+        'header-ring': 'transparent',
+        selection: '#293744',
+        tonal: '#2c3d4d',
+        'tonal-pressed': '#384b5d',
+        'user-bubble': '#293744',
+        'on-user-bubble': '#f4f6f8',
+        'tab-open': '#3c536b',
+        'on-tab-open': '#f4f6f8',
+        danger: '#ff7a9a',
+        success: '#5cc48a',
+        warning: '#f5c46b',
+      },
+      // Shadows are only for light surfaces: in the dark theme the borders are the edges.
+      surfaces: {
+        'page-fill': 'linear-gradient(180deg, #193654 0%, #152b42 22%, #111f2c 58%, #111e29 100%)',
+        'header-fill': 'transparent',
+        'scroll-fade': 'var(--page-fill)',
+        'shadow-card': 'none',
+        'shadow-bubble': 'none',
+        'shadow-composer': 'none',
+        'shadow-tab-open': 'none',
+      },
+    },
+  },
+};
+
+export const lookColors = (look: Look, theme: Theme): Record<ColorRole, string> => ({
+  ...sharedColors[theme],
+  ...looks[look][theme].colors,
+});
+
+// The default look's, for what has only one look: the phone app's own screens, its first picture and the widgets.
+export const colors: Record<Theme, Record<ColorRole, string>> = {
+  light: lookColors(defaultLook, 'light'),
+  dark: lookColors(defaultLook, 'dark'),
+};
+
 export const fonts = {
   // Screens, controls and page titles.
   sans: {
@@ -119,14 +253,15 @@ export const fonts = {
     arabic: 'IBM Plex Sans Arabic',
     fallback: 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif',
   },
-  // Brand and display uses set by the brand kit only.
+  // The brand kit's, and the titles of a look that asks for it.
   display: { family: 'Gabarito', arabic: 'IBM Plex Sans Arabic', fallback: 'system-ui, "Noto Sans", sans-serif' },
 } as const;
 
 // Sizes and line heights in CSS px on the web and logical units on native. Honor browser zoom and native text scaling.
+// The weight of the two titles comes from the look.
 export const text = {
-  'page-title': { size: 28, lineHeight: 34, weight: 600 },
-  'section-title': { size: 18, lineHeight: 24, weight: 600 },
+  'page-title': { size: 28, lineHeight: 34 },
+  'section-title': { size: 18, lineHeight: 24 },
   body: { size: 16, lineHeight: 24, weight: 400 },
   label: { size: 14, lineHeight: 20, weight: 500 },
   supporting: { size: 14, lineHeight: 20, weight: 400 },
@@ -162,6 +297,8 @@ export const radius = {
   bubble: 18,
   // The trailing lower corner of a user bubble.
   'bubble-tail': 4,
+  // Fully round, however high the element is.
+  pill: 999,
 } as const;
 
 // Pictures from the web in a chat reply.

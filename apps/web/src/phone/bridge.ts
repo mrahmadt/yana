@@ -54,6 +54,9 @@ export type PhoneCalls = {
   // The page fills the whole screen, also behind the clock and the home bar, and keeps what matters away from them. The
   // answer is their size in points; the event `yana-edges` tells of a change.
   edges: { args: undefined; answer: Edges };
+  // true: the clock and the other signs above the page are light, on the dark header under them;
+  // false: as the theme has them.
+  'light-clock': { args: boolean; answer: null };
   // What holding the app's icon offers. The page opens at `path`.
   'icon-actions': { args: IconAction[]; answer: null };
   // The direct way at home (direct.ts). From now on the web view accepts, at exactly this address, a certificate with
@@ -126,6 +129,32 @@ export function usePhone(): PhoneBridge | undefined {
     () => window.yanaPhone,
     () => undefined,
   );
+}
+
+// The header goes behind the phone's clock (`data-clock` in styles.css) once the app shows the clock in light letters.
+// With an older app the clock keeps its light strip. Only in a look whose header needs it (`--light-clock`,
+// packages/design). Rendered by the app's frame; `on`: the header is under the clock.
+export function LightClock({ on }: { on: boolean }) {
+  const phone = usePhone();
+  useEffect(() => {
+    if (!phone || !on) return;
+    const page = document.documentElement;
+    if (getComputedStyle(page).getPropertyValue('--light-clock').trim() !== '1') return;
+    const { dataset } = page;
+    let here = true;
+    phone.call('light-clock', true).then(
+      () => {
+        if (here) dataset.clock = '';
+      },
+      () => {},
+    );
+    return () => {
+      here = false;
+      delete dataset.clock;
+      phone.call('light-clock', false).catch(() => {});
+    };
+  }, [phone, on]);
+  return null;
 }
 
 // The app may stay open for weeks: coming back to it counts as opening it, at most this often.
