@@ -136,12 +136,15 @@ export class FirstIdeas {
       parts.push(
         `The person has already seen these ideas. Write different ones:\n${before.map(({ title }) => `- ${title}`).join('\n')}`,
       );
-    const answer = await this.ai.replyWithDefault(
+    // Work that nobody asked for: the assistant's own background model, as its summaries use.
+    const { background } = await this.ai.assistantModels(assistantId);
+    // No AI is connected yet.
+    if (!background) return before;
+    const { text: answer } = await this.ai.generate(
+      background,
       { system: SYSTEM, prompt: parts.join('\n\n'), maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS },
       { kind: 'draft', userId, assistantId },
     );
-    // No AI is connected yet.
-    if (answer === null) return before;
     const ideas = parseIdeas(answer);
     if (!ideas) throw new Error('the answer held none');
     await this.db

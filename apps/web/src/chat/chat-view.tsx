@@ -1952,23 +1952,22 @@ function Starters({
     return () => clearTimeout(timer);
   }, []);
   const general = STARTERS.map(({ key, Icon }) => ({
-    key: key as string,
+    key,
     Icon,
     title: t(`chat.hello.${key}.title`),
     hint: t(`chat.hello.${key}.hint`),
     text: t(`chat.hello.${key}.text`),
   }));
   const ideas = own.data?.length
-    ? [
-        ...own.data.map((idea, index) => ({ key: `own-${index}`, Icon: Lightbulb, ...idea })),
-        ...general.filter(({ key }) => key === 'you'),
-      ]
+    ? [...own.data.map((idea) => ({ Icon: Lightbulb, ...idea })), ...general.filter(({ key }) => key === 'you')]
     : general;
   const waiting = own.isPending && !waited;
   return (
     <ul className={`starters ${away ? 'away' : ''} ${waiting ? 'waiting' : ''}`} aria-label={t('chat.hello.ideas')}>
-      {ideas.map(({ key, Icon, title, hint, text }) => (
-        <li key={key}>
+      {ideas.map(({ Icon, title, hint, text }, index) => (
+        // By place, so that the focus stays when the assistant's own ideas take the place of the general ones.
+        // biome-ignore lint/suspicious/noArrayIndexKey: the places are what stays.
+        <li key={index}>
           <button type="button" className="starter" onClick={() => onChoose(text)}>
             <span className="starter-icon">
               <Icon size={18} aria-hidden="true" />
