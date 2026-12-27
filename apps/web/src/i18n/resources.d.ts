@@ -1112,6 +1112,7 @@ export default interface Resources {
         "locked": "Open Yana to read",
         "newest": "Newest message",
         "newestText": "The newest message, and how many chats wait for you.",
+        "oldServer": "Update your Yana server to use widgets",
         "quiet": "All quiet",
         "sampleNameOne": "Nora",
         "sampleNameThree": "Tutor",

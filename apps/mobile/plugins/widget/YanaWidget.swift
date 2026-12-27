@@ -84,7 +84,7 @@ struct Kept: Codable {
 }
 
 struct Moment: TimelineEntry {
-  enum State { case signedOut, unreachable, news(Kept, stale: Bool) }
+  enum State { case signedOut, unreachable, oldServer, news(Kept, stale: Bool) }
   let date: Date
   let state: State
   // Yana's own lock is on: no names and no messages.
@@ -115,6 +115,8 @@ struct Moments: TimelineProvider {
       Kept.forget()
       return Moment(date: .now, state: .signedOut)
     }
+    // Without `glance`: from before the widgets.
+    if status == 404 { return Moment(date: .now, state: .oldServer) }
     guard status == 200, let data, let glance = try? JSONDecoder().decode(Glance.self, from: data) else {
       let state = Kept.read(from: phone.server).map { Moment.State.news($0, stale: true) }
       return Moment(date: .now, state: state ?? .unreachable, locked: locked)
@@ -204,6 +206,7 @@ struct Framed: View {
     switch moment.state {
     case .signedOut: Notice(title: "Yana", text: words("signIn"))
     case .unreachable: Notice(title: "Yana", text: words("unreachable"))
+    case .oldServer: Notice(title: "Yana", text: words("oldServer"))
     case .news(let kept, let stale):
       let count = kept.glance.waiting
       let foot = stale ? words("updated", ["time": time(kept.at)]) : counted("waiting", count)
