@@ -2,6 +2,7 @@ import type { AssistantDetail, Me, SpaceView } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { ParseKeysWithoutVariables } from 'i18next';
 import {
+  Activity,
   ArrowLeft,
   AudioLines,
   BadgeCheck,
@@ -74,6 +75,7 @@ export const SPACE_PAGES: Page[] = [
 export const SERVER_PAGES: Page[] = [
   { path: 'people', label: 'settings.pages.server.people', icon: Users },
   { path: 'details', label: 'settings.pages.server.details', icon: Server },
+  { path: 'status', label: 'settings.pages.server.status', icon: Activity },
   { path: 'ai', label: 'settings.pages.server.ai', icon: AudioLines },
   { path: 'memory', label: 'settings.pages.server.memory', icon: Brain },
   { path: 'search', label: 'settings.pages.server.search', icon: Globe },

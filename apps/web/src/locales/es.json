@@ -1885,6 +1885,7 @@
       "server": {
         "people": "Personas",
         "details": "Detalles del servidor",
+        "status": "Estado del servidor",
         "ai": "IA y voz",
         "memory": "Memoria",
         "search": "Búsqueda web",
@@ -2423,6 +2424,54 @@
         "never": "Nunca se envían: nombres de personas, de asistentes o de este servidor, correos electrónicos, mensajes, instrucciones, archivos, direcciones web ni claves."
       },
       "report": "El informe tal como está ahora"
+    },
+    "status": {
+      "loading": "Cargando el estado del servidor…",
+      "intro": "Lo que usan ahora este servidor y sus computadoras.",
+      "live": "En vivo",
+      "notLive": "Sin actualizar",
+      "server": "Servidor",
+      "cpu": "CPU",
+      "memory": "Memoria",
+      "load": "Carga",
+      "storage": "Almacenamiento",
+      "of": "{{used}} de {{total}}",
+      "cpusOf_one": "{{used}} de {{count}} CPU",
+      "cpusOf_many": "{{used}} de {{count}} CPU",
+      "cpusOf_other": "{{used}} de {{count}} CPU",
+      "keepsUp": "Va bien hasta {{count}}",
+      "behind_one": "Más de lo que puede hacer su {{count}} CPU",
+      "behind_many": "Más de lo que pueden hacer sus {{count}} CPU",
+      "behind_other": "Más de lo que pueden hacer sus {{count}} CPU",
+      "almostFull": "Casi lleno: {{used}} de {{total}}",
+      "running": "Qué se está ejecutando",
+      "sort": "Mayor uso primero",
+      "name": "Nombre",
+      "state": "Estado",
+      "states": {
+        "awake": "Activa",
+        "asleep": "Suspendida",
+        "starting": "Iniciando…",
+        "problem": "Problema",
+        "memoryFull": "Memoria casi llena",
+        "running": "En marcha"
+      },
+      "parts": {
+        "server": "Servidor de Yana",
+        "database": "Base de datos",
+        "computers": "Servicio de computadoras"
+      },
+      "partOfYana": "Parte de Yana",
+      "notUsed": "Sin uso",
+      "notMeasured": "Sin medir",
+      "measuring": "Midiendo…",
+      "bars": "La barra muestra cuánto usa una computadora de su propio límite. Las partes de Yana no tienen límite: su barra muestra su parte del servidor.",
+      "storageNote": "El almacenamiento son los archivos de la computadora y los programas instalados en ella. Las carpetas compartidas y las copias de seguridad solo están en el total del servidor.",
+      "off": {
+        "not-set-up": "Las computadoras están desactivadas en este servidor, así que solo se muestran los totales. Ejecuta ./install.sh en el servidor para activarlas.",
+        "unreachable": "El servicio de computadoras no responde, así que solo se muestran los totales.",
+        "docker": "Docker no responde, así que solo se muestran los totales."
+      }
     }
   },
   "assistantSettings": {

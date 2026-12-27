@@ -38,6 +38,7 @@ import {
 import { SharePage } from './app/share-page';
 import { AppShell, SettingsHome } from './app/shell';
 import { SpaceFilesPage } from './app/space-files-page';
+import { StatusPage } from './app/status-page';
 import { UpdatesPage } from './app/updates-page';
 import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
 import { VaultRoute } from './app/vault-page';
@@ -130,6 +131,7 @@ function App() {
           <Route path="server">
             <Route path="people" element={<PeoplePage />} />
             <Route path="details" element={<ServerDetailsPage />} />
+            <Route path="status" element={<StatusPage />} />
             <Route path="ai" element={<StepPage key="ai" step="ai" />} />
             <Route path="memory" element={<StepPage key="memory" step="memory" />} />
             <Route path="search" element={<StepPage key="search" step="search" />} />
