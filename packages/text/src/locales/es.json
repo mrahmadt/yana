@@ -213,6 +213,8 @@
   },
   "plugins": {
     "accountGone": "Esta cuenta ya no existe",
+    "accessChanged": "Los permisos cambiaron. Ya no puedes permitir siempre esta acción. Recházala o intenta permitirla una vez.",
+    "checkAccess": "Elige al menos una cuenta y comprueba que las cuentas y las herramientas sigan disponibles.",
     "accountsFull": "Un servidor puede tener como máximo 20 cuentas.",
     "blocked": "El catálogo de plugins bloquea este plugin. {{reason}}",
     "changedAgain": "El servidor cambió otra vez. Revísalo de nuevo.",

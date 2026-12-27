@@ -1,4 +1,4 @@
-import type { CatalogPlugin } from '@app/contracts';
+import type { CatalogPlugin, PluginView } from '@app/contracts';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
@@ -105,7 +105,7 @@ export function AddEntryDialog({
 }: {
   entry: CatalogPlugin;
   onClose: () => void;
-  onAdded: (plugin: { id: string }) => void;
+  onAdded: (plugin: PluginView) => void;
 }) {
   return 'server' in entry ? (
     <ServerDialog

@@ -211,6 +211,8 @@
   },
   "plugins": {
     "accountGone": "This account no longer exists",
+    "accessChanged": "Access changed. You can no longer always allow this call. Deny it or try allowing it once.",
+    "checkAccess": "Choose at least one account and check that the accounts and tools are still available.",
     "accountsFull": "A server can have at most 20 accounts.",
     "blocked": "The plugin catalog blocks this plugin. {{reason}}",
     "changedAgain": "The server changed again. Check it again.",

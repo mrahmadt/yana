@@ -12,8 +12,9 @@ import { Disclosure, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice, Switch } from '../components/ui';
-import { formatDate } from '../i18n/format';
+import { commaList, formatDate, isolate } from '../i18n/format';
 import { OutLink } from '../i18n/links';
+import { AccountAccess, needsAccountChoice } from './account-access';
 import { Accounts } from './accounts';
 import { isSame, useCatalog } from './catalog';
 import { CatalogPage } from './catalog-page';
@@ -197,7 +198,9 @@ export function Assistants({ plugin, spaceId, spaceName }: { plugin: PluginView;
   return (
     <section className="stack">
       <div className="stack-8">
-        <h2>{t('plugins.assistants.title')}</h2>
+        <h2 id="plugin-assistants" tabIndex={-1}>
+          {t('plugins.assistants.title')}
+        </h2>
         <p className="supporting">{t('plugins.assistants.text', { space: spaceName })}</p>
       </div>
       {assistants.isError && (
@@ -207,7 +210,7 @@ export function Assistants({ plugin, spaceId, spaceName }: { plugin: PluginView;
       )}
       <div className="use-chips">
         {assistants.data?.map((assistant) => (
-          <UseChip key={assistant.id} plugin={plugin} assistant={assistant} />
+          <UseChip key={`${plugin.id}:${assistant.id}`} plugin={plugin} assistant={assistant} />
         ))}
       </div>
     </section>
@@ -216,17 +219,45 @@ export function Assistants({ plugin, spaceId, spaceName }: { plugin: PluginView;
 
 // Whether an assistant uses a plugin: the position asked for, shown until the server has answered and the list is read
 // again.
-function useAssign(plugin: PluginView, assistantId: string) {
+function useAssign(plugin: PluginView, assistantId: string, name: string) {
+  const { t } = useTranslation();
   const actions = usePluginActions();
+  const [editing, setEditing] = useState(false);
   const [asked, setAsked] = useState<boolean | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const assigned = plugin.assistants.includes(assistantId);
+  const grants = plugin.accountGrants?.[assistantId];
+  const labels = plugin.server?.accounts.filter(({ id }) => grants?.[id]).map(({ label }) => label);
   return {
-    on: asked ?? plugin.assistants.includes(assistantId),
+    on: asked ?? assigned,
     busy: asked !== null,
     failed,
+    access: plugin.server && (
+      <>
+        {assigned && (needsAccountChoice(plugin) || !!plugin.tools?.length) && (
+          <div className="row">
+            {needsAccountChoice(plugin) && labels?.length ? (
+              <span className="supporting">{commaList(labels)}</span>
+            ) : null}
+            <Button
+              variant="tonal"
+              disabled={asked !== null}
+              aria-label={t('plugins.access.editLabel', { name: isolate(name) })}
+              onClick={() => setEditing(true)}
+            >
+              {t('plugins.access.edit')}
+            </Button>
+          </div>
+        )}
+        {editing && (
+          <AccountAccess plugin={plugin} assistantId={assistantId} name={name} onClose={() => setEditing(false)} />
+        )}
+      </>
+    ),
     change: async (on: boolean) => {
-      setAsked(on);
       setFailed(null);
+      if (on && needsAccountChoice(plugin)) return setEditing(true);
+      setAsked(on);
       try {
         await actions.assign(plugin.id, assistantId, on);
       } catch (error) {
@@ -241,7 +272,7 @@ function useAssign(plugin: PluginView, assistantId: string) {
 // An assistant's face, pressed to let it use the plugin or not.
 function UseChip({ plugin, assistant }: { plugin: PluginView; assistant: AssistantView }) {
   const { t } = useTranslation();
-  const use = useAssign(plugin, assistant.id);
+  const use = useAssign(plugin, assistant.id, assistant.name);
   return (
     <div className="stack-4">
       <button
@@ -262,6 +293,7 @@ function UseChip({ plugin, assistant }: { plugin: PluginView; assistant: Assista
         </span>
         {use.on && <Check size={16} aria-hidden="true" />}
       </button>
+      {use.access}
       {use.failed && (
         <p className="field-error" role="alert">
           {use.failed}
@@ -283,7 +315,7 @@ export function UseSwitch({
   label: string;
   description?: string;
 }) {
-  const use = useAssign(plugin, assistantId);
+  const use = useAssign(plugin, assistantId, label);
   return (
     <div className="stack-8">
       <Switch
@@ -293,6 +325,7 @@ export function UseSwitch({
         busy={use.busy}
         onChange={(on) => void use.change(on)}
       />
+      {use.access}
       {use.failed && (
         <p className="field-error" role="alert">
           {use.failed}

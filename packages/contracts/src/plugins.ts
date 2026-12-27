@@ -60,6 +60,12 @@ export const TOOL_RULES = ['ask', 'allow', 'block'] as const;
 export type ToolRule = (typeof TOOL_RULES)[number];
 export const ToolRuleSchema = z.object({ rule: z.enum(TOOL_RULES), accountId: z.uuid() });
 
+// Account IDs map to tool restrictions. An empty inner map inherits the owner's rules.
+export const PluginAssignmentSchema = z.strictObject({
+  accounts: z.record(z.uuid(), z.record(z.uuid(), z.enum(['ask', 'block']))).optional(),
+});
+export type PluginAccountGrants = NonNullable<z.infer<typeof PluginAssignmentSchema>['accounts']>;
+
 // A server's tool. `id` and `rule` once it is saved (not in a preview).
 export type PluginToolView = {
   name: string;
@@ -162,6 +168,7 @@ export type PluginView = {
   tools?: PluginToolView[];
   // The person's assistants that use it.
   assistants: string[];
+  accountGrants?: Record<string, PluginAccountGrants>;
   createdAt: string;
   updatedAt: string;
 };
@@ -437,7 +444,7 @@ export type ViewCallInput = z.input<typeof ViewCallSchema>;
 // change something and nobody pressed; `onlyViews`: no assistant uses it.
 export type ViewCallAnswer =
   | { result: Record<string, unknown> }
-  | { ask: { account?: string; again?: true; onlyViews?: true } };
+  | { ask: { account?: string; again?: true; onlyViews?: true; onceOnly?: true } };
 
 // The admin's settings for plugins; only what is given changes. `gitHubKey` null removes the key.
 export const PluginSettingsSchema = z.object({

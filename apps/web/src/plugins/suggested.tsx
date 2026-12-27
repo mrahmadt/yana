@@ -1,9 +1,10 @@
-import type { PluginSuggestion } from '@app/contracts';
+import type { PluginSuggestion, PluginView } from '@app/contracts';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { Button, Notice } from '../components/ui';
+import { AccountAccess, needsAccountChoice } from './account-access';
 import { isOf, useCatalog } from './catalog';
 import { AddEntryDialog } from './catalog-page';
 import { usePluginActions, usePlugins } from './data';
@@ -44,14 +45,16 @@ export function EnableSuggestion({
   const actions = usePluginActions();
   const { plugin, entry, ready } = useSuggested(suggestion);
   const [adding, setAdding] = useState(false);
+  const [choosing, setChoosing] = useState<PluginView | null>(null);
   const [busy, setBusy] = useState(false);
   const [line, setLine] = useState<string | null>(null);
   const setError = onError ?? setLine;
-  const give = async (id: string) => {
-    setBusy(true);
+  const give = async (target?: PluginView) => {
     setError(null);
+    if (target && needsAccountChoice(target) && !target.assistants.includes(assistantId)) return setChoosing(target);
+    setBusy(true);
     try {
-      await actions.assign(id, assistantId, true);
+      if (target) await actions.assign(target.id, assistantId, true);
       await onEnabled?.();
     } catch (cause) {
       setError(errorText(cause));
@@ -67,7 +70,7 @@ export function EnableSuggestion({
         busy={busy}
         disabled={disabled || !ready || gone}
         aria-label={ariaLabel}
-        onClick={() => (plugin ? void give(plugin.id) : setAdding(true))}
+        onClick={() => (plugin ? void give(plugin) : setAdding(true))}
       >
         {label}
       </Button>
@@ -82,8 +85,17 @@ export function EnableSuggestion({
           onClose={() => setAdding(false)}
           onAdded={(added) => {
             setAdding(false);
-            return give(added.id);
+            return give(added);
           }}
+        />
+      )}
+      {choosing && (
+        <AccountAccess
+          plugin={choosing}
+          assistantId={assistantId}
+          name={choosing.name}
+          onClose={() => setChoosing(null)}
+          onSaved={() => give()}
         />
       )}
     </>
@@ -299,7 +311,9 @@ export function SetUpSuggested({
       return plugins.data?.find((each) => each.id === key || (entry && isOf(each, entry)));
     });
     void Promise.allSettled(
-      has.map((plugin) => (plugin ? actions.assign(plugin.id, assistant.id, true) : Promise.reject())),
+      has.map((plugin) =>
+        plugin && !needsAccountChoice(plugin) ? actions.assign(plugin.id, assistant.id, true) : Promise.reject(),
+      ),
     ).then((given) => {
       if (given.every((each) => each.status === 'fulfilled')) onDone();
       else setReady(true);

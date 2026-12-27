@@ -113,6 +113,20 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
         </li>
       </ul>
       <p className="supporting">{t('plugins.accounts.text')}</p>
+      {accounts.length > 1 && (
+        <div>
+          <Button
+            variant="quiet"
+            onClick={() => {
+              const heading = document.getElementById('plugin-assistants');
+              heading?.scrollIntoView({ block: 'center' });
+              heading?.focus({ preventScroll: true });
+            }}
+          >
+            {t('plugins.access.choose')}
+          </Button>
+        </div>
+      )}
       {adding && <AccountDialog plugin={plugin} onClose={() => setAdding(false)} />}
       {renaming && <AccountDialog plugin={plugin} account={renaming} onClose={() => setRenaming(null)} />}
       {rekeying && <KeyDialog plugin={plugin} account={rekeying} onClose={() => setRekeying(null)} />}
@@ -422,6 +436,9 @@ function RemoveAccount({ plugin, account, onClose }: { plugin: PluginView; accou
       body={
         <>
           <p>{t('plugins.accounts.removeText')}</p>
+          {Object.values(plugin.accountGrants ?? {}).some(
+            (grant) => grant[account.id] && Object.keys(grant).length === 1,
+          ) && <p>{t('plugins.accounts.removeAccess')}</p>}
           {account.signIn && <p>{t('plugins.accounts.removeSignIn')}</p>}
           {failed && (
             <Notice tone="error">

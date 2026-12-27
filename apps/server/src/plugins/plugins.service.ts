@@ -3,6 +3,7 @@ import {
   type OwnPluginInput,
   type PackageServer,
   PLUGINS_MAX,
+  type PluginAccountGrants,
   type PluginProgram,
   type PluginView,
   type QuestionAnswer,
@@ -16,6 +17,7 @@ import {
   assistantPlugins,
   assistants,
   chats,
+  assistantPluginAccounts as grants,
   messages,
   pluginAccounts,
   pluginServers,
@@ -25,6 +27,7 @@ import {
   pluginTools,
   pluginViewPages,
   pluginViews,
+  writerId,
 } from '../db/schema';
 import { ConflictException, ForbiddenException } from '../errors';
 import type { SecretBox } from '../secret-box';
@@ -32,13 +35,18 @@ import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
 import { secretsIn } from './programs.service';
-import type { KeptView, NotedAccount, Reached } from './server-tools';
+import type { ChoiceAccount, KeptView, NotedAccount, Reached, ServerChoice } from './server-tools';
 import { type SignedIn, SignInService } from './sign-in';
 import type { SkillLine } from './skills';
 import type { ViewPage } from './views';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Reader = Db | Tx;
+
+function permission(owner: ToolRule | null | undefined, restriction?: 'ask' | 'block') {
+  const rule: ToolRule = owner === 'block' ? 'block' : (restriction ?? owner ?? 'ask');
+  return { rule, ...(restriction === 'ask' && { onceOnly: true as const }) };
+}
 
 type Origin = (typeof plugins.$inferSelect)['origin'];
 type SkillRows = (OwnPluginInput['skills'][number] & { files?: Record<string, string> })[];
@@ -104,6 +112,7 @@ export class PluginsService {
       .where(inArray(pluginSkills.pluginId, ids))
       .orderBy(asc(pluginSkills.name));
     const uses = await db.select().from(assistantPlugins).where(inArray(assistantPlugins.pluginId, ids));
+    const assigned = await db.select().from(grants).where(inArray(grants.pluginId, ids));
     const servers = await db.select().from(pluginServers).where(inArray(pluginServers.pluginId, ids));
     const tools = await db
       .select({
@@ -147,6 +156,18 @@ export class PluginsService {
         ...this.view(row, skills, uses),
         ...(blocked && { blocked }),
         ...(server && {
+          accountGrants: Object.fromEntries(
+            uses
+              .filter((use) => use.pluginId === row.id)
+              .map((use) => [
+                use.assistantId,
+                Object.fromEntries(
+                  assigned
+                    .filter((g) => g.pluginId === row.id && g.assistantId === use.assistantId)
+                    .map((g) => [g.accountId, g.restrictions]),
+                ),
+              ]),
+          ),
           server: {
             address: server.address,
             accounts: accounts
@@ -262,11 +283,16 @@ export class PluginsService {
       });
       if (input.assistantId)
         await tx.insert(assistantPlugins).values({ assistantId: input.assistantId, pluginId: row.id });
-      await tx.insert(pluginAccounts).values({
-        pluginId: row.id,
-        headers: input.headers ? this.box.sealJson(input.headers) : null,
-        signIn: input.signIn ? this.box.sealJson(input.signIn) : null,
-      });
+      const [account] = await tx
+        .insert(pluginAccounts)
+        .values({
+          pluginId: row.id,
+          headers: input.headers ? this.box.sealJson(input.headers) : null,
+          signIn: input.signIn ? this.box.sealJson(input.signIn) : null,
+        })
+        .returning({ id: pluginAccounts.id });
+      if (input.assistantId && account)
+        await tx.insert(grants).values({ assistantId: input.assistantId, pluginId: row.id, accountId: account.id });
       if (input.tools.length > 0)
         await tx.insert(pluginTools).values(
           input.tools.map((tool) => ({
@@ -307,6 +333,7 @@ export class PluginsService {
       .where(
         and(
           eq(assistantPlugins.assistantId, assistantId),
+          eq(assistants.userId, plugins.userId),
           or(isNull(pluginServers.program), this.computers.on ? eq(assistants.computer, true) : sql`false`),
           ne(pluginTools.callers, 'views'),
         ),
@@ -317,8 +344,14 @@ export class PluginsService {
     );
     if (tools.length === 0) return [];
     const accounts = await db
-      .select({ id: pluginAccounts.id, pluginId: pluginAccounts.pluginId, label: pluginAccounts.label })
+      .select({
+        id: pluginAccounts.id,
+        pluginId: pluginAccounts.pluginId,
+        label: pluginAccounts.label,
+        restrictions: grants.restrictions,
+      })
       .from(pluginAccounts)
+      .innerJoin(grants, and(eq(grants.accountId, pluginAccounts.id), eq(grants.assistantId, assistantId)))
       .where(inArray(pluginAccounts.pluginId, [...new Set(tools.map((tool) => tool.pluginId))]))
       .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id));
     const rules = await db
@@ -336,11 +369,16 @@ export class PluginsService {
         .map((account) => ({
           id: account.id,
           label: account.label,
-          rule: rules.find((rule) => rule.toolId === tool.id && rule.accountId === account.id)?.rule ?? 'ask',
+          ...permission(
+            rules.find((rule) => rule.toolId === tool.id && rule.accountId === account.id)?.rule,
+            account.restrictions[tool.id],
+          ),
         }))
         .filter((account) => account.rule !== 'block');
-      const all = accounts.filter((account) => account.pluginId === tool.pluginId).length;
-      return usable.length > 0 ? [{ ...tool, accounts: usable, several: all > 1 }] : [];
+      // Name a labeled account even when it is the only one this assistant may use.
+      return usable.length > 0
+        ? [{ ...tool, accounts: usable, several: usable.some((account) => !!account.label) }]
+        : [];
     });
   }
 
@@ -422,7 +460,8 @@ export class PluginsService {
   async viewTool(userId: string, id: string, name: string) {
     const [row] = await this.db
       .select({
-        assistantId: chats.assistantId,
+        assistantId: writerId,
+        restrictions: grants.restrictions,
         pluginId: plugins.id,
         plugin: plugins.name,
         toolId: pluginTools.id,
@@ -436,6 +475,7 @@ export class PluginsService {
       .innerJoin(messages, eq(messages.id, pluginViews.messageId))
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .innerJoin(pluginAccounts, eq(pluginAccounts.id, pluginViews.accountId))
+      .innerJoin(grants, and(eq(grants.accountId, pluginAccounts.id), eq(grants.assistantId, writerId)))
       .innerJoin(plugins, eq(plugins.id, pluginAccounts.pluginId))
       .innerJoin(pluginTools, and(eq(pluginTools.pluginId, plugins.id), eq(pluginTools.name, name)))
       .leftJoin(
@@ -443,7 +483,7 @@ export class PluginsService {
         and(eq(pluginToolRules.toolId, pluginTools.id), eq(pluginToolRules.accountId, pluginAccounts.id)),
       )
       .where(and(eq(pluginViews.id, id), eq(plugins.userId, userId), ne(pluginTools.callers, 'assistant')));
-    return row ? { ...row, rule: row.rule ?? ('ask' as const) } : null;
+    return row ? { ...row, ...permission(row.rule, row.restrictions[row.toolId]) } : null;
   }
 
   async viewPage(userId: string, id: string): Promise<ViewPage | null> {
@@ -456,17 +496,21 @@ export class PluginsService {
     return page ?? null;
   }
 
-  // An account of a server as a call reaches it (no id: its oldest): only while the server is the person's, the
-  // assistant uses it and the catalog does not block it. Null otherwise.
+  // Check the live grant before releasing credentials. A queued call may have been offered a
+  // more permissive rule or an older tool definition. Legacy calls require a single account.
   async accountFor(
     userId: string,
     assistantId: string,
     pluginId: string,
     accountId: string | null,
+    choice?: ServerChoice,
+    offered?: Pick<ChoiceAccount, 'rule' | 'onceOnly'>,
   ): Promise<Reached | null> {
     const [row] = await this.db
       .select({
         id: pluginAccounts.id,
+        restrictions: grants.restrictions,
+        rule: pluginToolRules.rule,
         address: pluginServers.address,
         program: pluginServers.program,
         headers: pluginAccounts.headers,
@@ -475,13 +519,29 @@ export class PluginsService {
       .from(pluginAccounts)
       .innerJoin(pluginServers, eq(pluginServers.pluginId, pluginAccounts.pluginId))
       .innerJoin(plugins, eq(plugins.id, pluginAccounts.pluginId))
-      .innerJoin(
-        assistantPlugins,
-        and(eq(assistantPlugins.pluginId, plugins.id), eq(assistantPlugins.assistantId, assistantId)),
+      .innerJoin(grants, and(eq(grants.accountId, pluginAccounts.id), eq(grants.assistantId, assistantId)))
+      .innerJoin(assistants, and(eq(assistants.id, grants.assistantId), eq(assistants.userId, plugins.userId)))
+      .leftJoin(
+        pluginTools,
+        choice ? and(eq(pluginTools.id, choice.toolId), eq(pluginTools.pluginId, plugins.id)) : sql`false`,
+      )
+      .leftJoin(
+        pluginToolRules,
+        and(eq(pluginToolRules.toolId, pluginTools.id), eq(pluginToolRules.accountId, pluginAccounts.id)),
       )
       .where(
         and(
-          accountId ? eq(pluginAccounts.id, accountId) : undefined,
+          choice
+            ? and(
+                eq(pluginTools.hash, choice.hash),
+                eq(pluginTools.readOnly, !!choice.readOnly),
+                ne(pluginTools.callers, 'views'),
+              )
+            : undefined,
+          or(isNull(pluginServers.program), this.computers.on ? eq(assistants.computer, true) : sql`false`),
+          accountId
+            ? eq(pluginAccounts.id, accountId)
+            : sql`(select count(*) from plugin_accounts where plugin_id = ${pluginId}) = 1`,
           eq(plugins.id, pluginId),
           eq(plugins.userId, userId),
         ),
@@ -489,6 +549,15 @@ export class PluginsService {
       .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id))
       .limit(1);
     if (!row || this.catalog.blockedReason({ server: row.address })) return null;
+    if (choice) {
+      const current = permission(row.rule, row.restrictions[choice.toolId]);
+      if (
+        current.rule === 'block' ||
+        (current.onceOnly && !offered?.onceOnly) ||
+        (current.rule === 'ask' && offered?.rule === 'allow')
+      )
+        return null;
+    }
     return { address: row.address, access: await this.accessOf(row), program: row.program };
   }
 
@@ -509,8 +578,10 @@ export class PluginsService {
       .select({ headers: pluginAccounts.headers, signIn: pluginAccounts.signIn, program: pluginServers.program })
       .from(pluginAccounts)
       .innerJoin(pluginServers, eq(pluginServers.pluginId, pluginAccounts.pluginId))
-      .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, pluginAccounts.pluginId))
-      .where(eq(assistantPlugins.assistantId, assistantId));
+      .innerJoin(grants, eq(grants.accountId, pluginAccounts.id))
+      .innerJoin(plugins, eq(plugins.id, grants.pluginId))
+      .innerJoin(assistants, and(eq(assistants.id, grants.assistantId), eq(assistants.userId, plugins.userId)))
+      .where(eq(grants.assistantId, assistantId));
     return rows.flatMap((row) => {
       if (row.signIn)
         try {
@@ -534,9 +605,8 @@ export class PluginsService {
     });
   }
 
-  // A server of the person's, to read again: its address, and the access of its oldest account. Null when it is not
-  // theirs.
-  async ownServer(userId: string, pluginId: string): Promise<Reached | null> {
+  // Prefer a program account whose credentials may be used on an available computer.
+  async ownServer(userId: string, pluginId: string): Promise<(Reached & { accountId: string }) | null> {
     const [row] = await this.db
       .select({
         id: pluginAccounts.id,
@@ -549,20 +619,34 @@ export class PluginsService {
       .innerJoin(plugins, eq(plugins.id, pluginServers.pluginId))
       .innerJoin(pluginAccounts, eq(pluginAccounts.pluginId, pluginServers.pluginId))
       .where(and(eq(pluginServers.pluginId, pluginId), eq(plugins.userId, userId)))
-      .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id))
+      .orderBy(
+        sql`(${pluginServers.program} is not null and exists (
+          select 1 from ${grants} g join ${assistants} s on s.id = g.assistant_id
+          where g.account_id = ${pluginAccounts.id} and s.user_id = ${userId} and s.computer
+        )) desc`,
+        asc(pluginAccounts.createdAt),
+        asc(pluginAccounts.id),
+      )
       .limit(1);
     if (!row) return null;
     this.refuseBlocked({ server: row.address });
-    return { address: row.address, access: await this.accessOf(row), program: row.program };
+    return { accountId: row.id, address: row.address, access: await this.accessOf(row), program: row.program };
   }
 
   // The assistant whose computer runs a program to read its tools: one that uses it and has a computer. Null with none.
-  async programHost(userId: string, pluginId: string): Promise<string | null> {
+  async programHost(userId: string, pluginId: string, accountId?: string): Promise<string | null> {
     const [row] = await this.db
       .select({ id: assistants.id })
-      .from(assistantPlugins)
-      .innerJoin(assistants, eq(assistants.id, assistantPlugins.assistantId))
-      .where(and(eq(assistantPlugins.pluginId, pluginId), eq(assistants.userId, userId), eq(assistants.computer, true)))
+      .from(grants)
+      .innerJoin(assistants, eq(assistants.id, grants.assistantId))
+      .where(
+        and(
+          eq(grants.pluginId, pluginId),
+          accountId ? eq(grants.accountId, accountId) : undefined,
+          eq(assistants.userId, userId),
+          eq(assistants.computer, true),
+        ),
+      )
       .orderBy(asc(assistants.createdAt))
       .limit(1);
     return row?.id ?? null;
@@ -696,6 +780,14 @@ export class PluginsService {
       if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
       if (accounts.length === 1) return { error: 'last' as const };
       await tx.delete(pluginAccounts).where(eq(pluginAccounts.id, accountId));
+      await tx
+        .delete(assistantPlugins)
+        .where(
+          and(
+            eq(assistantPlugins.pluginId, pluginId),
+            sql`not exists (select 1 from ${grants} g where g.plugin_id = ${pluginId} and g.assistant_id = ${assistantPlugins.assistantId})`,
+          ),
+        );
       await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
       return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
     });
@@ -743,7 +835,18 @@ export class PluginsService {
         .from(pluginTools)
         .where(eq(pluginTools.pluginId, pluginId));
       const gone = saved.filter((tool) => !read.tools.some((each) => each.name === tool.name)).map((tool) => tool.id);
-      if (gone.length > 0) await tx.delete(pluginTools).where(inArray(pluginTools.id, gone));
+      if (gone.length > 0) {
+        await tx.delete(pluginTools).where(inArray(pluginTools.id, gone));
+        await tx
+          .update(grants)
+          .set({
+            restrictions: sql`${grants.restrictions} - ARRAY[${sql.join(
+              gone.map((id) => sql`${id}`),
+              sql`, `,
+            )}]::text[]`,
+          })
+          .where(eq(grants.pluginId, pluginId));
+      }
       for (const tool of read.tools) {
         const before = saved.find((each) => each.name === tool.name);
         const same = before?.hash === tool.hash && before.readOnly === tool.readOnly && before.callers === tool.callers;
@@ -936,7 +1039,7 @@ export class PluginsService {
     userId: string,
     pluginId: string,
     assistantId: string,
-    on: boolean,
+    selection: boolean | PluginAccountGrants,
     db: Reader = this.db,
   ): Promise<{ ok: true } | { error: 'clash'; clash: Clash } | null> {
     return db.transaction(async (tx) => {
@@ -946,16 +1049,49 @@ export class PluginsService {
         .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)))
         .for('update');
       const [plugin] = await tx
-        .select({ id: plugins.id })
+        .select({ id: plugins.id, kind: plugins.kind })
         .from(plugins)
-        .where(and(eq(plugins.id, pluginId), eq(plugins.userId, userId)));
+        .where(and(eq(plugins.id, pluginId), eq(plugins.userId, userId)))
+        .for('update');
       if (!assistant || !plugin) return null;
-      if (!on) {
+      if (!selection) {
         await tx
           .delete(assistantPlugins)
           .where(and(eq(assistantPlugins.assistantId, assistantId), eq(assistantPlugins.pluginId, pluginId)));
         return { ok: true as const };
       }
+      let accounts = selection === true ? undefined : selection;
+      if (plugin.kind === 'server') {
+        const available = await tx
+          .select({ id: pluginAccounts.id })
+          .from(pluginAccounts)
+          .where(eq(pluginAccounts.pluginId, pluginId));
+        if (!accounts) {
+          const [existing] = await tx
+            .select()
+            .from(assistantPlugins)
+            .where(and(eq(assistantPlugins.assistantId, assistantId), eq(assistantPlugins.pluginId, pluginId)));
+          if (existing) return { ok: true as const };
+          if (available.length !== 1 || !available[0]) throw new ConflictException('plugins.checkAccess');
+          accounts = { [available[0].id]: {} };
+        }
+        const selected = Object.entries(accounts);
+        if (!selected.length || selected.some(([id]) => !available.some((a) => a.id === id)))
+          throw new ConflictException('plugins.checkAccess');
+        const tools = await tx
+          .select({ id: pluginTools.id })
+          .from(pluginTools)
+          .where(eq(pluginTools.pluginId, pluginId));
+        if (selected.some(([, rules]) => Object.keys(rules).some((id) => !tools.some((t) => t.id === id))))
+          throw new ConflictException('plugins.checkAccess');
+        await tx.insert(assistantPlugins).values({ assistantId, pluginId }).onConflictDoNothing();
+        await tx.delete(grants).where(and(eq(grants.assistantId, assistantId), eq(grants.pluginId, pluginId)));
+        await tx
+          .insert(grants)
+          .values(selected.map(([accountId, restrictions]) => ({ assistantId, pluginId, accountId, restrictions })));
+        return { ok: true as const };
+      }
+      if (accounts) return null;
       const names = await tx
         .select({ name: pluginSkills.name })
         .from(pluginSkills)

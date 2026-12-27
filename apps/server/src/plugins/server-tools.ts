@@ -33,11 +33,11 @@ import { answerFor, questionOf, type ServerAsks, typedIn } from './questions';
 import { fitsView, readView, type ViewPage } from './views';
 
 // An account a reply may use a tool on, with the tool's rule there when the reply began.
-export type ChoiceAccount = { id: string; label: string; rule: ToolRule };
+export type ChoiceAccount = { id: string; label: string; rule: ToolRule; onceOnly?: true };
 
 // A server tool as a reply offers it, saved with the reply's choices so that a recovered reply offers the same tools
 // and asks for the same calls: the accounts it may use and its rules on them are the ones when the reply began.
-// Replies from before accounts saved one `rule` and no accounts: they use the server's oldest account.
+// Replies from before accounts saved one `rule` and no accounts: only a single account is unambiguous.
 export type ServerChoice = {
   name: string;
   toolId: string;
@@ -48,7 +48,7 @@ export type ServerChoice = {
   rule?: ToolRule;
   readOnly?: boolean;
   accounts?: ChoiceAccount[];
-  // The server has two accounts or more: a call names one, also when the tool is blocked on all but one.
+  // A call names its account, even when only one labeled account is usable.
   several?: boolean;
 };
 
@@ -147,7 +147,7 @@ const shownInput = (input: unknown) => {
 // The reply's tools for its chosen server tools. `definitions`: the saved description and schema of each tool by its
 // id (a tool removed since the reply began has none: it is still offered, so the list stays the same, and its call
 // says it is gone). `account`: the address and key of an account, only while the plugin is the person's and the
-// assistant's; with no account id, the server's oldest. With two or more accounts, a call names one by its label.
+// assistant's. With two or more assigned accounts, a call names one by its label.
 // A call asks the person first, unless its tool is allowed on that account (by its rule, or "Always allow" earlier in
 // the reply) and either says it only reads or comes before any outside material: after that, an allowed tool asks
 // again. Connections are made per account when a call first needs one, and closed after the reply. Above
@@ -159,7 +159,12 @@ export function serverRunTools(options: {
     string,
     { description: string; schema: Record<string, unknown>; hash?: string; view?: string | null }
   >;
-  account: (pluginId: string, accountId: string | null) => Promise<Reached | null>;
+  account: (
+    pluginId: string,
+    accountId: string | null,
+    choice: ServerChoice,
+    offered: Pick<ChoiceAccount, 'rule' | 'onceOnly'>,
+  ) => Promise<Reached | null>;
   // Starts a program and connects to it. Its account's headers are its variables.
   program?: (server: Reached, name: string, options: { signal: AbortSignal; held?: Held }) => Promise<Client>;
   noted: (pluginId: string, error: string | null, of?: string, account?: NotedAccount) => Promise<unknown>;
@@ -200,9 +205,8 @@ export function serverRunTools(options: {
     // A definition accepted since the reply began is not the one it offered: the tool counts as gone.
     const saved = options.definitions.get(choice.toolId);
     const definition = saved && (!saved.hash || saved.hash === choice.hash) ? saved : undefined;
-    const accounts: (ChoiceAccount | { id: null; label: string; rule: ToolRule })[] = choice.accounts ?? [
-      { id: null, label: '', rule: choice.rule ?? 'ask' },
-    ];
+    const accounts: (ChoiceAccount | { id: null; label: string; rule: ToolRule; onceOnly?: never })[] =
+      choice.accounts ?? [{ id: null, label: '', rule: choice.rule ?? 'ask' }];
     const several = accounts.length > 1 || choice.several === true;
     const key = accountArgument(definition?.schema);
     const labels = accounts.map((account) => account.label);
@@ -230,13 +234,16 @@ export function serverRunTools(options: {
       approval: (raw, call) => {
         const { account, args } = which(raw);
         if (!account || !definition) return null;
-        const allowed = account.rule === 'allow' || call?.always.has(`${choice.name}:${account.id ?? ''}`) === true;
+        const allowed =
+          !account.onceOnly &&
+          (account.rule === 'allow' || call?.always.has(`${choice.name}:${account.id ?? ''}`) === true);
         if (allowed && (choice.readOnly || call?.outside === false)) return null;
         return {
           action: several ? `use ${label} (${account.label})` : `use ${label}`,
           detail: shownInput(args),
           whole: `Use the tool ${label}${several ? ` (${account.label})` : ''} with ${JSON.stringify(args)}`,
           pluginToolId: choice.toolId,
+          ...(account.onceOnly && { onceOnly: true as const }),
           ...(account.id && { pluginAccountId: account.id }),
           ...(allowed && { again: true as const }),
         };
@@ -260,7 +267,7 @@ export function serverRunTools(options: {
         );
       const shown = several ? `${label} (${account.label})` : label;
       const who = several ? `${choice.plugin} (${account.label})` : choice.plugin;
-      const server = await options.account(choice.pluginId, account.id);
+      const server = await options.account(choice.pluginId, account.id, choice, account);
       if (!server)
         return failed(
           `${several ? `The account ${account.label} of ${choice.plugin}` : choice.plugin} was removed, or it is no longer given to you. Go on without it.`,
