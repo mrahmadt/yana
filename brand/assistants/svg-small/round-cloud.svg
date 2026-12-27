@@ -1,4 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img">
 <title>Assistant kite: round, cloud</title>
-<rect class="tile" width="256" height="256" rx="56" fill="#0F2E4D"/><g class="kite-body"><path d="M128 40A72 72 0 1 1 127.99 40Z" fill="#F8F6F1"/><path class="spar" d="M128 40V184M57 104Q128 70 199 104" stroke="#0F2E4D" stroke-width="4" fill="none"/></g><g class="eyes"><circle class="eye" cx="106" cy="128" r="10" fill="#0F2E4D"/><circle class="eye" cx="150" cy="128" r="10" fill="#0F2E4D"/></g>
+<rect class="tile" width="256" height="256" rx="56" fill="#0F2E4D"/><g class="kite-body"><g transform="translate(128 128) scale(1.14)"><clipPath id="sail-round"><path d="M0 -78A78 78 0 1 1 -0.01 -78Z"/></clipPath><path class="sail" d="M0 -78A78 78 0 1 1 -0.01 -78Z" fill="#D6D0C2"/><path class="lit" d="M0 -100H-100V-8Q-50 -34 0 -34ZM100 -8Q50 -34 0 -34V100H100Z" fill="#F8F6F1" clip-path="url(#sail-round)"/></g></g><g class="eyes"><circle class="eye" cx="102.92" cy="141.68" r="13.11" fill="#0F2E4D"/><circle class="eye" cx="153.08" cy="141.68" r="13.11" fill="#0F2E4D"/></g>
 </svg>
