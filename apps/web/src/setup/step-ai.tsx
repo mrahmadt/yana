@@ -301,6 +301,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                 <ConnectionRow
                   key={connection.id}
                   connection={connection}
+                  defaultModel={findModel([connection], current.assistantModel) ?? null}
                   isDefault={stored?.assistantModel.connectionId === connection.id}
                   forMemory={
                     memory?.mode === 'advanced' &&
@@ -394,7 +395,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
           </Disclosure>
 
           <Disclosure label={t('setup.ai.test.title')}>
-            <ModelTest connections={list} />
+            <ModelTest connections={list} onTested={changed} />
           </Disclosure>
         </>
       )}
@@ -427,14 +428,20 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
   );
 }
 
-// `isDefault`: the server's default model is one of this connection's. `forMemory`: Advanced memory uses one of them.
+// With less than this, Yana leaves out some abilities.
+const GOOD_WINDOW = 32_000;
+
+// `defaultModel`: the chosen or suggested default model, when it is one of this connection's. `isDefault`: the server's
+// default model is one of this connection's. `forMemory`: Advanced memory uses one of them.
 function ConnectionRow({
   connection,
+  defaultModel,
   isDefault,
   forMemory,
   onChanged,
 }: {
   connection: Connection;
+  defaultModel: Model | null;
   isDefault: boolean;
   forMemory: boolean;
   onChanged: () => Promise<void>;
@@ -458,6 +465,14 @@ function ConnectionRow({
   };
   const count = connection.models.length;
   const [windows, setWindows] = useState(false);
+  // On the admin's own server, a default model of unknown or small size gives poor long chats: the page says what helps.
+  const size = defaultModel?.contextWindow ?? null;
+  const sizeHint =
+    connection.provider === 'openai-compatible' && defaultModel && (size === null || size < GOOD_WINDOW)
+      ? size === null
+        ? t('setup.ai.windows.unknown', { model: defaultModel.name })
+        : t('setup.ai.windows.small', { model: defaultModel.name, amount: formatNumber(size) })
+      : null;
   const [replacing, setReplacing] = useState(false);
   const [removing, setRemoving] = useState(false);
   return (
@@ -468,6 +483,14 @@ function ConnectionRow({
           <span className="supporting">{connection.providerLabel}</span>
         )}
         {error && <span className="field-error">{error}</span>}
+        {sizeHint && (
+          <>
+            <span className="supporting">{sizeHint}</span>
+            <div>
+              <Button onClick={() => setWindows(true)}>{t('setup.ai.windows.title')}</Button>
+            </div>
+          </>
+        )}
       </div>
       <div className="row">
         {busy ? (
@@ -1224,7 +1247,7 @@ function VoiceSection({
   );
 }
 
-function ModelTest({ connections }: { connections: Connection[] }) {
+function ModelTest({ connections, onTested }: { connections: Connection[]; onTested: () => Promise<void> }) {
   const { t } = useTranslation();
   const [model, setModel] = useState<ModelRef | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1238,6 +1261,8 @@ function ModelTest({ connections }: { connections: Connection[] }) {
     setError(null);
     try {
       setResult(await api<ModelTestResult>('POST', '/api/ai/test', model));
+      // The person's own server says a model's size once the model runs.
+      void onTested();
     } catch (cause) {
       setError(errorText(cause));
     } finally {
