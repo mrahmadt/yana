@@ -20,7 +20,7 @@ import {
   type ToolCall,
 } from '@app/contracts';
 import { type BeforeApplicationShutdown, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import { and, asc, desc, eq, gt, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, lt, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
@@ -89,7 +89,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       .values({ sessionId, ...values })
       .onConflictDoUpdate({ target: phones.sessionId, set: values });
     this.later(`badge ${userId}`, () => this.tellBadge(userId));
-    return { secret };
+    return { secret, person: userId };
   }
 
   async bySecret(secret: string): Promise<Phone | undefined> {
@@ -237,6 +237,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       ...((kind === 'replied' || kind === 'result') && { answers: 'reply' as const }),
       ...(kind === 'reminder' && { answers: 'snooze' as const }),
       ...(request && { answers: 'approval' as const, approval: request.id }),
+      ...(kind === 'replied' && !message.routine && (await this.answersNote(message)) && { quiet: true as const }),
       chatId: chat.id,
       assistantId: assistant?.id ?? null,
       createdAt: message.createdAt,
@@ -284,6 +285,22 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       .limit(1);
     if (!found) throw new NotFoundException('assistants.gone');
     return found;
+  }
+
+  // Whether the note is in the chat already: its sender may not have heard the answer.
+  async captured(chatId: string, id: string): Promise<boolean> {
+    return (await this.db.$count(messages, and(eq(messages.id, id), eq(messages.chatId, chatId)))) > 0;
+  }
+
+  // Whether what the reply answers last is a note spoken to the phone.
+  private async answersNote({ chatId, seq }: { chatId: string; seq: number }): Promise<boolean> {
+    const [asked] = await this.db
+      .select({ spokenAt: messages.spokenAt })
+      .from(messages)
+      .where(and(eq(messages.chatId, chatId), eq(messages.role, 'user'), lt(messages.seq, seq)))
+      .orderBy(desc(messages.seq))
+      .limit(1);
+    return Boolean(asked?.spokenAt);
   }
 
   // How the assistant looks, for its notifications: its photo, or its kite as the phone can draw it.

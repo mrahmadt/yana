@@ -25,6 +25,7 @@ import { offerActions, onAction } from './icon-actions';
 import { textsNow } from './language';
 import { useLook } from './look';
 import { readDownload, readFile, readIconActions, readMessage } from './messages';
+import { leaveNotes } from './notes';
 import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
@@ -286,8 +287,8 @@ export function ServerScreen({
       case 'register':
         return { platform: Platform.OS, relayToken: await pushToken(server) };
       case 'registered': {
-        const { secret } = args as { secret: string };
-        await savePhone({ server, secret });
+        const { secret, person } = args as { secret: string; person?: string };
+        await savePhone({ server, secret, person });
         void followPlaces().catch(() => {});
         return null;
       }
@@ -353,6 +354,8 @@ export function ServerScreen({
         return recentPhoto(args);
       case 'settings':
         return Linking.openSettings();
+      case 'leave':
+        return leaveNotes();
       case 'change-server':
         return onChangeServer();
       default:

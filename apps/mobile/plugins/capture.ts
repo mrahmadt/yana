@@ -7,7 +7,7 @@ const FOLDER = 'plugins/capture';
 const swift = (names: string[]) => names.map((name) => `${FOLDER}/${name}.swift`);
 // The widget extension has these too (plugins/widget.ts).
 export const CAPTURE_SHARED = swift(['CaptureActivity', 'CaptureIntent']);
-const sources = [...CAPTURE_SHARED, ...swift(['CaptureSend', 'CaptureSession', 'CaptureShortcuts'])];
+const sources = [...CAPTURE_SHARED, ...swift(['CaptureSession', 'CaptureShortcuts'])];
 const { addBuildSourceFileToGroup, addResourceFileToGroup, ensureGroupRecursively, getProjectName } =
   IOSConfig.XcodeUtils;
 
