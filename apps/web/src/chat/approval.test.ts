@@ -312,6 +312,9 @@ describe('the approval card', () => {
     expect(detail('{"to":"a@b.example","text":"Hi"}')).toContain('<dt>Message</dt>');
     expect(detail('{"text":"Hi"}')).toContain('>text</bdi>');
     expect(detail('{"to":"a@b.example","text":"Hi","body":"Hi"}')).not.toContain('<dt>Message</dt>');
+    // No two rows read alike.
+    const both = detail('{"to":"a@b.example","To":"c@d.example","message":"Hi","body":"Secret"}');
+    for (const name of ['to', 'To', 'message', 'body']) expect(both).toContain(`<bdi class="vault-mono">${name}</bdi>`);
     expect(detail('{}')).not.toContain('<dl');
     // Cut off by the server: shown as it is.
     expect(detail('{"title":"Tr…')).toContain('{&quot;title&quot;:&quot;Tr…');
