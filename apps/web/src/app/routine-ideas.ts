@@ -1,4 +1,4 @@
-import type { ReminderInput, Repeat } from '@app/contracts';
+import type { ReminderInput, Repeat, RoutineIdea } from '@app/contracts';
 
 // A ready-made routine that fills in the Add form. Its words come from `routines.ideas.<id>` in en.json.
 export type IdeaId = 'morningBrief' | 'checkIn' | 'planWeek' | 'stretch';
@@ -57,5 +57,19 @@ export function ideaStart(
     },
     onlyWhenNeeded: !!idea.onlyWhenNeeded,
     openWork: !!idea.openWork,
+  };
+}
+
+// The same for an idea that the AI made for this assistant.
+export function ownIdeaStart(
+  { work, name, message, time, repeat }: RoutineIdea,
+  timeZone: string,
+  now = new Date(),
+): RoutineStart {
+  return {
+    work,
+    draft: { name, message, date: todayIn(timeZone, now), time, repeat },
+    onlyWhenNeeded: false,
+    openWork: false,
   };
 }

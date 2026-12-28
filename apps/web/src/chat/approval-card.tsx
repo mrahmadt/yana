@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { Button } from '../components/ui';
 import { formatDate } from '../i18n/format';
+import { OwnPluginIcon } from '../plugins/own-icon';
 import { AskDetail, AskEnd, AskShell, asQuestion } from './ask-shell';
 
 // What a card needs from the chat it is in: the assistant's name, and reading the chat again.
@@ -75,6 +76,7 @@ export function ApprovalCard({
       <AskShell
         id={titleId}
         icon={Hand}
+        logo={call.plugin && <OwnPluginIcon plugin={call.plugin} />}
         title={
           certAsk ? (
             <Trans

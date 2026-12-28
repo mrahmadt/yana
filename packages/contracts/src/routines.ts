@@ -33,6 +33,14 @@ export const RepeatSchema = z
     problem('validation.windowIncomplete'),
   );
 export type Repeat = z.output<typeof RepeatSchema>;
+// An idea for a routine of an assistant, which fills in the Add form. `work`: a task; else a reminder.
+export type RoutineIdea = {
+  work: boolean;
+  name: string;
+  message: string;
+  time: string;
+  repeat: Exclude<Repeat, { kind: 'interval' }>;
+};
 export type LocalMinute = { date: string; time: string };
 
 // A local date and minute in the assistant's space. The browser never supplies an offset or an owner.

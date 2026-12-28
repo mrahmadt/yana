@@ -1,6 +1,6 @@
 import { ReminderInputSchema, WorkInputSchema } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { IDEAS, ideaStart, todayIn } from './routine-ideas';
+import { IDEAS, ideaStart, ownIdeaStart, todayIn } from './routine-ideas';
 
 describe('routine ideas', () => {
   it('gives today in the space, across midnight', () => {
@@ -33,5 +33,21 @@ describe('routine ideas', () => {
         openWork: true,
       });
     expect(ideaStart('stretch', { name: '', message: '' }, 'UTC').draft.repeat).toMatchObject({ until: '17:00' });
+  });
+
+  it('fills in an idea of the assistant itself', () => {
+    const idea = {
+      name: 'Quiz',
+      message: 'Quiz me.',
+      time: '17:00',
+      repeat: { kind: 'weekly' as const, days: [1, 3] },
+    };
+    const start = ownIdeaStart({ work: true, ...idea }, 'Asia/Riyadh', new Date('2026-12-19T22:30:00Z'));
+    expect(start).toEqual({
+      work: true,
+      draft: { ...idea, date: '2026-12-20' },
+      onlyWhenNeeded: false,
+      openWork: false,
+    });
   });
 });

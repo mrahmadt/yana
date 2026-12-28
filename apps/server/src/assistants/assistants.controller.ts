@@ -5,6 +5,7 @@ import {
   PluginIgnoreSchema,
   PluginSuggestionAnswerSchema,
   type PluginSuggestionStates,
+  type RoutineIdea,
   SkillRemovalAnswerSchema,
   SkillSuggestionAnswerSchema,
   type SkillSuggestionStates,
@@ -37,6 +38,7 @@ import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { DRAFT_MAX_OUTPUT_TOKENS, draftPrompt, draftSystem, parseDraft } from './drafts';
 import { FirstIdeas } from './first-ideas';
+import { RoutineIdeas } from './routine-ideas';
 
 @Controller('api/assistants')
 @UseGuards(SignedInGuard)
@@ -51,6 +53,7 @@ export class AssistantsController {
     @Inject(AssistantReviews) private readonly reviews: AssistantReviews,
     @Inject(ChatService) private readonly chat: ChatService,
     @Inject(FirstIdeas) private readonly ideas: FirstIdeas,
+    @Inject(RoutineIdeas) private readonly forRoutines: RoutineIdeas,
   ) {}
 
   // Writing help: nothing is saved; the person keeps, edits or undoes the draft in the form. One more try when the
@@ -88,6 +91,12 @@ export class AssistantsController {
   @Get(':id/first-ideas')
   firstIdeas(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FirstIdea[]> {
     return this.ideas.of(request.user?.id ?? '', id);
+  }
+
+  // Ideas for a routine, for its empty Routines page and Add routine. Made now when there are none yet.
+  @Get(':id/routine-ideas')
+  routineIdeas(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<RoutineIdea[]> {
+    return this.forRoutines.of(request.user?.id ?? '', id);
   }
 
   // How the cards for plugins in its chat stand.

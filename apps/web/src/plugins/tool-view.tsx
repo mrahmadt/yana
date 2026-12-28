@@ -1,4 +1,10 @@
-import { isCommandDraft, type PluginViewData, type ViewCallAnswer, type ViewCallInput } from '@app/contracts';
+import {
+  isCommandDraft,
+  type PluginViewData,
+  type ToolCall,
+  type ViewCallAnswer,
+  type ViewCallInput,
+} from '@app/contracts';
 import {
   AppBridge,
   type McpUiHostContext,
@@ -13,6 +19,7 @@ import { ApiError, api, errorText } from '../api';
 import { AskDetail, AskEnd, AskShell } from '../chat/ask-shell';
 import { ConfirmDialog } from '../components/overlay';
 import { Button } from '../components/ui';
+import { OwnPluginIcon } from './own-icon';
 import { PutInBox } from './put-in-box';
 
 // A view is as tall as it says, up to this; a taller one scrolls in its frame.
@@ -86,7 +93,9 @@ const CALLS_WAITING_MAX = 10;
 // The view of a server's tool under its line: the server's own page, sealed in a frame, with the plugin's name around
 // it. It calls tools of its own server, by their rules, and may suggest a message. Without it, the reply's text is
 // there.
-export default function ToolView({ id }: { id: string }) {
+type OfPlugin = { plugin: ToolCall['plugin'] };
+
+export default function ToolView({ id, plugin }: { id: string } & OfPlugin) {
   const { t } = useTranslation();
   const view = useQuery({
     queryKey: ['plugin-view', id],
@@ -99,10 +108,19 @@ export default function ToolView({ id }: { id: string }) {
   // Its plugin was removed, or the catalog blocks it: the call's line stays, with nothing in place of the view.
   if (view.error instanceof ApiError && [403, 404].includes(view.error.status)) return null;
   if (!view.data || failed) return <p className="supporting">{t('plugins.view.failed')}</p>;
-  return <ViewFrame id={id} data={view.data} onFail={() => setFailed(true)} />;
+  return <ViewFrame id={id} plugin={plugin} data={view.data} onFail={() => setFailed(true)} />;
 }
 
-function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onFail: () => void }) {
+function ViewFrame({
+  id,
+  plugin,
+  data,
+  onFail,
+}: {
+  id: string;
+  data: PluginViewData;
+  onFail: () => void;
+} & OfPlugin) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [link, setLink] = useState<string | null>(null);
@@ -240,7 +258,7 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
         referrerPolicy="no-referrer"
         loading="lazy"
       />
-      <div role="status">{ask && <AskCard name={data.plugin} ask={ask} />}</div>
+      <div role="status">{ask && <AskCard name={data.plugin} plugin={plugin} ask={ask} />}</div>
       <ConfirmDialog
         open={link !== null}
         title={t('plugins.view.linkTitle')}
@@ -268,13 +286,14 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
 }
 
 // Under the view, not over the chat: a view may ask as soon as its chat opens.
-function AskCard({ name, ask }: { name: string; ask: Ask }) {
+function AskCard({ name, plugin, ask }: { name: string; ask: Ask } & OfPlugin) {
   const { t } = useTranslation();
   const titleId = useId();
   return (
     <AskShell
       id={titleId}
       icon={Hand}
+      logo={plugin && <OwnPluginIcon plugin={plugin} />}
       title={
         <Trans
           i18nKey={ask.account ? 'plugins.view.askOn' : 'plugins.view.ask'}
