@@ -333,9 +333,9 @@ export class AiService implements OnApplicationBootstrap {
     });
   }
 
-  // Read aloud once a connection is gone: a choice of it goes back to Automatic, and a default voice that the voice
+  // Read aloud once a connection is gone, or (null) on again: a choice of it goes back to Automatic, and a default voice that the voice
   // connection now in use does not have is dropped.
-  private async readAloudWithout(id: string, choice: AiDefaults['readAloud'] | undefined) {
+  private async readAloudWithout(id: string | null, choice: AiDefaults['readAloud'] | undefined) {
     if (choice?.kind === 'connection' && choice.connectionId === id) return { kind: 'automatic' as const };
     if (choice?.kind !== 'automatic' || !choice.voice) return choice;
     const speaker = (await this.list()).find((item) => item.speech);
@@ -1002,6 +1002,12 @@ export class AiService implements OnApplicationBootstrap {
     if (!enabled && (await this.connectionUsedByServer(id))) throw new BadRequestException('ai.connectionInUse');
     const [updated] = await this.db.update(aiConnections).set({ enabled }).where(eq(aiConnections.id, id)).returning();
     if (!updated) throw new NotFoundException('ai.connectionGone');
+    // Automatic may read aloud with this one from now on, which does not have another provider's default voice.
+    const defaults = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
+    if (enabled && defaults.readAloud?.kind === 'automatic' && defaults.readAloud.voice)
+      await this.settings.update({
+        aiDefaults: { ...defaults, readAloud: await this.readAloudWithout(null, defaults.readAloud) },
+      });
     return this.view(updated);
   }
 

@@ -972,7 +972,7 @@
         "confirm": "Remove connection"
       },
       "power": {
-        "label": "Use this connection",
+        "label": "Use {{name}}",
         "off": "Off",
         "offHint": "Nobody can use it. Its key and your model choices are kept.",
         "inUse": "In use: {{places}}. Choose something else there before you turn this connection off.",
