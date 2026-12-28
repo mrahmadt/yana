@@ -799,10 +799,14 @@ export function ChatView({
     setActing(null);
   }
 
+  // An iPhone's or iPad's own keyboard says Shift for its capitals, which it starts by itself after a sentence, and
+  // its key says send: only a Shift key that was pressed, on a real keyboard, makes a new line.
+  const shift = useRef(false);
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    shift.current = event.key === 'Shift' || (event.shiftKey && shift.current);
     if (mentionMenu.keyDown(event)) return;
     if (pickerMenu.keyDown(event)) return;
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (event.key === 'Enter' && !shift.current && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void submit();
     }

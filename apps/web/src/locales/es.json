@@ -3721,6 +3721,13 @@
       "server": "Un servidor que agregaste por su dirección. Yana no lo ha revisado: sus herramientas te preguntan antes hasta que las permitas.",
       "program": "Un programa que agregaste. Yana no lo ha revisado. Se ejecuta en la computadora del asistente."
     },
+    "ask": {
+      "title": "Pedir este plugin",
+      "name": "Nombre del plugin",
+      "hint": "Solo se envía este nombre a Yana Cloud. No se le dice quién lo pide.",
+      "send": "Enviar",
+      "sent": "Gracias. Yana Cloud ya tiene el nombre. Si se añade el plugin, lo encontrarás aquí."
+    },
     "browse": {
       "search": "Buscar plugins",
       "category": "Categoría",
