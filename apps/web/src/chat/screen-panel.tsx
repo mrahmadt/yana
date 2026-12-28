@@ -143,6 +143,10 @@ export function ScreenPanel({
   };
 
   const control = mode === 'control' && status !== 'lost' && status !== 'failed';
+  // The keyboard goes with the control, and a field that goes away does not say that it lost the focus.
+  useEffect(() => {
+    if (!control) setTyping(false);
+  }, [control]);
   const stage = (
     <>
       <div className="screen-stage" onPointerDownCapture={() => keyboard.current?.forget()}>
