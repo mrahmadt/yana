@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 export function AskShell({
   id,
   icon: Icon,
+  logo,
   tone,
   title,
   from,
@@ -15,7 +16,9 @@ export function AskShell({
 }: {
   // Of the title, which names the card.
   id: string;
-  icon: LucideIcon;
+  icon?: LucideIcon;
+  // Of the plugin that the card is about.
+  logo?: ReactNode;
   // `pay`: money is involved.
   tone?: 'pay';
   title: ReactNode;
@@ -26,9 +29,12 @@ export function AskShell({
   const content = (
     <>
       <div className="approval-head">
-        <span className="ask-icon" data-tone={tone}>
-          <Icon size={18} aria-hidden="true" />
-        </span>
+        {Icon && (
+          <span className="ask-icon" data-tone={tone}>
+            <Icon size={18} aria-hidden="true" />
+          </span>
+        )}
+        {logo}
         <div className="approval-text">
           <p className="approval-title" id={id}>
             {title}

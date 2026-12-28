@@ -259,6 +259,7 @@ import {
   modelTools,
   onlyPerson,
   pendingLine,
+  pluginOf,
   type RunTool,
   type ToolOutcome,
   toolFailed,
@@ -618,6 +619,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   status: outcome.status,
   summary: outcome.summary,
   ...(outcome.summaryKey && { summaryKey: outcome.summaryKey, summaryValues: outcome.summaryValues }),
+  ...(call.plugin && { plugin: call.plugin }),
   ...(outcome.links?.length && { links: outcome.links }),
   ...(outcome.query && { query: outcome.query }),
   ...(outcome.queries && { queries: outcome.queries }),
@@ -3328,6 +3330,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           offset: run.text.length,
           status: 'running',
           summary: part.own ? 'Checking the web…' : (pendingLine(tool, part.input) ?? 'Working…'),
+          ...pluginOf(tool, part.input),
           // A provider can report a query and then stop without giving a result.
           ...(part.own && part.queries && { queries: part.queries }),
         });
@@ -3601,6 +3604,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               ? `Waiting for the code for ${ask.codeAsk.host}`
               : `Waiting: ${ask.action}`
           : (pendingLine(tool, input) ?? 'Working…'),
+        ...pluginOf(tool, input),
         approval: waiting ? approval : { ...approval, decision: decisionOf(row) },
       });
     };
@@ -3653,10 +3657,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(eq(approvals.id, id));
     const waiting = row?.state === 'waiting';
     const approval = { id, action: `ask you a question for ${question.server}`, question };
+    const shown = run.tools.find((each) => each.id === callId);
     this.setCall(run, {
       id: callId,
       name,
-      offset: run.tools.find((each) => each.id === callId)?.offset ?? run.text.length,
+      offset: shown?.offset ?? run.text.length,
+      ...(shown?.plugin && { plugin: shown.plugin }),
       status: waiting ? 'waiting' : 'running',
       summary: waiting ? `Waiting: ${question.server} asks you` : `Going on with ${question.server}…`,
       approval: waiting ? approval : { ...approval, decision: decisionOf(row) },

@@ -1,11 +1,10 @@
 import type { PluginSuggestionCard as Card, PluginSuggestionStates } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plug } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Button } from '../components/ui';
-import { EnableSuggestion, SuggestionNeeds, useSuggested } from '../plugins/suggested';
+import { EnableSuggestion, SuggestedIcon, SuggestionNeeds, useSuggested } from '../plugins/suggested';
 import { AskEnd, AskShell } from './ask-shell';
 
 // A plugin the assistant suggests, where its call would be in the reply: why, what connecting it takes, Enable and
@@ -77,7 +76,7 @@ export function PluginCard({
     <li className="tool-line approval">
       <AskShell
         id={titleId}
-        icon={Plug}
+        logo={<SuggestedIcon suggestion={card} small={false} />}
         title={<Trans i18nKey="plugins.suggested.enableTitle" values={{ name: card.name }} components={name} />}
       >
         <div className="tight">
