@@ -59,13 +59,13 @@ it('leaves out a fact that is not known', () => {
   expect(page({ installedAt: null })).not.toContain('Installed on');
 });
 
-it('hides what needs the public repository, until it is public', () => {
-  const hidden = page();
+it('shows the links to GitHub, and hides them where the repository is not public', () => {
+  const hidden = page({}, false);
   expect(hidden).not.toContain('github.com');
   expect(hidden).not.toContain('Help more people find Yana');
   for (const address of ['https://yana-assistants.com', 'https://yana-assistants.com/terms'])
     expect(hidden).toContain(`href="${address}"`);
-  const shown = page({}, true);
+  const shown = page();
   for (const words of ['Source code', 'What is new', 'Help more people find Yana']) expect(shown).toContain(words);
   // Right under the version, above This server.
   expect(shown.indexOf('Star on GitHub')).toBeGreaterThan(shown.indexOf('Yana 1.0.0'));

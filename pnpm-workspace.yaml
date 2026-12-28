@@ -9,6 +9,9 @@ allowBuilds:
   esbuild: false
   protobufjs: false
   ssh2: false
+overrides:
+  # domutils 3 is slow on deeply nested pages (GHSA-qx47-vpjg-465w). Remove when linkedom takes htmlparser2 11 or later.
+  "htmlparser2@10.1.0>domutils": 4.1.2
 patchedDependencies:
   expo-quick-actions@6.0.2: patches/expo-quick-actions@6.0.2.patch
   react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
