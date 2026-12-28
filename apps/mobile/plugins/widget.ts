@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ConfigPlugin, withAndroidManifest, withDangerousMod } from 'expo/config-plugins';
 import { clarity } from '../../../packages/design/generated/clarity.native.ts';
+import { CAPTURE_ACTIVITY } from './capture.ts';
 import { withExtension } from './extension.ts';
 
 const FONTS = '../../packages/design/fonts';
@@ -48,6 +49,7 @@ const withIphone: ConfigPlugin<{ words: Words; apns: string }> = (config, { word
     target: 'YanaWidget',
     folder: 'plugins/widget',
     words,
+    shared: [CAPTURE_ACTIVITY],
     swift: { 'Clarity.swift': swift },
     resources: {
       ...Object.fromEntries(fonts.map((font) => [font, `${FONTS}/${font}`])),
