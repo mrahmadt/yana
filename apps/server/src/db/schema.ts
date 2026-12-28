@@ -225,6 +225,8 @@ export const aiConnections = pgTable('ai_connections', {
   baseUrl: text('base_url'),
   credential: text('credential').notNull(),
   models: jsonb('models').notNull().default(sql`'[]'::jsonb`),
+  // The ids of the chat models that the admin turned off: nobody is offered them.
+  disabledModels: jsonb('disabled_models').notNull().default(sql`'[]'::jsonb`),
   embeddingModels: jsonb('embedding_models').notNull().default(sql`'[]'::jsonb`),
   transcriptionModels: jsonb('transcription_models').notNull().default(sql`'[]'::jsonb`),
   // Null: a connection from before pictures, whose list is read when the server starts.

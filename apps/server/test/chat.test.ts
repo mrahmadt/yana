@@ -3672,6 +3672,15 @@ describe('a model for each routine', () => {
     expect((await sara.put(item, { kind: 'work', message: 'Sum up my week.', model })).json).toMatchObject({
       modelMissing: false,
     });
+    // One that the admin turned off counts as gone while it is off.
+    const turn = (enabled: boolean) =>
+      admin.put(`/api/ai/connections/${cheapId}/models`, { model: 'cheap-model', enabled });
+    const missing = async () =>
+      (await sara.get(path)).json.routines.find((r: { id: string }) => r.id === created.json.id).modelMissing;
+    expect((await turn(false)).status).toBe(200);
+    expect(await missing()).toBe(true);
+    expect((await turn(true)).status).toBe(200);
+    expect(await missing()).toBe(false);
   });
 });
 

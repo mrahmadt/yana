@@ -1,8 +1,11 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { AssistantDetail, ChatMessage, ModelChoices } from '@app/contracts';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AiService } from '../src/ai/ai.service';
+import { aiConnections } from '../src/db/schema';
+import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -300,6 +303,65 @@ describe('assistant settings', () => {
     } finally {
       globalThis.fetch = real;
     }
+  });
+
+  it('stops offering a model that the admin turns off, until it is on again', async () => {
+    const turn = (model: string, enabled: boolean, id = second) =>
+      admin.put(`/api/ai/connections/${id}/models`, { model, enabled });
+    const model = { connectionId: second, model: 'model-b' };
+    const ids = (list: { id: string }[]) => list.map((item) => item.id);
+    const offered = async () =>
+      ids((await sara.get('/api/models')).json.connections.find((item: { id: string }) => item.id === second).models);
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { model })).status).toBe(200);
+    expect(await modelThatAnswered()).toBe('model-b');
+
+    expect((await sara.put(`/api/ai/connections/${second}/models`, { model: 'model-b', enabled: false })).status).toBe(
+      403,
+    );
+    const off = await turn('model-b', false);
+    expect(off.status).toBe(200);
+    expect(ids(off.json.models)).toEqual(['model-a']);
+    expect(ids(off.json.disabledModels)).toEqual(['model-b']);
+    expect(await offered()).toEqual(['model-a']);
+    // The assistant keeps its choice, and answers with the default meanwhile. Nobody can choose the model.
+    expect(await modelThatAnswered()).toBe('model-a');
+    expect(await yana.app.get(AiService).offersModel(model)).toBe(false);
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { backgroundModel: model })).status).toBe(400);
+
+    // A refresh keeps the switch, and forgets a model that the provider no longer lists.
+    await yana.db.db
+      .update(aiConnections)
+      .set({ disabledModels: ['model-b', 'model-gone'] })
+      .where(eq(aiConnections.id, second));
+    expect(ids((await admin.post(`/api/ai/connections/${second}/refresh`)).json.disabledModels)).toEqual(['model-b']);
+    const [row] = await yana.db.db.select().from(aiConnections).where(eq(aiConnections.id, second));
+    expect(row?.disabledModels).toEqual(['model-b']);
+
+    expect(ids((await turn('model-b', true)).json.models)).toEqual(['model-a', 'model-b']);
+    expect(await modelThatAnswered()).toBe('model-b');
+    expect((await turn('model-z', false)).status).toBe(400);
+    await admin.patch(`/api/assistants/${assistantId}`, { model: null });
+  });
+
+  it('keeps on a model that the server’s own choices use', async () => {
+    const defaults = (await admin.get('/api/ai/defaults')).json.defaults;
+    const refused = async (id: string, model: string) => {
+      const answer = await admin.put(`/api/ai/connections/${id}/models`, { model, enabled: false });
+      expect(answer.status).toBe(400);
+      expect(answer.json.message).toContain('own choices');
+    };
+    const other = { connectionId: second, model: 'model-b' };
+    await refused(first, 'model-a');
+    for (const place of ['backgroundModel', 'judgeModel']) {
+      expect((await admin.put('/api/ai/defaults', { ...defaults, [place]: other })).status).toBe(204);
+      await refused(second, 'model-b');
+    }
+    await admin.put('/api/ai/defaults', defaults);
+    const settings = yana.app.get(SettingsStore);
+    const { memory } = await settings.get();
+    await settings.update({ memory: { mode: 'advanced', memoryModel: other, embeddingModel: other } });
+    await refused(second, 'model-b');
+    await settings.update({ memory });
   });
 
   it('clears the assistants’ choices that used a removed connection', async () => {

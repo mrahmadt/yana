@@ -83,7 +83,9 @@ export type Connection = {
   providerLabel: string;
   label: string;
   baseUrl: string | null;
+  // The chat models that are offered, and those that the admin turned off.
   models: Model[];
+  disabledModels: Model[];
   embeddingModels: Model[];
   transcriptionModels: Model[];
   imageModels: Model[];
@@ -91,6 +93,9 @@ export type Connection = {
   // Whether the provider can read text aloud.
   speech: boolean;
 };
+
+// The admin turns a chat model on or off for everyone.
+export const ModelSwitchSchema = z.object({ model: z.string().min(1).max(300), enabled: z.boolean() });
 
 // The context window of a model of the person's own server, as the admin enters it; null goes back to the server's own
 // figure or Yana's default.

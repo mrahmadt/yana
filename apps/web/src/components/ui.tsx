@@ -187,12 +187,14 @@ export function Switch({
   description,
   checked,
   busy = false,
+  disabled = false,
   onChange,
 }: {
   label: string;
   description?: ReactNode;
   checked: boolean;
   busy?: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   const id = useId();
@@ -212,7 +214,7 @@ export function Switch({
         className="switch"
         checked={checked}
         aria-checked={checked}
-        disabled={busy}
+        disabled={busy || disabled}
         aria-busy={busy || undefined}
         aria-describedby={description ? `${id}-description` : undefined}
         onChange={(event) => onChange(event.target.checked)}

@@ -20,6 +20,7 @@ export default interface Resources {
       "effortNotOffered": "This model does not offer that reasoning effort",
       "enterKey": "Enter the API key",
       "enterServer": "Enter the server address",
+      "modelInUse": "This model is one of the server's own choices. Choose another one there before you turn it off.",
       "modelNotAvailable": "Choose an available model",
       "noChatModels": "This connection works, but it offers no chat models.",
       "noDictation": "This server has no model that turns speech into text",
