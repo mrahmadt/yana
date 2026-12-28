@@ -398,7 +398,7 @@ export function serverRunTools(options: {
         void client?.close().catch(() => {});
         const problem = server.program
           ? programProblem(error, who, endedOf(client), secrets)
-          : problemOf(error, server.address, Boolean(server.access.auth));
+          : problemOf(error, server.address, Boolean(server.access.auth || server.access.managed));
         const message = server.program ? problem.message : hidden(problem.message, secrets).replace(/^\S+/, who);
         await options
           .noted(choice.pluginId, message, undefined, { id: account.id, badKey: problem.badKey })

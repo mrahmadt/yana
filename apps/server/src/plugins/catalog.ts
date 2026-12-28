@@ -184,7 +184,7 @@ export class PluginCatalogService implements OnApplicationShutdown {
   // person's browser asks nobody else. null: it is not of this catalog, or cannot be had now.
   async icon(name: string): Promise<{ type: string; bytes: Buffer } | null> {
     const type = ICON_TYPES[name.split('.')[1] ?? ''];
-    if (!type || !this.all().some((plugin) => plugin.icon === name)) return null;
+    if (!type || ![...this.all(), ...this.managedListings()].some((plugin) => plugin.icon === name)) return null;
     let kept = this.icons.get(name);
     if (!kept) {
       if (this.off || Date.now() - (this.iconsMissed.get(name) ?? 0) < MINUTE_MS) return null;
@@ -272,7 +272,7 @@ export class PluginCatalogService implements OnApplicationShutdown {
       this.file = file;
       this.blocked = parseBlocked(data);
       this.fetchedAt = fetchedAt.getTime();
-      const shown = new Set(this.all().map((plugin) => plugin.icon));
+      const shown = new Set([...this.all(), ...file.managed].map((plugin) => plugin.icon));
       for (const names of [this.icons, this.iconsMissed])
         for (const name of names.keys()) if (!shown.has(name)) names.delete(name);
     } catch (error) {

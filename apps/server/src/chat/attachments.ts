@@ -155,13 +155,25 @@ export function fileReference(name: string, removed: boolean, id?: string | null
     : `[A file was attached here: ${named}. Its content is no longer in view; open it again with file_read when it is needed.]`;
 }
 
+const OPENED = {
+  own: 'You took it there earlier in this chat, when you could, so what you said about it then still stands.',
+  other: 'Another assistant of this group opened it on its own computer, so what it said about it stands.',
+};
+
 // What stands for a file that Yana cannot read: it is never in view. `computer`: whether this reply can open it there.
-// `opened`: whether an earlier reply did. Without being told, a model takes back what it found.
-export function unreadReference(name: string, id: string, size: number, computer: boolean, opened = false): string {
+// `opened`: an earlier reply did, this assistant's own or another member's of its group. Without being told, a model
+// takes back what was found.
+export function unreadReference(
+  name: string,
+  id: string,
+  size: number,
+  computer: boolean,
+  opened?: 'own' | 'other',
+): string {
   const line = `A file was attached here: ${name} (id ${id}), ${Math.max(1, Math.round(size / 1024)).toLocaleString('en-US')} KB. Its content is not here, and file_read cannot open it.`;
   return computer
     ? `[${line} To know what it holds, take it to your computer with file_to_computer and open it there with a program.]`
-    : `[${line} It can only be opened on your computer, which you cannot use now. ${opened ? 'You took it there earlier in this chat, when you could, so what you said about it then still stands. For anything new about it, say' : 'Say'} that it needs your computer, and do not guess.]`;
+    : `[${line} It can only be opened on your computer, which you cannot use now. ${opened ? `${OPENED[opened]} For anything new about it, say` : 'Say'} that it needs your computer, and do not guess.]`;
 }
 
 // What names a picture in its message, for the model to name it and open it again; `blind`: the model cannot see it.

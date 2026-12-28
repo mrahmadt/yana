@@ -13,7 +13,11 @@ export function useCatalog() {
 }
 
 // Browse: the words the person typed and the category chosen ('' for all).
-export function matches(plugin: CatalogPlugin, words: string, category: string): boolean {
+export function matches(
+  plugin: Pick<CatalogPlugin, 'name' | 'summary' | 'category' | 'publisher'>,
+  words: string,
+  category: string,
+): boolean {
   if (category && plugin.category !== category) return false;
   const text = `${plugin.name} ${plugin.summary} ${plugin.category} ${plugin.publisher}`.toLowerCase();
   return words
