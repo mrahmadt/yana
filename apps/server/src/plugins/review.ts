@@ -1,13 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ChatMessage } from '@app/contracts';
-import {
-  type Personality,
-  type Repeat,
-  RepeatSchema,
-  type SkillDraft,
-  SUGGESTION_REASON_MAX,
-  type ToolCall,
-} from '@app/contracts';
+import { type Personality, type Repeat, type SkillDraft, SUGGESTION_REASON_MAX, type ToolCall } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, desc, eq, gt, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -34,6 +27,7 @@ import { localMinute } from '../routines/clock';
 import { deliver } from '../routines/delivery';
 import { RoutinesService } from '../routines/routines.service';
 import { runTransaction } from '../routines/run-transaction';
+import { scheduleOfWritten, WrittenSchedule } from '../routines/written-schedule';
 import { DB } from '../tokens';
 import { type Offered, offeredText } from './offered';
 import { PluginsService } from './plugins.service';
@@ -191,16 +185,7 @@ const Raw = z.object({
     })
     .nullish(),
   plugin: z.object({ id: z.string(), reason: z.string() }).nullish(),
-  routine: z
-    .object({
-      name: z.string().nullish(),
-      task: z.string(),
-      repeat: z.string(),
-      days: z.array(z.number()).nullish(),
-      day: z.number().nullish(),
-      time: z.string().nullish(),
-    })
-    .nullish(),
+  routine: WrittenSchedule.extend({ name: z.string().nullish(), task: z.string() }).nullish(),
   remove: z.string().nullish(),
 });
 
@@ -257,24 +242,11 @@ export function parseReview(text: string, input: ReviewInput): ReviewFound | nul
   if (offered && reason) found.plugin = { key: offered.key, name: offered.name, reason };
   const task = parsed.data.routine?.task.trim() ? parsed.data.routine : null;
   if (task) {
-    const repeat = RepeatSchema.safeParse(
-      task.repeat === 'weekly'
-        ? { kind: 'weekly', days: task.days ?? [] }
-        : task.repeat === 'monthly'
-          ? { kind: 'monthly', day: task.day }
-          : { kind: task.repeat },
-    );
-    const time = (task.time?.trim() || '09:00').replace(/^(\d):/, '0$1:');
+    const schedule = scheduleOfWritten(task);
     const message = task.task.trim();
     const name = flat(task.name ?? '', 100);
-    if (
-      repeat.success &&
-      repeat.data.kind !== 'interval' &&
-      /^([01]\d|2[0-3]):[0-5]\d$/.test(time) &&
-      [...message].length <= ROUTINE_TASK_MAX &&
-      !looksLikeSecret(`${name} ${message}`)
-    )
-      found.routine = { name, message, time, repeat: repeat.data };
+    if (schedule && [...message].length <= ROUTINE_TASK_MAX && !looksLikeSecret(`${name} ${message}`))
+      found.routine = { name, message, ...schedule };
   }
   const removed = parsed.data.remove?.trim() || null;
   const unused =

@@ -40,6 +40,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { SavedIdeas } from '../assistants/first-ideas';
+import type { SavedRoutineIdeas } from '../assistants/routine-ideas';
 import type { ViewCsp } from '../plugins/views';
 
 // Better Auth's tables, with Yana's own fields on the user.
@@ -282,6 +283,8 @@ export const assistants = pgTable(
     suggestions: boolean('suggestions').notNull().default(true),
     // Ideas for a first message, made from its instructions; null: not made yet.
     firstIdeas: jsonb('first_ideas').$type<SavedIdeas>(),
+    // Ideas for a routine, made from its instructions; null: not made yet.
+    routineIdeas: jsonb('routine_ideas').$type<SavedRoutineIdeas>(),
     // The voice that reads its replies (a VoiceChoice); null: the default voice.
     voice: jsonb('voice'),
     // Whether it has a computer of its own (the computer is made at its first use).
