@@ -1,3 +1,4 @@
+import type { ManagedInstallation, ManagedOverview } from '@app/contracts';
 import { say } from '@app/text';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
@@ -21,6 +22,18 @@ type Change =
   | { action: 'remove'; deleteData: boolean };
 const reset = { state: 'pending' as const, failures: 0, retryAt: null, revision: sql`${table.revision}+1` };
 const minute = 60_000;
+
+export function managedView({
+  id,
+  plugin,
+  image,
+  desired,
+  state,
+  revision,
+  retryAt,
+}: Installation): ManagedInstallation {
+  return { id, plugin, image, desired, state, revision, retryAt: retryAt?.toISOString() ?? null };
+}
 
 function nextPreviousImage(row: Installation, change: Change) {
   const replaced = row.state === 'starting' || row.state === 'running';
@@ -78,7 +91,27 @@ export class ManagedService implements OnApplicationShutdown {
   }
 
   private approved(plugin: string, image: string) {
-    return this.client && this.config.COMPUTERS_NETWORK === 'restricted' && this.catalog.managedPackage(plugin, image);
+    return this.configured && !this.catalog.managedBlocked(image) && this.catalog.managedPackage(plugin, image);
+  }
+
+  private get configured() {
+    return !!this.client && this.config.COMPUTERS_NETWORK === 'restricted';
+  }
+
+  async overview(owner: string): Promise<ManagedOverview> {
+    if (this.configured) await this.catalog.read();
+    const rows = await this.db.select().from(table).where(eq(table.userId, owner));
+    return {
+      configured: this.configured,
+      catalog: this.configured
+        ? this.catalog.managedListings().map(({ managed, ...listing }) => ({
+            ...listing,
+            version: managed.version,
+            image: managed.packages[0].identifier,
+          }))
+        : [],
+      installations: rows.map(managedView),
+    };
   }
 
   async get(owner: string, id: string) {
@@ -116,8 +149,9 @@ export class ManagedService implements OnApplicationShutdown {
     return row ?? null;
   }
 
-  async change(owner: string, id: string, change: Change) {
+  async change(owner: string, id: string, change: Change & { revision?: number }) {
     const old = await this.get(owner, id);
+    if (change.revision !== undefined && change.revision !== old?.revision) return null;
     if (!old || old.desired === 'delete' || (old.desired === 'retain' && change.action !== 'remove')) return null;
     if (change.action === 'retry' || change.action === 'reset') {
       const client = this.client;
@@ -151,7 +185,13 @@ export class ManagedService implements OnApplicationShutdown {
       if (updated) this.wake();
       return updated;
     }
-    if (old.state === 'attention' && change.action !== 'remove') return null;
+    // A corrected release can replace the stopped container using the same volume.
+    if (
+      old.state === 'attention' &&
+      change.action !== 'remove' &&
+      !(change.action === 'upgrade' && change.image !== old.image)
+    )
+      return null;
     const image = change.action === 'upgrade' ? change.image : old.image;
     const desired =
       change.action === 'remove'
