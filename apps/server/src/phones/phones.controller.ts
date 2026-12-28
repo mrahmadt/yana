@@ -2,6 +2,8 @@ import {
   PhoneApprovalSchema,
   type PhoneApprovals,
   PhoneApprovalsSchema,
+  type PhoneCaptured,
+  PhoneCaptureSchema,
   type PhoneGlance,
   PhoneInputSchema,
   type PhoneNews,
@@ -162,6 +164,18 @@ export class PhoneController {
     const { chatId, groupId, routine, attempt } = await this.phones.answered(userId, id);
     await this.chat.send(userId, chatId, text, [], groupId && !routine ? id : undefined);
     await this.chat.read(userId, chatId, id, attempt).catch(() => {});
+  }
+
+  @Post('capture')
+  @HttpCode(200)
+  @UseGuards(PhoneGuard)
+  async capture(@Req() request: PhoneRequest, @Body() body: unknown): Promise<PhoneCaptured> {
+    const { text, assistantId: asked } = parseBody(PhoneCaptureSchema, body);
+    const userId = request.phone?.userId ?? '';
+    const { assistantId, name } = await this.phones.captureTarget(userId, asked);
+    const { chatId } = await this.chat.open(userId, assistantId);
+    await this.chat.send(userId, chatId, text);
+    return { name };
   }
 
   @Post('news/:id/snooze')
