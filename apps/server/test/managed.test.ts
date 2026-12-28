@@ -56,6 +56,40 @@ beforeEach(async () => {
     );
 });
 
+it('binds private sign-in requests to the owner, revision and listener without following redirects', async () => {
+  const service = manager();
+  const row = await service.install('alice', 'test', image);
+  if (!row || !service.client) throw new Error('Missing installation');
+  command.mockResolvedValue({ state: 'running', image, port: '8080' });
+  await service.tick();
+  const running = await service.get('alice', row.id);
+  const http = createServer((_req, res) => res.writeHead(303, { location: 'https://other.invalid/' }).end());
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+  const socket = vi
+    .spyOn(service.client, 'managedStream')
+    .mockImplementation(async () => connect((http.address() as AddressInfo).port, '127.0.0.1'));
+  try {
+    await expect(service.authorization('bob', row.id)).rejects.toThrow();
+    await expect(service.authorization('alice', row.id, -1)).rejects.toThrow();
+    const route = await service.authorization('alice', row.id, running?.revision);
+    for (const url of [
+      'http://localhost:8080/register',
+      'http://127.0.0.1:8081/register',
+      'http://127.0.0.1:8080/mcp',
+      'http://127.0.0.1:8080/other',
+    ])
+      await expect(route.request(url)).rejects.toThrow();
+    expect(socket).not.toHaveBeenCalled();
+    const url = new URL('/authorize', route.endpoint);
+    expect((await route.request(url)).status).toBe(303);
+    await service.change('alice', row.id, { action: 'pause' });
+    await expect(route.request(url)).rejects.toThrow();
+    expect(socket).toHaveBeenCalledTimes(1);
+  } finally {
+    http.close();
+  }
+});
+
 it('uses the private transport for one running installation and rechecks access after pause', async () => {
   const handler = toNodeHandler(
     createMcpHandler(() => {

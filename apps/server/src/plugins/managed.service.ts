@@ -7,7 +7,7 @@ import { Agent, fetch as undiciFetch } from 'undici';
 import { type ComputerClient, ComputerServiceError, computerClient } from '../computers/client';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { managedPlugins as table } from '../db/schema';
+import { plugins, managedPlugins as table } from '../db/schema';
 import { noteError } from '../quiet-errors';
 import { CONFIG, DB } from '../tokens';
 import { PluginCatalogService } from './catalog';
@@ -22,6 +22,16 @@ type Change =
   | { action: 'remove'; deleteData: boolean };
 const reset = { state: 'pending' as const, failures: 0, retryAt: null, revision: sql`${table.revision}+1` };
 const minute = 60_000;
+const authorizationPaths = new Set([
+  '/.well-known/oauth-protected-resource/mcp',
+  '/.well-known/oauth-authorization-server',
+  '/register',
+  '/par',
+  '/authorize',
+  '/continue',
+  '/token',
+  '/revoke',
+]);
 
 export function managedView({
   id,
@@ -43,7 +53,7 @@ function nextPreviousImage(row: Installation, change: Change) {
   return row.previousImage;
 }
 
-function serving(row: Installation) {
+export function serving(row: Installation) {
   if (row.desired !== 'running') return null;
   if (row.state === 'running') return row.image;
   return row.state === 'pending' || row.state === 'failed' || row.state === 'blocked' ? row.previousImage : null;
@@ -180,6 +190,10 @@ export class ManagedService implements OnApplicationShutdown {
           plugin: old.plugin,
           deleteData: change.action === 'reset',
         });
+        if (change.action === 'reset')
+          await tx
+            .delete(plugins)
+            .where(and(eq(plugins.id, id), eq(plugins.userId, owner), eq(plugins.source, `managed:${id}`)));
         return claimed;
       });
       if (updated) this.wake();
@@ -220,7 +234,11 @@ export class ManagedService implements OnApplicationShutdown {
   }
 
   // Account credentials travel inside the tunnel. Only the outer upgrade carries the manager secret.
-  async connect(owner: string, id: string, headers: Headers, signal?: AbortSignal, held?: Held) {
+  authorization(owner: string, id: string, revision?: number) {
+    return this.route(owner, id, true, revision);
+  }
+
+  private async route(owner: string, id: string, authorization: boolean, expected?: number) {
     const client = this.client;
     const row = await this.get(owner, id);
     const unavailable = () =>
@@ -230,6 +248,7 @@ export class ManagedService implements OnApplicationShutdown {
       !client ||
       !row ||
       !image ||
+      (expected !== undefined && (row.revision !== expected || row.state !== 'running')) ||
       this.catalog.managedBlocked(image) ||
       this.config.COMPUTERS_NETWORK !== 'restricted'
     )
@@ -248,9 +267,23 @@ export class ManagedService implements OnApplicationShutdown {
     const endpoint = new URL(`http://127.0.0.1:${port}/mcp`);
     const request: typeof fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url !== endpoint.href) throw unavailable();
+      const target = new URL(url);
+      if (
+        authorization
+          ? target.origin !== endpoint.origin ||
+            target.username ||
+            target.password ||
+            !authorizationPaths.has(target.pathname)
+          : url !== endpoint.href
+      )
+        throw unavailable();
       const current = await this.get(owner, id);
-      if (current?.revision !== revision || serving(current) !== image || this.catalog.managedBlocked(image))
+      if (
+        !this.configured ||
+        current?.revision !== revision ||
+        serving(current) !== image ||
+        this.catalog.managedBlocked(image)
+      )
         throw unavailable();
       const dispatcher = new Agent({
         bodyTimeout: HELD_CALL_MS,
@@ -263,7 +296,13 @@ export class ManagedService implements OnApplicationShutdown {
         },
       });
       try {
-        const response = await undiciFetch(url, { ...init, dispatcher, redirect: 'error' } as never);
+        const manual = authorization && (target.pathname === '/authorize' || target.pathname === '/continue');
+        const response = await undiciFetch(url, {
+          ...init,
+          dispatcher,
+          redirect: manual ? 'manual' : 'error',
+          ...(authorization && { signal: AbortSignal.timeout(15000) }),
+        } as never);
         return new Response(response.body as ConstructorParameters<typeof Response>[0], {
           status: response.status,
           headers: [...response.headers],
@@ -272,8 +311,28 @@ export class ManagedService implements OnApplicationShutdown {
         void dispatcher.close().catch(() => {});
       }
     };
+    return { endpoint, request, revision, image, plugin };
+  }
+
+  async connect(
+    owner: string,
+    id: string,
+    headers: Headers,
+    signal?: AbortSignal,
+    held?: Held,
+    refused?: () => Promise<never>,
+  ) {
+    const { endpoint, request } = await this.route(owner, id, false);
+    const authenticated: typeof fetch = async (input, init) => {
+      const response = await request(input, init);
+      if (response.status === 401 && refused) {
+        await response.body?.cancel();
+        return refused();
+      }
+      return response;
+    };
     return connectOver(
-      async () => new StreamableHTTPClientTransport(endpoint, { fetch: request, requestInit: { headers } }),
+      async () => new StreamableHTTPClientTransport(endpoint, { fetch: authenticated, requestInit: { headers } }),
       { signal, held },
     );
   }
@@ -323,7 +382,13 @@ export class ManagedService implements OnApplicationShutdown {
       if (desired === 'delete' || desired === 'retain') {
         await call(id, { action: 'remove', owner, plugin, deleteData: desired === 'delete' });
         if (desired === 'delete') {
-          await this.db.delete(table).where(same);
+          await this.db.transaction(async (tx) => {
+            const [removed] = await tx.delete(table).where(same).returning({ id: table.id });
+            if (removed)
+              await tx
+                .delete(plugins)
+                .where(and(eq(plugins.id, id), eq(plugins.userId, owner), eq(plugins.source, `managed:${id}`)));
+          });
           return;
         }
         state = 'retained';

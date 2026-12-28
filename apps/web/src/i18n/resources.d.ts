@@ -1440,9 +1440,13 @@ export default interface Resources {
           "reset": "This permanently deletes local data and sign-ins for every account in this plugin. You’ll need to reconnect them. Yana backups cannot restore this data.",
           "upgrade": "Update to version {{version}} with your existing data? Active accounts may disconnect briefly. Paused plugins stay paused."
         },
+        "connect": "Connect account",
+        "continue": "Continue to {{name}}",
         "enable": "Resume",
         "erase": "Delete data",
         "eraseConfirm": "Permanently delete data",
+        "expired": "The link expired. Start again to get a new one.",
+        "first": "Connect your first account",
         "fixed": "The update failed. Try the available version with your existing data.",
         "heading": {
           "erase": "Local data",
@@ -1460,10 +1464,13 @@ export default interface Resources {
         "local": "Runs on your server",
         "pause": "Pause",
         "paused": "Assistants and routines can’t use this plugin until you resume it. Your data stays on this server.",
+        "private": "New accounts are private. Choose which assistants can use them after connecting.",
+        "reconnect": "Reconnect {{label}}",
         "reinstall": "Reinstall",
         "remove": "Remove",
         "reset": "Reset",
         "resetConfirm": "Delete data and reset",
+        "restart": "Start again",
         "restricted": "This plugin needs the computer service with restricted networking. Ask the server admin to enable it.",
         "retry": "Retry",
         "status": {
@@ -1480,7 +1487,8 @@ export default interface Resources {
         },
         "stopped": "The new version couldn’t start. Your local data is still on this server.",
         "unlisted": "The catalog has no available version right now.",
-        "upgrade": "Update"
+        "upgrade": "Update",
+        "waiting": "Complete the connection using the instructions below. Keep this code private."
       },
       "more": "More actions for {{name}}",
       "notFound": "This plugin no longer exists",

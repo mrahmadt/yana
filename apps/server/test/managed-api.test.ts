@@ -1,8 +1,14 @@
+import { createServer } from 'node:http';
+import { type AddressInfo, connect } from 'node:net';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { ComputerServiceError } from '../src/computers/client';
 import { managedPlugins } from '../src/db/schema';
 import { PluginCatalogService } from '../src/plugins/catalog';
 import { ManagedService } from '../src/plugins/managed.service';
+import { connect as connectMcp } from '../src/plugins/mcp';
+import { PluginsService } from '../src/plugins/plugins.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -76,6 +82,203 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   await yana?.close();
+});
+
+it('pairs through the private listener, keeps credentials private and rejects stale and foreign handoffs', async () => {
+  const base = 'http://127.0.0.1:8080';
+  const mcp = toNodeHandler(
+    createMcpHandler(() => {
+      const server = new McpServer({ name: 'Pages', version: '1' });
+      server.registerTool('pages', { description: 'List pages' }, async () => ({
+        content: [{ type: 'text', text: 'ok' }],
+      }));
+      return server;
+    }),
+  );
+  let ready = false,
+    seq = 0,
+    issued = 0;
+  const grants = new Map<string, URLSearchParams>();
+  const revoked: string[] = [];
+  let rejectToken = false;
+  let refreshes = 0;
+  const http = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const url = new URL(req.url ?? '/', base);
+    const form = new URLSearchParams(body);
+    const json = (data: unknown, status = 200) =>
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
+    const redirect = (location: string) => res.writeHead(303, { location }).end();
+    const session = url.searchParams.get('session') ?? url.searchParams.get('request_uri') ?? '';
+    const g = grants.get(session);
+    switch (url.pathname) {
+      case '/.well-known/oauth-protected-resource/mcp':
+        return json({ resource: `${base}/mcp`, authorization_servers: [base] });
+      case '/.well-known/oauth-authorization-server':
+        return json({
+          issuer: base,
+          registration_endpoint: `${base}/register`,
+          authorization_endpoint: `${base}/authorize`,
+          token_endpoint: `${base}/token`,
+          pushed_authorization_request_endpoint: `${base}/par`,
+          revocation_endpoint: `${base}/revoke`,
+          response_types_supported: ['code'],
+          code_challenge_methods_supported: ['S256'],
+          token_endpoint_auth_methods_supported: ['client_secret_basic'],
+        });
+      case '/register':
+        return json(
+          {
+            ...JSON.parse(body),
+            client_id: `app${++seq}`,
+            client_secret: 'private-secret',
+            client_secret_expires_at: 0,
+          },
+          201,
+        );
+      case '/par':
+        grants.set(form.get('state') ?? '', form);
+        return json({ request_uri: form.get('state'), expires_in: 60 }, 201);
+      case '/authorize':
+        if (g) return redirect(`${base}/continue?session=${session}`);
+        break;
+      case '/continue':
+        if (!g) break;
+        if (ready) return redirect(`${g.get('redirect_uri')}?code=${session}&state=${session}`);
+        return res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'bad=1' }).end('<p>Scan</p>');
+      case '/token':
+        if (form.get('grant_type') === 'refresh_token') {
+          if (form.get('refresh_token') !== 'refresh-1') return json({ error: 'invalid_grant' }, 400);
+          refreshes++;
+          return json({
+            access_token: 'private-token-rotated',
+            refresh_token: 'refresh-rotated',
+            token_type: 'Bearer',
+          });
+        }
+        if (!grants.delete(form.get('code') ?? '')) break;
+        return json({
+          access_token: `private-token-${++issued}`,
+          refresh_token: `refresh-${issued}`,
+          token_type: 'Bearer',
+        });
+      case '/revoke':
+        revoked.push(form.get('token') ?? '');
+        return res.writeHead(200).end();
+      case '/mcp':
+        if (rejectToken) return res.writeHead(401).end();
+        if (req.headers.authorization?.startsWith('Bearer private-token-'))
+          return mcp(req, res, body ? JSON.parse(body) : undefined);
+        break;
+    }
+    res.writeHead(403).end();
+  });
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+  if (!service.client) throw new Error('Missing manager');
+  const tunnel = vi
+    .spyOn(service.client, 'managedStream')
+    .mockImplementation(async () => connect((http.address() as AddressInfo).port, '127.0.0.1'));
+  try {
+    const { id } = (await owner.post(api, install)).json;
+    command.mockResolvedValue({ state: 'running', image, port: '8080' });
+    await service.tick();
+    const { revision } = (await owner.get(api)).json.installations[0];
+    const start = `${api}/${id}/pair`;
+    const pair = async (input: object) => {
+      ready = false;
+      const made = await owner.post(start, { revision, ...input });
+      expect(made.status).toBe(201);
+      expect(made.json.expiresAt - Date.now()).toBeGreaterThan(60000);
+      expect(JSON.stringify(made.json)).not.toContain('private-');
+      const path = `${api}/pair/${made.json.id}`;
+      expect((await admin.get(path)).status).toBe(404);
+      expect((await admin.post(path, {})).status).toBe(404);
+      const page = await owner.raw('GET', path);
+      expect(page.status).toBe(200);
+      expect(page.headers['content-security-policy']).toContain("sandbox; default-src 'none'");
+      expect(page.headers['set-cookie']).toBeUndefined();
+      expect(page.body.toString()).toBe('<p>Scan</p>');
+      expect((await owner.get(path)).status).toBe(404);
+      expect((await owner.post(path, {})).json).toEqual({ state: 'waiting' });
+      ready = true;
+      return path;
+    };
+    expect((await admin.post(start, { revision, label: 'Work' })).status).toBe(404);
+    const first = await pair({ label: 'Work' });
+    expect((await owner.post(first, {})).json).toEqual({ state: 'connected' });
+    expect((await owner.post(first, {})).status).toBe(404);
+    const plugin = (await owner.get('/api/plugins')).json[0];
+    expect(plugin.assistants).toEqual([]);
+    expect(plugin.server.accounts).toMatchObject([{ label: 'Work', signIn: true }]);
+    expect(JSON.stringify(plugin)).not.toContain('private-');
+    const space = (await owner.post('/api/spaces', { name: 'Work', assistantName: 'Main' })).json.id;
+    const assistant = (
+      await owner.post(`/api/spaces/${space}/assistants`, {
+        name: 'Tester',
+        personality: 'calm',
+        kite: null,
+        instructions: 'Use tools with care.',
+        about: '',
+      })
+    ).json.id;
+    const plugins = yana.app.get(PluginsService);
+    expect((await owner.put(`/api/plugins/${id}/assistants/${assistant}`, {})).status).toBe(204);
+    expect((await owner.post(`/api/plugins/${id}/accounts`, { label: 'Bypass' })).status).toBe(409);
+    const second = await pair({ label: 'Home' });
+    expect((await owner.post(second, {})).json).toEqual({ state: 'connected' });
+    const again = await pair({ accountId: plugin.server.accounts[0].id });
+    const userId = (await owner.get('/api/me')).json.user.id;
+    const previous = await plugins.accountFor(userId, assistant, id, plugin.server.accounts[0].id);
+    rejectToken = true;
+    if (!previous) throw new Error('Missing account');
+    await expect(connectMcp(previous.address, previous.access)).rejects.toThrow();
+    rejectToken = false;
+    expect(refreshes).toBe(1);
+    expect((await owner.post(again, {})).json).toEqual({ state: 'connected' });
+    expect(seq).toBe(2);
+    expect(revoked).toContain('private-token-rotated');
+    expect(revoked).toContain('refresh-rotated');
+    const after = (await owner.get('/api/plugins')).json[0];
+    expect(after.server.accounts).toMatchObject([
+      { id: plugin.server.accounts[0].id, label: 'Work' },
+      { label: 'Home' },
+    ]);
+    expect((await plugins.serverTools(assistant))[0]?.accounts.map((a) => a.label)).toEqual(['Work']);
+    expect(await plugins.accountFor(userId, assistant, id, after.server.accounts[1].id)).toBeNull();
+    const work = await plugins.accountFor(userId, assistant, id, after.server.accounts[0].id);
+    if (!work) throw new Error('Missing account');
+    const client = await connectMcp(work.address, work.access);
+    try {
+      expect((await client.listTools()).tools[0]?.name).toBe('pages');
+    } finally {
+      await client.close();
+    }
+    expect((await owner.request('DELETE', `/api/plugins/${id}/accounts/${after.server.accounts[1].id}`)).status).toBe(
+      200,
+    );
+    expect(revoked).toContain('private-token-2');
+    rejectToken = true;
+    await expect(connectMcp(work.address, work.access)).rejects.toThrow();
+    expect((await owner.get('/api/plugins')).json[0].server.accounts[0].needsSignIn).toBe(true);
+    rejectToken = false;
+    const cancelled = await pair({ label: 'Other' });
+    expect((await owner.request('DELETE', cancelled)).status).toBe(204);
+    expect((await owner.post(cancelled, {})).status).toBe(404);
+    const broken = (await owner.post(start, { revision, label: 'No display' })).json;
+    const failed = `${api}/pair/${broken.id}`;
+    // A redirect instead of a private display cannot be used as an account approval.
+    expect((await owner.get(failed)).status).toBe(404);
+    expect((await owner.post(failed, {})).status).toBe(404);
+    const stale = await pair({ label: 'Another' });
+    await owner.post(`${api}/${id}`, { action: 'pause', revision });
+    expect((await owner.post(stale, {})).status).toBe(409);
+    expect(issued).toBe(3);
+    expect(await plugins.serverTools(assistant)).toEqual([]);
+  } finally {
+    tunnel.mockRestore();
+    http.close();
+  }
 });
 
 it('offers only reviewed releases and rejects forged installation options', async () => {

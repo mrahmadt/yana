@@ -432,6 +432,7 @@ function Yours({ base, spaceId }: { base: string; spaceId: string }) {
             );
           })}
           {plugins.data.map((plugin) => {
+            if (plugin.server?.managed) return null;
             const users = (assistants.data ?? []).filter((assistant) => plugin.assistants.includes(assistant.id));
             const does = catalog?.find((entry) => isOf(plugin, entry))?.summary ?? plugin.skills[0]?.description;
             const broken = plugin.blocked ? undefined : brokenAccount(plugin);

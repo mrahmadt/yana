@@ -9,8 +9,9 @@ import { Dialog } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
-import { useManaged } from './data';
+import { useManaged, usePlugins } from './data';
 import { type Action, managedActions, managedStatus } from './managed';
+import { ManagedAccounts } from './managed-accounts';
 import { PluginIcon, TierBadge } from './parts';
 
 const path = '/api/plugins/managed';
@@ -26,6 +27,7 @@ export function ManagedPage() {
   const { pluginId } = useParams();
   const { space } = useOutletContext<ShellContext>();
   const overview = useManaged();
+  const plugins = usePlugins();
   const navigate = useNavigate();
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
@@ -97,6 +99,7 @@ export function ManagedPage() {
     } finally {
       setPrompt(null);
       await overview.refetch();
+      if (action === 'erase' || action === 'reset' || action === 'reinstall') await plugins.refetch();
       setBusy(null);
     }
   };
@@ -171,6 +174,21 @@ export function ManagedPage() {
         </Notice>
       )}
       {row?.state === 'paused' && <p>{t('plugins.managed.paused')}</p>}
+      {row &&
+        (plugins.isError ? (
+          <LoadProblem error={plugins.error} busy={plugins.isFetching} onRetry={() => void plugins.refetch()} />
+        ) : (
+          plugins.data && (
+            <ManagedAccounts
+              key={`${row.id}:${row.revision}`}
+              row={row}
+              running={row.state === 'running' && !!overview.data?.configured}
+              name={name}
+              plugin={plugins.data.find((item) => item.id === row.id)}
+              space={space}
+            />
+          )
+        ))}
       {rows.length > 0 && (
         <ul className="card list package-list">
           {rows.map((action) => (

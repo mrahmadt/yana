@@ -111,7 +111,7 @@ export class PluginChecks {
         );
       const problem = program
         ? programProblem(error, who, endedOf(client), secrets)
-        : problemOf(error, address, Boolean(access.auth));
+        : problemOf(error, address, Boolean(access.auth || access.managed));
       const message = program ? problem.message : hidden(problem.message, secrets).replace(/^\S+/, who);
       const told = await this.accountNotices
         .noted(owner, pluginId, message, undefined, { id: accountId, badKey: problem.badKey })

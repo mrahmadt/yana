@@ -3619,6 +3619,14 @@
   "plugins": {
     "managed": {
       "install": "Install",
+      "connect": "Connect account",
+      "first": "Connect your first account",
+      "private": "New accounts are private. Choose which assistants can use them after connecting.",
+      "reconnect": "Reconnect {{label}}",
+      "continue": "Continue to {{name}}",
+      "waiting": "Complete the connection using the instructions below. Keep this code private.",
+      "expired": "The link expired. Start again to get a new one.",
+      "restart": "Start again",
       "reinstall": "Reinstall",
       "pause": "Pause",
       "enable": "Resume",
