@@ -383,10 +383,7 @@ const ListingSchema = z.object({
 const ImageSchema = z
   .string()
   .max(255)
-  .regex(
-    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)+@sha256:[0-9a-f]{64}$/,
-  )
-  .refine((image) => !/^[^/]+\.(?:internal|localhost|local|lan|home\.arpa)\//.test(image));
+  .regex(/^ghcr\.io(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*){2,}@sha256:[0-9a-f]{64}$/);
 const ListenerSchema = z
   .string()
   .regex(/^http:\/\/(?:127\.0\.0\.1|localhost):[1-9]\d{0,4}\/mcp$/)
@@ -413,6 +410,81 @@ export const ManagedPluginSchema = z.strictObject({
   }),
 });
 export type ManagedPlugin = z.output<typeof ManagedPluginSchema>;
+
+const BlockedSchema = z.object({
+  address: z.url({ protocol: /^https$/ }).max(500),
+  reason: z.string().trim().min(1).max(300),
+});
+export type BlockedPlugin = z.output<typeof BlockedSchema>;
+
+export function catalogBlocks(data: unknown): BlockedPlugin[] {
+  const list = (data as { blocked?: unknown } | null)?.blocked;
+  return Array.isArray(list) ? list.flatMap((entry) => BlockedSchema.safeParse(entry).data ?? []) : [];
+}
+
+export function blockedAddress(address: string, blocked: string): boolean {
+  const [one, other] = [URL.parse(address), URL.parse(blocked)];
+  if (!one || !other || one.origin !== other.origin) return false;
+  const parts = one.pathname.split('/').filter(Boolean);
+  return other.pathname
+    .split('/')
+    .filter(Boolean)
+    .every((part, i) => parts[i] === part);
+}
+
+export function managedImageBlocked(image: string, blocked: BlockedPlugin[]) {
+  const release = `https://${image}`;
+  const repository = release.slice(0, release.indexOf('@'));
+  return blocked.some(({ address }) => blockedAddress(repository, address) || blockedAddress(release, address));
+}
+
+// Both services apply the same rules to copies they download independently.
+export function managedCatalog(data: unknown) {
+  const file = data as { format?: unknown; plugins?: unknown; hidden?: unknown; blocked?: unknown } | null;
+  if (file?.format !== 1 || !Array.isArray(file.plugins)) return null;
+  const listed = file.plugins.length;
+  const entries: unknown[] = [...file.plugins, ...(Array.isArray(file.hidden) ? file.hidden : [])];
+  const counts = new Map<string, number>();
+  const managed: ManagedPlugin[] = [];
+  let recognized = false;
+  for (const [at, entry] of entries.entries()) {
+    if (!entry || typeof entry !== 'object') continue;
+    if ('id' in entry && typeof entry.id === 'string') counts.set(entry.id, (counts.get(entry.id) ?? 0) + 1);
+    if (!('managed' in entry)) continue;
+    const plugin = ManagedPluginSchema.safeParse(entry).data;
+    if (!plugin) continue;
+    recognized = true;
+    if (at < listed) managed.push(plugin);
+  }
+  if (!recognized) return null;
+  const blocked = catalogBlocks(file);
+  if (
+    (file.hidden !== undefined && !Array.isArray(file.hidden)) ||
+    (file.blocked !== undefined && (!Array.isArray(file.blocked) || blocked.length !== file.blocked.length))
+  )
+    return [];
+  return managed.filter(
+    (plugin) => counts.get(plugin.id) === 1 && !managedImageBlocked(plugin.managed.packages[0].identifier, blocked),
+  );
+}
+
+const installation = z.strictObject({
+  owner: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[a-zA-Z0-9_-]+$/),
+  plugin: ListingSchema.shape.id,
+});
+export const ManagedRouteSchema = installation.extend({ image: ImageSchema });
+export type ManagedRoute = z.output<typeof ManagedRouteSchema>;
+export const ManagedCommandSchema = z.discriminatedUnion('action', [
+  ManagedRouteSchema.extend({ action: z.literal('ensure') }),
+  installation.extend({ action: z.literal('status') }),
+  installation.extend({ action: z.literal('stop') }),
+  installation.extend({ action: z.literal('remove'), deleteData: z.boolean() }),
+]);
+export type ManagedCommand = z.output<typeof ManagedCommandSchema>;
 
 // A plugin of the catalog that Yana Cloud publishes: one server by its address, or a package on GitHub at one commit.
 // Fields that this Yana does not know are ignored.

@@ -3,8 +3,8 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 TURBO_TELEMETRY_DISABLED=1
 WORKDIR /repo
 RUN corepack enable
 COPY . .
-RUN pnpm --filter @app/root --filter @app/computers install --frozen-lockfile
-RUN pnpm --filter @app/computers run build && pnpm deploy --filter @app/computers --prod /deploy \
+RUN pnpm --filter @app/root --filter @app/computers... install --frozen-lockfile
+RUN pnpm exec turbo run build --filter @app/computers... && pnpm deploy --filter @app/computers --prod /deploy \
   && cp LICENSE NOTICE THIRD_PARTY_NOTICES.txt /deploy/
 
 FROM node:24-slim

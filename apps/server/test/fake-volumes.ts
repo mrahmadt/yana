@@ -12,6 +12,7 @@ export async function startFakeVolumes() {
   const state = { up: true };
   // Computers that run: the space of each assistant.
   const running = new Map<string, string>();
+  const managed: { id: string; action: string; owner: string; plugin: string }[] = [];
   const server = createServer(async (request, response) => {
     const send = (status: number, body?: unknown) => {
       response.writeHead(status, { 'content-type': 'application/json' });
@@ -20,6 +21,10 @@ export async function startFakeVolumes() {
     if (request.headers.authorization !== `Bearer ${VOLUMES_SECRET}`) return send(401);
     if (!state.up) return send(503, { error: 'docker', message: 'Docker is not running' });
     const [, root, kind, id, action] = (request.url ?? '').split('/');
+    if (root === 'managed' && kind && id) {
+      managed.push({ ...JSON.parse((await buffer(request)).toString()), id: kind, action: id });
+      return send(200, { state: 'stopped' });
+    }
     if (root === 'computers') {
       if (kind && id === 'stop') running.delete(kind);
       if (kind && id === 'ensure') {
@@ -63,6 +68,7 @@ export async function startFakeVolumes() {
     wrong,
     state,
     running,
+    managed,
     put: (name: string, text: string) => volumes.set(name, { files: Buffer.from(text), loaded: null }),
     text: (name: string) => volumes.get(name)?.files.toString(),
     config: {
