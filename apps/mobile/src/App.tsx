@@ -82,6 +82,7 @@ function Shell({
   const [open, setOpen] = useState(() => start ?? startAction());
   const [makesRoom, setMakesRoom] = useState(false);
   const [fills, setFills] = useState(false);
+  const [beside, setBeside] = useState(false);
   const [lightClock, setLightClock] = useState(false);
   const [ask, endAsk] = useSignInAsk();
   const { locked, covered, open: unlocked } = useLock(saved.lock);
@@ -116,7 +117,10 @@ function Shell({
   // Over the page its header decides; the app's own screens are as the theme.
   const onPage = shown === 'server' && fills && !ask && !locked && !covered;
 
-  const whole = shown === 'server' && fills && { paddingTop: 0, paddingBottom: 0 };
+  // An iPhone Duo keeps its clock in a strip on the right: the page has it for its buttons.
+  const right = Platform.OS === 'ios' ? insets.right : 0;
+  const whole = shown === 'server' &&
+    fills && { paddingTop: 0, paddingBottom: 0, ...(beside && right && { paddingRight: 0 }) };
 
   return (
     // The app's own direction, as the phone may be in another language. The page in the web view has its own.
@@ -133,9 +137,12 @@ function Shell({
               open={open}
               makesRoom={makesRoom}
               onMakesRoom={() => setMakesRoom(true)}
-              edges={{ top: edges.paddingTop, bottom: edges.paddingBottom }}
+              edges={{ top: edges.paddingTop, bottom: edges.paddingBottom, right }}
               fills={fills}
-              onFills={() => setFills(true)}
+              onFills={(right) => {
+                setFills(true);
+                setBeside(right);
+              }}
               onShown={() => void SplashScreen.hideAsync()}
               onArrived={() => {
                 setTimeout(() => void SplashScreen.hideAsync(), SHOWN_MS);
@@ -183,6 +190,7 @@ function Shell({
               onSave({ server: next });
               setMakesRoom(false);
               setFills(false);
+              setBeside(false);
               setOpen(page);
               setShown('server');
             }}
