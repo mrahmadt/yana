@@ -16,9 +16,14 @@ type Release = { tag: string; draft?: boolean; prerelease?: boolean; computers?:
 // Stands in for GitHub: its list of releases, and the file of each. Null: it does not answer.
 let releases: Release[] | null = [];
 let asked: string[] = [];
+// Stands in for Yana Cloud: its security notice, undefined for none. Null: it does not answer.
+type Notice = { id: string; fixedIn: string; message: { en: string; ar: string; es: string } };
+let cloud: Notice | undefined | null;
 const github = async (input: string | URL | Request) => {
   const address = String(input);
   asked.push(address);
+  if (address.startsWith(yana.config.YANA_CLOUD_URL))
+    return cloud === null ? new Response('no', { status: 503 }) : Response.json({ format: 1, notice: cloud ?? null });
   if (!releases) return new Response('no', { status: 503 });
   const file = /\/files\/(.+)$/.exec(address)?.[1];
   if (!file)
@@ -143,7 +148,90 @@ it('is off with UPDATE_CHECK=off', async () => {
   yana.config.UPDATE_CHECK = 'on';
 });
 
+const noticeOf = async (browser = admin) =>
+  ((await browser.get(`${API}/notice`)).json as { notice: Notice | null }).notice;
+const made = (fixedIn: string): Notice => ({
+  id: crypto.randomUUID(),
+  fixedIn,
+  message: { en: 'Update today.', ar: 'حدّث اليوم.', es: 'Actualiza hoy.' },
+});
+
+it('shows a security notice until the server has the version that solves it', async () => {
+  releases = [{ tag: 'server-v1.1.0' }];
+  cloud = made('1.1.0');
+  await check();
+  expect(await noticeOf()).toEqual({ ...cloud, installed: '1.0.0' });
+  Object.assign(inner(), { installed: '1.1.0' });
+  expect(await noticeOf()).toBeNull();
+  Object.assign(inner(), { installed: '1.0.0' });
+  // It stays while Yana Cloud does not answer, and goes when it was withdrawn.
+  const { id } = cloud;
+  cloud = null;
+  await check();
+  expect((await noticeOf())?.id).toBe(id);
+  cloud = undefined;
+  await check();
+  expect(await noticeOf()).toBeNull();
+});
+
+it('puts a security notice off for a day, for one admin and one notice', async () => {
+  cloud = made('1.1.0');
+  await check();
+  expect((await admin.post(`${API}/notice/later`, { id: cloud.id })).status).toBe(204);
+  expect(await noticeOf()).toBeNull();
+  const service = yana.app.get(UpdatesService);
+  expect((await service.notice('another'))?.id).toBe(cloud.id);
+  const { id } = ((await admin.get('/api/me')).json as { user: { id: string } }).user;
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 25 * 60 * 60 * 1000 });
+  expect((await service.notice(id))?.id).toBe(cloud.id);
+  vi.useRealTimers();
+  cloud = made('1.1.0');
+  await check();
+  expect((await noticeOf())?.id).toBe(cloud.id);
+});
+
+it('looks for the release of a security notice every hour, not once a day', async () => {
+  releases = [];
+  cloud = undefined;
+  await check();
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const service = yana.app.get(UpdatesService);
+  await service.start();
+  const hour = async (work: () => Promise<void>) => {
+    asked = [];
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    await vi.waitFor(work, { timeout: 5000 });
+  };
+  const askedGitHub = () => asked.some((address) => address.includes('api.github.com'));
+  await hour(async () => expect(asked).toHaveLength(1));
+  expect(askedGitHub()).toBe(false);
+  cloud = made('1.1.0');
+  releases = [{ tag: 'server-v1.1.0' }];
+  await hour(async () => expect((await service.view()).newer?.version).toBe('1.1.0'));
+  await hour(async () => expect(asked).toHaveLength(1));
+  expect(askedGitHub()).toBe(false);
+  service.onApplicationShutdown();
+  cloud = undefined;
+  vi.useRealTimers();
+  await check();
+});
+
+it('shows and asks for no security notice with UPDATE_CHECK=off', async () => {
+  cloud = made('1.1.0');
+  await check();
+  asked = [];
+  yana.config.UPDATE_CHECK = 'off';
+  await check();
+  expect(await noticeOf()).toBeNull();
+  expect(asked).toEqual([]);
+  yana.config.UPDATE_CHECK = 'on';
+  cloud = undefined;
+  await check();
+});
+
 it('is for admins only', async () => {
+  expect((await person.get(`${API}/notice`)).status).toBe(403);
+  expect((await person.post(`${API}/notice/later`, { id: crypto.randomUUID() })).status).toBe(403);
   expect((await person.get(API)).status).toBe(403);
   expect((await person.get(`${API}/attention`)).status).toBe(403);
   expect((await person.post(`${API}/check`)).status).toBe(403);

@@ -14,6 +14,7 @@ import { formatDate } from '../i18n/format';
 import { backupTime } from './backups-page';
 import { cornerCard } from './corner-card';
 import { UPDATES_ATTENTION } from './data';
+import { securityNotice } from './security-notice';
 import { SettingsPage } from './settings-pages';
 import { follow, isOpen, started } from './updates-follow';
 
@@ -142,7 +143,10 @@ export function UpdatesPage() {
   });
   const check = useMutation({
     mutationFn: () => api<UpdatesView>('POST', `${API}/check`),
-    onSuccess: (view) => client.setQueryData(KEY, view),
+    onSuccess: (view) => {
+      client.setQueryData(KEY, view);
+      void client.invalidateQueries({ queryKey: securityNotice });
+    },
   });
   const later = useMutation({
     mutationFn: () => api('POST', `${API}/later`),
