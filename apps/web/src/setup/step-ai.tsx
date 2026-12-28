@@ -753,7 +753,11 @@ function ModelSwitch({
         disabled={on && places.length > 0}
         onChange={(enabled) => void change(enabled)}
       />
-      {error && <span className="field-error">{error}</span>}
+      {error && (
+        <span className="field-error" role="alert">
+          {error}
+        </span>
+      )}
     </div>
   );
 }
