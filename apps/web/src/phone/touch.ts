@@ -75,16 +75,20 @@ function followTextSize() {
 
 // The page behind the clock and the home bar. An older app keeps it between them.
 function fillScreen() {
-  const { style } = document.documentElement;
-  const set = ({ top, bottom }: Edges) => {
+  const { style, dataset } = document.documentElement;
+  const set = ({ top, bottom, right = 0 }: Edges) => {
     style.setProperty('--phone-top', `${top}px`);
     style.setProperty('--phone-bottom', `${bottom}px`);
+    style.setProperty('--phone-right', `${right}px`);
+    if (right > 0) dataset.strip = '';
+    else delete dataset.strip;
+    window.dispatchEvent(new Event('yana-strip'));
   };
   document
     .querySelector<HTMLMetaElement>('meta[name="viewport"]')
     ?.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
   window.addEventListener('yana-edges', ({ detail }) => set(detail));
-  window.yanaPhone?.call('edges').then(set, () => {});
+  window.yanaPhone?.call('edges', { right: true }).then(set, () => {});
 }
 
 export function startTouch() {
