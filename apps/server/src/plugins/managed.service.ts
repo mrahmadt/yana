@@ -10,6 +10,7 @@ import type { Config } from '../config';
 import type { Db } from '../db';
 import { managedRevocations, plugins, managedPlugins as table } from '../db/schema';
 import { noteError } from '../quiet-errors';
+import { revokeEvents } from '../routines/plugin-events';
 import { CONFIG, DB } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { connectOver, HELD_CALL_MS, type Headers, type Held, ServerProblem } from './mcp';
@@ -192,6 +193,7 @@ export class ManagedService implements OnApplicationShutdown {
           deleteData: change.action === 'reset',
         });
         if (change.action === 'reset') {
+          await revokeEvents(tx, owner, id);
           await tx.delete(managedRevocations).where(eq(managedRevocations.installation, id));
           await tx
             .delete(plugins)
@@ -388,6 +390,7 @@ export class ManagedService implements OnApplicationShutdown {
         if (desired === 'delete') {
           await this.db.transaction(async (tx) => {
             const [removed] = await tx.delete(table).where(same).returning({ id: table.id });
+            if (removed) await revokeEvents(tx, owner, id);
             if (removed)
               await tx
                 .delete(plugins)
