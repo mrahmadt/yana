@@ -8718,7 +8718,7 @@ a.file-card:hover {
   }
 
   .screen-panel[data-typing] .screen-view {
-    max-block-size: max(12rem, calc(100dvh - var(--keyboard, 0px) - 13rem));
+    max-block-size: max(12rem, calc(100dvh - max(var(--keyboard, 0px), var(--covered, 0px)) - 13rem));
   }
 }
 

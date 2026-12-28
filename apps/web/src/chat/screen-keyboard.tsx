@@ -1,10 +1,12 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown } from 'lucide-react';
-import { type Ref, useImperativeHandle, useRef, useState } from 'react';
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KEPT, type Press, press, pressesFor, type ScreenKey } from './screen-typing';
 
 // What stands on the keys, the same in every language.
 const CAPS = { escape: 'Esc', tab: 'Tab', control: 'Ctrl' };
+// Less than any phone's keyboard is high, and more than its row of suggestions.
+const KEYBOARD_PX = 120;
 const ARROWS = [
   ['ArrowLeft', 'screen.left', ArrowLeft],
   ['ArrowUp', 'screen.up', ArrowUp],
@@ -39,11 +41,38 @@ export function ScreenKeyboard({
 
   const forget = () => {
     before.current = KEPT;
-    if (!field.current) return;
+    // An older Safari would give the field the focus for this.
+    if (!field.current || document.activeElement !== field.current) return;
     field.current.value = KEPT;
     field.current.setSelectionRange(KEPT.length, KEPT.length);
   };
   useImperativeHandle(ref, () => ({ open: () => field.current?.focus(), forget }));
+
+  // What the keyboard covers in a browser; the iPhone's app says it itself (`--keyboard`). Android's back gesture puts the
+  // keyboard away and leaves the focus: the window is higher again then.
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!open || !view) return;
+    const page = document.documentElement;
+    let least = view.height;
+    let settled: ReturnType<typeof setTimeout>;
+    const resized = () => {
+      clearTimeout(settled);
+      // While Android's keyboard comes up, the height jumps down and back.
+      settled = setTimeout(() => {
+        page.style.setProperty('--covered', `${Math.max(0, window.innerHeight - view.height)}px`);
+        least = Math.min(least, view.height);
+        if (view.height > least + KEYBOARD_PX) field.current?.blur();
+      }, 250);
+    };
+    resized();
+    view.addEventListener('resize', resized);
+    return () => {
+      clearTimeout(settled);
+      view.removeEventListener('resize', resized);
+      page.style.removeProperty('--covered');
+    };
+  }, [open]);
 
   const type = (keys: Press[]) => {
     const [first, ...rest] = keys;
@@ -65,8 +94,8 @@ export function ScreenKeyboard({
     const keys = pressesFor(before.current, after);
     before.current = after;
     type(keys);
-    // A field that is still being composed is left alone: the keyboard would lose its word.
-    if (!composing && (control || after.endsWith('\n') || !after.startsWith(KEPT))) forget();
+    // A field that is still being composed is left alone: the keyboard would lose its word. A letter with Ctrl is none.
+    if (control || (!composing && (after.endsWith('\n') || !after.startsWith(KEPT)))) forget();
   };
 
   return (
