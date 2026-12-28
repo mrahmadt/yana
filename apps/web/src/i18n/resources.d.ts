@@ -1060,13 +1060,16 @@ export default interface Resources {
       },
       "capture": {
         "allow": "Dictate once in Yana to allow the microphone",
+        "cancel": "Cancel",
         "failed": "Yana can’t listen now",
         "listening": "Listening",
         "liveActivities": "Turn on Live Activities for Yana in the Settings app",
         "nothing": "I heard nothing",
+        "send": "Send",
         "sending": "Sending",
         "sent": "Sent to {{name}}",
         "tell": "Tell Yana",
+        "tellText": "Speak a note to your main assistant without opening Yana.",
         "unsent": "Not sent to Yana"
       },
       "connect": {

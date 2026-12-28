@@ -11,6 +11,8 @@ enum CaptureSend {
   private struct Captured: Decodable { let name: String }
 
   static var signedIn: Bool { phone != nil }
+  // Yana's own lock.
+  static var locked: Bool { kept("yana.lock") != nil }
 
   // The name of the assistant that got it; nil when the server did not take it.
   static func send(_ text: String) async -> String? {
