@@ -8706,6 +8706,22 @@ a.file-card:hover {
   --border: var(--color-ink);
 }
 
+/* While a phone's keyboard is up, the room is for the screen and the keys over the keyboard. */
+.screen-panel[data-typing] > .screen-bar,
+.screen-dialog:has(.screen-panel[data-typing]) .tabs {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  .screen-dialog:has(.screen-panel[data-typing]) {
+    margin-block-start: var(--space-24);
+  }
+
+  .screen-panel[data-typing] .screen-view {
+    max-block-size: max(12rem, calc(100dvh - var(--keyboard, 0px) - 13rem));
+  }
+}
+
 .screen-clipboard {
   padding-block-start: var(--space-8);
   border-block-start: 1px solid var(--color-separator);
@@ -8813,12 +8829,6 @@ a.file-card:hover {
 
   .screen-actions > .button {
     flex: 1;
-  }
-
-  /* While a phone's keyboard is up, the room is for the screen and the keys over the keyboard. */
-  .screen-panel[data-typing] > .screen-bar,
-  .screen-dialog:has(.screen-panel[data-typing]) .tabs {
-    display: none;
   }
 
   .screen-panel[data-typing] > .screen-stage {
