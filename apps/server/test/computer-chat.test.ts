@@ -520,7 +520,9 @@ describe('computer_run', () => {
     });
     expect((await chat.ended(await chat.send('And now?'))).status).toBe('complete');
 
-    // A model that says what its first call took has room for the work already in the chat's first reply.
+    // A model that says what its first call took has room for the work already in the chat's first reply. The first call
+    // fits by the careful, double count here, and the five files do not.
+    await window(48_000);
     ai.counts = 1;
     const counted = await newChat('Nora');
     for (let n = 0; n < 5; n += 1)
@@ -534,6 +536,7 @@ describe('computer_run', () => {
     expect(book.tools).toHaveLength(5);
 
     // Another new chat starts with that count: a first message of about a page fits.
+    await window(32_000);
     const next = await newChat('Omar');
     expect((await next.ended(await next.send('word '.repeat(1600)))).status).toBe('complete');
     await window(128_000);
