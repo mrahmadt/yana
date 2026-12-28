@@ -1167,7 +1167,7 @@
       "review": "Review",
       "setUp": "Set up",
       "mobileTitle": "Yana on your phone",
-      "mobileText": "Scan a code to get the app for iPhone or Android",
+      "mobileText": "Scan a code to get the app",
       "qrTitle": "Mobile app download page",
       "openDownload": "Open the download page ↗",
       "ready": "{{name}} is ready",
@@ -1934,7 +1934,7 @@
       "resultText": "A routine has something to report."
     },
     "phone": {
-      "intro": "Yana on your iPhone, iPad or Android device.",
+      "intro": "Yana on your phone or tablet.",
       "connectTitle": "Connect your phone",
       "connectText": "In the Yana app, choose Scan a QR code and point the phone at this code. Then allow the phone here. You don’t need your password.",
       "qrTitle": "QR code to connect a phone",
@@ -3617,6 +3617,67 @@
     "emptyText": "Add one here, or ask an assistant: “Save my office as Work.”"
   },
   "plugins": {
+    "managed": {
+      "install": "Install",
+      "connect": "Connect account",
+      "first": "Connect your first account",
+      "private": "New accounts are private. Choose which assistants can use them after connecting.",
+      "reconnect": "Reconnect {{label}}",
+      "continue": "Continue to {{name}}",
+      "waiting": "Complete the connection using the instructions below. Keep this code private.",
+      "expired": "The link expired. Start again to get a new one.",
+      "restart": "Start again",
+      "reinstall": "Reinstall",
+      "pause": "Pause",
+      "enable": "Resume",
+      "upgrade": "Update",
+      "retry": "Retry",
+      "reset": "Reset",
+      "remove": "Remove",
+      "erase": "Delete data",
+      "local": "Runs on your server",
+      "restricted": "This plugin needs the computer service with restricted networking. Ask the server admin to enable it.",
+      "unlisted": "The catalog has no available version right now.",
+      "fixed": "The update failed. Try the available version with your existing data.",
+      "stopped": "The new version couldn’t start. Your local data is still on this server.",
+      "paused": "Assistants and routines can’t use this plugin until you resume it. Your data stays on this server.",
+      "available": "Version {{version}} available",
+      "changed": "The plugin changed. Close this window and check its status.",
+      "keep": "Remove and keep data",
+      "resetConfirm": "Delete data and reset",
+      "eraseConfirm": "Permanently delete data",
+      "status": {
+        "pending": "Preparing plugin…",
+        "starting": "Starting…",
+        "running": "Running",
+        "paused": "Paused",
+        "pausing": "Pausing…",
+        "removing": "Removing…",
+        "retained": "Removed · Local data kept",
+        "blocked": "Blocked by the catalog",
+        "failed": "Couldn’t finish. Yana will retry automatically.",
+        "attention": "Update failed · Plugin stopped"
+      },
+      "heading": {
+        "upgrade": "Plugin update",
+        "reset": "Reset all accounts",
+        "remove": "Remove plugin",
+        "erase": "Local data"
+      },
+      "hint": {
+        "reset": "Deletes local data and requires reconnection.",
+        "remove": "Keep or delete local data.",
+        "erase": "Kept for reinstallation on this server."
+      },
+      "confirm": {
+        "install": "Yana will run version {{version}} on your server. Yana backups do not include this plugin’s local data.",
+        "reinstall": "Version {{version}} will use the data kept on this server. Previously connected accounts may reconnect.",
+        "upgrade": "Update to version {{version}} with your existing data? Active accounts may disconnect briefly. Paused plugins stay paused.",
+        "remove": "All accounts will stop. Keep local data to reuse it if you reinstall on this server.",
+        "reset": "This permanently deletes local data and sign-ins for every account in this plugin. You’ll need to reconnect them. Yana backups cannot restore this data.",
+        "erase": "This removes the plugin and permanently deletes local data and sign-ins for all its accounts. Yana backups cannot restore this data."
+      }
+    },
     "title": "Plugins",
     "back": "Back to Plugins",
     "notFound": "This plugin no longer exists",
