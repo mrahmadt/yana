@@ -81,7 +81,7 @@ final class CaptureSession {
     interrupted = NotificationCenter.default.addObserver(
       forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
     ) { [weak self] notice in
-      // iOS also tells of its end, and late of one from when the app last slept.
+      // iOS also tells of its end, and can tell late of one from when the app last slept.
       let told = notice.userInfo ?? [:]
       guard told[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue,
         told[AVAudioSessionInterruptionReasonKey] as? UInt != Self.slept
@@ -96,7 +96,7 @@ final class CaptureSession {
     }
   }
 
-  // `AVAudioSession.InterruptionReason.appWasSuspended`, which Swift calls deprecated though iOS still sends it.
+  // `AVAudioSession.InterruptionReason.appWasSuspended`, by its number as Swift calls it deprecated.
   private nonisolated static let slept: UInt = 1
 
   private var isOver: Bool {
@@ -120,7 +120,7 @@ final class CaptureSession {
     try engine.start()
     task = recognizer.recognitionTask(with: request) { [weak self] result, error in
       let text = result?.bestTranscription.formattedString ?? ""
-      let piece = result?.speechRecognitionMetadata != nil
+      let piece = (result?.speechRecognitionMetadata?.speechDuration ?? 0) > 0
       let final = result?.isFinal == true
       Task { @MainActor in
         self?.hear(text, piece: piece, final: final)
@@ -152,7 +152,7 @@ final class CaptureSession {
   private func hear(_ text: String, piece: Bool, final: Bool) {
     Self.log.info("Heard \(text.count) letters, piece \(piece), final \(final)")
     // The very last result can repeat the piece before it.
-    if !text.isEmpty, !(final && now.isEmpty && !done.isEmpty) {
+    if !text.isEmpty, !(final && now.isEmpty && done.hasSuffix(text + " ")) {
       if text != now { heardAt = .now }
       now = text
     }
