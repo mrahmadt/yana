@@ -35,7 +35,7 @@ import { ConflictException, ForbiddenException } from '../errors';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
-import { readEvents } from './events';
+import { type EventSource, pollEvents, readEvents } from './events';
 import { serving } from './managed.service';
 import { ManagedRevocations } from './managed-revocations';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
@@ -598,6 +598,21 @@ export class PluginsService {
     if (!account) return null;
     if (account.program) return [];
     return readEvents(account.address, account.access, signal);
+  }
+
+  async pollFor(
+    userId: string,
+    assistantId: string,
+    pluginId: string,
+    accountId: string,
+    source: EventSource,
+    cursor: string | null,
+    signal?: AbortSignal,
+  ) {
+    if (!accountId) return null;
+    const account = await this.accountFor(userId, assistantId, pluginId, accountId);
+    if (!account || account.program) return null;
+    return pollEvents(account.address, account.access, source, cursor, signal);
   }
 
   // How a connection to an account proves who it is: its key, or its sign-in (refreshed when due).
