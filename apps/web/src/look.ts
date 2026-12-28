@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
 
 export const LOOK_KEY = 'yana.look';
 
-const OWN: Look = 'navy';
+const OWN: Look = LOOKS[0];
 
 export function savedLook(): Look {
   const value = localStorage.getItem(LOOK_KEY);
