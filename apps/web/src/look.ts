@@ -6,18 +6,20 @@ import { useSyncExternalStore } from 'react';
 
 export const LOOK_KEY = 'yana.look';
 
+const OWN: Look = LOOKS[0];
+
 export function savedLook(): Look {
   const value = localStorage.getItem(LOOK_KEY);
-  return LOOKS.find((look) => look === value) ?? 'sky';
+  return LOOKS.find((look) => look === value) ?? OWN;
 }
 
 const listeners = new Set<() => void>();
 
 // Shows the account's look, or Yana's own when nobody is signed in.
-export function showLook(look: Look) {
+export function showLook(look: Look = OWN) {
   // The page, not the kept copy, which another tab may have changed.
-  if (look === (document.documentElement.getAttribute('data-look') ?? 'sky')) return;
-  if (look === 'sky') {
+  if (look === (document.documentElement.getAttribute('data-look') ?? OWN)) return;
+  if (look === OWN) {
     localStorage.removeItem(LOOK_KEY);
     document.documentElement.removeAttribute('data-look');
   } else {
@@ -32,4 +34,4 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-export const useLook = () => useSyncExternalStore(subscribe, savedLook, () => 'sky' as const);
+export const useLook = () => useSyncExternalStore(subscribe, savedLook, () => OWN);
