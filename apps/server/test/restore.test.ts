@@ -105,6 +105,8 @@ beforeAll(async () => {
       ('retained','retain','retained')) as v(plugin,desired,state)`);
   await query(`insert into managed_plugins (owner,plugin,image,retry_at)
     values ('former','orphan','target',now()+interval '1 day')`);
+  await query(`insert into managed_revocations (installation, credential, retry_at)
+    select id,'sealed',now()+interval '1 day' from managed_plugins where plugin in ('active','orphan')`);
   key = ((await admin.post('/api/settings/backups/key')).json as RecoveryKey).key;
   await admin.post('/api/settings/backups/on');
   expect((await admin.post('/api/settings/backups/run')).status).toBe(204);
@@ -179,6 +181,9 @@ it('puts back the database and the files, with routines paused, and can be undon
   fake.managed.length = 0;
   await yana.app.get(ManagedService).tick();
   expect(fake.managed).toEqual([]);
+  expect(
+    await query(`select plugin from managed_revocations join managed_plugins on installation=managed_plugins.id`),
+  ).toEqual([{ plugin: 'active' }]);
   expect(
     await query(`select plugin,desired,state,previous_image,failures,retry_at from managed_plugins order by plugin`),
   ).toEqual(

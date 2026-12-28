@@ -532,9 +532,7 @@ export class PluginsController {
   ): Promise<PluginView> {
     const owner = userOf(request);
     return accountAnswer(
-      await this.plugins.removeAccount(owner, id, accountId, (saved) =>
-        this.pairing.disconnect(owner, id, accountId, saved),
-      ),
+      await this.plugins.removeAccount(owner, id, accountId, () => this.pairing.cancelAccount(id, accountId)),
     );
   }
 
