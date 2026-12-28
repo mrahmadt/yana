@@ -114,7 +114,9 @@ export function useMenuSwipe(menu: RefObject<HTMLElement | null>, opens: boolean
         return;
       const open = side.classList.contains('open');
       const fromEdge = toStart() === 1 ? touch.clientX : window.innerWidth - touch.clientX;
-      const wide = getComputedStyle(side).display !== 'none' && !open;
+      // On a wide screen the menu stands beside the page, or the person has hidden it.
+      const wide =
+        !open && (getComputedStyle(side).display !== 'none' || side.parentElement?.classList.contains('menu-hidden'));
       if (wide || (!open && !(given && fromEdge <= EDGE_PX))) return;
       const from = open ? 1 : 0;
       swipe = { x: touch.clientX, y: touch.clientY, from, moving: false, shown: from, at: event.timeStamp, speed: 0 };
