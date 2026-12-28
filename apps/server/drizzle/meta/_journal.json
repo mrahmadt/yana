@@ -848,6 +848,13 @@
       "when": 1798479822849,
       "tag": "0120_connection_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1798486499024,
+      "tag": "0121_spoken_notes",
+      "breakpoints": true
     }
   ]
 }

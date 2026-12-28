@@ -2,8 +2,8 @@ import ActivityKit
 import AVFoundation
 import AudioToolbox
 import Speech
+internal import SpokenNotes
 import UIKit
-import UserNotifications
 import os
 
 // One spoken note: the phone listens, turns it into words by itself and sends them. It runs in the app without its
@@ -242,12 +242,15 @@ final class CaptureSession {
         return close(broke ? .failed : .nothing)
       }
       await show(.init(phase: .sending))
-      let name = await CaptureSend.send(words)
-      if name == nil { await tellUnsent(words) }
+      let outcome = await SpokenNotes.shared.send(words)
       touch()
       quiet()
+      switch outcome {
       // With Yana's own lock on, no names.
-      close(name == nil ? .unsent : .sent, CaptureSend.locked ? "Yana" : name)
+      case .sent(let name): close(.sent, CaptureSend.locked ? "Yana" : name)
+      case .waiting: close(.waiting)
+      case .refused: close(.unsent)
+      }
     }
   }
 
@@ -270,16 +273,6 @@ final class CaptureSession {
 
   private func show(_ state: CaptureAttributes.ContentState) async {
     await activity.update(.init(state: state, staleDate: .now + Self.stale))
-  }
-
-  // With what the person said, so that it is not lost.
-  private func tellUnsent(_ words: String) async {
-    let content = UNMutableNotificationContent()
-    content.title = CaptureSend.words("capture_unsent")
-    content.body = words
-    content.sound = .default
-    try? await UNUserNotificationCenter.current().add(
-      UNNotificationRequest(identifier: "capture-\(UUID().uuidString)", content: content, trigger: nil))
   }
 
   // Other sound, such as music, goes on.
