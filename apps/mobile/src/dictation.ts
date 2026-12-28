@@ -128,6 +128,10 @@ export function useDictation(tell: (news: News) => void) {
     const cancelled = () => run.current !== mine;
     if (wanted === 'model') {
       if (!(await requestRecordingPermissionsAsync()).granted) return { problem: 'denied' };
+      // "Tell Yana" (plugins/capture, from iOS 18) always uses the phone's own speech service, and iOS asks for that only
+      // in the open app. A refusal does not matter here.
+      if (Platform.OS === 'ios' && Number.parseInt(Platform.Version, 10) >= 18)
+        await Speech.requestSpeechRecognizerPermissionsAsync().catch(() => {});
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       if (cancelled()) return { problem: null };
       await recorder.prepareToRecordAsync();
