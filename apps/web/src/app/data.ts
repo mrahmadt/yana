@@ -116,6 +116,13 @@ export const lastSpace = {
   set: (id: string) => localStorage.setItem(LAST_SPACE, id),
 };
 
+// On a wide screen, whether this device hides the side menu, for the page to fill the screen.
+const MENU_HIDDEN = 'yana.menuHidden';
+export const menuHidden = {
+  get: () => localStorage.getItem(MENU_HIDDEN) !== null,
+  set: (hidden: boolean) => (hidden ? localStorage.setItem(MENU_HIDDEN, '1') : localStorage.removeItem(MENU_HIDDEN)),
+};
+
 // Where "Back to the space" leads from Settings: the last page of a space, for this tab.
 const RETURN = 'yana.settingsReturn';
 export const settingsReturn = {
