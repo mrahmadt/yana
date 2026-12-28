@@ -1,11 +1,22 @@
-import type { ComputerView } from '@app/contracts';
+import type { ComputerApp, ComputerView } from '@app/contracts';
 import RFB from '@novnc/novnc';
-import { Clipboard, Keyboard, Monitor, MonitorOff } from 'lucide-react';
+import {
+  Clipboard,
+  FileText,
+  Folder,
+  Globe,
+  Keyboard,
+  LayoutGrid,
+  Loader2,
+  Monitor,
+  MonitorOff,
+  SquareTerminal,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { api, errorText } from '../api';
-import { Dialog } from '../components/overlay';
+import { Dialog, MenuButton } from '../components/overlay';
 import { Tabs } from '../components/tabs';
 import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
@@ -15,6 +26,12 @@ import { ScreenKeyboard, type ScreenKeyboardHandle } from './screen-keyboard';
 import { press } from './screen-typing';
 
 type Mode = 'watch' | 'control';
+const APPS = [
+  ['browser', 'screen.browser', Globe],
+  ['files', 'screen.fileManager', Folder],
+  ['editor', 'screen.editor', FileText],
+  ['terminal', 'screen.terminal', SquareTerminal],
+] as const;
 type Status = 'connecting' | 'connected' | 'lost' | 'failed';
 
 // An assistant's screen, live: watching by default; Take control lets the person use the mouse and keyboard, and the
@@ -143,6 +160,15 @@ export function ScreenPanel({
   };
 
   const control = mode === 'control' && status !== 'lost' && status !== 'failed';
+  const [opening, setOpening] = useState(false);
+  const [appProblem, setAppProblem] = useState(false);
+  const openApp = async (app: ComputerApp) => {
+    setOpening(true);
+    setAppProblem(false);
+    await api('POST', `/api/assistants/${assistant.id}/computer/app`, { app }).catch(() => setAppProblem(true));
+    setOpening(false);
+  };
+
   // The keyboard goes with the control, and a field that goes away does not say that it lost the focus.
   useEffect(() => {
     if (!control) setTyping(false);
@@ -185,6 +211,11 @@ export function ScreenPanel({
           {finishProblem}
         </p>
       )}
+      {control && appProblem && (
+        <p className="field-error" role="alert">
+          {t('screen.appFailed')}
+        </p>
+      )}
       <div className="screen-bar">
         <p className="supporting" dir="auto">
           {needsYou
@@ -205,6 +236,41 @@ export function ScreenPanel({
               <Keyboard size={18} aria-hidden="true" />
               {t('screen.keyboard')}
             </Button>
+          )}
+          {control && (
+            <MenuButton
+              label={t('screen.apps')}
+              className="button tonal"
+              placement="up"
+              trigger={
+                <>
+                  {opening ? (
+                    <Loader2 className="spinner" size={18} aria-hidden="true" />
+                  ) : (
+                    <LayoutGrid size={18} aria-hidden="true" />
+                  )}
+                  {t('screen.apps')}
+                </>
+              }
+            >
+              {(close) =>
+                APPS.map(([app, label, Icon]) => (
+                  <button
+                    key={app}
+                    type="button"
+                    role="menuitem"
+                    className="menu-item"
+                    onClick={() => {
+                      close();
+                      void openApp(app);
+                    }}
+                  >
+                    <Icon size={18} aria-hidden="true" />
+                    {t(label)}
+                  </button>
+                ))
+              }
+            </MenuButton>
           )}
           {control && (
             <Button variant="tonal" aria-pressed={clipboard} onClick={() => setClipboard(!clipboard)}>
