@@ -34,6 +34,8 @@ export class CornerCards {
       .from(user)
       .where(eq(user.id, id));
     if (!own) return null;
+    // The security notice is on the page already, and leads to the same update.
+    if (role === 'admin' && (await this.updates.notice(id))) return null;
     const ready = role === 'admin' ? await this.updates.ready() : null;
     if (ready && ready.version !== own.updateClosed) return { kind: 'update', ...ready };
     if (!repositoryPublic || own.supported) return null;
