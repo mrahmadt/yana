@@ -88,6 +88,8 @@ export type RunTool = {
   input: z.ZodType;
   // The line while it runs, which may name what the call does.
   pending: string | ((input: unknown) => string);
+  // The plugin whose tool this call uses, for the page.
+  plugin?: (input: unknown) => ToolCall['plugin'];
   // Whether this call needs the person's approval, and what the card says. Null: it runs without asking. Written by code
   // from the call's input, never by the model, so the card shows what will really run. `action` completes
   // "{{name}} wants to …" and "Not allowed: …".
@@ -140,6 +142,12 @@ export type RunTool = {
 
 export const pendingLine = (tool: RunTool | undefined, input: unknown) =>
   !tool ? undefined : typeof tool.pending === 'string' ? tool.pending : tool.pending(input);
+
+// The plugin of a call, as its line and card hold it.
+export const pluginOf = (tool: RunTool | undefined, input: unknown) => {
+  const plugin = tool?.plugin?.(input);
+  return plugin && { plugin };
+};
 
 export function addSource(sources: ChatMessage['sources'], { url, title }: { url: string; title: string }) {
   if (sources.length < 20 && /^https?:\/\//i.test(url) && !sources.some((source) => source.url === url))
