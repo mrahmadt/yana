@@ -5,10 +5,10 @@ public final class SpokenNotesModule: Module {
   public func definition() -> ModuleDefinition {
     Name("SpokenNotes")
 
-    AsyncFunction("count") { @MainActor in SpokenNotes.shared.count }
-    AsyncFunction("forget") { @MainActor in await SpokenNotes.shared.forget() }
+    AsyncFunction("count") { await SpokenNotes.shared.count }
+    AsyncFunction("forget") { await SpokenNotes.shared.forget() }
     // The phone is known to its server again, with a new secret.
-    AsyncFunction("sendNow") { @MainActor in await SpokenNotes.shared.sendNow() }
+    AsyncFunction("sendNow") { await SpokenNotes.shared.sendNow() }
   }
 }
 
