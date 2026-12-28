@@ -1,3 +1,4 @@
+import ActivityKit
 import CryptoKit
 import ImageIO
 import Security
@@ -13,6 +14,7 @@ struct YanaWidgets: WidgetBundle {
     NewestWidget()
     ListWidget()
     CountWidget()
+    if #available(iOS 18.0, *) { CaptureLive() }
   }
 }
 
@@ -506,6 +508,84 @@ private struct OnLockScreen: View {
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(count.map { counted("waiting", $0) } ?? "Yana")
     }
+  }
+}
+
+// MARK: - The Live Activity of a note that the person speaks while Yana is closed (plugins/capture)
+
+@available(iOS 18.0, *)
+struct CaptureLive: Widget {
+  var body: some WidgetConfiguration {
+    ActivityConfiguration(for: CaptureAttributes.self) { context in
+      Captured(state: context.state, isStale: context.isStale)
+    } dynamicIsland: { context in
+      DynamicIsland {
+        DynamicIslandExpandedRegion(.center) { CaptureLine(state: context.state, isStale: context.isStale) }
+      } compactLeading: {
+        IslandKite()
+      } compactTrailing: {
+        if !context.isStale { CaptureMark(phase: context.state.phase) }
+      } minimal: {
+        IslandKite()
+      }
+    }
+  }
+}
+
+// On the Lock Screen.
+@available(iOS 18.0, *)
+private struct Captured: View {
+  @Environment(\.colorScheme) private var scheme
+  let state: CaptureAttributes.ContentState
+  let isStale: Bool
+
+  var body: some View {
+    HStack(spacing: 10) {
+      YanaKite().frame(width: 36, height: 36)
+      CaptureLine(state: state, isStale: isStale).foregroundStyle(Clarity.ink(scheme))
+      Spacer(minLength: 0)
+      if !isStale { CaptureMark(phase: state.phase).foregroundStyle(Clarity.muted(scheme)) }
+    }
+    .padding(16)
+    .environment(\.layoutDirection, language == "ar" ? .rightToLeft : .leftToRight)
+    .activityBackgroundTint(Clarity.canvas(scheme))
+  }
+}
+
+@available(iOS 18.0, *)
+private struct CaptureLine: View {
+  let state: CaptureAttributes.ContentState
+  // The app died before it could say how the note ended.
+  let isStale: Bool
+
+  var body: some View {
+    // Marks around the name keep its own order in an Arabic line, as in src/news-words.ts.
+    let name = state.name.map { language == "ar" ? "\u{2068}\($0)\u{2069}" : $0 } ?? ""
+    let phase = isStale ? "tell" : state.phase.rawValue
+    Text(phase == "signIn" ? words("signIn") : words("capture_\(phase)", ["name": name]))
+      .font(face(16, .semibold)).lineLimit(2)
+  }
+}
+
+@available(iOS 18.0, *)
+private struct CaptureMark: View {
+  let phase: CaptureAttributes.Phase
+
+  var body: some View {
+    switch phase {
+    case .listening: Image(systemName: "mic.fill").symbolEffect(.pulse)
+    case .sending: Image(systemName: "arrow.up")
+    case .sent: Image(systemName: "checkmark")
+    case .unsent, .nothing, .allow, .failed, .signIn: Image(systemName: "exclamationmark")
+    }
+  }
+}
+
+// The island is always black.
+private struct IslandKite: View {
+  var body: some View {
+    Image(uiImage: UIImage(named: "kite-dark.png") ?? UIImage()).resizable().scaledToFit().frame(height: 22)
+      .accessibilityLabel("Yana")
   }
 }
 

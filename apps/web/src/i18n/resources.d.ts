@@ -1046,6 +1046,17 @@ export default interface Resources {
         },
         "tomorrow": "Snooze until tomorrow at 9:00"
       },
+      "capture": {
+        "allow": "Dictate once in Yana to allow the microphone",
+        "failed": "Yana can’t listen now",
+        "listening": "Listening",
+        "liveActivities": "Turn on Live Activities for Yana in the Settings app",
+        "nothing": "I heard nothing",
+        "sending": "Sending",
+        "sent": "Sent to {{name}}",
+        "tell": "Tell Yana",
+        "unsent": "Not sent to Yana"
+      },
       "connect": {
         "scan": "Scan a QR code",
         "text": "The app opens the Yana server that you or your admin set up.",

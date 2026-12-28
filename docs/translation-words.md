@@ -35,6 +35,7 @@ before changing `ar.json` or `es.json`; add a word here when a new feature bring
 | run (of a routine) | تشغيل، مرات التشغيل | ejecución |
 | reminder | تذكير | recordatorio |
 | widget (on the phone) | أداة، أدوات | widget |
+| Live Activities (on the iPhone) | الأنشطة المباشرة | Actividades en vivo |
 | approval | موافقة، موافقات | aprobación |
 | allow / deny | سماح / رفض | permitir / denegar |
 | memory | الذاكرة | memoria |

@@ -38,6 +38,14 @@ export type PhoneGlance = {
 // POST /api/phone/news/:id/reply: the person's answer, written on the notification of a reply or a result. A reminder's
 // (POST /api/phone/news/:id/snooze) is a `SnoozeSchema`.
 export const PhoneReplySchema = z.strictObject({ text: z.string().trim().min(1).max(MESSAGE_MAX) });
+// POST /api/phone/capture: a note the person spoke to the phone while the app stayed closed. It becomes a message to that
+// assistant, or to the main one of the person's first space.
+export const PhoneCaptureSchema = z.strictObject({
+  text: z.string().trim().min(1).max(MESSAGE_MAX),
+  assistantId: z.uuid().optional(),
+});
+// Who got it.
+export type PhoneCaptured = { name: string };
 // POST /api/phone/news/:id/approval.
 export const PhoneApprovalSchema = z.strictObject({ approval: z.uuid(), decision: z.enum(['allow', 'deny']) });
 

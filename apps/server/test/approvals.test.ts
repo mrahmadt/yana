@@ -468,6 +468,22 @@ describe('approvals', () => {
     expect(await practiceSteps(id)).toBe(0);
   });
 
+  it('keeps waiting when the person speaks a note to the phone, which the reply answers later', async () => {
+    const chat = await newChat();
+    ai.script.push({ calls: [PRACTICE] }, { text: 'Done, and noted.' });
+    const id = await chat.say('Try an approval');
+    const card = await chat.card(id);
+    const { secret } = (await admin.put('/api/phone', { platform: 'ios', relayToken: null })).json;
+    const note = { text: 'Buy milk', assistantId: chat.assistantId };
+    const taken = await yana.browser().post('/api/phone/capture', note, { authorization: `Bearer ${secret}` });
+    expect(taken.status).toBe(200);
+    expect(await rowOf(card.approval.id)).toMatchObject({ state: 'waiting' });
+    expect((await answer(card.approval.id, 'allow')).status).toBeLessThan(300);
+    await vi.waitFor(() => expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('Buy milk'), 15_000);
+    await chat.ended(id);
+    expect(await practiceSteps(id)).toBe(1);
+  });
+
   it('expires at its deadline, and the reply ends without another model call', async () => {
     const chat = await newChat();
     yana.config.APPROVAL_WAIT_MS = 1_500;

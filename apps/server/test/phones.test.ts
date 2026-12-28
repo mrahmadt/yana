@@ -574,6 +574,50 @@ describe('phones', () => {
   }, 40_000);
 });
 
+describe('a captured note', () => {
+  const capture = (headers: Record<string, string>, body: object) =>
+    yana.browser().post('/api/phone/capture', body, headers);
+  // As when the assistant still writes: the message waits, and there is no new reply.
+  const sending = () =>
+    vi.spyOn(yana.app.get(ChatService), 'send').mockResolvedValue({ message: {}, reply: null } as never);
+
+  it('goes to the main assistant of the first space, or to the assistant it names', async () => {
+    const phone = await register(owner);
+    const send = sending();
+    await owner.post('/api/spaces', { name: 'Work', assistantName: 'Omar' });
+    const lina = await owner.post(`/api/spaces/${space}/assistants`, {
+      name: 'Lina',
+      personality: 'calm',
+      kite: null,
+      instructions: '',
+      about: '',
+    });
+    const first = await capture(phone, { text: ' Remember the passport ' });
+    expect([first.status, first.json]).toEqual([200, { name: 'Nora' }]);
+    expect(send).toHaveBeenLastCalledWith(chat.userId, chat.id, 'Remember the passport', [], undefined, true);
+
+    // Its chat was never opened.
+    const named = await capture(phone, { text: 'Check the price', assistantId: lina.json.id });
+    expect([named.status, named.json]).toEqual([200, { name: 'Lina' }]);
+    const [hers] = await yana.db.db.select().from(chats).where(eq(chats.assistantId, lina.json.id));
+    expect(send).toHaveBeenLastCalledWith(chat.userId, hers?.id, 'Check the price', [], undefined, true);
+    send.mockRestore();
+  });
+
+  it('is refused without words, without the phone’s secret and for another person’s assistant', async () => {
+    const phone = await register(owner);
+    const others = await register(other, 'other');
+    const send = sending();
+    expect((await capture(phone, { text: '   ' })).status).toBe(400);
+    expect((await capture({}, { text: 'Hello' })).status).toBe(401);
+    expect((await capture(others, { text: 'Hello', assistantId: assistant })).status).toBe(404);
+    // Mira has no space yet.
+    expect((await capture(others, { text: 'Hello' })).status).toBe(404);
+    expect(send).not.toHaveBeenCalled();
+    send.mockRestore();
+  });
+});
+
 describe('places that changed elsewhere', () => {
   const place = (name: string) => owner.post('/api/places', { name, lat: 1, lng: 2, radiusM: 150, address: null });
 

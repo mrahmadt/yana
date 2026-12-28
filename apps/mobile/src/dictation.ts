@@ -114,7 +114,7 @@ export function useDictation(tell: (news: News) => void) {
     if (recorder.uri) new File(recorder.uri).delete();
   }, [recorder, stopRecording, quiet]);
 
-  // The phone gives no sound to an app in the background: what was said until then counts.
+  // Dictation is for the open app only: what was said until then counts.
   useEffect(() => {
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'background' && way.current) tell({ ended: true });
