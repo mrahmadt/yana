@@ -4,12 +4,13 @@ import { clarity } from '../../packages/design/generated/clarity.native.ts';
 import ar from '../web/src/locales/ar.json';
 import en from '../web/src/locales/en.json';
 import es from '../web/src/locales/es.json';
+import { withCapture } from './plugins/capture.ts';
 import { withFold } from './plugins/fold.ts';
 import { withHiddenRecents } from './plugins/hide-recents.ts';
 import { withLicenses } from './plugins/licenses.ts';
 import { withNotificationService } from './plugins/notification-service.ts';
 import { withWidget } from './plugins/widget.ts';
-import { pushWords, widgetWords } from './src/news-words.ts';
+import { captureWords, pushWords, widgetWords } from './src/news-words.ts';
 
 // The one ID of the app in both stores; it is also the topic of the push relay in Yana Cloud.
 const APP_ID = 'app.yana';
@@ -39,9 +40,10 @@ const pushTexts = Object.fromEntries(
 const widgetTexts = Object.fromEntries(
   LANGUAGES.map((language) => {
     const { desktop, mobile } = texts[language];
-    return [language, widgetWords(desktop.news, mobile.news, mobile.widget)];
+    return [language, { ...widgetWords(desktop.news, mobile.news, mobile.widget), ...captureWords(mobile.capture) }];
   }),
 );
+const phrases = Object.fromEntries(LANGUAGES.map((language) => [language, texts[language].mobile.capture.tell]));
 const locales = Object.fromEntries(
   LANGUAGES.map((language) => {
     const { localNetwork, photos, photoLibrary, camera, microphone, speech, location, locationAlways, faceId } =
@@ -56,7 +58,7 @@ const locales = Object.fromEntries(
       NSLocationWhenInUseUsageDescription: location,
       NSLocationAlwaysAndWhenInUseUsageDescription: locationAlways,
       NSFaceIDUsageDescription: faceId,
-      'Localizable.strings': pushTexts[language],
+      'Localizable.strings': { ...pushTexts[language], ...captureWords(texts[language].mobile.capture) },
     };
     return [language, { ios }];
   }),
@@ -151,7 +153,7 @@ const config: ExpoConfig = {
     ],
     [
       'expo-audio',
-      // Only for recording what a person dictates: nothing plays or records while the app is closed.
+      // Only for what a person dictates in the open app; plugins/capture.ts records while it is closed.
       { microphonePermission: reasons.microphone, enableBackgroundPlayback: false, enableBackgroundRecording: false },
     ],
     [
@@ -196,9 +198,9 @@ const config: ExpoConfig = {
   ],
 };
 
-export default withLicenses(
-  withWidget(withFold(withHiddenRecents(withNotificationService(config, { words: pushTexts }))), {
-    words: widgetTexts,
-    apns,
-  }),
-);
+const widgets = withWidget(withFold(withHiddenRecents(withNotificationService(config, { words: pushTexts }))), {
+  words: widgetTexts,
+  apns,
+});
+
+export default withLicenses(withCapture(widgets, { phrases }));

@@ -928,12 +928,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // instead (`reply` is null): it joins that reply's task at its next step boundary, or is answered when it ends.
   // In a group's chat the message says who answers (`turns`); `replyTo`: the reply it answers, sent with Reply.
   // Files there are the group's: they are fitted for every member, so that each can read what goes with the message.
+  // `unseen`: sent without the chat in view, so it answers no request for approval that waits there.
   async send(
     userId: string,
     chatId: string,
     text: string,
     fileIds: string[] = [],
     replyTo?: string,
+    unseen = false,
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
     const saved = await this.saved(userId, chatId);
     if (replyTo && !saved.groupId)
@@ -987,12 +989,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         if (writing) {
           // A request of that reply that waits counts as Deny: the reply goes on, and takes on this message. Only its
           // own workflow's, in this transaction, so that a later reply's request is never answered by this message.
-          await this.closeIn(
-            client,
-            and(eq(approvals.messageId, writing.id), eq(approvals.workflowId, writing.workflowId ?? '')),
-            'denied',
-            'message',
-          );
+          if (!unseen)
+            await this.closeIn(
+              client,
+              and(eq(approvals.messageId, writing.id), eq(approvals.workflowId, writing.workflowId ?? '')),
+              'denied',
+              'message',
+            );
           // In a group it joins the turn: the members it names answer after those that still wait. Those that Yana
           // chose for it too, but not the one that is writing; one that is for no one in particular adds no one.
           const joining = !turns

@@ -20,7 +20,7 @@ import {
   type ToolCall,
 } from '@app/contracts';
 import { type BeforeApplicationShutdown, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import { and, desc, eq, gt, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
@@ -266,6 +266,24 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       .where(and(eq(messages.id, messageId), eq(chats.userId, userId), eq(messages.role, 'assistant')));
     if (!message) throw new NotFoundException('chat.replyNotThere');
     return message;
+  }
+
+  // Who gets a note that the person spoke to the phone: the assistant it names, or the main one of their first space.
+  async captureTarget(userId: string, assistantId?: string): Promise<{ assistantId: string; name: string }> {
+    const [found] = await this.db
+      .select({ assistantId: assistants.id, name: assistants.name })
+      .from(assistants)
+      .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
+      .where(
+        and(
+          eq(assistants.userId, userId),
+          eq(assistants.id, assistantId === undefined ? spaces.mainAssistantId : assistantId),
+        ),
+      )
+      .orderBy(asc(spaces.createdAt), asc(spaces.id))
+      .limit(1);
+    if (!found) throw new NotFoundException('assistants.gone');
+    return found;
   }
 
   // How the assistant looks, for its notifications: its photo, or its kite as the phone can draw it.

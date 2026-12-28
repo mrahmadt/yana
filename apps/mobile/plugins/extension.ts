@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { type ConfigPlugin, withDangerousMod, withXcodeProject } from 'expo/config-plugins';
 
 // The keychain group of the app and its extensions. As the first of the app's groups, it is where expo-secure-store
@@ -41,6 +41,8 @@ type Extension = {
   entitlements?: string;
   // Its texts in each language, in a file of its own name: the project takes two files of one name for the same.
   words: Record<string, Record<string, string>>;
+  // Swift that it has in common with the app, by where it comes from.
+  shared?: string[];
   // Files that the build writes: Swift by its name, and resources by their name and where they come from.
   swift?: Record<string, string>;
   resources?: Record<string, string>;
@@ -48,7 +50,7 @@ type Extension = {
 
 // Adds an extension of the iPhone app, which reads what the app saved in the keychain.
 export const withExtension: ConfigPlugin<Extension> = (config, extension) => {
-  const { target: name, words, swift = {}, resources = {} } = extension;
+  const { target: name, words, shared = [], swift = {}, resources = {} } = extension;
   const next = withDangerousMod(config, [
     'ios',
     (mod) => {
@@ -56,6 +58,7 @@ export const withExtension: ConfigPlugin<Extension> = (config, extension) => {
       const folder = join(platformProjectRoot, name);
       mkdirSync(folder, { recursive: true });
       cpSync(join(projectRoot, extension.folder, `${name}.swift`), join(folder, `${name}.swift`));
+      for (const file of shared) cpSync(join(projectRoot, file), join(folder, basename(file)));
       for (const [file, text] of Object.entries(swift)) writeFileSync(join(folder, file), text);
       for (const [file, from] of Object.entries(resources)) cpSync(join(projectRoot, from), join(folder, file));
       const info = infoPlist(mod.version ?? '1.0', mod.ios?.buildNumber ?? '1', extension.info);
@@ -81,7 +84,7 @@ export const withExtension: ConfigPlugin<Extension> = (config, extension) => {
     project.hash.project.objects.PBXTargetDependency ??= {};
     project.hash.project.objects.PBXContainerItemProxy ??= {};
     const target = project.addTarget(name, 'app_extension', name, `${appId}.${name}`);
-    const sources = [`${name}.swift`, ...Object.keys(swift)];
+    const sources = [`${name}.swift`, ...shared.map((file) => basename(file)), ...Object.keys(swift)];
     const bundled = [
       ...Object.keys(words).map((language) => `${language}.lproj/${name}Words.strings`),
       ...Object.keys(resources),
