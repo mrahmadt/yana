@@ -86,7 +86,9 @@ export const withExtension: ConfigPlugin<Extension> = (config, extension) => {
       ...Object.keys(words).map((language) => `${language}.lproj/${name}Words.strings`),
       ...Object.keys(resources),
     ];
-    const group = project.addPbxGroup([...sources, 'Info.plist', `${name}.entitlements`, ...bundled], name, name);
+    // Without its Info.plist: every extension's would be the same file to the library, and Xcode 27 opens no project
+    // with a file in two groups. The build finds it with INFOPLIST_FILE.
+    const group = project.addPbxGroup([...sources, `${name}.entitlements`, ...bundled], name, name);
     const main = project.getFirstProject().firstProject.mainGroup;
     project.addToPbxGroup(group.uuid, main);
     project.addBuildPhase(sources, 'PBXSourcesBuildPhase', 'Sources', target.uuid);
