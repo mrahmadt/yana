@@ -3161,6 +3161,7 @@
       "freeHint": "They don’t ask you first.",
       "ask": "Ask me each time",
       "askHint": "A card in the chat asks you before each use.",
+      "commands": "Commands on an assistant’s computer use it without asking you. To stop an assistant, keep it from that assistant.",
       "later": "Also assistants you add later.",
       "all": {
         "free": "All assistants, without asking you",

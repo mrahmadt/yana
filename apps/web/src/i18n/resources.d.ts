@@ -3797,6 +3797,7 @@ export default interface Resources {
         "assistantsIn": "Assistants in {{space}}",
         "change": "Change",
         "changeWho": "Change who may use it",
+        "commands": "Commands on an assistant’s computer use it without asking you. To stop an assistant, keep it from that assistant.",
         "except": {
           "ask": "All except {{names}}, asking you each time",
           "auto": "All except {{names}}, after a safety check",
