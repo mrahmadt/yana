@@ -17,6 +17,7 @@ final class CaptureSession {
   private static let longest: TimeInterval = 60
   // The last words come a moment after the microphone stops.
   private static let lastWords: TimeInterval = 3
+  private static let patience: TimeInterval = 4
   // Longer than any phase takes: iOS then shows that nothing listens, should the app have died.
   private static let stale: TimeInterval = 90
   private static let log = Logger(subsystem: "app.yana", category: "capture")
@@ -24,13 +25,19 @@ final class CaptureSession {
   // The one that listens now.
   private static var current: CaptureSession?
 
-  static func toggle() throws {
+  // While one waits for the microphone, a second press changes nothing.
+  private static var starting = false
+
+  static func toggle() async throws {
     if let current { return current.finish() }
-    try CaptureSession().start()
+    guard !starting else { return }
+    starting = true
+    defer { starting = false }
+    try await CaptureSession().start()
   }
 
   private let activity: Activity<CaptureAttributes>
-  private let engine = AVAudioEngine()
+  private var engine = AVAudioEngine()
   private let request = SFSpeechAudioBufferRecognitionRequest()
   private var task: SFSpeechRecognitionTask?
   private var clock: Task<Void, Never>?
@@ -38,7 +45,7 @@ final class CaptureSession {
   // iOS lets the app run on for a while once the microphone stopped.
   private var running = UIBackgroundTaskIdentifier.invalid
 
-  private let began = Date.now
+  private var began = Date.now
   private var heardAt: Date?
   // Finished pieces, and the last one while it may still change.
   private var done = ""
@@ -61,7 +68,7 @@ final class CaptureSession {
     }
   }
 
-  private func start() {
+  private func start() async {
     keepRunning()
     guard CaptureSend.signedIn else { return close(.signIn) }
     // iOS asks for these only while the app is open.
@@ -69,13 +76,14 @@ final class CaptureSession {
       SFSpeechRecognizer.authorizationStatus() == .authorized
     else { return close(.allow) }
     do {
-      try listen()
+      try await listen()
     } catch {
       Self.log.error("No microphone: \(error, privacy: .public)")
       quiet()
       return close(.failed)
     }
     Self.current = self
+    began = .now
     touch()
     // Such as a phone call: what was said until then counts.
     interrupted = NotificationCenter.default.addObserver(
@@ -105,19 +113,17 @@ final class CaptureSession {
     return -heardAt.timeIntervalSinceNow > Self.pause
   }
 
-  private func listen() throws {
+  private func listen() async throws {
     guard let recognizer = Self.recognizer(), recognizer.isAvailable else { throw CocoaError(.featureUnsupported) }
     request.shouldReportPartialResults = true
     request.addsPunctuation = true
     request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
-    // Not one that mixes with other sound: iOS starts no such recording for a closed app.
+    // Mixed with other sound: iOS lets no app in the background interrupt it, and gives it no microphone otherwise.
     let audio = AVAudioSession.sharedInstance()
-    try audio.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+    try audio.setCategory(
+      .playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothHFP, .defaultToSpeaker])
     try? audio.setAllowHapticsAndSystemSoundsDuringRecording(true)
-    try audio.setActive(true)
-    Self.feed(request, from: engine)
-    engine.prepare()
-    try engine.start()
+    try await turnOn(audio)
     task = recognizer.recognitionTask(with: request) { [weak self] result, error in
       let text = result?.bestTranscription.formattedString ?? ""
       let piece = (result?.speechRecognitionMetadata?.speechDuration ?? 0) > 0
@@ -125,6 +131,24 @@ final class CaptureSession {
       Task { @MainActor in
         self?.hear(text, piece: piece, final: final)
         if let error { self?.stopped(error as NSError) }
+      }
+    }
+  }
+
+  // iOS can refuse the microphone for a moment when the button has just started the app. Each try has an engine of its
+  // own, as one that failed keeps failing.
+  private func turnOn(_ audio: AVAudioSession) async throws {
+    let limit = Date.now.addingTimeInterval(Self.patience)
+    while true {
+      do {
+        try audio.setActive(true)
+        Self.feed(request, from: engine)
+        engine.prepare()
+        return try engine.start()
+      } catch {
+        guard Date.now < limit else { throw error }
+        engine = AVAudioEngine()
+        try await Task.sleep(for: .milliseconds(150))
       }
     }
   }

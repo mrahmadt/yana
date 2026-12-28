@@ -11,7 +11,7 @@ struct TellYanaIntent: AudioRecordingIntent, LiveActivityIntent {
   // iOS gives this 30 seconds, and a note may be longer: it goes on after this returns.
   @MainActor
   func perform() async throws -> some IntentResult {
-    try CaptureSession.toggle()
+    try await CaptureSession.toggle()
     return .result()
   }
 }
