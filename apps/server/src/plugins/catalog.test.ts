@@ -145,6 +145,20 @@ describe('reviewed managed packages', () => {
     expect(redirect).toBe('error');
   });
 
+  it('serves a managed listing icon through the same catalog allowlist', async () => {
+    const icon = `${'a'.repeat(32)}.png`;
+    const data = { format: 1, plugins: [{ ...managed, icon }] };
+    const db = {
+      select: () => ({ from: () => ({ where: async () => [{ data, fetchedAt: new Date() }] }) }),
+    } as unknown as Db;
+    const settings = { get: async () => ({ plugins: null }) } as unknown as SettingsStore;
+    const catalog = new PluginCatalogService(db, { YANA_CLOUD_URL: 'https://cloud.example' } as Config, settings);
+    await catalog.start(async () => new Response('picture'));
+    catalog.onApplicationShutdown();
+    expect((await catalog.icon(icon))?.type).toBe('image/png');
+    expect(await catalog.icon(`${'b'.repeat(32)}.png`)).toBeNull();
+  });
+
   it('requires the exact reviewed image for the requested listing while the catalog is on', async () => {
     const data = { format: 1, plugins: [server, managed], hidden: [{ ...managed, id: 'old' }] };
     const db = {

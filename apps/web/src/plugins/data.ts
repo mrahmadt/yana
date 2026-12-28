@@ -5,6 +5,7 @@ import type {
   GitHubAddressInput,
   GitHubList,
   GitHubPreview,
+  ManagedOverview,
   OwnPluginInput,
   PluginAccountGrants,
   PluginUpdate,
@@ -22,6 +23,19 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 
 const KEY = ['plugins'];
+
+export function useManaged() {
+  return useQuery({
+    queryKey: ['plugin-catalog', 'managed'],
+    queryFn: () => api<ManagedOverview>('GET', '/api/plugins/managed'),
+    refetchInterval: (query) => {
+      const rows = query.state.data?.installations;
+      if (!rows?.length) return false;
+      if (!query.state.data?.configured || query.state.error) return 30000;
+      return rows.some((row) => row.state === 'pending' || row.state === 'starting') ? 3000 : 30000;
+    },
+  });
+}
 
 // The signed-in person's own plugins, from the server.
 export function usePlugins() {
