@@ -143,6 +143,9 @@ Surfaces:
 - `subtle` is for a quiet part inside a white surface. Avoid it for a box on the canvas, where it hardly shows.
 - The header has `--header-fill`, with no line and no shadow. What opens from it, such as a menu, has the usual colors.
   The side menu stays `panel`. In the phone app the header goes on behind the clock.
+- An iPhone Duo keeps its clock in a strip on the right (folded, and unfolded on its long side). There the header goes on
+  down the strip, with the chat's buttons under the clock as icons: the menu button, the assistant's tabs, and at the
+  bottom its other buttons. The open tab is `header-mark` with a `header` icon. The strip stays on the right in Arabic.
 
 Accessibility:
 
