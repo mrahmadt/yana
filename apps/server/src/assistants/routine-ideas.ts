@@ -35,6 +35,7 @@ const SYSTEM = [
     '- name: 2 to 5 words, at most 40 characters, without the day or the time.',
     '- message: for a task, what to do each time and what to report, in the person’s own voice to the assistant; for a reminder, the words to the person. One to three short sentences, at most 300 characters. Leave the schedule out of it.',
     '- It must work as it is written: no blanks, no brackets, and no detail that only the person knows.',
+    '- Do not assume that a file, a list, a trip or an earlier result already exists: begin from what the assistant can find or from what was said in the chat.',
     '- A task finds, checks, prepares and reports. It never sends, pays, books, deletes or contacts anyone.',
     '- State nothing about the person, their life, people, accounts or schedule that the instructions do not say.',
     '- Their email, calendar, contacts and files may not be connected: use them only when the instructions are about them.',
