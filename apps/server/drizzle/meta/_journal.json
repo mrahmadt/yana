@@ -806,6 +806,13 @@
       "when": 1798429938006,
       "tag": "0114_security_later",
       "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1798435487908,
+      "tag": "0115_ai_allowed",
+      "breakpoints": true
     }
   ]
 }

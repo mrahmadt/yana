@@ -18,6 +18,7 @@ import { ConfirmDialog } from '../components/overlay';
 import { Button, Field, Notice, PasswordInput, Switch } from '../components/ui';
 import { OutLink } from '../i18n/links';
 import { BigNumber } from '../pages/sign-in';
+import { AiPermissionChoice } from '../phone/ai-permission';
 import { type PhoneBridge, usePhone } from '../phone/bridge';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -26,6 +27,7 @@ import type { ShellContext } from './shell';
 export function PhonePage() {
   const { t } = useTranslation();
   const phone = usePhone();
+  const { me } = useOutletContext<ShellContext>();
   return (
     <SettingsPage
       group="account"
@@ -36,6 +38,7 @@ export function PhonePage() {
       {phone ? (
         <>
           <VoiceTypingChoice phone={phone} />
+          <AiPermissionChoice me={me} />
           <ApproveSignIns phone={phone} />
           <AppLock phone={phone} />
           <ThisPhone phone={phone} />

@@ -11,6 +11,7 @@ import { AppLoading, Button, Logo, Notice } from '../components/ui';
 import { startDirect } from '../direct';
 import { useSession, useSetupStatus } from '../hooks';
 import { NeedsSetupLink } from '../pages/home';
+import { AiPermission } from '../phone/ai-permission';
 import { LightClock, PhoneRegistration, useStrip } from '../phone/bridge';
 import { IconActions } from '../phone/icon-actions';
 import { LocationQuestion } from '../phone/location-question';
@@ -127,6 +128,7 @@ export function AppShell() {
       <LightClock on={strip || (isNarrow && !open && !menuPage)} />
       <IconActions spaceId={space?.id} />
       <LocationQuestion />
+      <AiPermission me={me.data} />
       <a className="skip-link button" href="#main">
         {t('shell.skip')}
       </a>

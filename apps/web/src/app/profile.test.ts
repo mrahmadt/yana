@@ -28,6 +28,7 @@ const profile = (id: string, mfaRequired = false): Me => ({
   memoryMode: 'off',
   readAloud: { mode: 'off', provider: null, voice: null },
   dictation: null,
+  ai: { companies: [], allowed: [] },
 });
 
 function serve(...responses: Response[]) {

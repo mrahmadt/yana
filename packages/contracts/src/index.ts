@@ -402,6 +402,9 @@ export type Me = {
   readAloud: ReadAloudView;
   // The name of the server's model that turns speech into text; null when the phone does it itself.
   dictation: string | null;
+  // The outside AI companies that this server uses, and the ones the person allowed. The phone app asks before the first
+  // message to one, as Apple wants (App Review Guidelines, 5.1.2(i)).
+  ai: { companies: string[]; allowed: string[] };
   spaces: SpaceView[];
 };
 
@@ -439,6 +442,8 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export const NotificationsSchema = z.object({
   off: z.array(z.enum(NOTIFICATION_KINDS)).max(NOTIFICATION_KINDS.length),
 });
+// The companies that the person was shown and allowed; none takes it back.
+export const AiAllowedSchema = z.object({ companies: z.array(z.string().min(1).max(253)).max(50) });
 export const AboutYouSchema = z.object({
   aboutYou: z.string().max(8000),
   // The text the person's edit started from: a save that names it is refused (409) when About you changed meanwhile, as
