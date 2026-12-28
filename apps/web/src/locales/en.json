@@ -786,7 +786,7 @@
       },
       "never": {
         "name": "Never ask",
-        "text": "Assistants act without asking. They pay only within a space’s spending limit; without one, they ask."
+        "text": "Assistants act without asking. They pay only within a space’s limit for all payments; without one, they ask."
       }
     },
     "check": "Checked by {{model}}, with one small AI call for each action.",
@@ -802,7 +802,7 @@
       "title": "Turn on Never ask?",
       "what": "Your assistants will use plugins, sign in, run commands on your servers, make changes and delete things without asking you first.",
       "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
-      "paying": "In a space with a spending limit, they can also pay with your saved cards, up to that limit.",
+      "paying": "In a space with a limit for all payments, they can also pay with your saved cards, up to that limit.",
       "yes": "Turn on Never ask",
       "no": "Keep asking me",
       "routines": "This counts for routines too, also when you are away and when another service starts them."
@@ -827,7 +827,7 @@
     "note": "Never ask is on, so your assistants don’t ask now.",
     "noteAuto": "Auto is on, so a safety check decides when your assistants ask.",
     "noteLink": "Approvals",
-    "noteCard": "Never ask is on: with a spending limit in this space, your assistants fill it in without asking."
+    "noteCard": "Never ask is on: with a limit for all payments in this space, your assistants fill it in without asking."
   },
   "setup": {
     "basics": {
@@ -3004,7 +3004,7 @@
     "payments": {
       "title": "Payments",
       "intro": "Your assistants ask you in the chat before each press that pays.",
-      "introNever": "Never ask is on. With a spending limit, your assistants pay up to it without asking you. Without one, they ask first.",
+      "introNever": "Never ask is on. With a limit for all payments, your assistants pay up to it without asking you. Without one, they ask first, even if you set a limit for one purchase.",
       "loadFailed": "Couldn’t load the payments",
       "none": "No spending limit",
       "noneHint": "Set one to refuse a payment over an amount before it reaches you.",
@@ -3161,6 +3161,7 @@
       "freeHint": "They don’t ask you first.",
       "ask": "Ask me each time",
       "askHint": "A card in the chat asks you before each use.",
+      "commands": "Commands on an assistant’s computer use it without asking you. To stop an assistant, keep it from that assistant.",
       "later": "Also assistants you add later.",
       "all": {
         "free": "All assistants, without asking you",
@@ -4330,6 +4331,7 @@
       "location": "Share your location once?",
       "signIn": "Approve a sign-in?",
       "places": "Tap to update your places on this device",
+      "security": "Security update needed: open Yana",
       "repliedText": "Open the chat to read it.",
       "unsent": "Your reply wasn’t sent",
       "notSnoozed": "The reminder wasn’t snoozed",

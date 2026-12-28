@@ -75,7 +75,7 @@ export default interface Resources {
       "checkGone": "The model for the safety check is no longer available, so your assistants ask you every time.",
       "confirm": {
         "no": "Keep asking me",
-        "paying": "In a space with a spending limit, they can also pay with your saved cards, up to that limit.",
+        "paying": "In a space with a limit for all payments, they can also pay with your saved cards, up to that limit.",
         "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
         "routines": "This counts for routines too, also when you are away and when another service starts them.",
         "title": "Turn on Never ask?",
@@ -95,13 +95,13 @@ export default interface Resources {
         },
         "never": {
           "name": "Never ask",
-          "text": "Assistants act without asking. They pay only within a space’s spending limit; without one, they ask."
+          "text": "Assistants act without asking. They pay only within a space’s limit for all payments; without one, they ask."
         }
       },
       "noCheck": "Not available: this server has no model for the safety check. The admin can choose one under This server, AI.",
       "note": "Never ask is on, so your assistants don’t ask now.",
       "noteAuto": "Auto is on, so a safety check decides when your assistants ask.",
-      "noteCard": "Never ask is on: with a spending limit in this space, your assistants fill it in without asking.",
+      "noteCard": "Never ask is on: with a limit for all payments in this space, your assistants fill it in without asking.",
       "noteLink": "Approvals",
       "title": "Approvals",
       "when": "Before an assistant acts"
@@ -1082,6 +1082,7 @@ export default interface Resources {
         "replied": "An assistant replied",
         "repliedText": "Open the chat to read it.",
         "result": "A routine has a result",
+        "security": "Security update needed: open Yana",
         "signIn": "Approve a sign-in?",
         "unsent": "Your reply wasn’t sent",
         "waiting": "An assistant is waiting for you"
@@ -3807,6 +3808,7 @@ export default interface Resources {
         "assistantsIn": "Assistants in {{space}}",
         "change": "Change",
         "changeWho": "Change who may use it",
+        "commands": "Commands on an assistant’s computer use it without asking you. To stop an assistant, keep it from that assistant.",
         "except": {
           "ask": "All except {{names}}, asking you each time",
           "auto": "All except {{names}}, after a safety check",
@@ -4230,7 +4232,7 @@ export default interface Resources {
           "total": "Limit for all payments"
         },
         "intro": "Your assistants ask you in the chat before each press that pays.",
-        "introNever": "Never ask is on. With a spending limit, your assistants pay up to it without asking you. Without one, they ask first.",
+        "introNever": "Never ask is on. With a limit for all payments, your assistants pay up to it without asking you. Without one, they ask first, even if you set a limit for one purchase.",
         "loadFailed": "Couldn’t load the payments",
         "more": "More actions for the payment on {{site}}",
         "none": "No spending limit",

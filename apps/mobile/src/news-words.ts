@@ -33,6 +33,7 @@ type Mobile = Record<
   | 'location'
   | 'signIn'
   | 'places'
+  | 'security'
   | 'repliedText',
   string
 >;
@@ -66,6 +67,7 @@ export function pushWords(named: Desktop, plain: Mobile) {
     location: plain.location,
     sign_in: plain.signIn,
     places_changed: plain.places,
+    security_notice: plain.security,
     someone: named.someone,
     // An answer on a notification that did not reach the server.
     unsent: plain.unsent,
