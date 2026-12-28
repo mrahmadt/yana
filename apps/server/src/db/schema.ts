@@ -705,6 +705,8 @@ export const messages = pgTable(
     // block: decided, nothing new. Null: not decided (a message from before, or no reply with Advanced memory yet).
     // Never shown, searched or summarized.
     memory: jsonb('memory').$type<StoredRecall>(),
+    // A message of the person that they spoke to the phone as a quick note while the app stayed closed: when.
+    spokenAt: timestamp('spoken_at', { withTimezone: true }),
     // A reply: the model that writes it (`connectionId:model`), and when it ended. The quiet time of the follow-up
     // rule of attached files counts from the end of the previous reply.
     model: text('model'),

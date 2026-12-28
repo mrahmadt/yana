@@ -11,6 +11,7 @@ import { offerActions, startAction } from './icon-actions';
 import { LanguageContext, shownLanguage, tellExtension, useTexts } from './language';
 import { LockScreen, useLock } from './lock-screen';
 import { type Theme, ThemeContext } from './look';
+import { leaveNotes } from './notes';
 import { forgetPhone } from './phone';
 import { forgetPlaces } from './places';
 import { nameChannel } from './push';
@@ -178,8 +179,9 @@ function Shell({
         ) : (
           <ConnectScreen
             current={server}
-            onConnect={(next, page) => {
+            onConnect={async (next, page) => {
               if (next !== server) {
+                if (!(await leaveNotes())) return;
                 void forgetPhone();
                 void forgetPlaces().catch(() => {});
                 void offerActions([]);

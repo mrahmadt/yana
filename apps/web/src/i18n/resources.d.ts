@@ -1070,7 +1070,8 @@ export default interface Resources {
         "sent": "Sent to {{name}}",
         "tell": "Tell Yana",
         "tellText": "Speak a note to your main assistant without opening Yana.",
-        "unsent": "Not sent to Yana"
+        "unsent": "Not sent to Yana",
+        "waiting": "Waiting to send"
       },
       "connect": {
         "scan": "Scan a QR code",
@@ -1112,6 +1113,12 @@ export default interface Resources {
         "signIn": "Approve a sign-in?",
         "unsent": "Your reply wasn’t sent",
         "waiting": "An assistant is waiting for you"
+      },
+      "notes": {
+        "cancel": "Cancel",
+        "leave": "Delete and go on",
+        "text": "Notes that you spoke to Yana are still waiting for a connection. If you go on, they are deleted.",
+        "title": "Delete the waiting notes?"
       },
       "openSettings": "Open Settings",
       "permissions": {

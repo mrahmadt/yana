@@ -4504,6 +4504,12 @@
       "open": "Desbloquear",
       "unlock": "Desbloquear Yana"
     },
+    "notes": {
+      "title": "¿Eliminar las notas en espera?",
+      "text": "Hay notas que le dictaste a Yana y que aún esperan una conexión. Si continúas, se eliminarán.",
+      "cancel": "Cancelar",
+      "leave": "Eliminar y continuar"
+    },
     "capture": {
       "tell": "Dile a Yana",
       "tellText": "Dicta una nota a tu asistente principal sin abrir Yana.",
@@ -4512,6 +4518,7 @@
       "listening": "Escuchando",
       "sending": "Enviando",
       "sent": "Enviado a {{name}}",
+      "waiting": "Esperando para enviar",
       "unsent": "No se envió a Yana",
       "nothing": "No escuché nada",
       "allow": "Dicta una vez en Yana para permitir el micrófono",

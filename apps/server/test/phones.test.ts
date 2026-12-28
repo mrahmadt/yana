@@ -594,13 +594,17 @@ describe('a captured note', () => {
     });
     const first = await capture(phone, { text: ' Remember the passport ' });
     expect([first.status, first.json]).toEqual([200, { name: 'Nora' }]);
-    expect(send).toHaveBeenLastCalledWith(chat.userId, chat.id, 'Remember the passport', [], undefined, true);
+    expect(send).toHaveBeenLastCalledWith(chat.userId, chat.id, 'Remember the passport', [], undefined, {
+      spokenAt: expect.any(Date),
+    });
 
     // Its chat was never opened.
     const named = await capture(phone, { text: 'Check the price', assistantId: lina.json.id });
     expect([named.status, named.json]).toEqual([200, { name: 'Lina' }]);
     const [hers] = await yana.db.db.select().from(chats).where(eq(chats.assistantId, lina.json.id));
-    expect(send).toHaveBeenLastCalledWith(chat.userId, hers?.id, 'Check the price', [], undefined, true);
+    expect(send).toHaveBeenLastCalledWith(chat.userId, hers?.id, 'Check the price', [], undefined, {
+      spokenAt: expect.any(Date),
+    });
     send.mockRestore();
   });
 
@@ -615,6 +619,48 @@ describe('a captured note', () => {
     expect((await capture(others, { text: 'Hello' })).status).toBe(404);
     expect(send).not.toHaveBeenCalled();
     send.mockRestore();
+  });
+
+  it('that waited on the phone arrives once, with the time it was spoken', async () => {
+    const phone = await register(owner);
+    const note = crypto.randomUUID();
+    const keep = async (_user: string, chatId: string, text: string, spoken?: { id?: string; spokenAt: Date }) => {
+      await yana.db.db.insert(messages).values({ chatId, role: 'user', text, ...spoken });
+      return { message: {}, reply: null } as never;
+    };
+    const send = vi
+      .spyOn(yana.app.get(ChatService), 'send')
+      .mockImplementation((user, chatId, text, _files, _reply, spoken) => keep(user, chatId, text, spoken));
+    const at = '2026-12-01T08:00:00.000Z';
+    for (const _ of [1, 2])
+      expect(await capture(phone, { text: 'In an hour', id: note, at })).toMatchObject({
+        status: 200,
+        json: { name: 'Nora' },
+      });
+    const kept = await yana.db.db.select().from(messages).where(eq(messages.chatId, chat.id));
+    expect(kept).toMatchObject([{ id: note, text: 'In an hour', spokenAt: new Date(at) }]);
+    // A phone's clock that is ahead.
+    await capture(phone, { text: 'Later', id: crypto.randomUUID(), at: '2099-01-01T00:00:00.000Z' });
+    expect(send.mock.lastCall?.[5]?.spokenAt.getTime()).toBeLessThanOrEqual(Date.now());
+    send.mockRestore();
+  });
+
+  it('is answered without a sound, unless the assistant needs the person or could not finish', async () => {
+    const phone = await register(owner);
+    const say = (spokenAt: Date | null) =>
+      yana.db.db.insert(messages).values({ chatId: chat.id, role: 'user', text: 'Milk', spokenAt });
+    const quiet = async (end: Parameters<typeof reply>[0]) => {
+      const { id } = await reply(end);
+      return (await yana.browser().get(`/api/phone/news/${id}`, phone)).json.quiet;
+    };
+    await say(new Date());
+    expect(await quiet({ status: 'complete', text: 'Added.' })).toBe(true);
+    expect(await quiet({ status: 'failed' })).toBeUndefined();
+    expect(await quiet({ status: 'streaming', tools: [{ id: 'a', status: 'waiting' }] })).toBeUndefined();
+    await yana.db.db.delete(messages);
+    await say(new Date());
+    await say(null);
+    expect(await quiet({ status: 'complete', text: 'Done.' })).toBeUndefined();
   });
 });
 
