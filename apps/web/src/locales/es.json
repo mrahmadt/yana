@@ -949,7 +949,7 @@
         "assistantHint": "Lo usan los asistentes nuevos y sus rutinas.",
         "choose": "Elige un modelo",
         "background": "Trabajo en segundo plano",
-        "backgroundHint": "Memoria y resúmenes de los chats. Un modelo pequeño y rápido reduce los costos.",
+        "backgroundHint": "Tareas pequeñas, como los resúmenes de los chats. Un modelo pequeño y rápido reduce los costos.",
         "sameAsAssistant": "El mismo que el de los asistentes",
         "judge": "Control de seguridad",
         "judgeHint": "Cuando alguien deja que sus asistentes actúen solos («Automático»), este modelo revisa qué acciones son seguras.",
