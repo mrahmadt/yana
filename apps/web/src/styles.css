@@ -9759,22 +9759,27 @@ fieldset:disabled .row-card-row {
   --strip-group: calc(var(--strip-button) + 2 * var(--space-4));
 }
 
-:root[data-strip] body {
+:root[data-strip] :is(.app, body:not(:has(.app))) {
   padding-right: var(--edge-right);
 }
 
-:root[data-strip] .app::after {
-  position: fixed;
-  inset-block: 0;
-  right: 0;
-  z-index: 2;
-  inline-size: var(--edge-right);
+:root[data-strip] .app {
   background: var(--strip-fill);
-  content: "";
 }
 
-:root[data-strip][data-clock] .app::after {
+:root[data-strip][data-clock] .app {
   background: var(--header-fill);
+}
+
+:root[data-strip] .app > :is(.app-main, .sidebar.whole) {
+  background: var(--page-fill) top / 100% 100dvh no-repeat;
+}
+
+/* An iPhone draws the header's buttons only where the page that scrolls is: it goes on under the strip. */
+:root[data-strip] .page-area {
+  margin-right: calc(-1 * var(--edge-right));
+  padding-right: var(--edge-right);
+  scrollbar-width: none;
 }
 
 /* A menu that opens over the page, and what stands on the page's end, stay beside the strip. */
@@ -9818,6 +9823,12 @@ fieldset:disabled .row-card-row {
   inset-block-start: calc(var(--strip-start) + var(--strip-group) + var(--space-12));
 }
 
+/* It opens towards the page, also in Arabic. */
+:root[data-strip] .chat-head > .menu-wrapper > .menu {
+  right: 0;
+  left: auto;
+}
+
 :root[data-strip] .chat-actions {
   inset-block-end: max(var(--space-12), var(--phone-bottom, 0px));
 }
@@ -9846,6 +9857,7 @@ fieldset:disabled .row-card-row {
 
 /* Only its icon shows; its name is still there for a screen reader. */
 :root[data-strip] .page-tab {
+  gap: 0;
   font-size: 0;
 }
 
