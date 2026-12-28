@@ -813,6 +813,13 @@
       "when": 1798435487908,
       "tag": "0115_ai_allowed",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1798439364614,
+      "tag": "0116_managed_revocations",
+      "breakpoints": true
     }
   ]
 }

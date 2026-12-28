@@ -4,12 +4,14 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { ComputerServiceError } from '../src/computers/client';
-import { managedPlugins } from '../src/db/schema';
+import { managedPlugins, managedRevocations } from '../src/db/schema';
 import { PluginCatalogService } from '../src/plugins/catalog';
 import { ManagedService } from '../src/plugins/managed.service';
+import { ManagedRevocations } from '../src/plugins/managed-revocations';
 import { connect as connectMcp } from '../src/plugins/mcp';
 import { PluginsService } from '../src/plugins/plugins.service';
 import { createSetupLink } from '../src/setup/links';
+import { SECRET_BOX } from '../src/tokens';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 const api = '/api/plugins/managed';
@@ -28,6 +30,7 @@ beforeAll(async () => {
   service = yana.app.get(ManagedService);
   // Step the reconciler explicitly; only the external manager is simulated.
   await service.onApplicationShutdown();
+  await yana.app.get(ManagedRevocations).onApplicationShutdown();
   if (!service.client) throw new Error('Missing manager');
   vi.spyOn(service.client, 'managed').mockImplementation(command);
   const catalog = yana.app.get(PluginCatalogService);
@@ -100,6 +103,7 @@ it('pairs through the private listener, keeps credentials private and rejects st
     issued = 0;
   const grants = new Map<string, URLSearchParams>();
   const revoked: string[] = [];
+  let refuseRevocation = '';
   let rejectToken = false;
   let refreshes = 0;
   const http = createServer(async (req, res) => {
@@ -160,10 +164,11 @@ it('pairs through the private listener, keeps credentials private and rejects st
         if (!grants.delete(form.get('code') ?? '')) break;
         return json({
           access_token: `private-token-${++issued}`,
-          refresh_token: `refresh-${issued}`,
+          refresh_token: issued === 4 ? 'refresh-3' : `refresh-${issued}`,
           token_type: 'Bearer',
         });
       case '/revoke':
+        if (form.get('token') === refuseRevocation) return res.writeHead(503).end();
         revoked.push(form.get('token') ?? '');
         return res.writeHead(200).end();
       case '/mcp':
@@ -235,8 +240,24 @@ it('pairs through the private listener, keeps credentials private and rejects st
     await expect(connectMcp(previous.address, previous.access)).rejects.toThrow();
     rejectToken = false;
     expect(refreshes).toBe(1);
+    refuseRevocation = 'private-token-rotated';
     expect((await owner.post(again, {})).json).toEqual({ state: 'connected' });
     expect(seq).toBe(2);
+    expect(revoked).not.toContain('private-token-rotated');
+    const workPath = `/api/plugins/${id}/accounts/${plugin.server.accounts[0].id}`;
+    expect((await owner.request('DELETE', workPath)).status).toBe(409);
+    expect(revoked).not.toContain('private-token-3');
+    refuseRevocation = '';
+    const waiting = await yana.db.db.select().from(managedRevocations);
+    expect(waiting).toHaveLength(1);
+    expect(JSON.stringify(waiting)).not.toContain('private-token');
+    expect(waiting[0]?.failures).toBe(1);
+    const restarted = new ManagedRevocations(yana.db.db, yana.app.get(SECRET_BOX), service);
+    await restarted.tick();
+    expect(revoked).not.toContain('private-token-rotated');
+    await yana.db.db.update(managedRevocations).set({ retryAt: new Date(0) });
+    await restarted.tick();
+    expect(await yana.db.db.select().from(managedRevocations)).toHaveLength(0);
     expect(revoked).toContain('private-token-rotated');
     expect(revoked).toContain('refresh-rotated');
     const after = (await owner.get('/api/plugins')).json[0];
@@ -270,11 +291,34 @@ it('pairs through the private listener, keeps credentials private and rejects st
     // A redirect instead of a private display cannot be used as an account approval.
     expect((await owner.get(failed)).status).toBe(404);
     expect((await owner.post(failed, {})).status).toBe(404);
+    // Tool discovery failed after exchange. The connector reused the live
+    // refresh token, so only the abandoned access token should be retired.
+    const abandoned = await pair({ accountId: plugin.server.accounts[0].id });
+    rejectToken = true;
+    refuseRevocation = 'private-token-4';
+    expect((await owner.post(abandoned, {})).status).toBeGreaterThanOrEqual(400);
+    expect(revoked).not.toContain('refresh-3');
+    expect(await yana.db.db.select().from(managedRevocations)).toHaveLength(1);
+    rejectToken = false;
+    refuseRevocation = '';
+    await yana.db.db.update(managedRevocations).set({ retryAt: new Date(0) });
     const stale = await pair({ label: 'Another' });
-    await owner.post(`${api}/${id}`, { action: 'pause', revision });
+    const paused = await owner.post(`${api}/${id}`, { action: 'pause', revision });
+    await restarted.tick();
+    expect(revoked).not.toContain('private-token-4');
+    expect(await yana.db.db.select().from(managedRevocations)).toHaveLength(1);
     expect((await owner.post(stale, {})).status).toBe(409);
-    expect(issued).toBe(3);
+    expect(issued).toBe(4);
     expect(await plugins.serverTools(assistant)).toEqual([]);
+    await owner.post(`${api}/${id}`, { action: 'enable', revision: paused.json.revision });
+    await service.tick();
+    await yana.db.db.update(managedRevocations).set({ retryAt: new Date(0) });
+    await restarted.tick();
+    expect(revoked).toContain('private-token-4');
+    expect(revoked).not.toContain('refresh-3');
+    expect((await owner.request('DELETE', workPath)).status).toBe(200);
+    expect(revoked).toContain('refresh-3');
+    expect(revoked).toContain('private-token-3');
   } finally {
     tunnel.mockRestore();
     http.close();
@@ -360,6 +404,7 @@ async function failedUpgrade() {
 it('keeps recovery pending on manager failure and requires fresh confirmation for a reset', async () => {
   const { path, failed } = await failedUpgrade();
   const reset = { action: 'reset', revision: failed.revision, confirmDeleteData: true };
+  await yana.db.db.insert(managedRevocations).values({ installation: failed.id, credential: 'sealed' });
   expect(
     (await owner.post(path, { action: 'reset', revision: failed.revision, confirmDeleteData: false })).status,
   ).toBe(400);
@@ -372,7 +417,9 @@ it('keeps recovery pending on manager failure and requires fresh confirmation fo
   expect(outage.json.textKey).toBe('plugins.managedUnavailable');
   expect(JSON.stringify(outage.json)).not.toContain('private detail');
   expect((await owner.get(api)).json.installations).toEqual([failed]);
+  expect(await yana.db.db.select().from(managedRevocations)).toHaveLength(1);
   expect((await owner.post(path, reset)).json.state).toBe('pending');
+  expect(await yana.db.db.select().from(managedRevocations)).toHaveLength(0);
   expect((await owner.post(path, reset)).status).toBe(409);
   expect(command.mock.calls.map(([, c]) => [c.action, c.deleteData])).toEqual([
     ['remove', false],

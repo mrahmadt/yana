@@ -36,6 +36,7 @@ import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { serving } from './managed.service';
+import { ManagedRevocations } from './managed-revocations';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
 import { secretsIn } from './programs.service';
 import type { ChoiceAccount, KeptView, NotedAccount, Reached, ServerChoice } from './server-tools';
@@ -79,6 +80,7 @@ export class PluginsService {
     @Inject(SignInService) private readonly signIns: SignInService,
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
     @Inject(ComputersService) private readonly computers: ComputersService,
+    @Inject(ManagedRevocations) private readonly revocations: ManagedRevocations,
   ) {}
 
   // Why the catalog blocks a plugin of a person: a package by its place on GitHub, a server by its address.
@@ -778,9 +780,12 @@ export class PluginsService {
     signIn: SignedIn,
     name: string,
     read: { name: string; tools: ServerTool[] },
+    cleanup: string,
     valid: () => boolean,
   ) {
     return this.db.transaction(async (tx) => {
+      if ('accountId' in input)
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`plugin-account:${input.accountId}`}))`);
       const [installation] = await tx
         .select()
         .from(managedPlugins)
@@ -796,21 +801,28 @@ export class PluginsService {
         throw new ConflictException('plugins.managedChanged');
       if ('accountId' in input) {
         const accountId = input.accountId;
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`plugin-account:${accountId}`}))`);
         const previous = await this.managedCredential(owner, id, accountId, tx);
         if (!previous || previous.client.client_id !== signIn.client.client_id || !valid())
           throw new ConflictException('plugins.managedChanged');
-        return { ...(await this.signInAgain(owner, id, accountId, signIn, tx)), previous };
+        const result = await this.signInAgain(owner, id, accountId, signIn, tx);
+        if (!('error' in result)) await this.revocations.accept(tx, cleanup, previous);
+        return result;
       }
       const address = `managed:${id}`;
       const existing = await this.one(owner, id, tx);
-      if (existing) return this.addAccount(owner, id, { label: input.label, headers: null, signIn }, tx);
+      if (existing) {
+        const result = await this.addAccount(owner, id, { label: input.label, headers: null, signIn }, tx);
+        if (!('error' in result)) await this.revocations.accept(tx, cleanup);
+        return result;
+      }
       const result = await this.addServer(
         owner,
         { address, name, label: input.label, headers: null, signIn, serverName: read.name, tools: read.tools },
         tx,
       );
-      return { plugin: savedPlugin(result) };
+      const plugin = savedPlugin(result);
+      await this.revocations.accept(tx, cleanup);
+      return { plugin };
     });
   }
 
@@ -867,7 +879,7 @@ export class PluginsService {
     userId: string,
     pluginId: string,
     accountId: string,
-    disconnect?: (saved: SignedIn) => Promise<void>,
+    cancelPairing?: () => void,
   ): Promise<AccountResult> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`plugin-account:${accountId}`}))`);
@@ -875,8 +887,9 @@ export class PluginsService {
       if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
       const managed = await this.managedCredential(userId, pluginId, accountId, tx);
       if (managed) {
-        if (!disconnect) throw new ConflictException('plugins.managedChanged');
-        await disconnect(managed);
+        if (!cancelPairing) throw new ConflictException('plugins.managedChanged');
+        cancelPairing();
+        await this.revocations.disconnect(tx, userId, pluginId, accountId, managed);
       }
       if (accounts.length === 1 && !managed) return { error: 'last' as const };
       await tx.delete(pluginAccounts).where(eq(pluginAccounts.id, accountId));

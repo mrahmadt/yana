@@ -7,7 +7,7 @@ import { Agent, fetch as undiciFetch } from 'undici';
 import { type ComputerClient, ComputerServiceError, computerClient } from '../computers/client';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { plugins, managedPlugins as table } from '../db/schema';
+import { managedRevocations, plugins, managedPlugins as table } from '../db/schema';
 import { noteError } from '../quiet-errors';
 import { CONFIG, DB } from '../tokens';
 import { PluginCatalogService } from './catalog';
@@ -124,8 +124,8 @@ export class ManagedService implements OnApplicationShutdown {
     };
   }
 
-  async get(owner: string, id: string) {
-    const [row] = await this.db
+  async get(owner: string, id: string, db: Pick<Db, 'select'> = this.db) {
+    const [row] = await db
       .select()
       .from(table)
       .where(and(eq(table.userId, owner), eq(table.id, id)));
@@ -190,10 +190,12 @@ export class ManagedService implements OnApplicationShutdown {
           plugin: old.plugin,
           deleteData: change.action === 'reset',
         });
-        if (change.action === 'reset')
+        if (change.action === 'reset') {
+          await tx.delete(managedRevocations).where(eq(managedRevocations.installation, id));
           await tx
             .delete(plugins)
             .where(and(eq(plugins.id, id), eq(plugins.userId, owner), eq(plugins.source, `managed:${id}`)));
+        }
         return claimed;
       });
       if (updated) this.wake();
@@ -234,13 +236,13 @@ export class ManagedService implements OnApplicationShutdown {
   }
 
   // Account credentials travel inside the tunnel. Only the outer upgrade carries the manager secret.
-  authorization(owner: string, id: string, revision?: number) {
-    return this.route(owner, id, true, revision);
+  authorization(owner: string, id: string, revision?: number, db?: Pick<Db, 'select'>) {
+    return this.route(owner, id, true, revision, db);
   }
 
-  private async route(owner: string, id: string, authorization: boolean, expected?: number) {
+  private async route(owner: string, id: string, authorization: boolean, expected?: number, db?: Pick<Db, 'select'>) {
     const client = this.client;
-    const row = await this.get(owner, id);
+    const row = await this.get(owner, id, db);
     const unavailable = () =>
       new ServerProblem('unreachable', row ? say('plugins.unreachable', { server: row.plugin }) : say('plugins.gone'));
     const image = row && serving(row);
@@ -277,7 +279,7 @@ export class ManagedService implements OnApplicationShutdown {
           : url !== endpoint.href
       )
         throw unavailable();
-      const current = await this.get(owner, id);
+      const current = await this.get(owner, id, db);
       if (
         !this.configured ||
         current?.revision !== revision ||
