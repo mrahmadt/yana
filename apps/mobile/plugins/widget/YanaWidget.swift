@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import CryptoKit
 import ImageIO
 import Security
@@ -14,7 +15,11 @@ struct YanaWidgets: WidgetBundle {
     NewestWidget()
     ListWidget()
     CountWidget()
-    if #available(iOS 18.0, *) { CaptureLive() }
+    if #available(iOS 18.0, *) {
+      TellWidget()
+      TellControl()
+      CaptureLive()
+    }
   }
 }
 
@@ -511,7 +516,74 @@ private struct OnLockScreen: View {
   }
 }
 
-// MARK: - The Live Activity of a note that the person speaks while Yana is closed (plugins/capture)
+// MARK: - A note that the person speaks while Yana is closed (plugins/capture)
+
+// iOS runs the intents of the buttons in the app, never here.
+@MainActor
+enum CaptureSession {
+  static func toggle() async throws {}
+  static func end(send: Bool) async {}
+}
+
+// On the Home Screen: the whole widget is one button.
+@available(iOS 18.0, *)
+struct TellWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "tell", provider: Always()) { _ in Tell() }
+      .configurationDisplayName(words("capture_tell"))
+      .description(words("capture_tellText"))
+      .supportedFamilies([.systemSmall])
+  }
+}
+
+// In Control Center, on the Lock Screen and for the Action button. iOS shows its words in the phone's language.
+@available(iOS 18.0, *)
+struct TellControl: ControlWidget {
+  private static let name = LocalizedStringResource("capture_tell", table: "YanaWidgetWords")
+
+  var body: some ControlWidgetConfiguration {
+    StaticControlConfiguration(kind: "tell-control") {
+      ControlWidgetButton(action: TellYanaIntent()) { Label(String(localized: Self.name), systemImage: "mic.fill") }
+    }
+    .displayName(Self.name)
+    .description(LocalizedStringResource("capture_tellText", table: "YanaWidgetWords"))
+  }
+}
+
+// It never changes.
+private struct Always: TimelineProvider {
+  struct Entry: TimelineEntry { let date: Date }
+  func placeholder(in context: Context) -> Entry { Entry(date: .now) }
+  func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) { completion(Entry(date: .now)) }
+  func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
+    completion(Timeline(entries: [Entry(date: .now)], policy: .never))
+  }
+}
+
+@available(iOS 18.0, *)
+private struct Tell: View {
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    Button(intent: TellYanaIntent()) {
+      VStack(alignment: .leading, spacing: 0) {
+        HStack(alignment: .top) {
+          YanaKite().frame(width: 36, height: 36)
+          Spacer(minLength: 0)
+          Image(systemName: "mic.fill").font(.system(size: 28)).foregroundStyle(Clarity.onAction(scheme))
+            .frame(width: 64, height: 64).background(Clarity.action(scheme), in: Circle())
+            .widgetAccentable()
+        }
+        Spacer(minLength: 0)
+        Text(words("capture_tell")).font(face(16, .semibold)).lineLimit(1)
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain).foregroundStyle(Clarity.ink(scheme))
+    .environment(\.layoutDirection, language == "ar" ? .rightToLeft : .leftToRight)
+    .background(scheme)
+  }
+}
 
 @available(iOS 18.0, *)
 struct CaptureLive: Widget {
@@ -521,6 +593,10 @@ struct CaptureLive: Widget {
     } dynamicIsland: { context in
       DynamicIsland {
         DynamicIslandExpandedRegion(.center) { CaptureLine(state: context.state, isStale: context.isStale) }
+        DynamicIslandExpandedRegion(.bottom) {
+          // The island is always black.
+          if context.state.phase == .listening, !context.isStale { CaptureButtons(scheme: .dark) }
+        }
       } compactLeading: {
         IslandKite()
       } compactTrailing: {
@@ -540,11 +616,14 @@ private struct Captured: View {
   let isStale: Bool
 
   var body: some View {
-    HStack(spacing: 10) {
-      YanaKite().frame(width: 36, height: 36)
-      CaptureLine(state: state, isStale: isStale).foregroundStyle(Clarity.ink(scheme))
-      Spacer(minLength: 0)
-      if !isStale { CaptureMark(phase: state.phase).foregroundStyle(Clarity.muted(scheme)) }
+    VStack(spacing: 12) {
+      HStack(spacing: 10) {
+        YanaKite().frame(width: 36, height: 36)
+        CaptureLine(state: state, isStale: isStale).foregroundStyle(Clarity.ink(scheme))
+        Spacer(minLength: 0)
+        if !isStale { CaptureMark(phase: state.phase).foregroundStyle(Clarity.muted(scheme)) }
+      }
+      if state.phase == .listening, !isStale { CaptureButtons(scheme: scheme) }
     }
     .padding(16)
     .environment(\.layoutDirection, language == "ar" ? .rightToLeft : .leftToRight)
@@ -564,6 +643,28 @@ private struct CaptureLine: View {
     let phase = isStale ? "tell" : state.phase.rawValue
     Text(phase == "signIn" ? words("signIn") : words("capture_\(phase)", ["name": name]))
       .font(face(16, .semibold)).lineLimit(2)
+  }
+}
+
+@available(iOS 18.0, *)
+private struct CaptureButtons: View {
+  let scheme: ColorScheme
+
+  var body: some View {
+    HStack(spacing: 8) {
+      button("capture_cancel", send: false, Clarity.ink(scheme), on: Clarity.tonal(scheme))
+      button("capture_send", send: true, Clarity.onAction(scheme), on: Clarity.action(scheme))
+    }
+    .environment(\.layoutDirection, language == "ar" ? .rightToLeft : .leftToRight)
+  }
+
+  private func button(_ key: String, send: Bool, _ ink: Color, on fill: Color) -> some View {
+    Button(intent: EndNoteIntent(send: send)) {
+      Text(words(key)).font(face(16, .semibold)).lineLimit(1).foregroundStyle(ink)
+        .frame(maxWidth: .infinity, minHeight: Clarity.target)
+        .background(fill, in: RoundedRectangle(cornerRadius: Clarity.corner, style: .continuous))
+    }
+    .buttonStyle(.plain)
   }
 }
 

@@ -4419,6 +4419,9 @@
     },
     "capture": {
       "tell": "Tell Yana",
+      "tellText": "Speak a note to your main assistant without opening Yana.",
+      "cancel": "Cancel",
+      "send": "Send",
       "listening": "Listening",
       "sending": "Sending",
       "sent": "Sent to {{name}}",

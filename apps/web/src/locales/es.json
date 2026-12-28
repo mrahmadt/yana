@@ -4506,6 +4506,9 @@
     },
     "capture": {
       "tell": "Dile a Yana",
+      "tellText": "Dile una nota a tu asistente principal sin abrir Yana.",
+      "cancel": "Cancelar",
+      "send": "Enviar",
       "listening": "Escuchando",
       "sending": "Enviando",
       "sent": "Enviado a {{name}}",

@@ -4,12 +4,10 @@ import { basename, join } from 'node:path';
 import { type ConfigPlugin, IOSConfig, withDangerousMod, withInfoPlist, withXcodeProject } from 'expo/config-plugins';
 
 const FOLDER = 'plugins/capture';
-// The widget extension has it too (plugins/widget.ts).
-export const CAPTURE_ACTIVITY = `${FOLDER}/CaptureActivity.swift`;
-const sources = [
-  CAPTURE_ACTIVITY,
-  ...['CaptureIntent', 'CaptureSend', 'CaptureSession'].map((name) => `${FOLDER}/${name}.swift`),
-];
+const swift = (names: string[]) => names.map((name) => `${FOLDER}/${name}.swift`);
+// The widget extension has these too (plugins/widget.ts).
+export const CAPTURE_SHARED = swift(['CaptureActivity', 'CaptureIntent']);
+const sources = [...CAPTURE_SHARED, ...swift(['CaptureSend', 'CaptureSession', 'CaptureShortcuts'])];
 const { addBuildSourceFileToGroup, addResourceFileToGroup, ensureGroupRecursively, getProjectName } =
   IOSConfig.XcodeUtils;
 
@@ -31,7 +29,7 @@ export const withCapture: ConfigPlugin<{ phrases: Record<string, string> }> = (c
       for (const [language, phrase] of Object.entries(phrases)) {
         const folder = join(app, 'Supporting', `${language}.lproj`);
         mkdirSync(folder, { recursive: true });
-        // By the phrase in CaptureIntent.swift. iOS puts the app's name in, and takes no phrase without it.
+        // By the phrase in CaptureShortcuts.swift. iOS puts the app's name in, and takes no phrase without it.
         const said = phrase.replace('Yana', `\${applicationName}`).replace(/["\\]/g, '\\$&');
         writeFileSync(join(folder, 'AppShortcuts.strings'), `"Tell \${applicationName}" = "${said}";\n`);
       }
