@@ -6655,6 +6655,10 @@ a.file-card:hover {
   text-align: start;
 }
 
+.routine-ideas.waiting {
+  visibility: hidden;
+}
+
 .routine-ideas-list {
   display: grid;
   gap: var(--space-8);
