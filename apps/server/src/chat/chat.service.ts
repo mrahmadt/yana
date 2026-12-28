@@ -4232,7 +4232,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.assistantId,
     );
     // In a group's chat, a turn has what the assistant has in its own chat, with the group's files in place of its own and
-    // the other members to ask in place of its team. About you suggestions, chat search and plugin views are not there.
+    // the other members to ask in place of its team. About you suggestions and plugin views are not there.
     const group = run.groupId ? await this.groupOf(run.groupId) : null;
     const multiplier = hopeful ? HOPEFUL : await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
@@ -5182,7 +5182,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const mode = memory?.kind ?? 'off';
     let fitted = fit();
     let search: SearchScope | null = null;
-    if (!group && assistant.chatSearch !== 'off' && (summary || fitted.throughSeq)) {
+    if (assistant.chatSearch !== 'off' && (summary || fitted.throughSeq)) {
       const scope = {
         userId: person.id,
         assistantId: assistant.id,
@@ -5190,6 +5190,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         throughSeq: 0,
         zone,
         memoryOff: mode === 'off',
+        ...(group && { names: Object.fromEntries(group.names) }),
       };
       const withSearch = `${toolsText}\n${toolsTextOf({ chat_search: this.search.tool(scope) })}`;
       // Do not fail an otherwise valid reply just to include an optional tool.
@@ -5226,10 +5227,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       fitted.sent = selected.sent;
     }
     const { turns: conversation, system, summaryText, left } = fitted;
-    if (fitted.throughSeq !== searchThrough)
+    // A group's members leave out more or less, each for its own model's room: the most counts, for the index they share.
+    if (group ? fitted.throughSeq > searchThrough : fitted.throughSeq !== searchThrough)
       await this.db.update(chats).set({ searchThrough: fitted.throughSeq }).where(eq(chats.id, run.chatId));
     if (assistant.chatSearch === 'semantic' && mode === 'advanced' && (summary || fitted.throughSeq))
-      this.search.schedule(assistant.id);
+      this.search.schedule(run.chatId);
     // In a group, the member whose reply this is; memory has no part in a group's summary.
     run.summary = {
       chatId: run.chatId,

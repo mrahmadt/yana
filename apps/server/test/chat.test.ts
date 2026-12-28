@@ -7504,7 +7504,7 @@ describe('chat commands', () => {
   };
 
   describe('assistant chat search', () => {
-    const settled = (assistant: string) => yana.app.get(ChatSearch).settled(assistant);
+    const settled = (chat: string) => yana.app.get(ChatSearch).settled(chat);
     const advanced = async () => {
       const saved = await admin.put('/api/settings/memory', {
         mode: 'advanced',
@@ -7678,7 +7678,7 @@ describe('chat commands', () => {
       await advanced();
       try {
         expect((await admin.patch(`/api/assistants/${assistant}`, { chatSearch: 'semantic' })).status).toBe(200);
-        await settled(assistant);
+        await settled(chat);
         expect(await indexed(chat)).toContain('Record: AB-421');
         expect(await indexed(chat)).not.toContain('Still in view');
       } finally {
@@ -7731,7 +7731,7 @@ describe('chat commands', () => {
       });
       try {
         expect((await admin.patch(path, { chatSearch: 'semantic' })).status).toBe(200);
-        await settled(assistant);
+        await settled(chat);
         expect((await admin.get(path)).json.chatSearch).toBe('off');
         expect(ai.embedRequests.some((text) => text.includes('Last part of my notes'))).toBe(false);
         expect(await indexed(chat)).toEqual([]);
@@ -7758,11 +7758,11 @@ describe('chat commands', () => {
       const settings = `/api/assistants/${assistant}`;
       try {
         expect((await admin.patch(settings, { chatSearch: 'semantic' })).status).toBe(200);
-        await settled(assistant);
+        await settled(chat);
         expect(await indexed(chat)).toEqual(['Harbour Inn', 'Lodging reference IN-45']);
         expect(ai.embedRequests.slice(first).sort()).toEqual(['Harbour Inn', 'Lodging reference IN-45']);
         expect((await admin.patch(`/api/assistants/${other.assistant}`, { chatSearch: 'semantic' })).status).toBe(200);
-        await settled(other.assistant);
+        await settled(other.chat);
         expect(await indexed(other.chat)).toEqual(['Another inn']);
         const { result } = await ask(chat, 'lodging');
         expect(result.matches.map((row: { text: string }) => row.text)).toEqual([
@@ -7802,7 +7802,7 @@ describe('chat commands', () => {
       try {
         await admin.patch(`/api/assistants/${assistant}`, { chatSearch: 'semantic' });
         expect((await admin.post(`${path}/compact`)).json.status).toBe('compacted');
-        await settled(assistant);
+        await settled(chat);
         expect(await indexed(chat)).toEqual(['Earlier details. '.repeat(400), 'Noted.']);
         ai.failEmbed = true;
         const { result } = await ask(chat, 'Noted');
