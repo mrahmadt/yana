@@ -92,3 +92,9 @@ test('tracking', () => {
   const moves = glyphs.paths.map((p) => p.d.match(/M/g).length).reduce((a, b) => a + b, 0);
   assert.ok(moves >= 4, `only ${moves} subpaths`);
 });
+
+test('the compact lockup has no tail', () => {
+  for (const variant of ['color-light', 'color-dark']) {
+    assert.ok(!read(`logo/svg/yana-compact-${variant}.svg`).includes('class="tail"'), `${variant} has a tail`);
+  }
+});

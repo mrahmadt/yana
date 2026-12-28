@@ -32,8 +32,8 @@ own look and button order. Clarity applies to what the app draws.
 The logo, the assistant kites, their motion, the app icons and the brand story live in [`brand/`](../../brand), with
 the [brand book](../../brand/brand-book.html) and a [guide to which file to use where](../../brand/README.md).
 
-- App header: `brand/logo/svg/yana-horizontal-color-light.svg`, or `…-color-dark.svg` on a dark canvas. The kite
-  alone below 32 px: `yana-kite-small-…`, and `yana-kite-micro-…` at 16 px and below.
+- Sign-in, setup and loading pages: `brand/logo/svg/yana-horizontal-color-light.svg`, or `…-color-dark.svg` on a dark
+  canvas. The app's side menu: `yana-compact-…`, without the kite's tail (`<Logo compact />`). The kite alone below 32 px: `yana-kite-small-…`, and `yana-kite-micro-…` at 16 px and below.
 - Favicon and app icons: `brand/app-icons/`.
 - An assistant's avatar: `brand/assistants/svg/<shape>-<colour>.svg`, and `brand/assistants/svg-small/` below 48 px.
   Each assistant gets a default kite from its id, as the brand book's Default kite rule sets.
