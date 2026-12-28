@@ -3181,7 +3181,7 @@ export default interface Resources {
           "assistantHint": "New assistants and their routines use this model.",
           "background": "Background work",
           "backgroundDefault": "Background work uses the same model by default.",
-          "backgroundHint": "Memory and conversation summaries. A small, fast model keeps costs down.",
+          "backgroundHint": "Small tasks, such as chat summaries. A small, fast model keeps costs down.",
           "choose": "Choose a model",
           "judge": "Safety check",
           "judgeHint": "When someone lets assistants act on their own (Auto), this model checks which actions are safe.",
