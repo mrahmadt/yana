@@ -2,7 +2,7 @@ import ActivityKit
 import AVFoundation
 import AudioToolbox
 import Speech
-import SpokenNotes
+internal import SpokenNotes
 import UIKit
 import os
 
