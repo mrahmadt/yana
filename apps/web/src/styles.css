@@ -221,6 +221,30 @@ a {
   }
 }
 
+/* An optional action under a line of the chat. On touch screens its tap area reaches above and below it. */
+.button.small {
+  position: relative;
+  min-height: var(--control-small-height);
+  padding-inline: var(--space-12);
+  gap: var(--space-4);
+  font-size: var(--text-metadata-size);
+  line-height: var(--text-metadata-line-height);
+}
+
+@media (pointer: coarse) {
+  .button.small::after {
+    content: "";
+    position: absolute;
+    /* From inside the button's border of 1px. */
+    inset: calc((var(--control-small-height) - var(--control-touch-target)) / 2 - 1px) -1px;
+  }
+
+  /* Room for that area above the buttons under the message. */
+  .snooze {
+    padding-block-end: var(--space-4);
+  }
+}
+
 .button:hover {
   --fill: var(--button-secondary-hover-fill);
   --ink: var(--button-secondary-hover-ink);

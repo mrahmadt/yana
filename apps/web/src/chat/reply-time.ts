@@ -1,5 +1,5 @@
 import { i18n } from '../i18n';
-import { formatLocale } from '../i18n/format';
+import { formatDate, formatLocale, isolate } from '../i18n/format';
 
 const DAY_MS = 86_400_000;
 
@@ -55,4 +55,32 @@ export function replyTime(
     ...(sameYear ? {} : { year: 'numeric' }),
   }).format(at);
   return { short: i18n.t('chat.dateAndTime', { date, time }), full };
+}
+
+// When a reminder is or was due, as people say it: "today at 5:00 PM", "Sat, Jan 2 at 9:00 AM". The year shows only half
+// a year or more away, and the time zone only when it is not the device's.
+export function reminderTime(
+  iso: string,
+  timeZone: string,
+  now = new Date(),
+  deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
+  const time = formatDate(iso, { timeZone, timeStyle: 'short' });
+  const days = Math.round((Date.parse(dayOf(new Date(iso), timeZone)) - Date.parse(dayOf(now, timeZone))) / DAY_MS);
+  const date = formatDate(iso, {
+    timeZone,
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...(Math.abs(days) > 182 && { year: 'numeric' }),
+  });
+  const when =
+    days === 0
+      ? i18n.t('routines.dueWhen.today', { time })
+      : days === 1
+        ? i18n.t('routines.dueWhen.tomorrow', { time })
+        : days === -1
+          ? i18n.t('routines.dueWhen.yesterday', { time })
+          : i18n.t('routines.dueWhen.other', { date, time });
+  return timeZone === deviceZone ? when : i18n.t('routines.dueWhen.zone', { when, zone: isolate(timeZone) });
 }

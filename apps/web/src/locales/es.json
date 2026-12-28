@@ -241,16 +241,26 @@
     "undone": "Deshecho",
     "loading": "Cargando rutinas…",
     "reminder": "Recordatorio",
+    "setFor": "Recordatorio programado para {{when}}",
+    "setForWork": "Recordatorio programado para {{when}} · Trabajo pendiente: «{{item}}»",
+    "changedForWork": "Recordatorio cambiado a {{when}} · Trabajo pendiente: «{{item}}»",
+    "dueWhen": {
+      "today": "hoy, {{time}}",
+      "yesterday": "ayer, {{time}}",
+      "tomorrow": "mañana, {{time}}",
+      "other": "{{date}}, {{time}}",
+      "zone": "{{when}} ({{zone}})"
+    },
     "snooze": {
       "label": "Posponer",
       "10m": "10 minutos",
       "1h": "1 hora",
       "3h": "3 horas",
       "tomorrow": "Mañana a las 9:00",
-      "until": "Pospuesto hasta: {{date}}",
+      "until": "Pospuesto hasta: {{when}}",
       "cancel": "Dejar de posponer",
       "copy": "Recordatorio pospuesto",
-      "late": "Recordatorio pospuesto · Previsto: {{date}} ({{zone}})"
+      "late": "Recordatorio pospuesto · Previsto: {{when}}"
     },
     "instructions": "Instrucciones",
     "reminderHint": "{{name}} publicará estas mismas palabras en tu chat. No se usa IA.",
@@ -411,7 +421,7 @@
     "removeWork": "Eliminar tarea",
     "confirmWork": "¿Eliminar esta tarea?",
     "saveWork": "Guardar rutina",
-    "lateReminder": "Recordatorio · Previsto: {{date}} ({{zone}})",
+    "lateReminder": "Recordatorio · Previsto: {{when}}",
     "history": "Historial",
     "noRuns": "Aún no se ha ejecutado",
     "fired": "Se ejecutó: {{at}}",

@@ -1761,6 +1761,7 @@ export default interface Resources {
       "autoPaused": "Paused after three failed runs. Resume when you’re ready.",
       "calls_one": "{{amount}} AI call",
       "calls_other": "{{amount}} AI calls",
+      "changedForWork": "Reminder changed to {{when}} · Open work: “{{item}}”",
       "computer": {
         "hint": "Turn this on only if you trust everyone who can send to this address. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to, as requests ask. Its Computer must be on too.",
         "label": "Can use the computer",
@@ -1801,6 +1802,13 @@ export default interface Resources {
       "days": "Days of the week",
       "done": "{{date}} · {{time}} · Done",
       "due": "Due on {{at}}",
+      "dueWhen": {
+        "other": "{{date}} at {{time}}",
+        "today": "today at {{time}}",
+        "tomorrow": "tomorrow at {{time}}",
+        "yesterday": "yesterday at {{time}}",
+        "zone": "{{when}} ({{zone}})"
+      },
       "edit": "Edit routine",
       "editWork": "Edit routine",
       "empty": "No routines yet",
@@ -1916,7 +1924,7 @@ export default interface Resources {
       "inGroup": "Writes in the group <name>{{name}}</name>",
       "instructions": "Instructions",
       "intro": "What {{name}} does on its own, in the order it happens.",
-      "lateReminder": "Reminder · Due {{date}} ({{zone}})",
+      "lateReminder": "Reminder · Due {{when}}",
       "lateWork": "Started late · Due {{date}} ({{zone}})",
       "laterEnd": "Choose an end time after the start time.",
       "limit": "You’ve saved {{max}} routines for this assistant. Delete one to make room for another.",
@@ -2130,6 +2138,8 @@ export default interface Resources {
       },
       "scheduledFor": "Scheduled for {{at}}",
       "sent": "Reminder sent to chat.",
+      "setFor": "Reminder set for {{when}}",
+      "setForWork": "Reminder set for {{when}} · Open work: “{{item}}”",
       "skipMonth": "Months without this day are skipped.",
       "snooze": {
         "10m": "For 10 minutes",
@@ -2138,9 +2148,9 @@ export default interface Resources {
         "cancel": "Cancel snooze",
         "copy": "Snoozed reminder",
         "label": "Snooze",
-        "late": "Snoozed reminder · Due {{date}} ({{zone}})",
+        "late": "Snoozed reminder · Due {{when}}",
         "tomorrow": "Tomorrow at 9:00",
-        "until": "Snoozed until {{date}}"
+        "until": "Snoozed until {{when}}"
       },
       "start": "Start date",
       "status": {
