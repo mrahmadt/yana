@@ -25,10 +25,10 @@ import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overla
 import { LoadProblem } from '../components/page-state';
 import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
-import { Button, Field, Notice } from '../components/ui';
+import { Button, Field, Notice, Switch } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { i18n } from '../i18n';
-import { formatNumber } from '../i18n/format';
+import { formatList, formatNumber } from '../i18n/format';
 import { OutLink } from '../i18n/links';
 import { saidText } from '../i18n/said';
 import { StepFooter, type StepProps } from './footer';
@@ -253,6 +253,8 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
 
   const changed = async () => {
     await queryClient.invalidateQueries({ queryKey: ['ai'] });
+    // The models that an assistant or a routine can choose.
+    await queryClient.invalidateQueries({ queryKey: ['models'] });
     // The account names the companies that the server uses.
     await queryClient.invalidateQueries({ queryKey: ['me'] });
   };
@@ -278,6 +280,13 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
   const differs = !same(current, stored);
   // A saved model that its connection no longer offers shows by its id, so that another can be chosen.
   const missing = (ref: ModelRef | null) => ref && t('setup.ai.effort.unavailable', { name: ref.model });
+  // The server's own choices of a chat model, which keep it on.
+  const uses: ModelUse[] = [
+    { place: t('setup.ai.models.assistant'), ref: stored?.assistantModel },
+    { place: t('setup.ai.models.background'), ref: stored?.backgroundModel },
+    { place: t('setup.ai.models.judge'), ref: stored?.judgeModel },
+    { place: t('setup.memory.memoryModel'), ref: memory?.mode === 'advanced' ? memory.memoryModel : null },
+  ];
   // More settings starts open when one of them was changed, so that the change is seen.
   const customized =
     !!stored &&
@@ -313,6 +322,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                     memory?.mode === 'advanced' &&
                     [memory.memoryModel, memory.embeddingModel].some((ref) => ref.connectionId === connection.id)
                   }
+                  uses={uses}
                   onChanged={changed}
                 />
               ))}
@@ -453,12 +463,14 @@ function ConnectionRow({
   defaultModel,
   isDefault,
   forMemory,
+  uses,
   onChanged,
 }: {
   connection: Connection;
   defaultModel: Model | null;
   isDefault: boolean;
   forMemory: boolean;
+  uses: ModelUse[];
   onChanged: () => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -480,6 +492,7 @@ function ConnectionRow({
   };
   const count = connection.models.length;
   const [windows, setWindows] = useState(false);
+  const [switches, setSwitches] = useState(false);
   // On the admin's own server, a default model of unknown or small size gives poor long chats: the page says what helps.
   const size = defaultModel?.contextWindow ?? null;
   const sizeHint =
@@ -521,6 +534,7 @@ function ConnectionRow({
         <RowMenu
           label={t('setup.ai.connection.moreActions', { name: connection.label })}
           items={[
+            { label: t('setup.ai.switches.action'), onSelect: () => setSwitches(true) },
             {
               label: t('setup.ai.connection.refresh'),
               onSelect: run(`/api/ai/connections/${connection.id}/refresh`, 'POST'),
@@ -537,6 +551,9 @@ function ConnectionRow({
           ]}
         />
       </div>
+      {switches && (
+        <ModelsDialog connection={connection} uses={uses} onClose={() => setSwitches(false)} onChanged={onChanged} />
+      )}
       {windows && <WindowsDialog connection={connection} onClose={() => setWindows(false)} onChanged={onChanged} />}
       <ReplaceKeyDialog
         open={replacing}
@@ -624,6 +641,124 @@ function ReplaceKeyDialog({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+// A place in the server's settings that uses a chat model.
+type ModelUse = { place: string; ref: ModelRef | null | undefined };
+
+// More models than this get a search box.
+const SEARCH_FROM = 10;
+
+// The chat models of a connection, each with a switch that turns it on or off for everyone. In order of name, so that
+// a model stays in its place when it is switched.
+export function ModelsDialog({
+  connection,
+  uses,
+  onClose,
+  onChanged,
+}: {
+  connection: Connection;
+  uses: ModelUse[];
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [search, setSearch] = useState('');
+  const models = [
+    ...connection.models.map((model) => ({ ...model, on: true })),
+    ...connection.disabledModels.map((model) => ({ ...model, on: false })),
+  ].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = models.filter((model) => {
+    const text = `${model.name} ${model.id}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  return (
+    <Dialog open title={t('setup.ai.switches.title', { name: connection.label })} onClose={onClose}>
+      <p className="supporting">{t('setup.ai.switches.intro')}</p>
+      {models.length > SEARCH_FROM && (
+        <input
+          type="search"
+          className="input"
+          aria-label={t('setup.ai.switches.search')}
+          placeholder={t('setup.ai.switches.search')}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      )}
+      {found.length === 0 ? (
+        <p className="supporting" role="status">
+          {t('setup.ai.switches.none')}
+        </p>
+      ) : (
+        <div className="stack">
+          {found.map((model) => (
+            <ModelSwitch
+              key={model.id}
+              connectionId={connection.id}
+              model={model}
+              on={model.on}
+              places={uses
+                .filter(({ ref }) => ref?.connectionId === connection.id && ref.model === model.id)
+                .map(({ place }) => place)}
+              onChanged={onChanged}
+            />
+          ))}
+        </div>
+      )}
+      <div className="row">
+        <Button onClick={onClose}>{t('setup.ai.switches.done')}</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function ModelSwitch({
+  connectionId,
+  model,
+  on,
+  places,
+  onChanged,
+}: {
+  connectionId: string;
+  model: Model;
+  on: boolean;
+  // Where the server's settings use the model.
+  places: string[];
+  onChanged: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const change = async (enabled: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api('PUT', `/api/ai/connections/${connectionId}/models`, { model: model.id, enabled });
+      await onChanged();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="stack-8">
+      <Switch
+        label={model.name}
+        description={places.length > 0 ? t('setup.ai.switches.inUse', { places: formatList(places) }) : undefined}
+        checked={on}
+        busy={busy}
+        disabled={on && places.length > 0}
+        onChange={(enabled) => void change(enabled)}
+      />
+      {error && (
+        <span className="field-error" role="alert">
+          {error}
+        </span>
+      )}
+    </div>
   );
 }
 

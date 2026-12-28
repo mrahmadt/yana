@@ -1,0 +1,1 @@
+ALTER TABLE "ai_connections" ADD COLUMN "disabled_models" jsonb DEFAULT '[]'::jsonb NOT NULL;
