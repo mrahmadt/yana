@@ -1341,6 +1341,13 @@ export default interface Resources {
       },
       "add": "Add plugin",
       "addNamed": "Add {{name}}",
+      "ask": {
+        "hint": "Only this name is sent to Yana Cloud. It is not told who asks.",
+        "name": "Name of the plugin",
+        "send": "Send",
+        "sent": "Thank you. Yana Cloud has the name now. If the plugin is added, you will find it here.",
+        "title": "Ask for this plugin"
+      },
       "assistants": {
         "text": "Choose which assistants of {{space}} use this plugin.",
         "title": "Who uses it"
