@@ -53,8 +53,9 @@ export type PhoneCalls = {
   // the page smaller.
   keyboard: { args: true; answer: null };
   // The page fills the whole screen, also behind the clock and the home bar, and keeps what matters away from them. The
-  // answer is their size in points; the event `yana-edges` tells of a change.
-  edges: { args: undefined; answer: Edges };
+  // answer is their size in points; the event `yana-edges` tells of a change. `right`: also behind the strip on the
+  // right where an iPhone Duo has its clock. An app from before keeps the page beside it and does not name it.
+  edges: { args: { right: true }; answer: Edges };
   // true: the clock and the other signs above the page are light, on the dark header under them;
   // false: as the theme has them.
   'light-clock': { args: boolean; answer: null };
@@ -86,7 +87,7 @@ export type SharedItem = { text: string } | { file: { name: string; type: string
 // 64 lowercase hex digits.
 export type DirectPin = { url: string; key: string };
 export type IconAction = { id: 'chat' | 'dictate'; title: string; subtitle?: string; path: string };
-export type Edges = { top: number; bottom: number };
+export type Edges = { top: number; bottom: number; right?: number };
 export type VoiceProblem = 'denied' | 'unavailable' | 'failed';
 // How much of the page the keyboard covers, in points, and how long it takes to get there, in milliseconds.
 export type KeyboardNews = { height: number; duration: number };
@@ -104,6 +105,7 @@ declare global {
     'yana-keyboard': CustomEvent<KeyboardNews>;
     'yana-text-size': Event;
     'yana-edges': CustomEvent<Edges>;
+    'yana-strip': Event;
   }
 }
 
@@ -135,6 +137,17 @@ export function usePhone(): PhoneBridge | undefined {
 // The header goes behind the phone's clock (`data-clock` in styles.css) once the app shows the clock in light letters.
 // With an older app the clock keeps its light strip. Only in a look whose header needs it (`--light-clock`,
 // packages/design). Rendered by the app's frame; `on`: the header is under the clock.
+// Whether the page has the strip of an iPhone Duo's clock, for its buttons (touch.ts, styles.css).
+export const useStrip = () =>
+  useSyncExternalStore(
+    (changed) => {
+      window.addEventListener('yana-strip', changed);
+      return () => window.removeEventListener('yana-strip', changed);
+    },
+    () => document.documentElement.dataset.strip !== undefined,
+    () => false,
+  );
+
 export function LightClock({ on }: { on: boolean }) {
   const phone = usePhone();
   const look = useLook();

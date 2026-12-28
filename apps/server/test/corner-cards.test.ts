@@ -99,6 +99,18 @@ it('hides the new version for the admin who closed it, until a newer one', async
   expect(await shown(admin)).toMatchObject({ version: '1.2.0' });
 });
 
+it('leaves the new version to the security notice while an admin sees that', async () => {
+  await newest('1.1.0');
+  const settings = yana.app.get(SettingsStore);
+  const { updates } = await settings.get();
+  const id = crypto.randomUUID();
+  const notice = { id, fixedIn: '1.1.0', message: { en: 'Update.', ar: 'حدّث.', es: 'Actualiza.' } };
+  await settings.update({ updates: { ...(updates as object), notice } });
+  expect(await shown(admin)).toBeNull();
+  await admin.post('/api/settings/updates/notice/later', { id });
+  expect(await shown(admin)).toMatchObject({ kind: 'update' });
+});
+
 it('hides the new version after Remind me in a week', async () => {
   await newest('1.1.0');
   await admin.post('/api/settings/updates/later');

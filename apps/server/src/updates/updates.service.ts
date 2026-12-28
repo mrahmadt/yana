@@ -1,15 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type NewVersion, UPDATE_RESULTS, type UpdateRun, type UpdatesView } from '@app/contracts';
+import { SECURITY_NOTICE_PATH, SecurityNoticeFileSchema, SecurityNoticeSchema } from '@app/cloud-protocol';
+import {
+  type NewVersion,
+  type SecurityNoticeView,
+  UPDATE_RESULTS,
+  type UpdateRun,
+  type UpdatesView,
+} from '@app/contracts';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { BackupsService } from '../backups/backups.service';
 import { type ComputerClient, ComputerServiceError, computerClient } from '../computers/client';
 import type { Config } from '../config';
+import type { Db } from '../db';
+import { user } from '../db/schema';
 import { ConflictException, ServiceUnavailableException } from '../errors';
 import { noteError } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
-import { CONFIG } from '../tokens';
+import { CONFIG, DB } from '../tokens';
 import { isNewer, KnownReleaseSchema, newestRelease } from './releases';
 
 const MINUTE_MS = 60_000;
@@ -21,6 +31,7 @@ const StoredSchema = z.object({
   failed: z.boolean().default(false),
   release: KnownReleaseSchema.nullable().default(null),
   remindAt: z.string().nullable().default(null),
+  notice: SecurityNoticeSchema.nullable().default(null),
 });
 type Stored = z.output<typeof StoredSchema>;
 
@@ -28,7 +39,8 @@ const { version: INSTALLED } = JSON.parse(readFileSync(join(import.meta.dirname,
   version: string;
 };
 
-// Looks for a new version of Yana at the start and then once a day; after a check that failed, an hour later.
+// Looks for a new version of Yana at the start and then once a day; after a check that failed, an hour later. Asks Yana
+// Cloud every hour for a security notice.
 @Injectable()
 export class UpdatesService implements OnApplicationShutdown {
   private readonly logger = new Logger('Updates');
@@ -39,6 +51,7 @@ export class UpdatesService implements OnApplicationShutdown {
   private fetchImpl: typeof fetch = fetch;
 
   constructor(
+    @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(BackupsService) private readonly backups: BackupsService,
@@ -47,8 +60,11 @@ export class UpdatesService implements OnApplicationShutdown {
   async start(): Promise<void> {
     if (this.config.UPDATE_CHECK === 'off') return;
     const tick = async () => {
-      const { checkedAt } = await this.stored();
-      if (!checkedAt || Date.now() - Date.parse(checkedAt) >= DAY_MS) await this.check();
+      await this.readNotice();
+      const { checkedAt, release, notice } = await this.stored();
+      // The version that a notice is about may be newer than the last daily check.
+      const unknown = this.concerns(notice) && (!release || isNewer(notice.fixedIn, release.version));
+      if (unknown || !checkedAt || Date.now() - Date.parse(checkedAt) >= DAY_MS) await this.check();
     };
     const quietly = () => void tick().catch((error) => this.logger.warn(String(error)));
     quietly();
@@ -61,8 +77,8 @@ export class UpdatesService implements OnApplicationShutdown {
   }
 
   async view(): Promise<UpdatesView> {
-    const { checkedAt, failed, remindAt, ...stored } = await this.stored();
-    const newer = this.newer(stored);
+    const { checkedAt, failed, remindAt, release } = await this.stored();
+    const newer = this.newer({ release });
     const run = await this.run();
     return {
       version: this.installed,
@@ -156,7 +172,45 @@ export class UpdatesService implements OnApplicationShutdown {
   // Check now, at most once a minute.
   async checkNow(): Promise<void> {
     if (this.config.UPDATE_CHECK === 'off') return;
-    if (this.running || Date.now() - this.triedAt >= MINUTE_MS) await this.check();
+    if (!this.running && Date.now() - this.triedAt < MINUTE_MS) return;
+    await this.readNotice();
+    await this.check();
+  }
+
+  // The security notice for an admin: none once this server has the version that solves the problem, or while the admin
+  // asked to be reminded tomorrow.
+  async notice(userId: string): Promise<SecurityNoticeView | null> {
+    const { notice } = await this.stored();
+    if (!this.concerns(notice)) return null;
+    const [own] = await this.db.select({ later: user.securityLater }).from(user).where(eq(user.id, userId));
+    if (own?.later?.id === notice.id && Date.parse(own.later.until) > Date.now()) return null;
+    return { ...notice, installed: this.installed };
+  }
+
+  async noticeLater(userId: string, id: string): Promise<void> {
+    const until = new Date(Date.now() + DAY_MS).toISOString();
+    await this.db.update(user).set({ securityLater: { id, until } }).where(eq(user.id, userId));
+  }
+
+  private concerns(notice: Stored['notice']): notice is NonNullable<Stored['notice']> {
+    return notice !== null && this.config.UPDATE_CHECK !== 'off' && isNewer(notice.fixedIn, this.installed);
+  }
+
+  // When Yana Cloud does not answer, the last notice stays. The request says nothing about this server.
+  private async readNotice(): Promise<void> {
+    try {
+      const response = await this.fetchImpl(new URL(SECURITY_NOTICE_PATH, this.config.YANA_CLOUD_URL), {
+        headers: { 'user-agent': 'Yana' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) throw new Error(`Yana Cloud answered HTTP ${response.status}`);
+      const { notice } = SecurityNoticeFileSchema.parse(await response.json());
+      const { notice: before } = await this.stored();
+      if (notice?.id !== before?.id) await this.save({ notice });
+    } catch (error) {
+      noteError('updates', error);
+    }
   }
 
   async remindLater(): Promise<void> {
@@ -198,7 +252,7 @@ export class UpdatesService implements OnApplicationShutdown {
   }
 
   private async stored(): Promise<Stored> {
-    return StoredSchema.catch({ checkedAt: null, failed: false, release: null, remindAt: null }).parse(
+    return StoredSchema.catch({ checkedAt: null, failed: false, release: null, remindAt: null, notice: null }).parse(
       (await this.settings.get()).updates ?? {},
     );
   }
