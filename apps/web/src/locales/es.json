@@ -2562,7 +2562,7 @@
       },
       "keyword": {
         "title": "Por palabra clave",
-        "text": "{{name}} encuentra palabras y frases de mensajes anteriores del mismo chat, también en un grupo."
+        "text": "{{name}} encuentra palabras y frases de mensajes anteriores del chat en el que está, aunque sea el de un grupo."
       },
       "semantic": {
         "title": "Por significado",
