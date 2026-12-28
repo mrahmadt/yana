@@ -638,7 +638,10 @@ export function ChatView({
 
   // Only the newest reply shows its buttons (styles.css). A finger has no hover: a tap on an older one shows its own.
   const newestReply = chat.messages.findLast(
-    (message) => message.role === 'assistant' && (message.status === 'streaming' || hasActions(message)),
+    (message) =>
+      message.role === 'assistant' &&
+      message.routine?.kind !== 'enabled' &&
+      (message.status === 'streaming' || hasActions(message)),
   )?.id;
   const [tapped, setTapped] = useState<string | null>(null);
   const pointer = useRef('');
@@ -646,14 +649,18 @@ export function ChatView({
     const at = target as Element;
     const message = at.closest<HTMLElement>('.message.assistant');
     const id = message?.dataset.id;
-    if (!id || id === newestReply || pointer.current === 'mouse') return;
+    if (!id || id === newestReply) return;
+    if (pointer.current === 'mouse' && matchMedia('(hover: hover) and (pointer: fine)').matches) return;
     if (at.closest(`${OWN_USE}, label, .reply-actions`) || message.querySelector('.sheet-scrim')) return;
     if (!getSelection()?.isCollapsed) return;
     setTapped((now) => (now === id ? null : id));
   };
-  // The buttons of a reply that ends at the edge of the screen come into view.
+  // The buttons of a reply that ends at the edge of the screen come into view. The end of a longer one stays where it is.
   useEffect(() => {
-    if (tapped) document.querySelector('.message.tapped > .reply-actions')?.scrollIntoView({ block: 'nearest' });
+    const view = scroller.current;
+    const row = tapped && view?.querySelector('.message.tapped > .reply-actions');
+    if (view && row && row.getBoundingClientRect().top <= view.getBoundingClientRect().bottom)
+      row.scrollIntoView({ block: 'nearest' });
   }, [tapped]);
 
   // And when the messages change height by themselves, as when a picture loads or fails, or a picture's line comes.
