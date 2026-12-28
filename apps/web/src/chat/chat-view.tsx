@@ -637,6 +637,16 @@ export function ChatView({
   }, []);
 
   // And when the messages change height by themselves, as when a picture loads or fails, or a picture's line comes.
+  // Only the newest reply shows its buttons (styles.css). A finger has no hover: a tap on an older one shows its own.
+  const [tapped, setTapped] = useState<string | null>(null);
+  const showActions = (target: EventTarget) => {
+    const at = target as Element;
+    const message = at.closest<HTMLElement>('.message.assistant');
+    const own = 'a, button, input, textarea, select, summary, label, img, video, audio, dialog, .sheet-scrim';
+    if (!message || at.closest(own) || message.querySelector('.sheet-scrim') || !getSelection()?.isCollapsed) return;
+    const id = message.dataset.id ?? null;
+    setTapped((now) => (now === id ? null : id));
+  };
   const followList = useCallback((list: HTMLOListElement | null) => {
     if (!list) return;
     const observer = new ResizeObserver(() => {
@@ -915,7 +925,12 @@ export function ChatView({
                       <AnswerNow.Provider value={answerNow}>
                         <PutInBox.Provider value={putInBox}>
                           <PictureAddresses.Provider value={pictures}>
-                            <ol ref={followList} className="chat-messages">
+                            {/* biome-ignore lint/a11y/useKeyWithClickEvents: the keys reach the buttons themselves, which then show. */}
+                            <ol
+                              ref={followList}
+                              className="chat-messages"
+                              onClick={(event) => showActions(event.target)}
+                            >
                               {chat.messages.flatMap((message) =>
                                 // The notice that a plugin was enabled is for the assistant: the card says it to the person.
                                 message.routine?.kind === 'enabled'
@@ -924,7 +939,7 @@ export function ChatView({
                                       <li
                                         key={message.id}
                                         data-id={message.id}
-                                        className={`message ${message.role}${message.seq === found?.seq ? ' found' : ''}`}
+                                        className={`message ${message.role}${message.seq === found?.seq ? ' found' : ''}${message.id === tapped ? ' tapped' : ''}`}
                                       >
                                         {message.role === 'user' ? (
                                           <>

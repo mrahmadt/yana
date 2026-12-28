@@ -106,6 +106,16 @@ export function AskFacts({ facts }: { facts: { name: ReactNode; value: ReactNode
   );
 }
 
+// The usual names of what a tool gets, said in the person's language. Any other name stays as the plugin wrote it.
+const FIELDS = ['to', 'cc', 'bcc', 'subject', 'message', 'title', 'description', 'location', 'date', 'time'] as const;
+
+function FieldName({ name, mail }: { name: string; mail: boolean }) {
+  const { t } = useTranslation();
+  // In a mail, `body` and `text` are the message itself.
+  const known = FIELDS.find((field) => field === (mail && (name === 'body' || name === 'text') ? 'message' : name));
+  return known ? t(`chat.approval.fields.${known}`) : <bdi className="vault-mono">{name}</bdi>;
+}
+
 // What a plugin's tool would get comes as JSON: each of its values is a fact, with nothing left out. Anything else is
 // text as it is.
 export function AskDetail({ detail }: { detail: string }) {
@@ -124,7 +134,7 @@ export function AskDetail({ detail }: { detail: string }) {
       <p className="label">{t('chat.approval.sends')}</p>
       <AskFacts
         facts={entries.map(([name, value]) => ({
-          name: <bdi className="vault-mono">{name}</bdi>,
+          name: <FieldName name={name} mail={'to' in values && !('body' in values && 'text' in values)} />,
           value: (
             <span className="reminder-text" dir="auto">
               {typeof value === 'string' && value ? value : JSON.stringify(value)}

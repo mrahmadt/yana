@@ -3419,6 +3419,25 @@ html[data-move="back"]::view-transition-new(root) {
   margin-block-start: var(--space-4);
 }
 
+/* An older reply shows its buttons when it is pointed at, tapped or reached with the keys, and while one of them is in
+   use (saved, being read aloud). A pointer finds the room kept, so that nothing moves under it. On a touch screen the
+   room goes to the chat; a screen reader still finds the buttons. */
+@media (hover: hover) and (pointer: fine) {
+  .message.assistant:not(:nth-last-child(1 of .message.assistant), .tapped, :hover, :has(:focus-visible))
+    > .reply-actions:not(:has(.on, .reply-actions-error, .field-error)) {
+    opacity: 0;
+  }
+}
+
+@media not all and (hover: hover) and (pointer: fine) {
+  .message.assistant:not(:nth-last-child(1 of .message.assistant), .tapped, :has(:focus-visible))
+    > .reply-actions:not(:has(.on, .reply-actions-error, .field-error)) {
+    block-size: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+}
+
 .reply-actions .icon-button {
   color: var(--color-ink-muted);
 }
