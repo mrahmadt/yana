@@ -4441,13 +4441,13 @@
     },
     "ai": {
       "title": "¿Permitir que la IA reciba tus mensajes?",
-      "text": "Tus asistentes usan la IA de {{companies}}. Para responderte, tu servidor de Yana le envía tus mensajes, archivos y grabaciones de voz, y lo que tus asistentes saben de ti.",
+      "text": "Tus asistentes usan la IA de {{companies}}. Para responderte, tu servidor Yana le envía tus mensajes, archivos y grabaciones de voz, y lo que tus asistentes saben de ti.",
       "later": "Puedes cambiarlo después en Configuración, en «App móvil».",
       "allow": "Permitir",
       "refuse": "Ahora no",
       "refused": "No se envió nada, porque todavía no lo has permitido.",
       "setting": "Enviar mis mensajes a la IA",
-      "settingText": "Tu servidor de Yana usa la IA de {{companies}} para responderte. Si lo desactivas, Yana vuelve a preguntarte antes de que envíes algo desde esta app."
+      "settingText": "Tu servidor Yana usa la IA de {{companies}} para responderte. Si lo desactivas, Yana vuelve a preguntarte antes de que envíes algo desde esta app."
     },
     "here": {
       "title": "¿Compartir tu ubicación una vez?",

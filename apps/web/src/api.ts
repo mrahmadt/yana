@@ -51,6 +51,11 @@ export async function aiOrStop() {
   if ((await askAi()) === false) throw new ApiError(i18n.t('mobile.ai.refused'), 0);
 }
 
+// What sends the person's words to an AI at once, apart from a message (chat-view.tsx), a recording (voice-typing.tsx)
+// and a file (files.tsx): writing with AI, a reply tried again or continued, and an answer to an assistant's question.
+const TO_AI =
+  /^\/api\/(assistants\/draft|me\/about-you\/help|chats\/[^/]+\/messages\/[^/]+\/(retry|continue)|approvals\/[^/]+\/question)$/;
+
 // `body`: sent as JSON, or as it is when it is a file (with `headers` saying what it is).
 async function request(
   method: string,
@@ -58,8 +63,7 @@ async function request(
   body?: unknown,
   extraHeaders?: Record<string, string>,
 ): Promise<Response> {
-  // Writing with AI: the person's words go to it at once.
-  if (path === '/api/assistants/draft' || path === '/api/me/about-you/help') await aiOrStop();
+  if (TO_AI.test(path)) await aiOrStop();
   const raw = body instanceof Blob;
   const headers: Record<string, string> = { ...extraHeaders };
   if (body !== undefined && !raw) headers['content-type'] = 'application/json';
