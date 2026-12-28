@@ -1,33 +1,33 @@
-// The app icon: the master kite on deep sky, simplified at small sizes.
+// The app icon: the master kite without its tail on deep sky, simplified at small sizes.
 import { masterKite } from './kite.mjs';
 import { CORE } from './palette.mjs';
 import { fmt, svgDocument } from './svg.mjs';
 
-export const detailFor = (size) => (size <= 16 ? 'micro' : size < 32 ? 'small' : 'full');
+// The icon never has the tail: it is too thin to see at the size of a home screen, and without it the kite is larger.
+export const detailFor = (size) => (size <= 16 ? 'micro' : 'small');
 
 const CANVAS = 1024;
 
-// Where the kite may sit, as a centred square box in canvas units, and what lies behind it. With its tail the kite is
-// taller, so the full drawing gets a larger box and its diamond stays nearly as large as the tailless one.
+// How high the kite may be, as a share of the canvas, and what lies behind it.
 const KINDS = {
-  rounded: { tile: { x: 0, y: 0, size: CANVAS, radius: 225 }, box: { full: 0.84, small: 0.72 } },
-  macos: { tile: { x: 100, y: 100, size: 824, radius: 185 }, box: { full: 0.7, small: 0.6 } },
-  'full-bleed': { tile: { x: 0, y: 0, size: CANVAS, radius: 0 }, box: { full: 0.8, small: 0.68 } },
+  rounded: { tile: { x: 0, y: 0, size: CANVAS, radius: 225 }, box: 0.74 },
+  macos: { tile: { x: 100, y: 100, size: 824, radius: 185 }, box: 0.6 },
+  'full-bleed': { tile: { x: 0, y: 0, size: CANVAS, radius: 0 }, box: 0.74 },
   // The kite's box keeps every corner inside the central 80% circle.
-  maskable: { tile: { x: 0, y: 0, size: CANVAS, radius: 0 }, box: { full: 0.66, small: 0.8 / Math.SQRT2 } },
-  // Android's safe zone is the central 264 of 432; the tail stays off so nothing reaches past it.
-  'android-foreground': { box: { small: 0.6 }, detail: 'small' },
+  maskable: { tile: { x: 0, y: 0, size: CANVAS, radius: 0 }, box: 0.8 / Math.SQRT2 },
+  // Android's safe zone is the central 264 of 432.
+  'android-foreground': { box: 0.6, detail: 'small' },
   'android-background': { tile: { x: 0, y: 0, size: CANVAS, radius: 0 } },
-  'android-monochrome': { box: { small: 0.6 }, detail: 'small', variant: 'mono-white' },
+  'android-monochrome': { box: 0.6, detail: 'small', variant: 'mono-white' },
   // Android's status bar and notifications read only the shape, 24 dp large, from a square picture. The spars stay on:
   // without them the shape alone does not look like a kite there.
-  'android-notification': { box: { small: 0.92 }, detail: 'small', variant: 'mono-white' },
+  'android-notification': { box: 0.92, detail: 'small', variant: 'mono-white' },
   // Browser tabs: the micro kite alone on transparency. A dark tile reads as too dark on a dark tab bar, and Safari
   // then puts a white plate behind it.
-  favicon: { box: { small: 1 }, detail: 'micro' },
+  favicon: { box: 1, detail: 'micro' },
   // The macOS menu bar: the micro kite in one colour on transparency. macOS reads only its shape (a template image)
   // and colours it for a light or dark menu bar.
-  'tray-template': { box: { small: 1 }, detail: 'micro', variant: 'mono-black' },
+  'tray-template': { box: 1, detail: 'micro', variant: 'mono-black' },
 };
 
 export function appIconSvg({ kind, size, detail }) {
@@ -41,7 +41,7 @@ export function appIconSvg({ kind, size, detail }) {
   if (spec.box) {
     const level = spec.detail ?? detail ?? detailFor(size);
     const kite = masterKite({ variant: spec.variant ?? 'color-dark', detail: level });
-    const room = CANVAS * (level === 'full' ? spec.box.full : spec.box.small);
+    const room = CANVAS * spec.box;
     const scale = Math.min(room / kite.width, room / kite.height);
     const x = (CANVAS - kite.width * scale) / 2;
     const y = (CANVAS - kite.height * scale) / 2;

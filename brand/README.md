@@ -16,7 +16,8 @@ A4 landscape, for sharing.
 
 | For | Use |
 | --- | --- |
-| A website or app header | `logo/svg/yana-horizontal-color-light.svg`, or `…-color-dark.svg` on deep sky |
+| The logo with room around it: a sign-in page, a footer, a document | `logo/svg/yana-horizontal-color-light.svg`, or `…-color-dark.svg` on deep sky |
+| A header or menu under about 64 px high | `logo/svg/yana-compact-color-light.svg`, or `…-color-dark.svg`: the horizontal logo without the kite's tail, so the name is larger |
 | A square space | `logo/svg/yana-stacked-color-light.svg`, or `social/avatar.png` (400 × 400) for a profile picture |
 | One product | `logo/svg/yana-server-horizontal-color-light.svg`, and the Assistants, Desktop and Cloud (planned) versions |
 | One colour: print, stamps, engraving | the `…-mono-deepsky.svg`, `…-mono-black.svg` and `…-mono-white.svg` versions of the horizontal, stacked and kite lockups |
@@ -38,10 +39,10 @@ The brand book has the rules for each: clear space, minimum sizes, what never to
 ## What the kit holds
 
 - `brand-book.html` and `brand-book.pdf`: the brand book.
-- `logo/`: every lockup in `svg/` and `png/`. The horizontal and stacked lockups, the kite, the small kite without
-  its tail and the micro kite without spars or tail come in colour for light and dark backgrounds and in one colour:
-  deep sky, white or black. The wordmark comes in colour and in white or black, and the four product lockups in
-  colour.
+- `logo/`: every lockup in `svg/` and `png/`. The horizontal and stacked lockups, the kite, the small kite without its tail and
+  the micro kite without spars or tail come in colour for light and dark backgrounds and in one colour: deep sky,
+  white or black. The wordmark comes in colour and in white or black, and the compact lockup and the four product
+  lockups in colour.
 - `app-icons/`: macOS, Windows, web, Android, iOS and Yana Desktop's tray, and `inspect/small-sizes.png`, which checks the icon at 16, 24
   and 32 px.
 - `assistants/`: the 34 assistant kites, six shapes in six colours with the saffron and red diamonds left to the logo:

@@ -28,7 +28,7 @@ test('every kite detail comes in every variant', () => {
 });
 
 test('all logo files exist', () => {
-  assert.equal(LOCKUP_FILES.length, 37);
+  assert.equal(LOCKUP_FILES.length, 39);
   for (const { file } of LOCKUP_FILES) {
     assert.ok(existsSync(new URL(file, kit)), `${file} is missing`);
     const svg = read(file);
@@ -91,4 +91,10 @@ test('tracking', () => {
   assert.ok(Math.abs(glyphs.width - (raw.x + shift + raw.advance)) < 0.5);
   const moves = glyphs.paths.map((p) => p.d.match(/M/g).length).reduce((a, b) => a + b, 0);
   assert.ok(moves >= 4, `only ${moves} subpaths`);
+});
+
+test('the compact lockup has no tail', () => {
+  for (const variant of ['color-light', 'color-dark']) {
+    assert.ok(!read(`logo/svg/yana-compact-${variant}.svg`).includes('class="tail"'), `${variant} has a tail`);
+  }
 });

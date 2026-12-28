@@ -2284,11 +2284,6 @@ a.row-card-row {
     display: flex;
   }
 
-  /* The kite's tail hangs under the name: the name is what stands beside the X. */
-  .drawer-close ~ .logo {
-    margin-block-start: var(--space-12);
-  }
-
   .drawer-close + .nav-row {
     margin-inline-end: var(--space-48);
   }
