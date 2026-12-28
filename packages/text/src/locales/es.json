@@ -13,6 +13,7 @@
   "ai": {
     "chooseProvider": "Elige un proveedor",
     "connectionGone": "Esta conexión ya no existe",
+    "connectionInUse": "Las opciones del propio servidor usan esta conexión. Elige otra cosa allí antes de desactivarla.",
     "connectionSilent": "Esta conexión no puede leer texto en voz alta",
     "deviceReads": "Tu dispositivo lee las respuestas en voz alta",
     "effortNotOffered": "Este modelo no ofrece ese nivel de esfuerzo",

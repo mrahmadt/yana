@@ -219,6 +219,7 @@ export class AiService implements OnApplicationBootstrap {
       providerLabel: PROVIDERS.find((item) => item.id === row.provider)?.label ?? row.provider,
       label: row.label,
       baseUrl: row.baseUrl,
+      enabled: row.enabled,
       models: chat.filter((model) => !isOff(row, model.id)),
       disabledModels: chat.filter((model) => isOff(row, model.id)),
       embeddingModels: (row.embeddingModels as ListedModel[]).map(plain),
@@ -233,7 +234,13 @@ export class AiService implements OnApplicationBootstrap {
     return PROVIDERS;
   }
 
+  // The connections that are on: the only ones that offer models.
   async list(): Promise<Connection[]> {
+    return (await this.all()).filter((connection) => connection.enabled);
+  }
+
+  // Every connection, for the admin's page.
+  async all(): Promise<Connection[]> {
     const rows = await this.db.select().from(aiConnections).orderBy(asc(aiConnections.createdAt));
     return rows.map((row) => this.view(row));
   }
@@ -326,9 +333,9 @@ export class AiService implements OnApplicationBootstrap {
     });
   }
 
-  // Read aloud once a connection is gone: a choice of it goes back to Automatic, and a default voice that the voice
+  // Read aloud once a connection is gone, or (null) on again: a choice of it goes back to Automatic, and a default voice that the voice
   // connection now in use does not have is dropped.
-  private async readAloudWithout(id: string, choice: AiDefaults['readAloud'] | undefined) {
+  private async readAloudWithout(id: string | null, choice: AiDefaults['readAloud'] | undefined) {
     if (choice?.kind === 'connection' && choice.connectionId === id) return { kind: 'automatic' as const };
     if (choice?.kind !== 'automatic' || !choice.voice) return choice;
     const speaker = (await this.list()).find((item) => item.speech);
@@ -670,12 +677,13 @@ export class AiService implements OnApplicationBootstrap {
     return model ? { ref: choice.model, name: model.name } : null;
   }
 
-  // The outside companies that get what people write on this server: every connection's, as Automatic can use any of
+  // The outside companies that get what people write on this server: every connection's that is on, as Automatic can use any of
   // them. An AI on this machine or the home network is the server's own; another address is named by its host.
   async outsideCompanies(): Promise<string[]> {
     const rows = await this.db
       .select({ provider: aiConnections.provider, baseUrl: aiConnections.baseUrl })
-      .from(aiConnections);
+      .from(aiConnections)
+      .where(eq(aiConnections.enabled, true));
     const names = rows.flatMap(({ provider, baseUrl }) => {
       if (provider !== 'openai-compatible')
         return [COMPANIES[provider] ?? PROVIDERS.find((item) => item.id === provider)?.label ?? provider];
@@ -853,7 +861,7 @@ export class AiService implements OnApplicationBootstrap {
     const [row] = await this.db
       .select({ models: aiConnections.models, disabledModels: aiConnections.disabledModels })
       .from(aiConnections)
-      .where(eq(aiConnections.id, ref.connectionId));
+      .where(and(eq(aiConnections.id, ref.connectionId), eq(aiConnections.enabled, true)));
     if (!row || isOff(row, ref.model)) return undefined;
     return (row.models as ListedModel[]).find((item) => item.id === ref.model);
   }
@@ -962,7 +970,7 @@ export class AiService implements OnApplicationBootstrap {
 
   // Whether a chat model of the server other than `ref` sees pictures.
   async otherSeesImages(ref: ModelRef | null): Promise<boolean> {
-    const rows = await this.db.select().from(aiConnections);
+    const rows = await this.db.select().from(aiConnections).where(eq(aiConnections.enabled, true));
     return rows.some((row) =>
       (row.models as ListedModel[]).some(
         (model) =>
@@ -986,6 +994,41 @@ export class AiService implements OnApplicationBootstrap {
         limits: sql`${aiConnections.limits} || jsonb_build_object(${model}::text, coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb) || jsonb_build_object(${which}::text, true))`,
       })
       .where(eq(aiConnections.id, ref.connectionId));
+  }
+
+  // Turns a whole connection on or off for everyone. One that the server's own choices use stays on. What already runs
+  // on it, such as a reply or a video, ends as it would.
+  async switchConnection(id: string, enabled: boolean): Promise<Connection> {
+    if (!enabled && (await this.connectionUsedByServer(id))) throw new BadRequestException('ai.connectionInUse');
+    const [updated] = await this.db.update(aiConnections).set({ enabled }).where(eq(aiConnections.id, id)).returning();
+    if (!updated) throw new NotFoundException('ai.connectionGone');
+    // Automatic may read aloud with this one from now on, which does not have another provider's default voice.
+    const defaults = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
+    if (enabled && defaults.readAloud?.kind === 'automatic' && defaults.readAloud.voice)
+      await this.settings.update({
+        aiDefaults: { ...defaults, readAloud: await this.readAloudWithout(null, defaults.readAloud) },
+      });
+    return this.view(updated);
+  }
+
+  // Whether the admin chose anything of a connection: a model of any kind, or the voice that reads aloud. Automatic
+  // choices move on by themselves, except the one with a default voice, which only the connection now in use has.
+  private async connectionUsedByServer(id: string): Promise<boolean> {
+    const settings = await this.settings.get();
+    const defaults = settings.aiDefaults as Partial<AiDefaults>;
+    const memory = settings.memory as MemorySettings | null;
+    const { dictation, readAloud, pictures, videos } = defaults;
+    const models = [
+      defaults.assistantModel,
+      defaults.backgroundModel,
+      defaults.judgeModel,
+      ...[dictation, pictures, videos].map((choice) => (choice?.kind === 'model' ? choice.model : null)),
+      ...(memory?.mode === 'advanced' ? [memory.memoryModel, memory.embeddingModel] : []),
+    ];
+    if (models.some((ref) => ref?.connectionId === id)) return true;
+    if (readAloud?.kind === 'connection') return readAloud.connectionId === id;
+    if (readAloud?.kind !== 'automatic' || !readAloud.voice) return false;
+    return (await this.list()).find((item) => item.speech)?.id === id;
   }
 
   // Turns a chat model on or off for everyone. One that the server's own choices use stays on.

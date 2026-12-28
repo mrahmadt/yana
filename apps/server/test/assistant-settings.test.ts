@@ -1,12 +1,15 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { VIDEO_MODELS } from '@app/ai';
 import type { AssistantDetail, ChatMessage, ModelChoices } from '@app/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AiService } from '../src/ai/ai.service';
 import { aiConnections } from '../src/db/schema';
+import type { SecretBox } from '../src/secret-box';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
+import { SECRET_BOX } from '../src/tokens';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 // A model server that speaks the OpenAI chat API: it offers two models, answers "Hi", and records which model each
@@ -362,6 +365,106 @@ describe('assistant settings', () => {
     await settings.update({ memory: { mode: 'advanced', memoryModel: other, embeddingModel: other } });
     await refused(second, 'model-b');
     await settings.update({ memory });
+  });
+
+  it('uses nothing of a connection that the admin turns off, until it is on again', async () => {
+    const turn = (enabled: boolean, id = second) => admin.put(`/api/ai/connections/${id}/enabled`, { enabled });
+    const model = { connectionId: second, model: 'model-b' };
+    const labels = async () =>
+      (await sara.get('/api/models')).json.connections.map((item: { label: string }) => item.label);
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { model })).status).toBe(200);
+    expect((await sara.put(`/api/ai/connections/${second}/enabled`, { enabled: false })).status).toBe(403);
+
+    const off = await turn(false);
+    expect(off.status).toBe(200);
+    expect(off.json).toMatchObject({ enabled: false, label: 'Second' });
+    expect(await labels()).toEqual(['First']);
+    // The admin still sees it.
+    expect((await admin.get('/api/ai/connections')).json).toHaveLength(2);
+    // The assistant keeps its choice, and answers with the default meanwhile. Nobody can choose the model.
+    expect(await modelThatAnswered()).toBe('model-a');
+    expect(await yana.app.get(AiService).offersModel(model)).toBe(false);
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { backgroundModel: model })).status).toBe(400);
+    const defaults = (await admin.get('/api/ai/defaults')).json.defaults;
+    expect((await admin.put('/api/ai/defaults', { ...defaults, backgroundModel: model })).status).toBe(400);
+
+    expect((await turn(true)).json.enabled).toBe(true);
+    expect(await labels()).toEqual(['First', 'Second']);
+    expect(await modelThatAnswered()).toBe('model-b');
+    await admin.patch(`/api/assistants/${assistantId}`, { model: null });
+  });
+
+  it('keeps on a connection that the server’s own choices use, of any kind', async () => {
+    const settings = yana.app.get(SettingsStore);
+    const { aiDefaults, memory } = await settings.get();
+    const model = { connectionId: second, model: 'any' };
+    const other = { connectionId: first, model: 'any' };
+    const refused = async (id: string) => {
+      const answer = await admin.put(`/api/ai/connections/${id}/enabled`, { enabled: false });
+      expect(answer.status).toBe(400);
+      expect(answer.json.message).toContain('own choices');
+    };
+    await refused(first);
+    for (const choice of [
+      { backgroundModel: model },
+      { judgeModel: model },
+      { dictation: { kind: 'model', model } },
+      { pictures: { kind: 'model', model } },
+      { videos: { kind: 'model', model } },
+      { readAloud: { kind: 'connection', connectionId: second } },
+    ]) {
+      await settings.update({ aiDefaults: { ...(aiDefaults as object), ...choice } });
+      await refused(second);
+    }
+    await settings.update({ aiDefaults, memory: { mode: 'advanced', memoryModel: other, embeddingModel: model } });
+    await refused(second);
+    await settings.update({ memory });
+  });
+
+  it('skips a connection that is off for pictures, videos, voice and the companies', async () => {
+    const service = yana.app.get(AiService);
+    const settings = yana.app.get(SettingsStore);
+    const { aiDefaults } = await settings.get();
+    const add = async (provider: string) => {
+      const [row] = await yana.db.db
+        .insert(aiConnections)
+        .values({
+          provider,
+          label: provider,
+          credential: yana.app.get<SecretBox>(SECRET_BOX).sealJson({ provider, apiKey: 'k' }),
+          imageModels: [{ id: 'an-image-model', name: 'Image', contextWindow: null }],
+          videoModels: [{ id: VIDEO_MODELS[0], name: 'Video', contextWindow: null }],
+        })
+        .returning();
+      return row?.id ?? '';
+    };
+    const google = await add('google');
+    const router = await add('openrouter');
+    const turn = (id: string, enabled: boolean) => admin.put(`/api/ai/connections/${id}/enabled`, { enabled });
+    const used = async () => [
+      (await service.pictureModel())?.connectionId,
+      (await service.videoModel())?.connectionId,
+      (await service.readAloudView()).provider,
+    ];
+    try {
+      expect(await used()).toEqual([google, google, 'google']);
+      expect(await service.outsideCompanies()).toEqual(['Google', 'OpenRouter']);
+      expect((await turn(google, false)).status).toBe(200);
+      expect(await used()).toEqual([router, router, 'openrouter']);
+      expect(await service.outsideCompanies()).toEqual(['OpenRouter']);
+
+      // A default voice keeps on the connection that reads with it, and goes once an earlier connection reads again.
+      const voice = { provider: 'openrouter', id: 'v', name: 'V' };
+      await settings.update({ aiDefaults: { ...(aiDefaults as object), readAloud: { kind: 'automatic', voice } } });
+      expect((await turn(router, false)).status).toBe(400);
+      expect((await turn(google, true)).status).toBe(200);
+      expect((await admin.get('/api/ai/defaults')).json.defaults.readAloud).toEqual({ kind: 'automatic' });
+      expect(await used()).toEqual([google, google, 'google']);
+      expect((await turn(google, false)).status).toBe(200);
+    } finally {
+      await settings.update({ aiDefaults });
+      for (const id of [google, router]) await admin.request('DELETE', `/api/ai/connections/${id}`);
+    }
   });
 
   it('clears the assistants’ choices that used a removed connection', async () => {

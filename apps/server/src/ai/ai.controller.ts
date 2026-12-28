@@ -2,6 +2,7 @@ import {
   AddConnectionSchema,
   AiDefaultsSchema,
   ChatGptFinishSchema,
+  ConnectionSwitchSchema,
   ModelRefSchema,
   ModelSwitchSchema,
   ModelWindowSchema,
@@ -53,7 +54,7 @@ export class AiController {
 
   @Get('connections')
   connections() {
-    return this.ai.list();
+    return this.ai.all();
   }
 
   @Post('connections')
@@ -76,6 +77,12 @@ export class AiController {
   @Get('connections/:id/voices')
   voices(@Param('id', ParseUUIDPipe) id: string) {
     return this.ai.voicesOf(id);
+  }
+
+  // Turns a whole connection on or off for everyone.
+  @Put('connections/:id/enabled')
+  switchConnection(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.changed(this.ai.switchConnection(id, parseBody(ConnectionSwitchSchema, body).enabled));
   }
 
   // Turns a chat model on or off for everyone.

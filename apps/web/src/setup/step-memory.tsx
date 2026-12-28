@@ -44,9 +44,11 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings, justSaved = fa
   // Nothing saved yet: Advanced is suggested when a connection offers an embedding model.
   useEffect(() => {
     if (memory || !connections.data || !defaults.data) return;
-    const offers = connections.data.flatMap((connection) =>
-      connection.embeddingModels.map((model) => ({ connectionId: connection.id, model: model.id })),
-    );
+    const offers = connections.data
+      .filter((connection) => connection.enabled)
+      .flatMap((connection) =>
+        connection.embeddingModels.map((model) => ({ connectionId: connection.id, model: model.id })),
+      );
     const embedding =
       PREFERRED_EMBEDDINGS.map((id) => offers.find((offer) => offer.model === id)).find(Boolean) ?? offers[0];
     if (!embedding) return;
@@ -65,7 +67,7 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings, justSaved = fa
     }
   }, [memory]);
 
-  const list = connections.data ?? [];
+  const list = (connections.data ?? []).filter((connection) => connection.enabled);
   const hasEmbeddings = list.some((connection) => connection.embeddingModels.length > 0);
   const ready = mode === 'basic' || mode === 'off' || (mode === 'advanced' && memoryModel && embeddingModel);
 
