@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { hostname } from 'node:os';
 import { pipeline } from 'node:stream/promises';
-import { type ManagedCommand, ManagedCommandSchema, ManagedRouteSchema } from '@app/contracts';
+import { COMPUTER_APPS, type ManagedCommand, ManagedCommandSchema, ManagedRouteSchema } from '@app/contracts';
 import type { BrowserStep } from './browser';
 import {
   ComputerError,
@@ -213,6 +213,12 @@ export function handler(
       if (method === 'GET' && action === 'recent') return { status: 200, body: await service.recent(id) };
       if (method === 'GET' && action === 'screen-passwords')
         return { status: 200, body: await service.screenPasswords(id) };
+      if (method === 'POST' && action === 'app') {
+        const app = COMPUTER_APPS.find((each) => each === (body as { app?: unknown } | null)?.app);
+        if (!app) return { status: 400, body: { error: 'bad-request', message: 'Send app' } };
+        await service.openApp(id, app);
+        return { status: 204 };
+      }
       if (method === 'POST' && action === 'stop') {
         await service.stop(id);
         return { status: 204 };

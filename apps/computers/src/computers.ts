@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
+import type { ComputerApp } from '@app/contracts';
 import { type BrowserAnswer, type BrowserStep, pageBrowser, type SavedPdf } from './browser';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
@@ -75,6 +76,30 @@ const userEnv = (timeZone: string) => [
   'PATH=/home/yana/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games',
   `TZ=${timeZone}`,
 ];
+
+// The class of each app's windows, and the command that starts it.
+const APPS: Record<ComputerApp, [string, string]> = {
+  browser: ['^(google-chrome|chromium)', 'yana-page front'],
+  files: ['^pcmanfm$', 'pcmanfm'],
+  editor: ['^mousepad$', 'mousepad'],
+  terminal: ['^xterm$', 'xterm'],
+};
+// Only a window on a desktop is one that a person sees or has minimized; the others belong to the app's inside. One that
+// is just closing is gone a moment later, and its app is started again.
+const OPEN_APP = `
+there() { [ "$(xdotool get_desktop_for_window "$1" 2>/dev/null || echo -1)" -ge 0 ]; }
+front() {
+  for window in $(xdotool search --class "$1" 2>/dev/null); do
+    there "$window" && xdotool windowactivate "$window" 2>/dev/null && sleep 0.3 && there "$window" && return
+  done
+  return 1
+}
+front "$1" && exit
+for start in 1 2 3; do
+  setsid $2 >/dev/null 2>&1 </dev/null &
+  for wait in $(seq 24); do sleep 0.25; front "$1" && exit; done
+done
+exit 1`;
 
 // `running`: it was not done in its time and goes on as a job, named by its `runId`.
 export type RunEnd = 'done' | 'timedout' | 'stopped' | 'toolarge' | 'running';
@@ -613,6 +638,18 @@ export function computers(
     } catch {}
   }
 
+  // Opens an app on the screen for the person, or brings its window to the front, also a minimized one.
+  async function openApp(assistantId: string, app: ComputerApp): Promise<void> {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const { code } = await docker.exec(computerName(assistantId), ['sh', '-c', OPEN_APP, 'sh', ...APPS[app]], {
+      user: 'yana',
+      // The computer has the person's time zone already.
+      env: userEnv('').filter((each) => !each.startsWith('TZ=')),
+      timeoutMs: 60_000,
+    });
+    if (code !== 0) throw new ComputerError('docker', 'The app did not open');
+  }
+
   // Closes a Chrome that nothing has used for a while (yana-page close): it saves its profile and opens its tabs again
   // at its next start. Not while it downloads. An image without the command closes nothing.
   async function closeBrowser(assistantId: string): Promise<{ closed: boolean; downloading: boolean }> {
@@ -783,6 +820,7 @@ export function computers(
     jobs,
     screenAct,
     screenPasswords,
+    openApp,
     browser,
     closeBrowser,
   };
