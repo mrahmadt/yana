@@ -173,7 +173,8 @@ export function ScreenPanel({
       document.removeEventListener('fullscreenchange', changed);
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
       phone?.call('full-screen', false).catch(() => {});
-      larger.current?.focus();
+      if (rfb.current && !rfb.current.viewOnly) rfb.current.focus();
+      else larger.current?.focus();
     };
   }, [full, phone]);
 
@@ -300,6 +301,7 @@ export function ScreenPanel({
           {control && (
             <MenuButton
               label={t('screen.apps')}
+              title={full ? t('screen.apps') : undefined}
               disabled={status !== 'connected' || opening}
               className="button tonal"
               placement={full ? 'auto' : 'up'}

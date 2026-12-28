@@ -282,6 +282,7 @@ export function TextToggle({
 // A menu opened by a button whose look the caller gives, for the space switcher and the account menu.
 export function MenuButton({
   label,
+  title,
   trigger,
   className,
   placement,
@@ -289,6 +290,8 @@ export function MenuButton({
   children,
 }: {
   label: string;
+  // For a button that is only an icon.
+  title?: string;
   trigger: ReactNode;
   className?: string;
   // `auto` opens towards the side of the window with more room, for a button that may be anywhere in a list.
@@ -344,6 +347,7 @@ export function MenuButton({
         className={className}
         disabled={disabled}
         aria-label={label}
+        title={title}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}

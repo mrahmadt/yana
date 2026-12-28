@@ -69,9 +69,10 @@ export function zoomable(stage: HTMLElement) {
     return whole.width * shown.scale > part.width + 1 || whole.height * shown.scale > part.height + 1;
   };
 
-  const touched = ({ type, touches: [one, two] }: TouchEvent) => {
+  const touched = ({ type, touches, changedTouches }: TouchEvent) => {
+    const [one, two] = touches;
     // Not when they are lifted: a short pinch is a click for noVNC, which it tells only then.
-    if (type === 'touchstart' && !two) use = null;
+    if (type === 'touchstart' && touches.length === changedTouches.length) use = null;
     if (!one || !two) {
       first = null;
       start = null;
@@ -95,6 +96,8 @@ export function zoomable(stage: HTMLElement) {
     wanted = shown;
   };
   const gesture = (event: Event) => {
+    // Safari has events of its own with these names.
+    if (!(event instanceof CustomEvent)) return;
     if (use === 'zoom') event.stopPropagation();
     else mouse = event.type !== 'gestureend';
   };
