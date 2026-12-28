@@ -125,10 +125,18 @@ export class FilesController {
   // The same for a group: a file attached in its chat's message box, or added on its Files page (`?from=files`). It
   // belongs to the group.
   @Post('groups/:id/files')
-  uploadToGroup(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView> {
+  async uploadToGroup(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView> {
     const { name, content, from } = sent(request);
-    // Only a file that every member can read: one that needs a computer is added in an assistant's own chat.
-    return this.files.upload(userId(request), { groupId: id }, name, content, from, 'no');
+    const computer = await this.computerUse.ofGroup(userId(request), id);
+    return this.files.upload(userId(request), { groupId: id }, name, content, from, computer);
+  }
+
+  @Get('groups/:id/computer-use')
+  async groupUsesComputer(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<{ use: ComputerUse }> {
+    return { use: await this.computerUse.ofGroup(userId(request), id) };
   }
 
   @Get('groups/:id/files')

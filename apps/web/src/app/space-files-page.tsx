@@ -12,7 +12,7 @@ import { PageHead } from '../components/page-head';
 import { LoadProblem, PageState } from '../components/page-state';
 import { Button } from '../components/ui';
 import { useAssistants, useGroups } from './data';
-import { FILES, FileTiles, foldersOf, type WhoseFile } from './files-page';
+import { FILES, FileTiles, foldersOf, type WhoseFile, withComputer } from './files-page';
 import { matchingFiles, ownerId } from './space-files';
 
 // As many tiles as are shown at first, and with each press on Show more.
@@ -71,7 +71,17 @@ function SpaceFiles({ spaceId }: { spaceId: string }) {
         [id, { id, name, group: false, computer: computerOn === true, chat: `/s/${spaceId}/a/${id}` }] as const,
     ),
     ...groups.data.map(
-      ({ id, name }) => [id, { id, name, group: true, computer: false, chat: `/s/${spaceId}/g/${id}` }] as const,
+      (group) =>
+        [
+          group.id,
+          {
+            id: group.id,
+            name: group.name,
+            group: true,
+            computer: withComputer(group, assistants.data),
+            chat: `/s/${spaceId}/g/${group.id}`,
+          },
+        ] as const,
     ),
   ]);
   // One made elsewhere since those lists were read has no name here yet: its files wait for the next reading.
