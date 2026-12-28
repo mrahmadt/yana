@@ -4269,6 +4269,7 @@
       "location": "Share your location once?",
       "signIn": "Approve a sign-in?",
       "places": "Tap to update your places on this device",
+      "security": "Security update needed: open Yana",
       "repliedText": "Open the chat to read it.",
       "unsent": "Your reply wasn’t sent",
       "notSnoozed": "The reminder wasn’t snoozed",
