@@ -83,6 +83,8 @@ export type Connection = {
   providerLabel: string;
   label: string;
   baseUrl: string | null;
+  // Whether the admin has it on: one that is off is used for nothing.
+  enabled: boolean;
   // The chat models that are offered, and those that the admin turned off.
   models: Model[];
   disabledModels: Model[];
@@ -94,6 +96,8 @@ export type Connection = {
   speech: boolean;
 };
 
+// The admin turns a whole connection on or off for everyone.
+export const ConnectionSwitchSchema = z.object({ enabled: z.boolean() });
 // The admin turns a chat model on or off for everyone.
 export const ModelSwitchSchema = z.object({ model: z.string().min(1).max(300), enabled: z.boolean() });
 

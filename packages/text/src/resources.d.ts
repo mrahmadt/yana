@@ -15,6 +15,7 @@ export default interface Resources {
     "ai": {
       "chooseProvider": "Choose a provider",
       "connectionGone": "This connection no longer exists",
+      "connectionInUse": "The server's own choices use this connection. Choose something else there before you turn it off.",
       "connectionSilent": "This connection cannot read text aloud",
       "deviceReads": "Replies are read aloud by your device",
       "effortNotOffered": "This model does not offer that reasoning effort",

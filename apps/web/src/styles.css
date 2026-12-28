@@ -665,6 +665,11 @@ a {
   border-block-end: none;
 }
 
+/* The switch of an AI connection: a line of its own under the name and the state. */
+.connection-power {
+  flex-basis: 100%;
+}
+
 /* Beside a long email address or long badges, the badges go to the next line. */
 .people-list > li > .grow {
   min-inline-size: min-content;

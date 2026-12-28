@@ -224,6 +224,8 @@ export const aiConnections = pgTable('ai_connections', {
   label: text('label').notNull(),
   baseUrl: text('base_url'),
   credential: text('credential').notNull(),
+  // Whether the admin has it on: one that is off is offered to nobody and used for nothing.
+  enabled: boolean('enabled').notNull().default(true),
   models: jsonb('models').notNull().default(sql`'[]'::jsonb`),
   // The ids of the chat models that the admin turned off: nobody is offered them.
   disabledModels: jsonb('disabled_models').notNull().default(sql`'[]'::jsonb`),

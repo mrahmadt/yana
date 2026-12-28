@@ -228,10 +228,12 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
   const [error, setError] = useState<string | null>(null);
 
   const list = connections.data ?? [];
+  // The ones that are on, whose models can be chosen.
+  const offered = list.filter((connection) => connection.enabled);
   const stored = saved.data?.defaults;
   const recommended = saved.data?.recommendedJudge;
-  const recommendedName = recommended && findModel(list, recommended)?.name;
-  const first = list.find((connection) => connection.models.length);
+  const recommendedName = recommended && findModel(offered, recommended)?.name;
+  const first = offered.find((connection) => connection.models.length);
   const firstModel = first?.models[0];
   const current: Omit<AiDefaults, 'assistantModel'> & { assistantModel: ModelRef | null } = {
     // Start with the first connection that offers a chat model.
@@ -287,6 +289,33 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
     { place: t('setup.ai.models.judge'), ref: stored?.judgeModel },
     { place: t('setup.memory.memoryModel'), ref: memory?.mode === 'advanced' ? memory.memoryModel : null },
   ];
+  const readAloud = stored?.readAloud;
+  // And of anything of a connection, which keep the whole connection on. Automatic with a default voice uses the
+  // connection that reads aloud now.
+  const connectionUses: ConnectionUse[] = [
+    ...uses.map(({ place, ref }) => ({ place, id: ref?.connectionId })),
+    {
+      place: t('setup.memory.embeddingModel'),
+      id: memory?.mode === 'advanced' ? memory.embeddingModel.connectionId : null,
+    },
+    ...(['pictures', 'videos'] as const).map((makes) => {
+      const choice = stored?.[makes];
+      return { place: t(`setup.ai.${makes}.label`), id: choice?.kind === 'model' ? choice.model.connectionId : null };
+    }),
+    {
+      place: t('setup.ai.voice.dictation'),
+      id: stored?.dictation.kind === 'model' ? stored.dictation.model.connectionId : null,
+    },
+    {
+      place: t('setup.ai.voice.readAloud'),
+      id:
+        readAloud?.kind === 'connection'
+          ? readAloud.connectionId
+          : readAloud?.kind === 'automatic' && readAloud.voice
+            ? offered.find((connection) => connection.speech)?.id
+            : null,
+    },
+  ];
   // More settings starts open when one of them was changed, so that the change is seen.
   const customized =
     !!stored &&
@@ -323,6 +352,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                     [memory.memoryModel, memory.embeddingModel].some((ref) => ref.connectionId === connection.id)
                   }
                   uses={uses}
+                  places={connectionUses.filter(({ id }) => id === connection.id).map(({ place }) => place)}
                   onChanged={changed}
                 />
               ))}
@@ -342,7 +372,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
         }}
       />
 
-      {list.length === 0 ? (
+      {offered.length === 0 ? (
         <p className="supporting">{t('setup.ai.chooseModelsLater')}</p>
       ) : (
         <>
@@ -361,7 +391,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
               {(props) => (
                 <ModelSelect
                   {...props}
-                  connections={list}
+                  connections={offered}
                   value={current.assistantModel}
                   empty={t('setup.ai.models.choose')}
                   missing={missing(current.assistantModel)}
@@ -375,7 +405,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
             <div className="stack-24 model-settings">
               <EffortField
                 label={t('setup.ai.models.assistantEffort')}
-                connections={list}
+                connections={offered}
                 value={current.assistantModel}
                 onChange={(value) => value && edit({ assistantModel: value })}
               />
@@ -385,7 +415,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                 hint={t('setup.ai.models.backgroundHint')}
                 empty={t('setup.ai.models.sameAsAssistant')}
                 missing={missing(current.backgroundModel)}
-                connections={list}
+                connections={offered}
                 value={current.backgroundModel}
                 onChange={(value) => edit({ backgroundModel: value })}
               />
@@ -399,34 +429,34 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                     : t('setup.ai.models.recommendedNone')
                 }
                 missing={missing(current.judgeModel)}
-                connections={list}
+                connections={offered}
                 value={current.judgeModel}
                 onChange={(value) => edit({ judgeModel: value })}
               />
               <MakerField
                 makes="pictures"
-                connections={list}
+                connections={offered}
                 value={current.pictures}
                 onChange={(pictures) => edit({ pictures })}
               />
               <MakerField
                 makes="videos"
-                connections={list}
+                connections={offered}
                 value={current.videos}
                 onChange={(videos) => edit({ videos })}
               />
-              <VoiceSection connections={list} value={current} onChange={edit} />
+              <VoiceSection connections={offered} value={current} onChange={edit} />
             </div>
           </Disclosure>
 
           <Disclosure label={t('setup.ai.test.title')}>
-            <ModelTest connections={list} onTested={changed} />
+            <ModelTest connections={offered} onTested={changed} />
           </Disclosure>
         </>
       )}
 
       {inSettings ? (
-        list.length > 0 && (
+        offered.length > 0 && (
           // The suggested first model can be saved as it is, but it is not a change of the person's.
           <SaveBar
             dirty={differs && Object.keys(draft).length > 0}
@@ -441,7 +471,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
         <>
           {error && <Notice tone="error">{error}</Notice>}
           <StepFooter onBack={onBack} later={onLater}>
-            {list.length > 0 && (
+            {offered.length > 0 && (
               <Button variant="primary" onClick={save} busy={busy} disabled={!current.assistantModel}>
                 {t('setup.ai.saveAndContinue')}
               </Button>
@@ -464,6 +494,7 @@ function ConnectionRow({
   isDefault,
   forMemory,
   uses,
+  places,
   onChanged,
 }: {
   connection: Connection;
@@ -471,6 +502,8 @@ function ConnectionRow({
   isDefault: boolean;
   forMemory: boolean;
   uses: ModelUse[];
+  // Where the server's settings use the connection.
+  places: string[];
   onChanged: () => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -478,11 +511,11 @@ function ConnectionRow({
   const hasKey = providers.data?.find((item) => item.id === connection.provider)?.kind === 'api_key';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = (path: string, method: string) => async () => {
+  const run = (path: string, method: string, body?: unknown) => async () => {
     setBusy(true);
     setError(null);
     try {
-      await api(method, path);
+      await api(method, path, body);
       await onChanged();
     } catch (cause) {
       setError(errorText(cause));
@@ -493,6 +526,8 @@ function ConnectionRow({
   const count = connection.models.length;
   const [windows, setWindows] = useState(false);
   const [switches, setSwitches] = useState(false);
+  const [turningOff, setTurningOff] = useState(false);
+  const turn = (enabled: boolean) => run(`/api/ai/connections/${connection.id}/enabled`, 'PUT', { enabled });
   // On the admin's own server, a default model of unknown or small size gives poor long chats: the page says what helps.
   const size = defaultModel?.contextWindow ?? null;
   const sizeHint =
@@ -510,7 +545,11 @@ function ConnectionRow({
         {connection.providerLabel !== connection.label && (
           <span className="supporting">{connection.providerLabel}</span>
         )}
-        {error && <span className="field-error">{error}</span>}
+        {error && (
+          <span className="field-error" role="alert">
+            {error}
+          </span>
+        )}
         {sizeHint && (
           <>
             <span className="supporting">{sizeHint}</span>
@@ -525,11 +564,13 @@ function ConnectionRow({
       <div className="row">
         {busy ? (
           <Waiting label={t('setup.ai.connection.updating')} />
-        ) : (
+        ) : connection.enabled ? (
           <span className="status passed">
             <CheckCircle2 size={16} aria-hidden="true" />
             {t('setup.ai.connection.connected', { count })}
           </span>
+        ) : (
+          <span className="status muted">{t('setup.ai.power.off')}</span>
         )}
         <RowMenu
           label={t('setup.ai.connection.moreActions', { name: connection.label })}
@@ -551,6 +592,39 @@ function ConnectionRow({
           ]}
         />
       </div>
+      <div className="connection-power">
+        <Switch
+          label={t('setup.ai.power.label', { name: connection.label })}
+          description={
+            !connection.enabled
+              ? t('setup.ai.power.offHint')
+              : places.length > 0
+                ? t('setup.ai.power.inUse', { places: formatList(places) })
+                : undefined
+          }
+          checked={connection.enabled}
+          busy={busy}
+          disabled={connection.enabled && places.length > 0}
+          onChange={(enabled) => (enabled ? void turn(true)() : setTurningOff(true))}
+        />
+      </div>
+      <ConfirmDialog
+        open={turningOff}
+        title={t('setup.ai.power.title', { name: connection.label })}
+        body={
+          <>
+            <p>{t('setup.ai.power.assistants')}</p>
+            <p>{t('setup.ai.power.kept')}</p>
+          </>
+        }
+        confirmLabel={t('setup.ai.power.confirm')}
+        variant="primary"
+        onConfirm={() => {
+          setTurningOff(false);
+          void turn(false)();
+        }}
+        onClose={() => setTurningOff(false)}
+      />
       {switches && (
         <ModelsDialog connection={connection} uses={uses} onClose={() => setSwitches(false)} onChanged={onChanged} />
       )}
@@ -646,6 +720,8 @@ function ReplaceKeyDialog({
 
 // A place in the server's settings that uses a chat model.
 type ModelUse = { place: string; ref: ModelRef | null | undefined };
+// The same for a connection, by its id.
+type ConnectionUse = { place: string; id: string | null | undefined };
 
 // More models than this get a search box.
 const SEARCH_FROM = 10;

@@ -993,6 +993,16 @@
         "again": "Para usarla de nuevo, vuelve a conectarla.",
         "confirm": "Quitar conexión"
       },
+      "power": {
+        "label": "Usar {{name}}",
+        "off": "Desactivada",
+        "offHint": "Nadie puede usarla. Se conservan su clave y los modelos que elegiste.",
+        "inUse": "En uso: {{places}}. Elige otra cosa allí antes de desactivar esta conexión.",
+        "title": "¿Desactivar {{name}}?",
+        "assistants": "Los asistentes que usan sus modelos vuelven al modelo predeterminado. Las rutinas que usan sus modelos se detienen hasta que se elija otro modelo.",
+        "kept": "Se conservan su clave y los modelos que elegiste, así que puedes volver a activarla cuando quieras.",
+        "confirm": "Desactivar"
+      },
       "switches": {
         "action": "Elegir modelos",
         "title": "Modelos de {{name}}",

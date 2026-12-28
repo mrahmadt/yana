@@ -971,6 +971,16 @@
         "again": "To use it again later, connect it again.",
         "confirm": "Remove connection"
       },
+      "power": {
+        "label": "Use {{name}}",
+        "off": "Off",
+        "offHint": "Nobody can use it. Its key and your model choices are kept.",
+        "inUse": "In use: {{places}}. Choose something else there before you turn this connection off.",
+        "title": "Turn off {{name}}?",
+        "assistants": "Assistants that use its models go back to the default model. Routines that use its models stop until another model is chosen.",
+        "kept": "Its key and your model choices are kept, so you can turn it on again at any time.",
+        "confirm": "Turn off"
+      },
       "switches": {
         "action": "Choose models",
         "title": "Models of {{name}}",
