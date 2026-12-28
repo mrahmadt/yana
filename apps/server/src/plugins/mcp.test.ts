@@ -4,7 +4,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { readEvents } from './events';
+import { eventHash, pollEvents, readEvents } from './events';
 import {
   connect,
   guardedFetch,
@@ -20,7 +20,7 @@ import {
 import { type ChoiceAccount, chooseServerTools, FIND_TOOL, serverRunTools, USE_TOOL } from './server-tools';
 
 describe('server tools', () => {
-  it('only offers client-opened event modes and refuses oversized discovery results', async () => {
+  it('bounds discovery and polls one approved page without automatically draining the backlog', async () => {
     const descriptor = {
       name: 'changed',
       inputSchema: { type: 'object' },
@@ -28,11 +28,21 @@ describe('server tools', () => {
       delivery: ['poll', 'webhook'],
     };
     let events = [descriptor, { ...descriptor, name: 'callback', delivery: ['webhook'] }];
+    const polls: unknown[] = [];
+    const item = { name: 'changed', eventId: '1', timestamp: '2026-12-28T00:00:00Z', data: { value: 1 } };
+    let page: Record<string, unknown> = { events: [], cursor: 'now' };
     const http = createServer(async (request, response) => {
       if (request.method !== 'POST') return void response.writeHead(405).end();
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
-      const { method, id } = JSON.parse(Buffer.concat(chunks).toString());
+      const { method, id, params } = JSON.parse(Buffer.concat(chunks).toString());
+      if (method === 'events/poll') polls.push(params);
+      if (method === 'events/poll' && params.cursor === 'denied') {
+        response
+          .writeHead(200, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32024, message: 'Refused' } }));
+        return;
+      }
       const result =
         method === 'server/discover'
           ? {
@@ -41,7 +51,9 @@ describe('server tools', () => {
               ttlMs: 0,
               cacheScope: 'private',
             }
-          : { events };
+          : method === 'events/poll'
+            ? page
+            : { events };
       response.writeHead(200, { 'content-type': 'application/json' }).end(
         JSON.stringify({
           jsonrpc: '2.0',
@@ -59,6 +71,53 @@ describe('server tools', () => {
     const discover = () => readEvents(address, { headers: {} }, undefined, true);
     try {
       expect(await discover()).toEqual([{ ...descriptor, delivery: ['poll'] }]);
+      const input = { folder: 'notes' };
+      const source = { name: descriptor.name, hash: eventHash(descriptor), input };
+      const poll = (cursor: string | null) => pollEvents(address, { headers: {} }, source, cursor, undefined, true);
+      expect(await poll(null)).toMatchObject({ events: [], cursor: 'now' });
+      page = { events: [item], cursor: 'next', hasMore: true, truncated: true, nextPollMs: 30000 };
+      expect(await poll('now')).toMatchObject(page);
+      expect(polls).toEqual(
+        [null, 'now'].map((cursor) =>
+          expect.objectContaining({
+            cursor,
+            arguments: input,
+            name: 'changed',
+            maxEvents: 25,
+          }),
+        ),
+      );
+      page = { events: [item], cursor: null };
+      await expect(poll('now')).rejects.toThrow();
+      page = { events: [item], cursor: 'now', hasMore: true };
+      await expect(poll('now')).rejects.toThrow();
+      page = { events: Array(26).fill(item), cursor: 'next' };
+      await expect(poll('now')).rejects.toThrow();
+      page = { events: [{ ...item, name: 'other' }], cursor: 'next' };
+      await expect(poll('now')).rejects.toThrow();
+      events = [{ ...descriptor, payloadSchema: { type: 'string' } }];
+      expect(await poll('now')).toBeNull();
+      expect(polls).toHaveLength(6);
+      events = [descriptor];
+      page = { events: [{ ...item, data: { text: 'é'.repeat(101000) } }], cursor: 'next' };
+      await expect(poll('now')).rejects.toThrow('Event page too large');
+      await expect(poll('denied')).rejects.toMatchObject({ kind: 'forbidden' });
+      await expect(
+        pollEvents(
+          address,
+          { headers: {} },
+          { ...source, input: { folder: 'x'.repeat(41000) } },
+          'now',
+          undefined,
+          true,
+        ),
+      ).rejects.toThrow('Event arguments too large');
+      const mirrored = { type: 'object', properties: { folder: { type: 'string', 'x-mcp-header': 'Folder' } } };
+      events = [{ ...descriptor, inputSchema: mirrored, delivery: ['poll', 'push'] }];
+      expect(await discover()).toMatchObject([{ delivery: ['push'] }]);
+      source.hash = eventHash({ ...descriptor, inputSchema: mirrored });
+      expect(await poll('now')).toBeNull();
+      expect(polls).toHaveLength(8);
       events = [{ ...descriptor, payloadSchema: { type: 'x'.repeat(41000) } }];
       await expect(discover()).rejects.toThrow('Event definition too large');
       events = Array.from({ length: 1001 }, (_, i) => ({ ...descriptor, name: `item${i}` }));
