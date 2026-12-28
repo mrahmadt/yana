@@ -5,6 +5,9 @@ import { haptic } from './touch';
 const HOLD_MS = 450;
 const STILL_PX = 10;
 
+// What has a use of its own keeps it, also when it is tapped or held: a link, a button, a picture.
+export const OWN_USE = 'a, button, input, textarea, select, summary, img, video, audio, dialog, .sheet-scrim';
+
 // In the phone app holding a reply opens its actions. `inside`: any part of the message.
 export function useHold(inside: RefObject<HTMLElement | null>, onHold: () => void) {
   const now = useRef(onHold);
@@ -19,9 +22,8 @@ export function useHold(inside: RefObject<HTMLElement | null>, onHold: () => voi
     const start = ({ touches, target }: TouchEvent) => {
       stop();
       const [touch] = touches;
-      // What has a use of its own keeps it, also when it is held: a link, a button, a picture.
-      const own = 'a, button, input, textarea, select, summary, img, video, audio, dialog, .sheet-scrim';
-      if (!touch || touches.length > 1 || 'selecting' in message.dataset || (target as Element).closest(own)) return;
+      if (!touch || touches.length > 1 || 'selecting' in message.dataset || (target as Element).closest(OWN_USE))
+        return;
       from = { x: touch.clientX, y: touch.clientY };
       timer = setTimeout(() => {
         haptic('medium');

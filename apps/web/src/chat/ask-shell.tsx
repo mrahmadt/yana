@@ -106,6 +106,23 @@ export function AskFacts({ facts }: { facts: { name: ReactNode; value: ReactNode
   );
 }
 
+// The usual names of what a tool gets, said in the person's language. Any other name stays as the plugin wrote it.
+const FIELDS = ['to', 'cc', 'bcc', 'subject', 'message', 'title', 'description', 'location', 'date', 'time'] as const;
+
+// The names as the card shows them. In a mail, `body` or `text` is the message itself. Two rows never read alike: names
+// that would do so stay raw.
+function fieldNames(names: string[], say: (field: (typeof FIELDS)[number]) => string) {
+  const shown = names.map((name) => {
+    const field = names.includes('to') && (name === 'body' || name === 'text') ? 'message' : name;
+    const known = FIELDS.find((one) => one === field);
+    return { name, word: known && say(known), reads: (known ? say(known) : name).trim().toLowerCase() };
+  });
+  return shown.map(({ name, word, reads }) => ({
+    name,
+    word: shown.filter((other) => other.reads === reads).length === 1 ? word : undefined,
+  }));
+}
+
 // What a plugin's tool would get comes as JSON: each of its values is a fact, with nothing left out. Anything else is
 // text as it is.
 export function AskDetail({ detail }: { detail: string }) {
@@ -119,12 +136,13 @@ export function AskDetail({ detail }: { detail: string }) {
     );
   const entries = Object.entries(values);
   if (!entries.length) return null;
+  const names = fieldNames(Object.keys(values), (field) => t(`chat.approval.fields.${field}`));
   return (
     <div className="stack-8">
       <p className="label">{t('chat.approval.sends')}</p>
       <AskFacts
-        facts={entries.map(([name, value]) => ({
-          name: <bdi className="vault-mono">{name}</bdi>,
+        facts={entries.map(([name, value], index) => ({
+          name: names[index]?.word ?? <bdi className="vault-mono">{name}</bdi>,
           value: (
             <span className="reminder-text" dir="auto">
               {typeof value === 'string' && value ? value : JSON.stringify(value)}

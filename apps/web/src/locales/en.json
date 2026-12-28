@@ -1571,6 +1571,18 @@
       "title": "<action>{{action}}</action>?",
       "from": "<name>{{name}}</name> asks",
       "sends": "What it would send",
+      "fields": {
+        "to": "To",
+        "cc": "Cc",
+        "bcc": "Bcc",
+        "subject": "Subject",
+        "message": "Message",
+        "title": "Title",
+        "description": "Description",
+        "location": "Location",
+        "date": "Date",
+        "time": "Time"
+      },
       "allow": "Allow once",
       "always": "Always allow",
       "deny": "Deny",

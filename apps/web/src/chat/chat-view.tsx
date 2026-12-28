@@ -131,7 +131,7 @@ import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { formatDate, isolate } from '../i18n/format';
 import { lineText, saidText } from '../i18n/said';
 import { askAi } from '../phone/ai-ask';
-import { selectText, useHold } from '../phone/hold';
+import { OWN_USE, selectText, useHold } from '../phone/hold';
 import { type LaterFile, useHoldPhotos } from '../phone/hold-photos';
 import { DICTATE } from '../phone/icon-actions';
 import { takeShared } from '../phone/shared';
@@ -636,6 +636,33 @@ export function ChatView({
     return () => observer.disconnect();
   }, []);
 
+  // Only the newest reply shows its buttons (styles.css). A finger has no hover: a tap on an older one shows its own.
+  const newestReply = chat.messages.findLast(
+    (message) =>
+      message.role === 'assistant' &&
+      message.routine?.kind !== 'enabled' &&
+      (message.status === 'streaming' || hasActions(message)),
+  )?.id;
+  const [tapped, setTapped] = useState<string | null>(null);
+  const pointer = useRef('');
+  const showActions = (target: EventTarget) => {
+    const at = target as Element;
+    const message = at.closest<HTMLElement>('.message.assistant');
+    const id = message?.dataset.id;
+    if (!id || id === newestReply) return;
+    if (pointer.current === 'mouse' && matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    if (at.closest(`${OWN_USE}, label, .reply-actions`) || message.querySelector('.sheet-scrim')) return;
+    if (!getSelection()?.isCollapsed) return;
+    setTapped((now) => (now === id ? null : id));
+  };
+  // The buttons of a reply that ends at the edge of the screen come into view. The end of a longer one stays where it is.
+  useEffect(() => {
+    const view = scroller.current;
+    const row = tapped && view?.querySelector('.message.tapped > .reply-actions');
+    if (view && row && row.getBoundingClientRect().top <= view.getBoundingClientRect().bottom)
+      row.scrollIntoView({ block: 'nearest' });
+  }, [tapped]);
+
   // And when the messages change height by themselves, as when a picture loads or fails, or a picture's line comes.
   const followList = useCallback((list: HTMLOListElement | null) => {
     if (!list) return;
@@ -915,7 +942,15 @@ export function ChatView({
                       <AnswerNow.Provider value={answerNow}>
                         <PutInBox.Provider value={putInBox}>
                           <PictureAddresses.Provider value={pictures}>
-                            <ol ref={followList} className="chat-messages">
+                            {/* biome-ignore lint/a11y/useKeyWithClickEvents: the keys reach the buttons themselves, which then show. */}
+                            <ol
+                              ref={followList}
+                              className="chat-messages"
+                              onPointerDown={(event) => {
+                                pointer.current = event.pointerType;
+                              }}
+                              onClick={(event) => showActions(event.target)}
+                            >
                               {chat.messages.flatMap((message) =>
                                 // The notice that a plugin was enabled is for the assistant: the card says it to the person.
                                 message.routine?.kind === 'enabled'
@@ -924,7 +959,7 @@ export function ChatView({
                                       <li
                                         key={message.id}
                                         data-id={message.id}
-                                        className={`message ${message.role}${message.seq === found?.seq ? ' found' : ''}`}
+                                        className={`message ${message.role}${message.seq === found?.seq ? ' found' : ''}${message.id === newestReply ? ' newest-reply' : message.id === tapped ? ' tapped' : ''}`}
                                       >
                                         {message.role === 'user' ? (
                                           <>
@@ -1017,28 +1052,26 @@ export function ChatView({
                                             {message.status !== 'streaming' &&
                                               message.tools.some((call) => call.name === 'ask_assistant') &&
                                               chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
-                                            {/* A background ask's end: its answer is folded in its line, which has its own links. */}
-                                            {!['answered', 'job', 'asks'].includes(message.routine?.kind ?? '') &&
-                                              !(message.routine?.kind === 'video' && message.routine.failed) && (
-                                                <ReplyActions
-                                                  message={message}
-                                                  scope={writerOf(message) ? { userId: me.user.id, spaceId } : null}
-                                                  savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                                                  timeZone={me.user.timeZone ?? undefined}
-                                                  readAloud={canReadAloud(me.readAloud) ? readAloud : null}
-                                                  voice={writerOf(message)?.voice ?? null}
-                                                  announce={setAnnounce}
-                                                  reply={
-                                                    group && {
-                                                      label: replyToLabel(message.assistantId),
-                                                      start: () => {
-                                                        setReplyingTo(message);
-                                                        box.current?.focus();
-                                                      },
-                                                    }
+                                            {hasActions(message) && (
+                                              <ReplyActions
+                                                message={message}
+                                                scope={writerOf(message) ? { userId: me.user.id, spaceId } : null}
+                                                savedId={saved ? (saved.get(message.id) ?? null) : undefined}
+                                                timeZone={me.user.timeZone ?? undefined}
+                                                readAloud={canReadAloud(me.readAloud) ? readAloud : null}
+                                                voice={writerOf(message)?.voice ?? null}
+                                                announce={setAnnounce}
+                                                reply={
+                                                  group && {
+                                                    label: replyToLabel(message.assistantId),
+                                                    start: () => {
+                                                      setReplyingTo(message);
+                                                      box.current?.focus();
+                                                    },
                                                   }
-                                                />
-                                              )}
+                                                }
+                                              />
+                                            )}
                                           </>
                                         )}
                                       </li>,
@@ -2086,6 +2119,11 @@ function HeldReply({ items }: { items: { label: string; icon: ReactNode; onSelec
 }
 
 // Under a reply that has ended: copy it, save it, read it aloud, and when it was written.
+// A background ask's end has none: its answer is folded in its line, which has its own links.
+function hasActions({ routine }: ChatMessage) {
+  return !['answered', 'job', 'asks'].includes(routine?.kind ?? '') && !(routine?.kind === 'video' && routine.failed);
+}
+
 function ReplyActions({
   message,
   scope,
