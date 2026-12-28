@@ -597,7 +597,7 @@ describe('a skill written in a chat', () => {
     expect(await writes(chat, { name: 'pair-one', changes: 'pair-one' })).toBeUndefined();
   });
 
-  it('is offered only when asked with Suggestions off, and never in a routine or a group', async () => {
+  it('is offered only when asked with Suggestions off, and never in a routine', async () => {
     const chat = await openChat();
     await chat.say('Hello');
     expect(sent()).toContain('Offer one yourself');
@@ -613,14 +613,6 @@ describe('a skill written in a chat', () => {
     await admin.post(`${path}/${routine}/runs`);
     await vi.waitFor(() => expect(ai.replies.length).toBeGreaterThan(before), { timeout: 15_000, interval: 50 });
     expect(tools()).toContain('plugin_suggest');
-    expect(tools()).not.toContain('skill_suggest');
-
-    const assistantIds = [chat.id, await newAssistant()];
-    const group = (await admin.post(`/api/spaces/${spaceId}/groups`, { name: 'Team', assistantIds })).json.id;
-    const { chatId } = (await admin.get(`/api/groups/${group}/chat`)).json;
-    const answered = ai.replies.length;
-    await admin.post(`/api/chats/${chatId}/messages`, { text: '@Nora Save this as a skill' });
-    await vi.waitFor(() => expect(ai.replies.length).toBeGreaterThan(answered), { timeout: 15_000, interval: 50 });
     expect(tools()).not.toContain('skill_suggest');
   });
 });

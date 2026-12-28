@@ -1,10 +1,11 @@
 import { type AboutYouDecision, AboutYouSchema, type ChatEvent, type ChatMessage, type ToolCall } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, count, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { repliesBeside, suggestedBeside } from '../chat/group-asks';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 import type { Db } from '../db';
-import { aboutYouSuggestions, chats, messages, user } from '../db/schema';
+import { aboutYouSuggestions, chats, messages, user, writerId } from '../db/schema';
 import { ConflictException, NotFoundException } from '../errors';
 import { describeSecret } from '../files/secrets';
 import { DB } from '../tokens';
@@ -103,7 +104,7 @@ const RESULT = {
 
 // Whether an event carries a card whose decision must be read before it goes out.
 export const carriesCard = (event: ChatEvent) =>
-  (event.type === 'message' && event.message.tools.some((call) => call.aboutYou)) ||
+  ((event.type === 'message' || event.type === 'group-message') && event.message.tools.some((call) => call.aboutYou)) ||
   (event.type === 'tool' && Boolean(event.call.aboutYou));
 
 // The cards of these calls with the decisions given: one that waits (or is gone) has none.
@@ -141,7 +142,7 @@ export type SuggestContext = {
 export class AboutYouSuggestions {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  // The tool of a reply in the person's own chat.
+  // The tool of a reply in the person's own chat, or in a group's.
   tool(context: SuggestContext): RunTool {
     return {
       input,
@@ -216,6 +217,17 @@ export class AboutYouSuggestions {
         .from(aboutYouSuggestions)
         .where(eq(aboutYouSuggestions.replyId, context.replyId));
       if ((ofReply?.n ?? 0) > 0) return refused(RESULT.once);
+      const [beside] = await tx
+        .select({ id: aboutYouSuggestions.id })
+        .from(aboutYouSuggestions)
+        .where(
+          and(
+            sql`${aboutYouSuggestions.replyId} in ${repliesBeside(context.replyId)}`,
+            ne(aboutYouSuggestions.status, 'added'),
+          ),
+        )
+        .limit(1);
+      if (beside) return refused(suggestedBeside('About you'));
       const [saved] = await tx
         .insert(aboutYouSuggestions)
         .values({
@@ -249,7 +261,7 @@ export class AboutYouSuggestions {
             eq(aboutYouSuggestions.userId, userId),
             eq(chats.userId, userId),
             eq(chats.id, aboutYouSuggestions.chatId),
-            eq(chats.assistantId, aboutYouSuggestions.assistantId),
+            eq(writerId, aboutYouSuggestions.assistantId),
           ),
         )
         .for('update', { of: aboutYouSuggestions });
@@ -302,7 +314,8 @@ export class AboutYouSuggestions {
   }
 
   async markEvent(userId: string, event: ChatEvent): Promise<ChatEvent> {
-    if (event.type === 'message') return { ...event, message: await this.markMessage(userId, event.message) };
+    if (event.type === 'message' || event.type === 'group-message')
+      return { ...event, message: await this.markMessage(userId, event.message) };
     if (event.type === 'tool' && event.call.aboutYou) {
       const [call] = await this.marked(userId, [event.call]);
       return call ? { ...event, call } : event;
