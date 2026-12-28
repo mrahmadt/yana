@@ -6,7 +6,7 @@ import { savedOnce, waitApproval } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
 import { messageEvent, messageView } from '../chat/message-view';
 import { allowsAction } from '../chat/safety-check';
-import { type AskedCall, onlyPerson, type RunTool, type ToolOutcome, wholeOf } from '../chat/tools';
+import { type AskedCall, onlyPerson, pluginOf, type RunTool, type ToolOutcome, wholeOf } from '../chat/tools';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { approvals, chats, messages, routineRuns, routines, user } from '../db/schema';
@@ -109,7 +109,15 @@ export class RoutineAsks {
       if (denied.has(key)) return refusal('earlier', ask.action);
       const at = seq++;
       const opened: Opened = await savedOnce(`approval:${at}`, async () =>
-        this.open(run, at, call.id, name, ask, ask.onceOnly ? null : await this.checked(run, ask)),
+        this.open(
+          run,
+          at,
+          call.id,
+          name,
+          ask,
+          ask.onceOnly ? null : await this.checked(run, ask),
+          pluginOf(tool, input),
+        ),
       );
       if (opened === 'unasked') {
         ask.unasked?.();
@@ -191,6 +199,7 @@ export class RoutineAsks {
     tool: string,
     ask: AskedCall,
     checked: boolean | null,
+    plugin: Pick<ToolCall, 'plugin'> | undefined,
   ): Promise<Opened> {
     const { task, runId, workflowId, zone } = run;
     return this.db.transaction(async (tx) => {
@@ -240,6 +249,7 @@ export class RoutineAsks {
         offset: 0,
         status: 'waiting',
         summary: `Waiting: ${ask.action}`,
+        ...plugin,
         approval: {
           id: row.id,
           action: ask.action,

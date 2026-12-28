@@ -3542,6 +3542,15 @@ html[data-move="back"]::view-transition-new(root) {
   flex: none;
 }
 
+/* A plugin's logo: a little larger than the other icons, in the room of one. */
+.tool-line-head > .space-mark {
+  inline-size: calc(var(--space-16) + var(--space-4));
+  block-size: calc(var(--space-16) + var(--space-4));
+  margin-inline: calc(var(--space-4) / -2);
+  padding: calc(var(--space-4) / 2);
+  font-size: var(--text-metadata-size);
+}
+
 .tool-line-head > span {
   min-inline-size: 0;
   overflow-wrap: anywhere;
@@ -7248,6 +7257,12 @@ a.file-card:hover {
   display: flex;
   align-items: center;
   gap: var(--space-12);
+}
+
+/* A plugin's logo in place of the icon is as large as one. */
+.approval-head > .space-mark.large {
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
 }
 
 .approval-text {
