@@ -1120,7 +1120,7 @@ export default interface Resources {
         "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
         "photoLibrary": "Yana shows your newest photos when you hold the paperclip, so that you can send one to an assistant.",
         "photos": "Yana saves a picture to your photos when you choose to.",
-        "speech": "Yana uses the device’s speech service to write down what you dictate."
+        "speech": "Yana uses the device’s speech service for “Tell Yana”, and to write down what you dictate if you choose this device for it."
       },
       "scan": {
         "allow": "Allow the camera",

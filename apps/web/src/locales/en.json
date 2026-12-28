@@ -4452,7 +4452,7 @@
       "localNetwork": "Yana connects to your Yana server on your network.",
       "camera": "Yana uses the camera to scan your server’s QR code and to take photos that you send to an assistant.",
       "microphone": "Yana uses the microphone when you record or dictate for an assistant.",
-      "speech": "Yana uses the device’s speech service to write down what you dictate.",
+      "speech": "Yana uses the device’s speech service for “Tell Yana”, and to write down what you dictate if you choose this device for it.",
       "location": "Yana uses your location when you save the place where you are, or allow it for one request.",
       "locationAlways": "Yana notices when you arrive at or leave a place you saved, also when the app is closed, to start the routines you set for it.",
       "photos": "Yana saves a picture to your photos when you choose to.",
