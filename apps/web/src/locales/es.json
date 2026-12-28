@@ -3218,6 +3218,7 @@
       "freeHint": "No te preguntan antes.",
       "ask": "Preguntarme cada vez",
       "askHint": "Una tarjeta en el chat te pregunta antes de cada uso.",
+      "commands": "Los comandos en la computadora de un asistente lo usan sin preguntarte. Para impedirlo, elige ese asistente en «Quiénes no pueden usarlo».",
       "later": "También los asistentes que agregues después.",
       "all": {
         "free": "Todos los asistentes, sin preguntarte",
