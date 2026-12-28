@@ -48,6 +48,7 @@ export function ServerScreen({
   onChangeServer,
   onTheme,
   onLightClock,
+  onFull,
   lock,
   onLock,
   locked,
@@ -70,6 +71,7 @@ export function ServerScreen({
   onTheme: (theme: 'light' | 'dark' | null) => void;
   // The page's dark header is under the clock.
   onLightClock: (on: boolean) => void;
+  onFull: (full: boolean) => void;
   lock: boolean;
   onLock: (on: boolean) => void;
   // The lock stands over the page now.
@@ -332,9 +334,12 @@ export function ServerScreen({
       case 'started':
         setBackSwipe(true);
         onLightClock(false);
+        onFull(false);
         return dictation.cancel();
       case 'light-clock':
         return onLightClock(args === true);
+      case 'full-screen':
+        return onFull(args === true);
       case 'icon-actions':
         return offerActions(readIconActions(args));
       case 'direct':

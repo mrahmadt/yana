@@ -4294,6 +4294,8 @@
     "editor": "Editor de texto",
     "terminal": "Terminal",
     "appFailed": "La app no se abrió. Inténtalo de nuevo.",
+    "fullScreen": "Pantalla completa",
+    "exitFullScreen": "Salir de pantalla completa",
     "connecting": "Abriendo la pantalla…",
     "lost": "La pantalla se cerró.",
     "failed": "La pantalla no se abrió.",

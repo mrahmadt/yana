@@ -11,6 +11,7 @@ export function Dialog({
   intro,
   icon,
   onClose,
+  onBack,
   busy,
   className,
   actions,
@@ -23,6 +24,8 @@ export function Dialog({
   // Before the title: what the dialog is about, such as the kind of a vault item.
   icon?: ReactNode;
   onClose: () => void;
+  // Escape and Android's back go one step back inside the dialog instead of closing it, and no finger pulls it away.
+  onBack?: () => void;
   busy?: boolean;
   // `sheet`: a bottom sheet on a phone, a small dialog on wider screens.
   className?: string;
@@ -64,12 +67,14 @@ export function Dialog({
       onClose={onClose}
       onCancel={(event) => {
         const sheet = showsSheets();
-        if (busy || sheet) event.preventDefault();
+        if (busy || sheet || onBack) event.preventDefault();
+        if (busy) return;
         // Closed from here and not by the browser, a sheet slides away.
-        if (sheet && !busy) onClose();
+        if (onBack) onBack();
+        else if (sheet) onClose();
       }}
     >
-      {open && <SheetGrip onClose={busy ? undefined : onClose} />}
+      {open && <SheetGrip onClose={busy || onBack ? undefined : onClose} />}
       {open && (
         <div className="stack">
           <div className="dialog-header">

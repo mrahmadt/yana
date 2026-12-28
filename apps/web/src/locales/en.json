@@ -4207,6 +4207,8 @@
     "editor": "Text editor",
     "terminal": "Terminal",
     "appFailed": "The app did not open. Try again.",
+    "fullScreen": "Full screen",
+    "exitFullScreen": "Exit full screen",
     "connecting": "Opening the screen…",
     "lost": "The screen closed.",
     "failed": "The screen did not open.",
