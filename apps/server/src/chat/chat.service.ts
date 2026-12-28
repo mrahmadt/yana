@@ -1663,7 +1663,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // Enable was pressed on a plugin's card of a reply, also an older one: the assistant goes on with what was asked, by a
   // notice and its follow-up, as after a background job. Not for a card of a message that came by itself, nor when the
-  // chat's newest message is no finished reply, nor while a routine's card of that one waits, which a newer reply would
+  // chat's newest message is no finished reply, nor while a routine's card of its newest reply waits, which a newer one would
   // leave behind.
   async pluginEnabled(userId: string, assistantId: string, replyId: string, cardId: string): Promise<void> {
     const client = await this.pool.connect();
@@ -1682,6 +1682,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .orderBy(desc(messages.seq))
             .limit(1)
         : [];
+      // In a group, a routine's card waits until its own writer writes again, whoever wrote since.
+      const [mine] = own?.groupId
+        ? await tx
+            .select({ tools: messages.tools })
+            .from(messages)
+            .where(
+              and(eq(messages.chatId, own.id), eq(messages.assistantId, own.assistantId), isNull(messages.routine)),
+            )
+            .orderBy(desc(messages.seq))
+            .limit(1)
+        : [newest];
       const [asked] = own
         ? await tx
             .select({ tools: messages.tools })
@@ -1699,7 +1710,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         !newest.continuable &&
         name &&
         reason !== undefined &&
-        !(newest.tools as ToolCall[]).some((call) => call.proposal && !call.proposal.decision)
+        !((mine?.tools ?? []) as ToolCall[]).some((call) => call.proposal && !call.proposal.decision)
       ) {
         chat = own;
         rows = await this.addNotice(tx, client, chat, '', { kind: 'enabled', cardId, name, reason });

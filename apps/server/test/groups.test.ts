@@ -2168,6 +2168,34 @@ describe('what a group’s members suggest', () => {
     expect(await cards()).toHaveLength(before);
   });
 
+  it('leaves its routine’s card to answer after Enable, also when another member wrote last', async () => {
+    const plugin = await ownPlugin('Morning lists', 'morning');
+    const propose = { action: 'propose', name: 'Morning', message: 'Write it.', date: '2099-06-01', time: '09:00' };
+    // Nothing follows a routine's card in its reply.
+    script(TRAVEL, {
+      text: '',
+      calls: [
+        { name: 'plugin_suggest', args: { plugin, reason: 'Writes morning lists.' } },
+        { name: 'routine', args: propose },
+      ],
+    });
+    script(MONEY, { text: 'Fine.' });
+    await say('@Travel @Money a list every morning', team.chatId);
+    await quiet(team.chatId);
+    const card = (await cards()).at(-1);
+    const view = (await owner.get(`/api/groups/${team.id}/chat`)).json.messages as ChatMessage[];
+    const reply = view.find((message) => message.id === card?.replyId);
+    const proposal = reply?.tools.find((call) => call.proposal)?.proposal;
+    expect(proposal).toBeDefined();
+    await owner.put(`/api/plugins/${plugin}/assistants/${travel}`, {});
+    const id = card?.pluginSuggestion?.id;
+    const before = (await rowsOf(team.chatId)).length;
+    expect((await owner.post(`/api/assistants/plugin-suggestions/${id}`, { decision: 'enable' })).status).toBe(204);
+    expect(await rowsOf(team.chatId)).toHaveLength(before);
+    const save = `/api/assistants/${travel}/routines/proposals/${reply?.id}/${proposal?.id}`;
+    expect((await owner.post(save, { decision: 'save' })).status).toBeLessThan(300);
+  });
+
   it('writes nothing after Enable once the member left the group', async () => {
     const plugin = await ownPlugin('Late lists', 'late');
     const leaving = await group('Leaving', [nora, travel, money]);
