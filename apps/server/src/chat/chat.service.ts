@@ -156,7 +156,6 @@ import { type VideoEnd, VideoJobs, type VideoRow } from '../videos/jobs';
 import {
   cutAtLeast,
   documentsSent,
-  earlierPicture,
   exchangesOf,
   fileBlock,
   fileReference,
