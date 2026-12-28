@@ -231,6 +231,7 @@ export function serverRunTools(options: {
         : description,
       input,
       pending: `Using ${label}…`,
+      plugin: () => ({ id: choice.pluginId, name: choice.plugin }),
       approval: (raw, call) => {
         const { account, args } = which(raw);
         if (!account || !definition) return null;
@@ -589,6 +590,10 @@ function finders(
       pending: (raw) => {
         const found = target(raw);
         return (found.tool && pendingLine(found.tool, found.args ?? {})) || 'Using a server tool…';
+      },
+      plugin: (raw) => {
+        const { choice } = target(raw);
+        return choice && { id: choice.pluginId, name: choice.plugin };
       },
       approval: (raw, call) => {
         const found = target(raw);

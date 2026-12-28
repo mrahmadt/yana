@@ -515,6 +515,8 @@ describe('servers by address', () => {
     const card = await cardOf(assistantId);
     expect(card.approval.action).toBe('use add_note of Notes Service');
     expect(card.approval.detail).toBe('{"text":"milk"}');
+    // The card and the line name the plugin, for its logo.
+    expect(card.plugin).toEqual({ id: plugin.id, name: plugin.name });
     expect((await admin.post(`/api/approvals/${card.approval.id}`, { decision: 'deny' })).status).toBe(204);
     await chat.ended(denied);
     expect(keyed.notes).toEqual([]);
@@ -526,7 +528,10 @@ describe('servers by address', () => {
     expect((await admin.post(`/api/approvals/${second.approval.id}`, { decision: 'allow' })).status).toBe(204);
     const done = await chat.ended(allowed);
     expect(keyed.notes).toEqual(['eggs']);
-    expect(done.tools?.find((each) => each.name === tool)).toMatchObject({ status: 'done' });
+    expect(done.tools?.find((each) => each.name === tool)).toMatchObject({
+      status: 'done',
+      plugin: { id: plugin.id, name: plugin.name },
+    });
     const told = (ai.requests.at(-1)?.messages ?? [])
       .filter((message) => message.role === 'tool')
       .map((message) => message.content)
@@ -917,6 +922,7 @@ describe('rules of server tools', () => {
     await start();
     const first = await waitingCard(assistantId);
     expect(first.approval).toMatchObject({ always: true, detail: '{"text":"a"}' });
+    expect(first.plugin).toEqual({ id: plugin.id, name: plugin.name });
     expect(notes.notes).toEqual([]);
     await admin.post(`/api/approvals/${first.approval.id}`, { decision: 'always' });
     // The answers of the server are outside material, so the allowed tool asks again.
@@ -927,6 +933,7 @@ describe('rules of server tools', () => {
     await admin.post(`/api/approvals/${(await waitingCard(assistantId)).approval.id}`, { decision: 'allow' });
     await ended();
     expect(notes.notes).toEqual(['a', 'b']);
+    expect((await cardsOf(assistantId)).at(-1)?.plugin).toEqual({ id: plugin.id, name: plugin.name });
 
     ai.script.push({ calls: [{ name: add, args: { text: 'c' } }] }, { text: 'Added.' });
     const cards = (await cardsOf(assistantId)).length;
@@ -1797,6 +1804,7 @@ describe('a server with more than 20 tools', () => {
     const card = await waitingCard(assistantId);
     expect(card.approval?.action).toBe('use create_page of Pages');
     expect(card.approval?.always).toBe(true);
+    expect(card.plugin).toEqual({ id: plugin.id, name: plugin.name });
     await admin.post(`/api/approvals/${card.approval?.id}`, { decision: 'always' });
     // After that first result (outside material), the allowed tool asks again, as a direct one does.
     const again = await vi.waitFor(
@@ -2375,7 +2383,11 @@ describe.each([
     expect((await answer(asked.id, good)).status).toBe(409);
     const ended = await chat.ended(id);
     expect(ended.status).toBe('complete');
-    expect(ended.tools.at(-1)).toMatchObject({ status: 'done', summary: 'Used book of Rooms' });
+    expect(ended.tools.at(-1)).toMatchObject({
+      status: 'done',
+      summary: 'Used book of Rooms',
+      plugin: { name: 'Rooms' },
+    });
     expect(rooms.got).toEqual([{ action: 'accept', content: { room: 'Cedar Hall 7', people: 6 } }]);
     // Neither the model, the chat, nor the database keeps what was typed.
     expect(told()).toMatch(/accept \[hidden\]/);

@@ -137,6 +137,7 @@ import { takeShared } from '../phone/shared';
 import { MenuBox } from '../phone/sheet';
 import { haptic } from '../phone/touch';
 import { AccountNotice } from '../plugins/account-notice';
+import { OwnPluginIcon } from '../plugins/own-icon';
 import { PutInBox } from '../plugins/put-in-box';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
@@ -2754,11 +2755,15 @@ function CallLine({
         </span>
       )}
       <span className="tool-line-head">
-        <Icon
-          size={16}
-          className={call.status === 'running' || background?.state === 'running' ? 'spinner' : undefined}
-          aria-hidden="true"
-        />
+        {call.plugin && call.status === 'done' && !refused ? (
+          <OwnPluginIcon plugin={call.plugin} />
+        ) : (
+          <Icon
+            size={16}
+            className={call.status === 'running' || background?.state === 'running' ? 'spinner' : undefined}
+            aria-hidden="true"
+          />
+        )}
         <span>
           {page ? (
             <WebLink title={lineText(call)} url={page.url} />
@@ -2978,7 +2983,7 @@ function CallLine({
       {pictures.length > 0 && <PagePictures pictures={pictures} folded={picturesShown === 'folded'} />}
       {call.pluginView && (
         <Suspense>
-          <ToolView id={call.pluginView} />
+          <ToolView id={call.pluginView} plugin={call.plugin} />
         </Suspense>
       )}
     </li>
