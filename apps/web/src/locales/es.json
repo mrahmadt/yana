@@ -4454,6 +4454,17 @@
       "open": "Desbloquear",
       "unlock": "Desbloquear Yana"
     },
+    "capture": {
+      "tell": "Dile a Yana",
+      "listening": "Escuchando",
+      "sending": "Enviando",
+      "sent": "Enviado a {{name}}",
+      "unsent": "No se envió a Yana",
+      "nothing": "No escuché nada",
+      "allow": "Dicta una vez en Yana para permitir el micrófono",
+      "failed": "Yana no puede escuchar ahora",
+      "liveActivities": "Activa Actividades en Vivo para Yana en Configuración"
+    },
     "widget": {
       "newest": "Mensaje más reciente",
       "newestText": "El mensaje más reciente y cuántos chats te esperan.",
