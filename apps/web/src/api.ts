@@ -3,6 +3,7 @@ import type { Said } from '@app/text';
 import { directWay, fetchDirect } from './direct';
 import { i18n } from './i18n';
 import { saidText } from './i18n/said';
+import { askAi } from './phone/ai-ask';
 
 export class ApiError extends Error {
   constructor(
@@ -45,6 +46,16 @@ export function warmUp() {
   void fetch('/api/setup/status', { credentials: 'same-origin' }).catch(() => {});
 }
 
+// Stops what would go to an AI company that the person has not allowed.
+export async function aiOrStop() {
+  if ((await askAi()) === false) throw new ApiError(i18n.t('mobile.ai.refused'), 0);
+}
+
+// What sends the person's words to an AI at once, apart from a message (chat-view.tsx), a recording (voice-typing.tsx)
+// and a file (files.tsx): writing with AI, a reply tried again or continued, and an answer to an assistant's question.
+const TO_AI =
+  /^\/api\/(assistants\/draft|me\/about-you\/help|chats\/[^/]+\/messages\/[^/]+\/(retry|continue)|approvals\/[^/]+\/question)$/;
+
 // `body`: sent as JSON, or as it is when it is a file (with `headers` saying what it is).
 async function request(
   method: string,
@@ -52,6 +63,7 @@ async function request(
   body?: unknown,
   extraHeaders?: Record<string, string>,
 ): Promise<Response> {
+  if (TO_AI.test(path)) await aiOrStop();
   const raw = body instanceof Blob;
   const headers: Record<string, string> = { ...extraHeaders };
   if (body !== undefined && !raw) headers['content-type'] = 'application/json';

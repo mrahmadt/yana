@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { brotliDecompressSync } from 'node:zlib';
 import { AiError, ownSearchTools, type ReplyPart } from '@app/ai';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread, type RoutineRun } from '@app/contracts';
+import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiService } from '../src/ai/ai.service';
@@ -12,6 +13,7 @@ import { ChatService } from '../src/chat/chat.service';
 import { ChatSearch } from '../src/chat/chat-search';
 import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
+import { aiConnections } from '../src/db/schema';
 import { DescribeService } from '../src/files/describe';
 import { FactsService } from '../src/memory/facts';
 import { OpenWorkService } from '../src/open-work/open-work.service';
@@ -748,6 +750,37 @@ describe('chat', () => {
       expect((await sara.get('/api/me')).json.dictation).toBeNull();
     } finally {
       globalThis.fetch = real;
+    }
+  });
+
+  it('names the outside AI companies to everyone, and keeps which ones each person allowed', async () => {
+    const ai = async (who: typeof admin) => (await who.get('/api/me')).json.ai;
+    const { db } = yana.db;
+    const add = (provider: string, baseUrl: string | null = null) =>
+      db.insert(aiConnections).values({ provider, label: 'My private name', baseUrl, credential: '' }).returning();
+    const before = await ai(sara);
+    const added = (
+      await Promise.all([
+        add('anthropic'),
+        add('chatgpt'),
+        add('openai'),
+        // The server's own: on this machine and on the home network.
+        add('openai-compatible', 'http://localhost:11434/v1'),
+        add('openai-compatible', 'http://192.168.1.20:8000/v1'),
+        add('openai-compatible', 'https://ai.example.com/v1'),
+      ])
+    ).flat();
+    try {
+      const { companies } = await ai(sara);
+      expect(companies).toEqual([...new Set([...before.companies, 'Anthropic', 'OpenAI', 'ai.example.com'])].sort());
+      expect((await sara.put('/api/me/ai-allowed', { companies: ['Anthropic', 'Anthropic'] })).status).toBe(204);
+      expect((await ai(sara)).allowed).toEqual(['Anthropic']);
+      expect((await ai(admin)).allowed).toEqual([]);
+      await sara.put('/api/me/ai-allowed', { companies: [] });
+      expect((await ai(sara)).allowed).toEqual([]);
+      expect((await yana.browser().put('/api/me/ai-allowed', { companies: [] })).status).toBe(401);
+    } finally {
+      for (const { id } of added) await db.delete(aiConnections).where(eq(aiConnections.id, id));
     }
   });
 

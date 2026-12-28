@@ -4354,6 +4354,16 @@
       "allow": "Allow once",
       "deny": "Deny"
     },
+    "ai": {
+      "title": "Allow AI to get your messages?",
+      "text": "Your assistants use AI from {{companies}}. To answer you, your Yana server sends it your messages, files and voice recordings, and what your assistants know about you.",
+      "later": "You can change this later in Settings, under Mobile app.",
+      "allow": "Allow",
+      "refuse": "Not now",
+      "refused": "Nothing was sent, because you have not allowed it yet.",
+      "setting": "Send my messages to AI",
+      "settingText": "Your Yana server uses AI from {{companies}} to answer you. When this is off, Yana asks again before you send something from this app."
+    },
     "here": {
       "title": "Share your location once?",
       "text": "{{name}} asks where you are, for your request. It gets your location this one time.",

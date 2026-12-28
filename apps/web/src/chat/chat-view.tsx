@@ -130,6 +130,7 @@ import {
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { formatDate, isolate } from '../i18n/format';
 import { lineText, saidText } from '../i18n/said';
+import { askAi } from '../phone/ai-ask';
 import { selectText, useHold } from '../phone/hold';
 import { type LaterFile, useHoldPhotos } from '../phone/hold-photos';
 import { DICTATE } from '../phone/icon-actions';
@@ -763,6 +764,9 @@ export function ChatView({
       }
     }
     setCaught(null);
+    // The box keeps the message and its files when the person says Not now.
+    const asked = askAi();
+    if (asked && !(await asked)) return;
     const files = ready;
     const kept = attached.filter((item) => item.file !== null);
     atEnd.current = true;
