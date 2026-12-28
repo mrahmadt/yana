@@ -3237,7 +3237,7 @@ export default interface Resources {
           "confirm": "Turn off",
           "inUse": "In use: {{places}}. Choose something else there before you turn this connection off.",
           "kept": "Its key and your model choices are kept, so you can turn it on again at any time.",
-          "label": "Use this connection",
+          "label": "Use {{name}}",
           "off": "Off",
           "offHint": "Nobody can use it. Its key and your model choices are kept.",
           "title": "Turn off {{name}}?"

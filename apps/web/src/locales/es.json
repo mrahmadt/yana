@@ -994,7 +994,7 @@
         "confirm": "Quitar conexión"
       },
       "power": {
-        "label": "Usar esta conexión",
+        "label": "Usar {{name}}",
         "off": "Desactivada",
         "offHint": "Nadie puede usarla. Se conservan su clave y los modelos que elegiste.",
         "inUse": "En uso: {{places}}. Elige otra cosa allí antes de desactivar esta conexión.",

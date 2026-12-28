@@ -1,12 +1,15 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { VIDEO_MODELS } from '@app/ai';
 import type { AssistantDetail, ChatMessage, ModelChoices } from '@app/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AiService } from '../src/ai/ai.service';
 import { aiConnections } from '../src/db/schema';
+import type { SecretBox } from '../src/secret-box';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
+import { SECRET_BOX } from '../src/tokens';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 // A model server that speaks the OpenAI chat API: it offers two models, answers "Hi", and records which model each
@@ -416,6 +419,52 @@ describe('assistant settings', () => {
     await settings.update({ aiDefaults, memory: { mode: 'advanced', memoryModel: other, embeddingModel: model } });
     await refused(second);
     await settings.update({ memory });
+  });
+
+  it('skips a connection that is off for pictures, videos, voice and the companies', async () => {
+    const service = yana.app.get(AiService);
+    const settings = yana.app.get(SettingsStore);
+    const { aiDefaults } = await settings.get();
+    const add = async (provider: string) => {
+      const [row] = await yana.db.db
+        .insert(aiConnections)
+        .values({
+          provider,
+          label: provider,
+          credential: yana.app.get<SecretBox>(SECRET_BOX).sealJson({ provider, apiKey: 'k' }),
+          imageModels: [{ id: 'an-image-model', name: 'Image', contextWindow: null }],
+          videoModels: [{ id: VIDEO_MODELS[0], name: 'Video', contextWindow: null }],
+        })
+        .returning();
+      return row?.id ?? '';
+    };
+    const google = await add('google');
+    const router = await add('openrouter');
+    const turn = (id: string, enabled: boolean) => admin.put(`/api/ai/connections/${id}/enabled`, { enabled });
+    const used = async () => [
+      (await service.pictureModel())?.connectionId,
+      (await service.videoModel())?.connectionId,
+      (await service.readAloudView()).provider,
+    ];
+    try {
+      expect(await used()).toEqual([google, google, 'google']);
+      expect(await service.outsideCompanies()).toEqual(['Google', 'OpenRouter']);
+      expect((await turn(google, false)).status).toBe(200);
+      expect(await used()).toEqual([router, router, 'openrouter']);
+      expect(await service.outsideCompanies()).toEqual(['OpenRouter']);
+
+      // A default voice keeps on the connection that reads with it, and goes once an earlier connection reads again.
+      const voice = { provider: 'openrouter', id: 'v', name: 'V' };
+      await settings.update({ aiDefaults: { ...(aiDefaults as object), readAloud: { kind: 'automatic', voice } } });
+      expect((await turn(router, false)).status).toBe(400);
+      expect((await turn(google, true)).status).toBe(200);
+      expect((await admin.get('/api/ai/defaults')).json.defaults.readAloud).toEqual({ kind: 'automatic' });
+      expect(await used()).toEqual([google, google, 'google']);
+      expect((await turn(google, false)).status).toBe(200);
+    } finally {
+      await settings.update({ aiDefaults });
+      for (const id of [google, router]) await admin.request('DELETE', `/api/ai/connections/${id}`);
+    }
   });
 
   it('clears the assistants’ choices that used a removed connection', async () => {

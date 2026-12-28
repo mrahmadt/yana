@@ -545,7 +545,11 @@ function ConnectionRow({
         {connection.providerLabel !== connection.label && (
           <span className="supporting">{connection.providerLabel}</span>
         )}
-        {error && <span className="field-error">{error}</span>}
+        {error && (
+          <span className="field-error" role="alert">
+            {error}
+          </span>
+        )}
         {sizeHint && (
           <>
             <span className="supporting">{sizeHint}</span>
@@ -590,7 +594,7 @@ function ConnectionRow({
       </div>
       <div className="connection-power">
         <Switch
-          label={t('setup.ai.power.label')}
+          label={t('setup.ai.power.label', { name: connection.label })}
           description={
             !connection.enabled
               ? t('setup.ai.power.offHint')
@@ -614,6 +618,7 @@ function ConnectionRow({
           </>
         }
         confirmLabel={t('setup.ai.power.confirm')}
+        variant="primary"
         onConfirm={() => {
           setTurningOff(false);
           void turn(false)();
