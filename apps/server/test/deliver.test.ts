@@ -3,7 +3,14 @@ import { rm } from 'node:fs/promises';
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { buffer } from 'node:stream/consumers';
-import { type ChatMessage, FILE_MAX_BYTES, type FileVersions, type FileView, SAVED_MAX_BYTES } from '@app/contracts';
+import {
+  type ChatMessage,
+  FILE_MAX_BYTES,
+  type FileVersions,
+  type FileView,
+  type GroupView,
+  SAVED_MAX_BYTES,
+} from '@app/contracts';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
@@ -416,13 +423,7 @@ describe('file_from_computer', () => {
     await say(chat, { text: 'And now?' });
     expect(lastAsked()).toContain(`صور.zip (id ${kept.json.id}), 1 KB`);
 
-    // Refused in a group, and with the computer off, when the page is told that turning it on would help.
-    const group = await owner.post(`/api/spaces/${spaceId}/groups`, {
-      name: 'Zip',
-      assistantIds: (await owner.get(`/api/spaces/${spaceId}/assistants`)).json.map((each: { id: string }) => each.id),
-    });
-    const inGroup = await upload('new.zip', Buffer.concat([zip, zip]), `groups/${group.json.id}`);
-    expect([inGroup.status, inGroup.json.error]).toEqual([400, 'Bad Request']);
+    // Refused with the computer off, when the page is told that turning it on would help.
     await owner.patch(`/api/assistants/${assistant}`, { computer: false });
     expect(await use()).toBe('off');
     // `صور.zip`: kept before.
@@ -452,6 +453,52 @@ describe('file_from_computer', () => {
     await owner.post('/api/people', mira);
     await stranger.post('/api/auth/sign-in/email', { email: mira.email, password: mira.password });
     expect((await stranger.upload(`/api/assistants/${assistant}/files`, 'a.zip', zip)).status).toBe(404);
+  });
+
+  it('takes such a file in a group for the member that has a computer', async () => {
+    const zip = (size: number) => Buffer.from('PK\u0005\u0006'.padEnd(size, '\0'), 'latin1');
+    const about = { personality: null, kite: null, instructions: INSTRUCTIONS, about: '' };
+    const made = await owner.post(`/api/spaces/${spaceId}/assistants`, { name: 'Budget', ...about });
+    const budget = made.json.id as string;
+    // A new assistant may have its computer on.
+    await owner.patch(`/api/assistants/${budget}`, { computer: false });
+    const group = (
+      await owner.post(`/api/spaces/${spaceId}/groups`, { name: 'Zip', assistantIds: [budget, assistant] })
+    ).json as GroupView;
+    const base = `/api/groups/${group.id}`;
+    const use = async () => (await owner.get(`${base}/computer-use`)).json.use;
+    const upload = (name: string, bytes: Buffer) => owner.upload(`${base}/files`, name, bytes);
+    const ask = (text: string, files?: string[]) => say(group.chatId, { text, files }, `${base}/chat`);
+    computer.copies.clear();
+
+    expect(await use()).toBe('yes');
+    const kept = await upload('photos.zip', zip(30));
+    expect([kept.status, kept.json.kind]).toEqual([201, 'other']);
+    expect((await upload('long.txt', Buffer.alloc(FILE_MAX_BYTES + 1, 'c'))).json.kind).toBe('other');
+
+    // Names no one: the member that can open it answers, though the other one comes first in the group.
+    ai.script = [{ name: 'file_to_computer', args: { id: kept.json.id } }];
+    const opened = await ask('What is inside?', [kept.json.id]);
+    expect(opened.assistantId).toBe(assistant);
+    expect(opened.tools).toMatchObject([{ name: 'file_to_computer', status: 'done' }]);
+    expect([...computer.copies.keys()]).toEqual(['photos.zip']);
+
+    // A member without a computer knows that the other one opened it, and says of a new one that it cannot.
+    expect((await ask('@Budget is that right?')).assistantId).toBe(budget);
+    expect(lastAsked()).toContain('Another assistant of this group opened it on its own computer');
+    const second = await upload('second.zip', zip(31));
+    expect((await ask('@Budget open this', [second.json.id])).assistantId).toBe(budget);
+    expect(lastAsked()).toContain('cannot use now. Say that it needs your computer');
+
+    // Without any computer on: refused, and one kept before goes to the member that answered last.
+    await owner.patch(`/api/assistants/${assistant}`, { computer: false });
+    expect(await use()).toBe('no');
+    const refused = await upload('third.zip', zip(32));
+    expect([refused.status, refused.json.error]).toEqual([400, 'Bad Request']);
+    expect((await ask('And this?', [second.json.id])).assistantId).toBe(budget);
+    await owner.patch(`/api/assistants/${assistant}`, { computer: true });
+    computer.copies.clear();
+    expect((await yana.browser().get(`${base}/computer-use`)).status).toBe(401);
   });
 
   it.each(['a group', 'an assistant'])('deletes a space in which %s has replied; its usage stays', async (who) => {

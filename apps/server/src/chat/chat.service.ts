@@ -113,6 +113,7 @@ import {
   writerId,
 } from '../db/schema';
 import { BadRequestException, ConflictException, InternalServerErrorException, NotFoundException } from '../errors';
+import { ComputerUseService } from '../files/computer-use';
 import { DescribeService } from '../files/describe';
 import { type FileOwner, FilesService, type Reader, shownName } from '../files/files.service';
 import { heavy } from '../files/images';
@@ -284,8 +285,9 @@ const turnOf = (chat: SavedChat, member?: string | null): ChatRow | null => {
 // A job or a video, by the reply that started it.
 type Started = { userId: string; assistantId: string; replyId: string };
 // Whose files a chat's replies read: the assistant's own, or in a group's chat the group's (never a member's own).
-const filesOf = (chat: { assistantId: string; groupId: string | null }): FileOwner =>
-  chat.groupId ? { groupId: chat.groupId } : { assistantId: chat.assistantId };
+const filesOf = (chat: { assistantId: string | null; groupId: string | null }): FileOwner =>
+  // A chat is of a group or of an assistant.
+  chat.groupId ? { groupId: chat.groupId } : { assistantId: chat.assistantId as string };
 const NO_MEMBERS = 'chat.noMembers';
 // How a reply began, for the message that answers it: one line.
 const excerpt = (text: string) => {
@@ -768,6 +770,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(CONFIG) private readonly config: Config,
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(DescribeService) private readonly describer: DescribeService,
+    @Inject(ComputerUseService) private readonly computerUse: ComputerUseService,
     @Inject(RoutinesService) private readonly routines: RoutinesService,
     @Inject(VaultTools) private readonly vault: VaultTools,
     @Inject(VaultPaymentsService) private readonly payments: VaultPaymentsService,
@@ -936,11 +939,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (replyTo && !saved.groupId)
       throw new BadRequestException(untranslated('Only a message to a group answers a reply.'));
     // In a group: who answers, the first of them now and each of the others when the one before it ends.
-    const turns = saved.groupId ? await this.turns(saved, saved.groupId, text, replyTo) : null;
+    const attached = await Promise.all(fileIds.map((id) => this.files.row(userId, id, filesOf(saved))));
+    const forComputer = attached.some((row) => isUnreadable(row.kind));
+    const turns = saved.groupId ? await this.turns(saved, saved.groupId, text, replyTo, forComputer) : null;
     const chat = turnOf(saved, turns?.speakers[0]);
     if (!chat) throw new BadRequestException(NO_MEMBERS);
     const model = await this.model(chat);
-    const attached = await Promise.all(fileIds.map((id) => this.files.row(userId, id, filesOf(chat))));
     if (attached.filter((row) => row.kind === 'image').length > MESSAGE_IMAGES_MAX)
       throw new BadRequestException('chat.tooManyPictures', { count: MESSAGE_IMAGES_MAX });
     // Decided again under the chat's lock below, so two sends at once cannot together exceed the model's room.
@@ -2709,12 +2713,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // Who answers a message to a group, in order: the members it names with "@" ("@everyone": all of them); else the
   // writer of the reply it answers (Reply); else the members that Yana chooses (`chosen`); else the member that
-  // answered last, or the first member where none has. `quote`: the reply it answers.
+  // answered last, or the first member where none has. `quote`: the reply it answers. `forComputer`: a file on it opens
+  // only on a computer, so Yana chooses among the members that can use theirs.
   private async turns(
     chat: SavedChat,
     groupId: string,
     text: string,
     replyTo?: string,
+    forComputer = false,
   ): Promise<{ speakers: string[]; quote: MessageQuote | null; chosen: boolean; fallback?: true }> {
     const members = await this.membersOf(groupId);
     const labels = labelsOf(members.map((member) => member.name));
@@ -2755,18 +2761,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .orderBy(desc(messages.seq))
             .limit(1)
         : [];
-    const speaker = last?.id ?? members[0]?.id;
+    const able = forComputer ? await this.computerUse.membersOf(chat.userId, groupId) : [];
+    const from = members.flatMap((member, at) =>
+      able.length === 0 || able.includes(member.id) ? [{ ...member, name: labels[at] ?? member.name }] : [],
+    );
+    const speaker = from.find((member) => member.id === last?.id)?.id ?? from[0]?.id;
     if (!speaker) return { speakers: [], quote, chosen: false };
-    const chosen =
-      members.length > 1
-        ? await this.select(
-            chat,
-            members.map((member, at) => ({ ...member, name: labels[at] ?? member.name })),
-            text,
-            speaker,
-            Boolean(last?.id),
-          )
-        : [];
+    const chosen = from.length > 1 ? await this.select(chat, from, text, speaker, speaker === last?.id) : [];
+    if (chosen.length === 0 && from.length < members.length) return { speakers: [speaker], quote, chosen: true };
     return chosen.length > 0
       ? { speakers: chosen, quote, chosen: true }
       : { speakers: [speaker], quote, chosen: false, fallback: true };
@@ -5424,7 +5426,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // line (an attachment) or their summary line (a read) this time.
   private async attachedFiles(
     run: Run,
-    before: MessageRow[],
+    before: (MessageRow & { said?: true })[],
     answered: number,
     task: Set<string>,
     room: number,
@@ -5454,13 +5456,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       people.length === 0
         ? []
         : await this.db.select().from(messageFiles).where(inArray(messageFiles.messageId, people));
-    const taken = new Set(
-      replies.flatMap((row) =>
+    // The files that earlier replies took to a computer, by the call's line: this assistant's, or another member's of
+    // its group (whose replies come here as words alone, without their calls).
+    const others = before.flatMap((row) => (row.said ? [row.id] : []));
+    const theirs =
+      others.length === 0 || attached.length === 0
+        ? []
+        : await this.db.select({ tools: messages.tools }).from(messages).where(inArray(messages.id, others));
+    const tookIn = (rows: { tools: unknown }[]) =>
+      rows.flatMap((row) =>
         (row.tools as ToolCall[]).flatMap((call) =>
           call.name === 'file_to_computer' && call.status === 'done' ? [call.summary] : [],
         ),
-      ),
-    );
+      );
+    const taken = new Map<string, 'own' | 'other'>([
+      ...tookIn(theirs).map((line) => [line, 'other'] as const),
+      ...tookIn(replies).map((line) => [line, 'own'] as const),
+    ]);
     // Reads of the calls that each reply shows now: Keep going keeps its calls (in a new workflow), Try again clears
     // them. When one call id was read by several workflows, the newest counts.
     const shown = new Map(
@@ -5752,7 +5764,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                   each.fileId,
                   size,
                   Boolean(run.choices?.computer),
-                  taken.has(tookLine(each.name)),
+                  taken.get(tookLine(each.name)),
                 )
               : null) ??
             fileReference(
