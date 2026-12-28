@@ -1248,7 +1248,7 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
   const { kept, allowed } = split(item, assistants);
   const nobody = kept.length > 0 && !allowed.length;
   const asks = item.ask || ALWAYS_ASKS.includes(item.kind) ? 'ask' : item.kind === 'apiKey' ? 'key' : 'free';
-  // Never ask and Auto overrule the item, but not a card: it asks unless Never ask has a spending limit.
+  // Never ask and Auto overrule the item, but not a card: it asks unless Never ask has a limit for all payments.
   const how =
     asks === 'free' || item.kind === 'card' || me.user.approvalMode === 'ask'
       ? asks
