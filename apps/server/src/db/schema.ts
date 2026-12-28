@@ -68,7 +68,7 @@ export const user = pgTable('user', {
   // The language of the interface; null until the first use tells it.
   language: text('language').$type<Language>(),
   // The colors of the interface.
-  look: text('look').$type<Look>().notNull().default('sky'),
+  look: text('look').$type<Look>().notNull().default('navy'),
   // The person's own photo, kept apart from Better Auth's `image` so that it stays out of every session check.
   photo: text('photo'),
   // About you: what every assistant of the person reads.
