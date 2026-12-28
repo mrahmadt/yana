@@ -4431,6 +4431,12 @@
       "open": "Unlock",
       "unlock": "Unlock Yana"
     },
+    "notes": {
+      "title": "Delete the waiting notes?",
+      "text": "Notes that you spoke to Yana are still waiting for a connection. If you go on, they are deleted.",
+      "cancel": "Cancel",
+      "leave": "Delete and go on"
+    },
     "capture": {
       "tell": "Tell Yana",
       "tellText": "Speak a note to your main assistant without opening Yana.",
@@ -4439,6 +4445,7 @@
       "listening": "Listening",
       "sending": "Sending",
       "sent": "Sent to {{name}}",
+      "waiting": "Waiting to send",
       "unsent": "Not sent to Yana",
       "nothing": "I heard nothing",
       "allow": "Dictate once in Yana to allow the microphone",

@@ -18,6 +18,9 @@ export interface PhoneBridge {
 }
 
 export type PhoneCalls = {
+  // Before the person signs out: the iPhone deletes the notes that still wait for a connection, after asking. False:
+  // they stay signed in.
+  leave: { args: undefined; answer: boolean };
   // The app's own screen for choosing another server.
   'change-server': { args: undefined; answer: null };
   // What this server needs to know the phone; asks the person once whether Yana may send notifications.

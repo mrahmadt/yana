@@ -12,12 +12,17 @@ export function SignOutPage() {
   const asked = useLocation().state?.signOut === true;
   useEffect(() => {
     if (!asked) return;
-    void authClient.signOut().finally(() => {
+    const leave = async () => {
+      // An older app does not know the question.
+      const goes = await window.yanaPhone?.call('leave').catch(() => true);
+      if (goes === false) return navigate(-1);
+      await authClient.signOut().catch(() => {});
       lastLanguage.clear();
       showLook();
       navigate('/sign-in', { replace: true });
       window.location.reload();
-    });
+    };
+    void leave();
   }, [asked, navigate]);
   return asked ? <Loading page /> : <Navigate to="/" replace />;
 }

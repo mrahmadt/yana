@@ -682,6 +682,7 @@ private struct CaptureMark: View {
     case .listening: Image(systemName: "mic.fill").symbolEffect(.pulse)
     case .sending: Image(systemName: "arrow.up")
     case .sent: Image(systemName: "checkmark")
+    case .waiting: Image(systemName: "clock")
     case .unsent, .nothing, .allow, .failed, .signIn: Image(systemName: "exclamationmark")
     }
   }
