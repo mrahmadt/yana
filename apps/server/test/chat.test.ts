@@ -3327,6 +3327,129 @@ describe('manual routine work', () => {
   });
 });
 
+describe('a routine that reads Files', () => {
+  const pdf = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+  const create = async (extra: Record<string, unknown> = {}) => {
+    const { mainAssistantId: id } = (await admin.post('/api/spaces', { name: 'School', assistantName: 'Nora' })).json;
+    const path = `/api/assistants/${id}/routines`;
+    const work = { kind: 'work', name: 'School dates', message: 'Show me the school dates of next week.' };
+    const made = await admin.post(path, { ...work, ...extra });
+    expect(made.status).toBe(201);
+    const item = `${path}/${made.json.id}`;
+    const runs = async (): Promise<RoutineRun[]> => (await admin.get(`${item}/runs`)).json;
+    const settled = (n: number) =>
+      vi.waitFor(async () => expect((await runs()).filter((run) => run.status !== 'running')).toHaveLength(n), {
+        timeout: 15000,
+      });
+    const run = async () => {
+      const n = (await runs()).length;
+      expect((await admin.post(`${item}/runs`)).status).toBe(201);
+      await settled(n + 1);
+      expect((await runs())[0]).toMatchObject({ status: 'complete' });
+    };
+    const upload = async (name: string, bytes: Buffer): Promise<string> =>
+      (await admin.upload(`/api/assistants/${id}/files`, name, bytes)).json.id;
+    return { id, work, item, run, runs, settled, upload };
+  };
+  const system = () => String(ai.requests.at(-1)?.messages[0]?.content);
+  const given = () => String(ai.requests.at(-1)?.messages.findLast((message) => message.role === 'tool')?.content);
+
+  it('finds and reads them, changes none, and counts them as used', async () => {
+    const { run, upload } = await create();
+    await run();
+    expect(offeredIn(ai.requests.at(-1))).not.toContain('file_read');
+    expect(system()).toContain('There are no files in Files now');
+    const file = await upload('school-dates.txt', Buffer.from('Monday: sports day.\nThursday: no school.'));
+    ai.calls.push({ name: 'files_find', args: [{ query: 'school' }] });
+    await run();
+    const offered = offeredIn(ai.requests.at(-1));
+    expect(offered).toEqual(expect.arrayContaining(['files_find', 'file_read']));
+    for (const name of ['file_organize', 'file_edit', 'file_share', 'file_write']) expect(offered).not.toContain(name);
+    expect(system()).toContain('you can read them here');
+    expect(system()).not.toContain('open files');
+    expect(given()).toContain(file);
+    ai.calls.push({ name: 'file_read', args: [{ id: file }] });
+    await run();
+    expect(JSON.parse(given()).text).toContain('Thursday: no school.');
+    const used = await yana.db.pool.query('select last_used_at from files where id = $1', [file]);
+    expect(used.rows[0].last_used_at).not.toBeNull();
+    // Another assistant's file is not there.
+    const other = await create();
+    await other.upload('own.txt', Buffer.from('Its own.'));
+    ai.calls.push({ name: 'file_read', args: [{ id: file }] });
+    await other.run();
+    expect(given()).toContain('not in Files');
+    // Nor one that was deleted.
+    expect((await admin.request('DELETE', `/api/files/${file}`)).status).toBe(204);
+    await upload('other.txt', Buffer.from('Another.'));
+    ai.calls.push({ name: 'file_read', args: [{ id: file }] });
+    await run();
+    expect(given()).toContain('not in Files');
+  });
+
+  it('reads a PDF by its text, and gives a photo and a scanned page as pictures', async () => {
+    const { run, upload } = await create();
+    const sees = [
+      vi.spyOn(AiService.prototype, 'seesImages').mockResolvedValue(true),
+      vi.spyOn(AiService.prototype, 'toolImages').mockResolvedValue(true),
+    ];
+    try {
+      const three = await upload('three.pdf', pdf('three.pdf'));
+      ai.calls.push({ name: 'file_read', args: [{ id: three }] });
+      await run();
+      expect(JSON.parse(given()).text).toContain('[Page 1]');
+      const scan = await upload('scan.pdf', pdf('scan.pdf'));
+      ai.calls.push({ name: 'file_read', args: [{ id: scan, pages: '1' }] });
+      await run();
+      expect(given()).toContain('no text, a scan or a picture');
+      expect(given()).toContain('image/jpeg');
+      const photo = await sharp({ create: { width: 40, height: 30, channels: 3, background: '#3366aa' } })
+        .jpeg()
+        .toBuffer();
+      const calendar = await upload('calendar.jpg', photo);
+      ai.calls.push({ name: 'file_read', args: [{ id: calendar }] });
+      await run();
+      expect(given()).toContain('calendar.jpg, a photo:');
+      expect(given()).toContain('image/jpeg');
+    } finally {
+      for (const spy of sees) spy.mockRestore();
+    }
+  });
+
+  it('started by a request, reads them only when the person turned that on', async () => {
+    const { item, work, upload, runs, settled } = await create({ webhook: true });
+    await upload('school-dates.txt', Buffer.from('Monday: sports day.'));
+    const key: string = (await admin.post(`${item}/hook/key`)).json.key;
+    const send = async () => {
+      const n = (await runs()).length;
+      const sent = await yana.app
+        .getHttpAdapter()
+        .getInstance()
+        .inject({
+          method: 'POST',
+          url: `/api/hooks/${item.split('/').at(-1)}`,
+          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+          payload: '{"week":"next"}',
+        });
+      expect(sent.statusCode).toBe(202);
+      await vi.waitFor(async () => expect(await runs()).toHaveLength(n + 1));
+      await settled(n + 1);
+    };
+    await send();
+    expect(offeredIn(ai.requests.at(-1))).not.toContain('file_read');
+    expect(system()).toContain('“Can read Files”');
+    expect((await admin.put(item, { ...work, webhook: true, files: true })).json).toMatchObject({
+      files: true,
+      computer: false,
+    });
+    await send();
+    expect(offeredIn(ai.requests.at(-1))).toContain('file_read');
+    // Another change keeps it; leaving the address forgets it.
+    expect((await admin.put(item, { ...work, message: 'Shorter.' })).json).toMatchObject({ files: true });
+    expect((await admin.put(item, { ...work, webhook: false, schedule: null })).json).toMatchObject({ files: false });
+  });
+});
+
 describe('a model for each routine', () => {
   // A second AI server, so the test can tell which model a call went to.
   let cheap: Server;
@@ -4416,14 +4539,15 @@ describe('routine work that watches a page', () => {
     const kept = await admin.put(item, { kind: 'work', message: 'Tell me about the tickets, briefly.' });
     expect(kept.json).toMatchObject({ watch: { every: 60 }, enabled: true, computer: false });
     // What others write on a page reaches the computer only when the person allows it.
-    const allowed = { kind: 'work', message: 'Tell me about the tickets.', computer: true };
-    expect((await admin.put(item, allowed)).json).toMatchObject({ computer: true });
-    expect((await edit({ every: 30 })).json).toMatchObject({ computer: true });
+    const allowed = { kind: 'work', message: 'Tell me about the tickets.', computer: true, files: true };
+    expect((await admin.put(item, allowed)).json).toMatchObject({ computer: true, files: true });
+    expect((await edit({ every: 30 })).json).toMatchObject({ computer: true, files: true });
     // Others write on another page.
     expect((await edit({ url: `${base}/other` })).json).toMatchObject({
       enabled: true,
       lastCheck: null,
       computer: false,
+      files: false,
     });
     shown.body = article('Another page.');
     expect(await check()).toMatchObject({ found: 'first' });

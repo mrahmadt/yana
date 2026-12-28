@@ -343,7 +343,8 @@
       "paused": "En pausa: no se puede revisar la página",
       "pausedHint": "La rutina está en pausa. Reanúdala cuando la página vuelva a funcionar o elige otra en «Editar rutina».",
       "addressWrong": "Escribe la dirección completa de una página web pública, como example.com/news.",
-      "computerHint": "Activa esto solo si confías en todas las personas que pueden escribir en esta página, también en comentarios o reseñas. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión cuando la página cambie. Su computadora también debe estar activada."
+      "computerHint": "Activa esto solo si confías en todas las personas que pueden escribir en esta página, también en comentarios o reseñas. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión cuando la página cambie. Su computadora también debe estar activada.",
+      "filesHint": "Activa esto solo si confías en todas las personas que pueden escribir en esta página, también en comentarios o reseñas. Entonces {{name}} puede leer lo que hay en Archivos cuando la página cambie, y un texto dañino podría intentar que lo envíe a otra parte."
     },
     "plugin": {
       "starts": "Cuando {{plugin}} tenga algo nuevo",
@@ -371,7 +372,8 @@
       "paused": "En pausa: no se puede revisar el plugin",
       "goesOn": "Yana sigue revisándolo.",
       "pausedHint": "La rutina está en pausa. Reanúdala cuando esté resuelto.",
-      "computerHint": "Activa esto solo si confías en todas las personas cuyas palabras pueden llegar a este plugin, como cualquiera que pueda enviarte un correo. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión cuando llegue algo nuevo. Su computadora también debe estar activada."
+      "computerHint": "Activa esto solo si confías en todas las personas cuyas palabras pueden llegar a este plugin, como cualquiera que pueda enviarte un correo. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión cuando llegue algo nuevo. Su computadora también debe estar activada.",
+      "filesHint": "Activa esto solo si confías en todas las personas cuyas palabras pueden llegar a este plugin, como cualquiera que pueda enviarte un correo. Entonces {{name}} puede leer lo que hay en Archivos cuando llegue algo nuevo, y un texto dañino podría intentar que lo envíe a otra parte."
     },
     "failure": {
       "auth": "El servicio de IA rechazó el acceso. Pide al administrador que revise la conexión de IA.",
@@ -554,6 +556,13 @@
       "title": "¿Puede usar la computadora?",
       "label": "Puede usar la computadora",
       "hint": "Activa esto solo si confías en todas las personas que pueden enviar solicitudes a esta dirección. Entonces {{name}} puede ejecutar comandos, iniciar sesión con tus datos de acceso guardados y usar los sitios donde ya inició sesión, según lo que pidan las solicitudes. Su computadora también debe estar activada.",
+      "on": "Sí",
+      "off": "No"
+    },
+    "files": {
+      "title": "¿Puede leer los archivos?",
+      "label": "Puede leer los archivos",
+      "hint": "Activa esto solo si confías en todas las personas que pueden enviar solicitudes a esta dirección. Entonces {{name}} puede leer lo que hay en Archivos, y una solicitud dañina podría intentar que lo envíe a otra parte.",
       "on": "Sí",
       "off": "No"
     },

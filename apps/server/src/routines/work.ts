@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { AiError } from '@app/ai';
+import { AiError, type ImageRef, type PdfRef } from '@app/ai';
 import type { ChatMessage, ModelRef, Personality, PlaceEvent, RoutineFailure, ToolCall } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, or, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
-import { earlierPicture, IMAGES_IN_VIEW, keptPicture, pictureType, SCREENS_IN_VIEW } from '../chat/attachments';
+import { IMAGES_IN_VIEW, keptPicture, photoResult, pictureType, SCREENS_IN_VIEW } from '../chat/attachments';
 import { computerTools, REPEATS_BY_RESULT } from '../chat/computer-tools';
 import { cutOutput } from '../chat/cut-output';
 import { durableReply, patched, savedOnce } from '../chat/durable';
-import { fileWriteTool } from '../chat/file-tools';
+import { type FileBytes, loadFile, notCarried, partOf } from '../chat/file-content';
+import { fileTools, fileWriteTool } from '../chat/file-tools';
 import { imageTool } from '../chat/image-tool';
 import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import {
@@ -29,8 +30,19 @@ import { webTools } from '../chat/web-tools';
 import { ComputersService } from '../computers/computers.service';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, chats, groups, messages, places, routineEvents, type routines, spaces, user } from '../db/schema';
-import { FilesService } from '../files/files.service';
+import {
+  assistants,
+  chats,
+  files,
+  groups,
+  messages,
+  places,
+  routineEvents,
+  type routines,
+  spaces,
+  user,
+} from '../db/schema';
+import { type FileOwner, FilesService } from '../files/files.service';
 import { memorySearch } from '../memory/advanced-tools';
 import { FactsService, factLine } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
@@ -58,6 +70,11 @@ const QUIET = 'NO_REPORT';
 // The tools whose file goes with the report.
 const GIVES = ['generate_image', 'file_from_computer', 'file_write'];
 const MATCH = 'MATCH\n';
+// Of the tools for Files, a run only reads: the others change a file or give one in the chat.
+const READS_FILES = ['files_find', 'file_read'];
+// Whose files a run has: those of the chat where its report goes.
+const filesOf = (assistantId: string, group: string | null): FileOwner =>
+  group ? { groupId: group } : { assistantId };
 // What a caller sent, inside a wrapper it cannot close. Only the server's own time and a known GitHub event go on
 // the tag.
 const request = (body: string, at: string, event: string | null) =>
@@ -219,16 +236,16 @@ export class RoutineWork {
     const vault = window >= OPEN_WORK_MIN_WINDOW;
     const pictures = window >= OPEN_WORK_MIN_WINDOW && (await this.ai.pictureModel()) !== null;
     // One that others can start, by a request or by what they write on a page or send to a plugin's app, gets the computer
-    // only when the person turned that on.
-    const computer =
-      asks &&
-      vault &&
-      assistant.computer &&
-      this.computers.on &&
-      (!(task.webhook || task.nextCheckAt) || task.computer);
+    // and the files only when the person turned that on.
+    const byOthers = task.webhook || !!task.nextCheckAt;
+    const computer = asks && vault && assistant.computer && this.computers.on && (!byOthers || task.computer);
     // Whether the model sees the pictures of the screen that its tools give.
-    const screen = computer && (await this.ai.seesImages(ref)) && (await this.ai.toolImages(ref));
+    const sight = { sees: await this.ai.seesImages(ref), tools: await this.ai.toolImages(ref) };
+    const screen = computer && sight.sees && sight.tools;
     const group = await groupToTell(this.db, task);
+    const mayRead = asks && vault && (!byOthers || task.files);
+    const readFiles = mayRead && (await this.files.any(task.userId, filesOf(task.assistantId, group)));
+    const noFiles = readFiles || !vault ? undefined : mayRead ? 'empty' : 'off';
     const suggestPlugins = assistant.suggestions && window >= OPEN_WORK_MIN_WINDOW;
     const [chat] = group ? await this.db.select({ name: groups.name }).from(groups).where(eq(groups.id, group)) : [];
     const system = (web: boolean) =>
@@ -253,6 +270,8 @@ export class RoutineWork {
         pictures: web && pictures,
         computer: web && computer && (screen ? 'screen' : true),
         writeFiles: web && computer,
+        files: web && readFiles && (group ? 'group' : true),
+        noFiles,
         suggestPlugins: web && suggestPlugins,
         computerRestricted: this.computers.restricted,
         ...(openWork && { openWork: { canChange: false, items: openWork } }),
@@ -356,6 +375,8 @@ export class RoutineWork {
       pictures,
       computer,
       screen,
+      sight,
+      readFiles,
       suggestPlugins,
       vaultAllows: vault ? await this.vault.allows(assistant.id) : [],
       outside: deliveries.length > 0,
@@ -442,11 +463,26 @@ export class RoutineWork {
     const assistantName = `${input.assistantName} (routine)`;
     // What it makes goes where its report goes.
     const group = await groupToTell(this.db, task);
-    const owner = group ? { groupId: group } : { assistantId: task.assistantId };
+    const owner = filesOf(task.assistantId, group);
     const writer = { assistantId: task.assistantId, replyId: runId };
     // The pictures of the screen are for the model only, and only the newest go in a call. After a restart they are gone:
     // it looks again.
     const screens = new Map<string, Buffer>();
+    const fileBytes: FileBytes = {};
+    const readsFiles = input.readFiles
+      ? fileTools({
+          userId: task.userId,
+          owner,
+          writer,
+          files: this.files,
+          images: input.sight,
+          ...fits,
+          record: async (_callId, row) => {
+            await this.db.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, row.id));
+            await this.files.refreshUnused(task.userId, owner);
+          },
+        })
+      : {};
     const offered = {
       ...webTools({
         settings: input.engine ? settings : null,
@@ -513,6 +549,7 @@ export class RoutineWork {
           }),
         })),
       ...(input.computer && fileWriteTool({ userId: task.userId, owner, writer, files: this.files, computer: true })),
+      ...Object.fromEntries(Object.entries(readsFiles).filter(([name]) => READS_FILES.includes(name))),
       ...(input.pictures &&
         imageTool({
           userId: task.userId,
@@ -556,6 +593,8 @@ export class RoutineWork {
     let failedCheck = false;
     // On the computer a step often works at the second try: only the last one counts.
     let failedStep = false;
+    // The same for reading Files, apart: a file that was read says nothing about a step on the computer.
+    let failedRead = false;
     // The files and pictures it made, which go with its report.
     const made: ToolCall[] = [];
     let started = false;
@@ -574,10 +613,13 @@ export class RoutineWork {
       ...(asks && { approve: gate.approve }),
       hide,
       callsPerTurn: effort.callsPerTurn,
-      ...(input.screen && {
-        forModelContent: (result: unknown) => {
-          const { output, images } = (result ?? {}) as Partial<ToolOutcome>;
-          return images?.length ? { text: JSON.stringify(output), images } : null;
+      ...((input.screen || input.readFiles) && {
+        forModelContent: async (result: unknown) => {
+          const outcome = (result ?? undefined) as ToolOutcome | undefined;
+          const part = await partOf(this.files, task.userId, owner, fileBytes, outcome);
+          if (part) return part;
+          if (outcome?.image) return { text: photoResult(outcome.image.name), images: [outcome.image] };
+          return outcome?.images?.length ? { text: JSON.stringify(outcome.output), images: outcome.images } : null;
         },
       }),
       started: () => {
@@ -587,7 +629,8 @@ export class RoutineWork {
       read: (outcome, name) => {
         started = true;
         const failed = outcome.status === 'failed' && !notAllowed(outcome);
-        if (/^(browser|computer|screen|file)_/.test(name)) failedStep = failed;
+        if (name === 'file_read') failedRead = failed;
+        else if (/^(browser|computer|screen|file)_/.test(name)) failedStep = failed;
         // A plugin that was not suggested says nothing about the task.
         else if (failed && name !== 'plugin_suggest') failedCheck = true;
         if (outcome.status === 'done') for (const link of outcome.links ?? []) cite(link);
@@ -610,14 +653,16 @@ export class RoutineWork {
         fit: taskFit({ room, tools: description, estimate, multiplier }, (more) => {
           pageRoom = Math.max(0, pageRoom + more);
         }),
-        ...(input.screen && {
-          images: async (file: { fileId: string; name: string }) => {
-            const picture = screens.get(keptPicture(file.fileId) ?? '');
+        ...((input.screen || input.readFiles) && {
+          images: async (file: ImageRef | PdfRef) => {
+            const kept = keptPicture(file.fileId);
+            if (!kept) return loadFile(this.files, task.userId, owner, fileBytes, file);
+            const picture = screens.get(kept);
             return picture
               ? { data: new Uint8Array(picture), mediaType: pictureType(picture) }
               : { text: `[This picture of ${file.name} is no longer kept. Look again when it is needed.]` };
           },
-          imageLimit: { max: IMAGES_IN_VIEW, screens: SCREENS_IN_VIEW, reference: earlierPicture },
+          imageLimit: { max: IMAGES_IN_VIEW, screens: SCREENS_IN_VIEW, reference: notCarried },
         }),
         ...(own && { ownSearch: { tools: own, replaces: ['web_search'], requireExplicitRefusal: true } }),
         effort: {
@@ -702,7 +747,7 @@ export class RoutineWork {
     }
     if (
       (quiet || task.endAfterReport) &&
-      (failedCheck || failedStep || !finished || pending.size > 0 || (!quiet && !matched))
+      (failedCheck || failedStep || failedRead || !finished || pending.size > 0 || (!quiet && !matched))
     )
       throw new WorkFailure('check');
     if (cut) text = `${text.trimEnd()}\n\n${TOO_LONG}`;
