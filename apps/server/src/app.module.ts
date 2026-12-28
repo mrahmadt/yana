@@ -53,6 +53,7 @@ import { PlaceTriggers } from './places/triggers';
 import { AccountNotices } from './plugins/account-notices';
 import { PluginCatalogService } from './plugins/catalog';
 import { ManagedService } from './plugins/managed.service';
+import { ManagedPairing } from './plugins/managed-pairing';
 import { PluginsController, SignInBackController } from './plugins/plugins.controller';
 import { PluginsService } from './plugins/plugins.service';
 import { ProgramsService } from './plugins/programs.service';
@@ -211,6 +212,7 @@ export class AppModule {
         ProgramsService,
         PluginCatalogService,
         ManagedService,
+        ManagedPairing,
         PluginSuggestions,
         SkillSuggestions,
         AssistantReviews,

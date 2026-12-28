@@ -147,6 +147,7 @@ export type PluginView = {
   // met; its tools.
   server?: {
     address: string;
+    managed?: boolean;
     // Its accounts, oldest first: the label the person typed (empty while it is the only one) and whether a key is
     // saved.
     // `signIn`: the person signed in to it rather than giving a key; `needsSignIn`: its sign-in expired, or
@@ -423,6 +424,12 @@ export const ManagedChangeSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('remove'), revision, deleteData: z.boolean() }),
 ]);
 export type ManagedChange = z.output<typeof ManagedChangeSchema>;
+export const ManagedPairSchema = z.union([
+  z.strictObject({ revision, label: AccountLabelSchema }),
+  z.strictObject({ revision, accountId: z.uuid() }),
+]);
+export type ManagedPair = z.output<typeof ManagedPairSchema>;
+export type ManagedHandoff = { id: string; expiresAt: number };
 export type ManagedInstallation = {
   id: string;
   plugin: string;

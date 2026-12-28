@@ -125,7 +125,11 @@ export function serverAddress(text: string, allowLoopback = false): URL | null {
 
 export type Headers = Record<string, string>;
 // How a connection proves who it is: a key header, or a sign-in (the SDK sends its token and refreshes it).
-export type Access = { headers: Headers; auth?: OAuthClientProvider };
+export type Access = {
+  headers: Headers;
+  auth?: OAuthClientProvider;
+  managed?: (signal?: AbortSignal, held?: Held) => Promise<Client>;
+};
 
 // Answers a question of a server that holds its call open.
 export type Held = (params: unknown, signal: AbortSignal) => Promise<ElicitResult>;
@@ -173,6 +177,8 @@ export async function connect(
   held?: Held,
 ): Promise<Client> {
   try {
+    if (access.managed) return await access.managed(signal, held);
+    if (address.startsWith('managed:')) throw new SignInNeeded();
     return await connectOver(
       async () =>
         new StreamableHTTPClientTransport(new URL(address), {
@@ -183,7 +189,7 @@ export async function connect(
       { ...(signal && { signal }), ...(held && { held }) },
     );
   } catch (error) {
-    throw problemOf(error, address, Boolean(access.auth));
+    throw problemOf(error, address, Boolean(access.auth || access.managed));
   }
 }
 
@@ -205,7 +211,7 @@ export class SignInRenewed extends Error {
 // than giving a key.
 export function problemOf(error: unknown, address: string, signedIn = false): ServerProblem {
   if (error instanceof ServerProblem) return error;
-  const host = URL.parse(address)?.host ?? address;
+  const host = URL.parse(address)?.host || address;
   const cause = (error as { cause?: unknown })?.cause;
   if (error instanceof SignInNeeded || cause instanceof SignInNeeded)
     return new ServerProblem('signIn', say('plugins.needsSignIn', { server: host }));
@@ -325,7 +331,7 @@ export async function readServer(
   try {
     return await readTools(client, URL.parse(address)?.host ?? address);
   } catch (error) {
-    throw problemOf(error, address, Boolean(access.auth));
+    throw problemOf(error, address, Boolean(access.auth || access.managed));
   } finally {
     await client.close().catch(() => {});
   }

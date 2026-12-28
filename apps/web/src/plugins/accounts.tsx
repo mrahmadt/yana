@@ -17,7 +17,8 @@ type Account = NonNullable<PluginView['server']>['accounts'][number];
 
 // A server's accounts: each with its label and whether a key is saved or it is signed in; another can be added with its
 // own key or sign-in, each renamed or removed (a server keeps one), its key changed, and a signed-in one signed in again.
-export function Accounts({ plugin }: { plugin: PluginView }) {
+export type PairAccount = (account?: Account) => void;
+export function Accounts({ plugin, pair }: { plugin: PluginView; pair?: PairAccount | null | undefined }) {
   const { t } = useTranslation();
   const accounts = plugin.server?.accounts ?? [];
   const [adding, setAdding] = useState(false);
@@ -58,8 +59,8 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
                     )}
               </span>
             </span>
-            {account.needsSignIn && (
-              <Button onClick={() => (account.signIn ? setAgain : setRekeying)(account)}>
+            {pair !== null && account.needsSignIn && (
+              <Button onClick={() => (pair ? pair(account) : (account.signIn ? setAgain : setRekeying)(account))}>
                 {t(account.signIn ? 'plugins.accounts.signInAgain' : 'plugins.accounts.changeKey')}
               </Button>
             )}
@@ -82,16 +83,16 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
                       },
                     ]
                   : []),
-                ...(account.signIn && !account.needsSignIn
+                ...(pair !== null && account.signIn && !account.needsSignIn
                   ? [
                       {
                         label: t('plugins.accounts.signInAgain'),
                         icon: <LogIn size={16} className="flip-rtl" aria-hidden="true" />,
-                        onSelect: () => setAgain(account),
+                        onSelect: () => (pair ? pair(account) : setAgain(account)),
                       },
                     ]
                   : []),
-                ...(accounts.length > 1
+                ...(pair !== null && (accounts.length > 1 || pair)
                   ? [
                       {
                         label: t('plugins.accounts.remove'),
@@ -105,14 +106,16 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
             />
           </li>
         ))}
-        <li className="account-add">
-          <button type="button" onClick={() => setAdding(true)}>
-            <Plus size={18} aria-hidden="true" />
-            {t('plugins.accounts.add')}
-          </button>
-        </li>
+        {pair !== null && (
+          <li className="account-add">
+            <button type="button" onClick={() => (pair ? pair() : setAdding(true))}>
+              <Plus size={18} aria-hidden="true" />
+              {t('plugins.accounts.add')}
+            </button>
+          </li>
+        )}
       </ul>
-      <p className="supporting">{t('plugins.accounts.text')}</p>
+      <p className="supporting">{t(plugin.server?.managed ? 'plugins.managed.private' : 'plugins.accounts.text')}</p>
       {accounts.length > 1 && (
         <div>
           <Button
@@ -439,7 +442,7 @@ function RemoveAccount({ plugin, account, onClose }: { plugin: PluginView; accou
           {Object.values(plugin.accountGrants ?? {}).some(
             (grant) => grant[account.id] && Object.keys(grant).length === 1,
           ) && <p>{t('plugins.accounts.removeAccess')}</p>}
-          {account.signIn && <p>{t('plugins.accounts.removeSignIn')}</p>}
+          {account.signIn && !plugin.server?.managed && <p>{t('plugins.accounts.removeSignIn')}</p>}
           {failed && (
             <Notice tone="error">
               <p dir="auto">{failed}</p>
