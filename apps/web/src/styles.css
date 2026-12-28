@@ -8655,6 +8655,73 @@ a.file-card:hover {
   gap: var(--space-8);
 }
 
+/* A finger has no keys: only there is the button that brings up the phone's keyboard. */
+.screen-keyboard-open {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .screen-keyboard-open {
+    display: inline-flex;
+  }
+}
+
+.screen-keyboard {
+  position: relative;
+}
+
+/* Without its keys it takes no room, also not the gap after the screen. */
+.screen-keyboard:not(:has(> .screen-keys)) {
+  position: absolute;
+}
+
+/* There for the phone's keyboard and not seen. An iPhone enlarges the page for a field with smaller letters. */
+.screen-typing {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: var(--text-body-size);
+  resize: none;
+  pointer-events: none;
+}
+
+.screen-keys {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.screen-keys > .button {
+  flex: 1;
+  min-inline-size: 0;
+  padding-inline: 0;
+}
+
+.screen-keys > [aria-pressed="true"] {
+  --fill: var(--color-selection);
+  --border: var(--color-ink);
+}
+
+/* While a phone's keyboard is up, the room is for the screen and the keys over the keyboard. */
+.screen-panel[data-typing] > .screen-bar,
+.screen-dialog:has(.screen-panel[data-typing]) .tabs {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  .screen-dialog:has(.screen-panel[data-typing]) {
+    margin-block-start: var(--space-24);
+  }
+
+  .screen-panel[data-typing] .screen-view {
+    max-block-size: max(12rem, calc(100dvh - max(var(--keyboard, 0px), var(--covered, 0px)) - 13rem));
+  }
+}
+
 .screen-clipboard {
   padding-block-start: var(--space-8);
   border-block-start: 1px solid var(--color-separator);
@@ -8763,6 +8830,10 @@ a.file-card:hover {
   .screen-actions > .button {
     flex: 1;
   }
+
+  .screen-panel[data-typing] > .screen-stage {
+    flex: none;
+  }
 }
 
 @media (max-height: 45rem) {
@@ -8792,6 +8863,16 @@ a.file-card:hover {
 @media (max-height: 45rem) and (max-width: 47.99rem) {
   .screen-bar {
     --edge: var(--space-12);
+  }
+}
+
+@media (max-width: 47.99rem) and (pointer: coarse) {
+  .screen-actions:has(> .screen-keyboard-open) {
+    flex-wrap: wrap;
+  }
+
+  .screen-actions:has(> .screen-keyboard-open) > .primary {
+    flex-basis: 100%;
   }
 }
 
