@@ -1,0 +1,1 @@
+ALTER TABLE "ai_connections" ADD COLUMN "enabled" boolean DEFAULT true NOT NULL;

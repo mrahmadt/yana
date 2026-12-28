@@ -364,6 +364,60 @@ describe('assistant settings', () => {
     await settings.update({ memory });
   });
 
+  it('uses nothing of a connection that the admin turns off, until it is on again', async () => {
+    const turn = (enabled: boolean, id = second) => admin.put(`/api/ai/connections/${id}/enabled`, { enabled });
+    const model = { connectionId: second, model: 'model-b' };
+    const labels = async () =>
+      (await sara.get('/api/models')).json.connections.map((item: { label: string }) => item.label);
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { model })).status).toBe(200);
+    expect((await sara.put(`/api/ai/connections/${second}/enabled`, { enabled: false })).status).toBe(403);
+
+    const off = await turn(false);
+    expect(off.status).toBe(200);
+    expect(off.json).toMatchObject({ enabled: false, label: 'Second' });
+    expect(await labels()).toEqual(['First']);
+    // The admin still sees it.
+    expect((await admin.get('/api/ai/connections')).json).toHaveLength(2);
+    // The assistant keeps its choice, and answers with the default meanwhile. Nobody can choose the model.
+    expect(await modelThatAnswered()).toBe('model-a');
+    expect(await yana.app.get(AiService).offersModel(model)).toBe(false);
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { backgroundModel: model })).status).toBe(400);
+    const defaults = (await admin.get('/api/ai/defaults')).json.defaults;
+    expect((await admin.put('/api/ai/defaults', { ...defaults, backgroundModel: model })).status).toBe(400);
+
+    expect((await turn(true)).json.enabled).toBe(true);
+    expect(await labels()).toEqual(['First', 'Second']);
+    expect(await modelThatAnswered()).toBe('model-b');
+    await admin.patch(`/api/assistants/${assistantId}`, { model: null });
+  });
+
+  it('keeps on a connection that the server’s own choices use, of any kind', async () => {
+    const settings = yana.app.get(SettingsStore);
+    const { aiDefaults, memory } = await settings.get();
+    const model = { connectionId: second, model: 'any' };
+    const other = { connectionId: first, model: 'any' };
+    const refused = async (id: string) => {
+      const answer = await admin.put(`/api/ai/connections/${id}/enabled`, { enabled: false });
+      expect(answer.status).toBe(400);
+      expect(answer.json.message).toContain('own choices');
+    };
+    await refused(first);
+    for (const choice of [
+      { backgroundModel: model },
+      { judgeModel: model },
+      { dictation: { kind: 'model', model } },
+      { pictures: { kind: 'model', model } },
+      { videos: { kind: 'model', model } },
+      { readAloud: { kind: 'connection', connectionId: second } },
+    ]) {
+      await settings.update({ aiDefaults: { ...(aiDefaults as object), ...choice } });
+      await refused(second);
+    }
+    await settings.update({ aiDefaults, memory: { mode: 'advanced', memoryModel: other, embeddingModel: model } });
+    await refused(second);
+    await settings.update({ memory });
+  });
+
   it('clears the assistants’ choices that used a removed connection', async () => {
     const model = { connectionId: second, model: 'model-b' };
     const backgroundModel = { connectionId: second, model: 'model-a' };
