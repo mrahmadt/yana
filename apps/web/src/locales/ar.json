@@ -254,6 +254,8 @@
     "loading": "جارٍ تحميل الروتينات…",
     "reminder": "تذكير",
     "setFor": "تم ضبط التذكير: {{when}}",
+    "setForWork": "تم ضبط التذكير: {{when}} · الأعمال المفتوحة: «{{item}}»",
+    "changedForWork": "تم تغيير التذكير: {{when}} · الأعمال المفتوحة: «{{item}}»",
     "dueWhen": {
       "today": "اليوم الساعة {{time}}",
       "yesterday": "أمس الساعة {{time}}",

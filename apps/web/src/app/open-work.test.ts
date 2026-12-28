@@ -315,6 +315,14 @@ describe('the chat lines of open work', () => {
     expect(done).toContain('<a href="/settings/assistant/a1/open-work"');
   });
 
+  it('says when a reminder for open work is due as people do, and what it is for', () => {
+    const reminder = { assistantId: 'a1', id: 'r1', at: new Date().toISOString(), timeZone: 'UTC', item: 'Pay rent' };
+    const set = call({ name: 'routine', summary: 'Reminder set for 2026-12-27 09:00 (UTC)', reminder });
+    expect(line(set)).toMatch(/Reminder set for today at [^<]* · Open work: “Pay rent”/);
+    expect(line({ ...set, reminder: { ...reminder, changed: true } })).toMatch(/Reminder changed to today at /);
+    expect(line({ ...set, reminder: { assistantId: 'a1', id: 'r1' } })).toContain('2026-12-27 09:00 (UTC)');
+  });
+
   it('lets the first letter set the direction of every tool’s line, so Arabic words follow the app’s', () => {
     const arabic = line(call({ summary: 'Added to open work: مقارنة الحواسيب الثلاثة لعمر' }));
     expect(arabic).toContain('<span dir="auto">Added to open work: مقارنة الحواسيب الثلاثة لعمر</span>');
