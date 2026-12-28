@@ -807,7 +807,7 @@
       },
       "never": {
         "name": "No preguntar nunca",
-        "text": "Los asistentes actúan sin preguntar. Solo pagan dentro del límite de gasto de un espacio; si no hay límite, preguntan."
+        "text": "Los asistentes actúan sin preguntar. Solo pagan dentro del límite para todos los pagos de un espacio; si no lo hay, preguntan."
       }
     },
     "check": "Lo revisa {{model}}, con una pequeña llamada a la IA por cada acción.",
@@ -823,7 +823,7 @@
       "title": "¿Activar «No preguntar nunca»?",
       "what": "Tus asistentes usarán plugins, iniciarán sesión, ejecutarán comandos en tus servidores, harán cambios y eliminarán cosas sin preguntarte antes.",
       "risk": "Una página web, un correo o un archivo pueden intentar engañar a un asistente. Con «No preguntar nunca», ningún aviso del chat lo detiene.",
-      "paying": "En un espacio con límite de gasto, también pueden pagar con tus tarjetas guardadas, hasta ese límite.",
+      "paying": "En un espacio con límite para todos los pagos, también pueden pagar con tus tarjetas guardadas, hasta ese límite.",
       "yes": "No preguntar nunca",
       "no": "Seguir preguntándome",
       "routines": "También se aplica a las rutinas, incluso cuando no estás y cuando otro servicio las inicia."
@@ -848,7 +848,7 @@
     "note": "«No preguntar nunca» está activado, así que ahora tus asistentes no preguntan.",
     "noteAuto": "«Automático» está activado, así que un control de seguridad decide cuándo preguntan tus asistentes.",
     "noteLink": "Aprobaciones",
-    "noteCard": "«No preguntar nunca» está activado: si este espacio tiene límite de gasto, tus asistentes escriben los datos de la tarjeta sin preguntar."
+    "noteCard": "«No preguntar nunca» está activado: si este espacio tiene un límite para todos los pagos, tus asistentes escriben los datos de la tarjeta sin preguntar."
   },
   "setup": {
     "basics": {
@@ -3061,7 +3061,7 @@
     "payments": {
       "title": "Pagos",
       "intro": "Tus asistentes te preguntan en el chat antes de presionar cualquier botón que pague.",
-      "introNever": "«No preguntar nunca» está activado. Con un límite de gasto, tus asistentes pagan hasta ese límite sin preguntarte. Sin límite, preguntan antes.",
+      "introNever": "«No preguntar nunca» está activado. Con un límite para todos los pagos, tus asistentes pagan hasta ese límite sin preguntarte. Sin él, preguntan antes, aunque pongas un límite por compra.",
       "loadFailed": "No se pudieron cargar los pagos",
       "none": "Sin límite de gasto",
       "noneHint": "Pon uno para rechazar los pagos que superen un importe antes de que te lleguen.",
@@ -3218,6 +3218,7 @@
       "freeHint": "No te preguntan antes.",
       "ask": "Preguntarme cada vez",
       "askHint": "Una tarjeta en el chat te pregunta antes de cada uso.",
+      "commands": "Los comandos en la computadora de un asistente lo usan sin preguntarte. Para impedirlo, elige ese asistente en «Quiénes no pueden usarlo».",
       "later": "También los asistentes que agregues después.",
       "all": {
         "free": "Todos los asistentes, sin preguntarte",
