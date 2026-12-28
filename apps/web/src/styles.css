@@ -9831,6 +9831,11 @@ fieldset:disabled .row-card-row {
   flex-wrap: nowrap;
 }
 
+/* Its tabs are in the strip, so nothing else keeps the picture off the page's edge. */
+:root[data-strip] .assistant-head > .chat-head {
+  padding-block-end: var(--space-8);
+}
+
 :root[data-strip] :is(.drawer-button, .assistant-head > .page-tabs, .chat-actions, .chat-head > .menu-wrapper) {
   position: fixed;
   right: calc((var(--edge-right) - var(--strip-group)) / 2);
