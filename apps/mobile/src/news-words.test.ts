@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import ar from '../../web/src/locales/ar.json';
 import en from '../../web/src/locales/en.json';
-import { digits, fill, newsWords, pushWords } from './news-words';
+import es from '../../web/src/locales/es.json';
+import { captureWords, digits, fill, newsWords, pushWords } from './news-words';
 
 const words = pushWords(en.desktop.news, en.mobile.news);
 
@@ -32,4 +33,14 @@ it('keeps a value in its own order in an Arabic text', () => {
 it('takes the digits of an Arabic keyboard', () => {
   expect(digits('٤٢')).toBe('42');
   expect(digits(' 4a2')).toBe('42');
+});
+
+it('names the words of a spoken note apart from the others', () => {
+  const words = captureWords(en.mobile.capture);
+  expect(words).toMatchObject({ capture_tell: 'Tell Yana', capture_sent: 'Sent to {{name}}' });
+  expect(Object.keys(words)).toHaveLength(Object.keys(en.mobile.capture).length);
+});
+
+it('names the app in what a person says to Siri, in every language', () => {
+  for (const { mobile } of [en, ar, es]) expect(mobile.capture.tell).toContain('Yana');
 });

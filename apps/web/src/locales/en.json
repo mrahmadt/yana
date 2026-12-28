@@ -4367,6 +4367,17 @@
       "open": "Unlock",
       "unlock": "Unlock Yana"
     },
+    "capture": {
+      "tell": "Tell Yana",
+      "listening": "Listening",
+      "sending": "Sending",
+      "sent": "Sent to {{name}}",
+      "unsent": "Not sent to Yana",
+      "nothing": "I heard nothing",
+      "allow": "Dictate once in Yana to allow the microphone",
+      "failed": "Yana can’t listen now",
+      "liveActivities": "Turn on Live Activities for Yana in the Settings app"
+    },
     "widget": {
       "newest": "Newest message",
       "newestText": "The newest message, and how many chats wait for you.",

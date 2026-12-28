@@ -85,6 +85,10 @@ export function widgetWords(named: Desktop, plain: Mobile, widget: Record<string
   return { ...Object.fromEntries(kinds), someone: words.someone, ...widget };
 }
 
+// Those of a note that the person speaks while the app is closed (plugins/capture), for the app and for its Live Activity.
+export const captureWords = (capture: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(capture).map(([key, text]) => [`capture_${key}`, text]));
+
 const WORD_KEYS = {
   replied: 'replied',
   'needs-you': 'needs_you',
