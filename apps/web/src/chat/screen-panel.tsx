@@ -1,6 +1,7 @@
 import type { ComputerApp, ComputerView } from '@app/contracts';
 import RFB from '@novnc/novnc';
 import {
+  Check,
   Clipboard,
   FileText,
   Folder,
@@ -8,9 +9,13 @@ import {
   Keyboard,
   LayoutGrid,
   Loader2,
+  Maximize,
+  Minimize,
   Monitor,
   MonitorOff,
+  MousePointer2,
   SquareTerminal,
+  Undo2,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,11 +24,13 @@ import { api, errorText } from '../api';
 import { Dialog, MenuButton } from '../components/overlay';
 import { Tabs } from '../components/tabs';
 import { Button } from '../components/ui';
+import { usePhone } from '../phone/bridge';
 import { answerAndReload } from './approval-card';
 import { ComputerFilesView } from './computer-files';
 import type { ComputerTab, ScreenFor } from './needs-you-card';
 import { ScreenKeyboard, type ScreenKeyboardHandle } from './screen-keyboard';
 import { press } from './screen-typing';
+import { zoomable } from './screen-zoom';
 
 type Mode = 'watch' | 'control';
 const APPS = [
@@ -60,6 +67,15 @@ export function ScreenPanel({
   const clipboardBox = useRef<HTMLDivElement>(null);
   const copiedBox = useRef<HTMLTextAreaElement>(null);
   const keyboard = useRef<ScreenKeyboardHandle>(null);
+  const zoom = useRef<ReturnType<typeof zoomable>>(null);
+  const stageBox = useCallback((box: HTMLDivElement | null) => {
+    if (!box) return;
+    zoom.current = zoomable(box);
+    return () => {
+      zoom.current?.stop();
+      zoom.current = null;
+    };
+  }, []);
   // A phone's keyboard is up for the computer.
   const [typing, setTyping] = useState(false);
   const [view, setView] = useState<ComputerTab>(firstView);
@@ -131,12 +147,43 @@ export function ScreenPanel({
     [assistant.id, disconnect],
   );
 
+  // Full screen: only the computer and a few buttons. The page fills its window, a browser that can also gives it the
+  // whole screen, and the phone app lets it turn on its side; a phone's older app keeps it upright.
+  const phone = usePhone();
+  const panel = useRef<HTMLDivElement>(null);
+  const larger = useRef<HTMLButtonElement>(null);
+  const smaller = useRef<HTMLButtonElement>(null);
+  const [full, setFull] = useState(false);
+  const fill = () => {
+    setClipboard(false);
+    setFull(true);
+    if (!phone) panel.current?.requestFullscreen?.().catch(() => {});
+  };
+  useEffect(() => {
+    if (!full) return;
+    // The button that was pressed is gone.
+    if (rfb.current && !rfb.current.viewOnly) rfb.current.focus();
+    else smaller.current?.focus();
+    phone?.call('full-screen', true).catch(() => {});
+    const changed = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    document.addEventListener('fullscreenchange', changed);
+    return () => {
+      document.removeEventListener('fullscreenchange', changed);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      phone?.call('full-screen', false).catch(() => {});
+      larger.current?.focus();
+    };
+  }, [full, phone]);
+
   useEffect(() => {
     if (!open || !looked) return;
     void connect(needsYou ? 'control' : 'watch');
     return () => {
       disconnect();
       setClipboard(false);
+      setFull(false);
     };
   }, [open, looked, connect, disconnect, needsYou]);
 
@@ -175,10 +222,16 @@ export function ScreenPanel({
     setTyping(false);
     setAppProblem(false);
   }, [control]);
+  const mainLabel = t(control ? (needsYou ? 'chat.needsYou.done' : 'screen.handBack') : 'screen.takeControl');
+  const MainIcon = control ? (needsYou ? Check : Undo2) : MousePointer2;
+  // In full screen the buttons are icons, to leave the room to the computer.
+  const named = (label: string) => (full ? { 'aria-label': label, title: label } : {});
   const stage = (
     <>
-      <div className="screen-stage" onPointerDownCapture={() => keyboard.current?.forget()}>
-        <div ref={screen} className="screen-view" data-mode={mode} />
+      <div ref={stageBox} className="screen-stage" onPointerDownCapture={() => keyboard.current?.forget()}>
+        <div className="screen-view">
+          <div ref={screen} className="screen-picture" data-mode={mode} />
+        </div>
         {status !== 'connected' && (
           <div className="screen-message" role={status === 'failed' ? 'alert' : 'status'}>
             {status === 'connecting' ? (
@@ -201,6 +254,8 @@ export function ScreenPanel({
         <ScreenKeyboard
           ref={keyboard}
           onOpen={(up) => {
+            if (up) zoom.current?.hold();
+            else zoom.current?.release();
             setTyping(up);
             // A tap on the screen leaves the keyboard up.
             if (rfb.current) rfb.current.focusOnClick = !up;
@@ -219,16 +274,19 @@ export function ScreenPanel({
         </p>
       )}
       <div className="screen-bar">
-        <p className="supporting" dir="auto">
-          {needsYou
-            ? t('screen.needsYouText', { name: assistant.name, reason: needsYou.reason })
-            : t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}
-        </p>
-        <div className="screen-actions">
+        {!full && (
+          <p className="supporting" dir="auto">
+            {needsYou
+              ? t('screen.needsYouText', { name: assistant.name, reason: needsYou.reason })
+              : t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}
+          </p>
+        )}
+        <div className={full ? 'screen-tools' : 'screen-actions'}>
           {control && (
             <Button
               variant="tonal"
               className="screen-keyboard-open"
+              {...named(t('screen.keyboard'))}
               disabled={status !== 'connected'}
               onClick={() => {
                 setClipboard(false);
@@ -236,7 +294,7 @@ export function ScreenPanel({
               }}
             >
               <Keyboard size={18} aria-hidden="true" />
-              {t('screen.keyboard')}
+              {!full && t('screen.keyboard')}
             </Button>
           )}
           {control && (
@@ -244,7 +302,7 @@ export function ScreenPanel({
               label={t('screen.apps')}
               disabled={status !== 'connected' || opening}
               className="button tonal"
-              placement="up"
+              placement={full ? 'auto' : 'up'}
               trigger={
                 <>
                   {opening ? (
@@ -252,7 +310,7 @@ export function ScreenPanel({
                   ) : (
                     <LayoutGrid size={18} aria-hidden="true" />
                   )}
-                  {t('screen.apps')}
+                  {!full && t('screen.apps')}
                 </>
               }
             >
@@ -277,19 +335,31 @@ export function ScreenPanel({
               }
             </MenuButton>
           )}
-          {control && (
+          {control && !full && (
             <Button variant="tonal" aria-pressed={clipboard} onClick={() => setClipboard(!clipboard)}>
               <Clipboard size={18} aria-hidden="true" />
               {t('screen.clipboard')}
             </Button>
           )}
+          {full && (
+            <button
+              ref={smaller}
+              type="button"
+              className="button tonal"
+              {...named(t('screen.exitFullScreen'))}
+              onClick={() => setFull(false)}
+            >
+              <Minimize size={20} aria-hidden="true" />
+            </button>
+          )}
           <Button
             variant="primary"
+            {...named(mainLabel)}
             disabled={status === 'connecting'}
             busy={finishing}
             onClick={() => void (control && needsYou ? finish() : connect(control ? 'watch' : 'control'))}
           >
-            {t(control ? (needsYou ? 'chat.needsYou.done' : 'screen.handBack') : 'screen.takeControl')}
+            {full ? !finishing && <MainIcon size={20} aria-hidden="true" /> : mainLabel}
           </Button>
         </div>
       </div>
@@ -346,7 +416,7 @@ export function ScreenPanel({
   return (
     <Dialog
       open={open}
-      className="screen-dialog"
+      className={`screen-dialog ${full ? 'screen-full' : ''}`}
       title={
         <span className="screen-title">
           <span>{t('screen.title', { name: assistant.name })}</span>
@@ -358,6 +428,21 @@ export function ScreenPanel({
         </span>
       }
       onClose={onClose}
+      onBack={full ? () => setFull(false) : undefined}
+      actions={
+        view === 'screen' && (
+          <button
+            ref={larger}
+            type="button"
+            className="icon-button"
+            aria-label={t('screen.fullScreen')}
+            title={t('screen.fullScreen')}
+            onClick={fill}
+          >
+            <Maximize size={18} aria-hidden="true" />
+          </button>
+        )
+      }
     >
       <Tabs
         label={t('screen.views')}
@@ -372,7 +457,7 @@ export function ScreenPanel({
         }}
         keep={{
           screen: (
-            <div className="stack screen-panel" data-typing={typing || undefined}>
+            <div ref={panel} className="stack screen-panel" data-typing={typing || undefined}>
               {stage}
             </div>
           ),
