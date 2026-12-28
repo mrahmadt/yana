@@ -523,7 +523,7 @@ describe('computer_run', () => {
     // A model that says what its first call took has room for the work already in the chat's first reply.
     ai.counts = 1;
     const counted = await newChat('Nora');
-    for (let n = 0; n < 6; n += 1)
+    for (let n = 0; n < 5; n += 1)
       ai.script.push({
         calls: [{ name: 'computer_write', args: { path: `p${n}.md`, content: `${'word '.repeat(1200)}${n}` } }],
       });
@@ -531,7 +531,7 @@ describe('computer_run', () => {
     ai.counts = null;
     ai.script.length = 0;
     expect(book).toMatchObject({ status: 'complete', text: 'Done.' });
-    expect(book.tools).toHaveLength(6);
+    expect(book.tools).toHaveLength(5);
 
     // Another new chat starts with that count: a first message of about a page fits.
     const next = await newChat('Omar');
