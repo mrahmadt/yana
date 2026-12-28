@@ -229,8 +229,7 @@ export class RoutineWork {
     // Whether the model sees the pictures of the screen that its tools give.
     const screen = computer && (await this.ai.seesImages(ref)) && (await this.ai.toolImages(ref));
     const group = await groupToTell(this.db, task);
-    // Suggested in the assistant's own chat only, as in a reply.
-    const suggestPlugins = !task.groupId && assistant.suggestions && window >= OPEN_WORK_MIN_WINDOW;
+    const suggestPlugins = assistant.suggestions && window >= OPEN_WORK_MIN_WINDOW;
     const [chat] = group ? await this.db.select({ name: groups.name }).from(groups).where(eq(groups.id, group)) : [];
     const system = (web: boolean) =>
       instructionsFor({

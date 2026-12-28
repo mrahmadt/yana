@@ -2196,6 +2196,48 @@ describe('what a group’s members suggest', () => {
     expect((await owner.post(save, { decision: 'save' })).status).toBeLessThan(300);
   });
 
+  it('is a plugin for a routine under its report, once while it waits, and Enable starts nothing', async () => {
+    const plugin = await ownPlugin('Price lists', 'prices');
+    const path = `/api/assistants/${travel}/routines`;
+    const propose = { action: 'propose', name: 'Prices', message: 'List prices.', date: '2099-06-01', time: '09:00' };
+    script(TRAVEL, { text: '', calls: [{ name: 'routine', args: propose }] });
+    await say('@Travel list prices', team.chatId);
+    await quiet(team.chatId);
+    const view = async () => (await owner.get(`/api/groups/${team.id}/chat`)).json.messages as ChatMessage[];
+    const reply = (await view()).at(-1);
+    const proposal = reply?.tools.find((call) => call.proposal)?.proposal;
+    await owner.post(`${path}/proposals/${reply?.id}/${proposal?.id}`, { decision: 'save' });
+    const id = (await owner.get(path)).json.routines.find((each: { name: string }) => each.name === 'Prices').id;
+    const run = async (text: string) => {
+      expect((await owner.post(`${path}/${id}/runs`)).status).toBe(201);
+      await wait(async () => expect((await view()).at(-1)?.text).toBe(text));
+      return (await view()).at(-1);
+    };
+    const step = { text: '', calls: [{ name: 'plugin_suggest', args: { plugin, reason: 'Lists prices.' } }] };
+
+    script(TRAVEL, step, { text: 'No price plugin.' });
+    const report = await run('No price plugin.');
+    expect(report).toMatchObject({ assistantId: travel, routine: { kind: 'work' } });
+    const card = report?.tools.find((call) => call.pluginSuggestion)?.pluginSuggestion;
+    expect(card).toMatchObject({ name: 'Price lists', reason: 'Lists prices.' });
+    script(TRAVEL, step, { text: 'Still none.' });
+    expect((await run('Still none.'))?.tools.some((call) => call.pluginSuggestion)).toBe(false);
+
+    await owner.put(`/api/plugins/${plugin}/assistants/${travel}`, {});
+    const before = (await rowsOf(team.chatId)).length;
+    expect((await owner.post(`/api/assistants/plugin-suggestions/${card?.id}`, { decision: 'enable' })).status).toBe(
+      204,
+    );
+    expect(await rowsOf(team.chatId)).toHaveLength(before);
+    script(TRAVEL, { text: 'Listed.' });
+    await run('Listed.');
+    expect(JSON.stringify(requestsOf(TRAVEL).at(-1)?.messages)).toContain('prices');
+    await owner.patch(`/api/assistants/${travel}`, { suggestions: false });
+    await run('Done.');
+    expect(toolNames(requestsOf(TRAVEL).at(-1))).not.toContain('plugin_suggest');
+    await owner.patch(`/api/assistants/${travel}`, { suggestions: true });
+  });
+
   it('writes nothing after Enable once the member left the group', async () => {
     const plugin = await ownPlugin('Late lists', 'late');
     const leaving = await group('Leaving', [nora, travel, money]);
