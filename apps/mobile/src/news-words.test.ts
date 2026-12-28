@@ -18,6 +18,10 @@ it('writes a notification from what the server says', () => {
   expect(newsWords(words, result)).toEqual({ title: 'Result from Nora', body: en.mobile.news.repliedText });
 });
 
+it('has its own words for a security notice', () => {
+  expect(words.security_notice).toBe('Security update needed: open Yana');
+});
+
 it('keeps a value in its own order in an Arabic text', () => {
   const arabic = pushWords(ar.desktop.news, ar.mobile.news);
   const news = { kind: 'waiting', name: 'Nora', group: null, text: '', path: '/s/1/a/2' } as const;

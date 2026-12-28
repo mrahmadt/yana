@@ -1072,6 +1072,7 @@ export default interface Resources {
         "replied": "An assistant replied",
         "repliedText": "Open the chat to read it.",
         "result": "A routine has a result",
+        "security": "Security update needed: open Yana",
         "signIn": "Approve a sign-in?",
         "unsent": "Your reply wasn’t sent",
         "waiting": "An assistant is waiting for you"
