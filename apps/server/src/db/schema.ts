@@ -79,6 +79,8 @@ export const user = pgTable('user', {
   approvalMode: text('approval_mode', { enum: ['ask', 'auto', 'never'] })
     .notNull()
     .default('ask'),
+  // The outside AI companies that the person lets their messages go to from the phone app (`Me.ai`).
+  aiAllowed: jsonb('ai_allowed').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   // The corner cards: the new version whose card this admin closed. For the one that asks to support Yana: when the
   // person closed it and which version was installed then, and whether they used a way to support, which ends it.
   updateCardClosed: text('update_card_closed'),

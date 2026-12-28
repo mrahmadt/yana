@@ -64,6 +64,7 @@ import { PageHead } from '../components/page-head';
 import { Gone, isGone, LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { commaList, formatDate, formatNumber } from '../i18n/format';
+import { askAi } from '../phone/ai-ask';
 import { SuggestedAfterSave } from '../plugins/suggested';
 import { ModelFields } from '../setup/step-ai';
 import {
@@ -548,6 +549,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
     base = path,
   ) => {
     if (busy) return;
+    if (data && 'kind' in data && data.kind === 'work' && (await askAi()) === false) return;
     setBusy(true);
     setSent(undefined);
     setError(null);

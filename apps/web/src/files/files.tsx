@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { createContext, type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { ApiError, api } from '../api';
+import { ApiError, aiOrStop, api } from '../api';
 import { Markdown } from '../chat/markdown';
 import { Loading } from '../components/loading';
 import { Dialog } from '../components/overlay';
@@ -64,6 +64,7 @@ export async function uploadFile(
   file: File,
   from: 'files' | 'chat',
 ): Promise<FileView> {
+  if (from === 'files') await aiOrStop();
   if (file.size > FILE_MAX_BYTES) {
     if (file.size > SAVED_MAX_BYTES) throw new ApiError(i18n.t('files.tooLargeForComputer'), 400);
     const base = typeof owner === 'string' ? `/api/assistants/${owner}` : `/api/groups/${owner.groupId}`;

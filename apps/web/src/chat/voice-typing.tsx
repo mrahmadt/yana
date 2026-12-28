@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Button } from '../components/ui';
+import { askAi } from '../phone/ai-ask';
 import type { VoiceNews, VoiceProblem } from '../phone/bridge';
 import { usePhone } from '../phone/bridge';
 
@@ -77,6 +78,9 @@ export function useVoiceTyping(model: string | null, onText: (text: string) => v
     ended.current = false;
     const choice = voiceChoice.get();
     const way = model && choice.way !== 'device' ? 'model' : 'device';
+    // Before anything is recorded for the server's model.
+    if (way === 'model' && (await askAi()) === false) return;
+    if (run.current !== mine) return;
     setState('starting');
     setProblem(null);
     setKept(null);
