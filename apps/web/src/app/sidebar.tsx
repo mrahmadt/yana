@@ -284,7 +284,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
   ];
   return (
     <>
-      <Logo />
+      <Logo compact />
       <SpaceSwitcher me={me} space={space} />
       <nav className="chat-rows" aria-label={t('sidebar.assistantsOf', { name: space.name })}>
         <SectionHead title={t('sidebar.assistants')} add={t('sidebar.newAssistant')} to={`${base}/new-assistant`} />
