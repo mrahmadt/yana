@@ -19,9 +19,20 @@ export function useSuggested({ key }: { key: string }) {
   return { plugin, entry, ready: plugins.isSuccess && !catalog.isPending };
 }
 
-function SuggestedIcon({ suggestion }: { suggestion: { key: string; name: string } }) {
+export function SuggestedIcon({
+  suggestion,
+  small = true,
+}: {
+  suggestion: { key: string; name: string };
+  small?: boolean;
+}) {
   const { plugin, entry } = useSuggested(suggestion);
-  return <PluginIcon plugin={{ id: suggestion.key, name: suggestion.name, icon: plugin?.icon ?? entry?.icon }} small />;
+  return (
+    <PluginIcon
+      plugin={{ id: suggestion.key, name: suggestion.name, icon: plugin?.icon ?? entry?.icon }}
+      small={small}
+    />
+  );
 }
 
 // Gives a suggested plugin to an assistant: at once when the person has it, else after the dialog that adds it.
