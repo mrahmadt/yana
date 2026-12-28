@@ -3692,6 +3692,67 @@
     "emptyText": "Agrega uno aquí o pídeselo a un asistente: «Guarda mi oficina como Trabajo»."
   },
   "plugins": {
+    "managed": {
+      "install": "Instalar",
+      "connect": "Conectar cuenta",
+      "first": "Conecta tu primera cuenta",
+      "private": "Las cuentas nuevas son privadas. Después de conectarlas, elige qué asistentes pueden usarlas.",
+      "reconnect": "Volver a conectar {{label}}",
+      "continue": "Continuar a {{name}}",
+      "waiting": "Sigue las instrucciones para completar la conexión. No compartas este código.",
+      "expired": "El enlace ha caducado. Vuelve a empezar para obtener otro.",
+      "restart": "Volver a empezar",
+      "reinstall": "Reinstalar",
+      "pause": "Pausar",
+      "enable": "Reanudar",
+      "upgrade": "Actualizar",
+      "retry": "Reintentar",
+      "reset": "Restablecer",
+      "remove": "Quitar",
+      "erase": "Borrar datos",
+      "local": "Se ejecuta en tu servidor",
+      "restricted": "Este plugin necesita el servicio de computadoras con acceso restringido a la red. Pide al administrador del servidor que lo active.",
+      "unlisted": "Ahora no hay ninguna versión disponible en el catálogo.",
+      "fixed": "La actualización falló. Prueba la versión disponible con tus datos actuales.",
+      "stopped": "La nueva versión no pudo iniciarse. Tus datos locales siguen en este servidor.",
+      "paused": "Los asistentes y las rutinas no pueden usar este plugin hasta que lo reanudes. Tus datos se conservan en este servidor.",
+      "available": "Versión {{version}} disponible",
+      "changed": "El plugin ha cambiado. Cierra esta ventana y revisa su estado.",
+      "keep": "Quitar y conservar datos",
+      "resetConfirm": "Borrar datos y restablecer",
+      "eraseConfirm": "Borrar datos definitivamente",
+      "status": {
+        "pending": "Preparando el plugin…",
+        "starting": "Iniciando…",
+        "running": "En ejecución",
+        "paused": "En pausa",
+        "pausing": "Pausando…",
+        "removing": "Quitando…",
+        "retained": "Eliminado · Datos locales conservados",
+        "blocked": "Bloqueado por el catálogo",
+        "failed": "No se pudo completar la operación. Yana volverá a intentarlo automáticamente.",
+        "attention": "Error de actualización · Plugin detenido"
+      },
+      "heading": {
+        "upgrade": "Actualización del plugin",
+        "reset": "Restablecer todas las cuentas",
+        "remove": "Quitar plugin",
+        "erase": "Datos locales"
+      },
+      "hint": {
+        "reset": "Borra los datos locales y requiere volver a conectar las cuentas.",
+        "remove": "Conserva o borra los datos locales.",
+        "erase": "Se conservan para reinstalar el plugin en este servidor."
+      },
+      "confirm": {
+        "install": "Yana ejecutará la versión {{version}} en tu servidor. Las copias de seguridad de Yana no incluyen los datos locales de este plugin.",
+        "reinstall": "La versión {{version}} usará los datos guardados en este servidor. Las cuentas vinculadas podrían volver a conectarse.",
+        "upgrade": "¿Actualizar a la versión {{version}} con tus datos actuales? Las cuentas activas pueden desconectarse brevemente. Los plugins en pausa seguirán en pausa.",
+        "remove": "Se detendrán todas las cuentas. Conserva los datos locales para usarlos si reinstalas el plugin en este servidor.",
+        "reset": "Se borrarán definitivamente los datos locales y las sesiones de todas las cuentas de este plugin. Tendrás que volver a conectarlas. Las copias de seguridad de Yana no pueden recuperar estos datos.",
+        "erase": "Se quitará el plugin y se borrarán definitivamente los datos locales y las sesiones de todas sus cuentas. Las copias de seguridad de Yana no pueden recuperar estos datos."
+      }
+    },
     "title": "Plugins",
     "back": "Volver a Plugins",
     "notFound": "Este plugin ya no existe",
