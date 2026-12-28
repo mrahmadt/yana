@@ -533,6 +533,8 @@ struct TellWidget: Widget {
       .configurationDisplayName(words("capture_tell"))
       .description(words("capture_tellText"))
       .supportedFamilies([.systemSmall])
+      // Its edges are the button too: elsewhere a tap opens Yana.
+      .contentMarginsDisabled()
   }
 }
 
@@ -571,13 +573,14 @@ private struct Tell: View {
           YanaKite().frame(width: 36, height: 36)
           Spacer(minLength: 0)
           Image(systemName: "mic.fill").font(.system(size: 28)).foregroundStyle(Clarity.onAction(scheme))
-            .frame(width: 64, height: 64).background(Clarity.action(scheme), in: Circle())
-            .widgetAccentable()
+            .frame(width: 64, height: 64)
+            .background { Circle().fill(Clarity.action(scheme)).widgetAccentable() }
+            .accessibilityHidden(true)
         }
         Spacer(minLength: 0)
         Text(words("capture_tell")).font(face(16, .semibold)).lineLimit(1)
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+      .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
     }
     .buttonStyle(.plain).foregroundStyle(Clarity.ink(scheme))
     .environment(\.layoutDirection, language == "ar" ? .rightToLeft : .leftToRight)
