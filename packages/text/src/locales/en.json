@@ -228,6 +228,8 @@
     "keyRefused": "{{server}} refused the key: it may need a new one.",
     "labelTaken": "Each account of a server needs its own label.",
     "lastAccount": "A server keeps at least one account. Remove the server instead.",
+    "managedChanged": "This action is no longer available. Check the plugin’s status and available version.",
+    "managedUnavailable": "Yana could not confirm the change. Check the plugin’s status before trying again.",
     "needsComputer": "This assistant has no computer. Turn it on in the assistant’s settings.",
     "needsSignIn": "{{server}} needs you to sign in again in Plugins.",
     "noPackage": "{{where}} has no {{name}}.",
