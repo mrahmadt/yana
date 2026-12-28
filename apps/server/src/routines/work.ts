@@ -593,6 +593,8 @@ export class RoutineWork {
     let failedCheck = false;
     // On the computer a step often works at the second try: only the last one counts.
     let failedStep = false;
+    // The same for reading Files, apart: a file that was read says nothing about a step on the computer.
+    let failedRead = false;
     // The files and pictures it made, which go with its report.
     const made: ToolCall[] = [];
     let started = false;
@@ -627,7 +629,8 @@ export class RoutineWork {
       read: (outcome, name) => {
         started = true;
         const failed = outcome.status === 'failed' && !notAllowed(outcome);
-        if (/^(browser|computer|screen|file)_/.test(name)) failedStep = failed;
+        if (name === 'file_read') failedRead = failed;
+        else if (/^(browser|computer|screen|file)_/.test(name)) failedStep = failed;
         // A plugin that was not suggested says nothing about the task.
         else if (failed && name !== 'plugin_suggest') failedCheck = true;
         if (outcome.status === 'done') for (const link of outcome.links ?? []) cite(link);
@@ -744,7 +747,7 @@ export class RoutineWork {
     }
     if (
       (quiet || task.endAfterReport) &&
-      (failedCheck || failedStep || !finished || pending.size > 0 || (!quiet && !matched))
+      (failedCheck || failedStep || failedRead || !finished || pending.size > 0 || (!quiet && !matched))
     )
       throw new WorkFailure('check');
     if (cut) text = `${text.trimEnd()}\n\n${TOO_LONG}`;
