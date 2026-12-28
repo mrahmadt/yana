@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Language } from './languages';
 
 // Updates of Yana: Settings, This server, Updates.
 
@@ -63,3 +64,14 @@ export type UpdatesView = {
 };
 
 export type UpdatesAttention = { attention: boolean };
+
+// A security problem that a newer version solves, as Yana Cloud tells it: for admins, on every page.
+export type SecurityNoticeView = {
+  id: string;
+  fixedIn: string;
+  installed: string;
+  // Plain text, by language.
+  message: Record<Language, string>;
+};
+
+export const NoticeLaterSchema = z.object({ id: z.uuid() });
