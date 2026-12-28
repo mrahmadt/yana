@@ -1,6 +1,6 @@
 import type { ComputerView } from '@app/contracts';
 import RFB from '@novnc/novnc';
-import { Clipboard, Monitor, MonitorOff } from 'lucide-react';
+import { Clipboard, Keyboard, Monitor, MonitorOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -11,6 +11,8 @@ import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
 import { ComputerFilesView } from './computer-files';
 import type { ComputerTab, ScreenFor } from './needs-you-card';
+import { ScreenKeyboard, type ScreenKeyboardHandle } from './screen-keyboard';
+import { press } from './screen-typing';
 
 type Mode = 'watch' | 'control';
 type Status = 'connecting' | 'connected' | 'lost' | 'failed';
@@ -40,6 +42,9 @@ export function ScreenPanel({
   const attempt = useRef(0);
   const clipboardBox = useRef<HTMLDivElement>(null);
   const copiedBox = useRef<HTMLTextAreaElement>(null);
+  const keyboard = useRef<ScreenKeyboardHandle>(null);
+  // A phone's keyboard is up for the computer.
+  const [typing, setTyping] = useState(false);
   const [view, setView] = useState<ComputerTab>(firstView);
   const [looked, setLooked] = useState(firstView === 'screen');
   const [mode, setMode] = useState<Mode>('watch');
@@ -81,7 +86,13 @@ export function ScreenPanel({
         view.scaleViewport = true;
         view.viewOnly = next === 'watch';
         view.background = 'transparent';
-        view.addEventListener('connect', () => setStatus('connected'));
+        view.addEventListener('connect', () => {
+          // The first key after the assistant's own typing changes the keyboard of the computer, and a letter that this
+          // keyboard lacks, as an Arabic one, is lost then. So that key is Shift, which types nothing.
+          const { keysym, code } = press('ShiftLeft');
+          view.sendKey(keysym, code);
+          setStatus('connected');
+        });
         view.addEventListener('disconnect', () => {
           // A view that this page closed on purpose says nothing. Control ends with the view: the server has handed back.
           if (rfb.current === view) {
@@ -132,9 +143,13 @@ export function ScreenPanel({
   };
 
   const control = mode === 'control' && status !== 'lost' && status !== 'failed';
+  // The keyboard goes with the control, and a field that goes away does not say that it lost the focus.
+  useEffect(() => {
+    if (!control) setTyping(false);
+  }, [control]);
   const stage = (
     <>
-      <div className="screen-stage">
+      <div className="screen-stage" onPointerDownCapture={() => keyboard.current?.forget()}>
         <div ref={screen} className="screen-view" data-mode={mode} />
         {status !== 'connected' && (
           <div className="screen-message" role={status === 'failed' ? 'alert' : 'status'}>
@@ -154,6 +169,17 @@ export function ScreenPanel({
           </div>
         )}
       </div>
+      {control && (
+        <ScreenKeyboard
+          ref={keyboard}
+          onOpen={(up) => {
+            setTyping(up);
+            // A tap on the screen leaves the keyboard up.
+            if (rfb.current) rfb.current.focusOnClick = !up;
+          }}
+          send={(key, down) => rfb.current?.sendKey(key.keysym, key.code, down)}
+        />
+      )}
       {finishProblem && (
         <p className="field-error" role="alert">
           {finishProblem}
@@ -166,6 +192,20 @@ export function ScreenPanel({
             : t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}
         </p>
         <div className="screen-actions">
+          {control && (
+            <Button
+              variant="tonal"
+              className="screen-keyboard-open"
+              disabled={status !== 'connected'}
+              onClick={() => {
+                setClipboard(false);
+                keyboard.current?.open();
+              }}
+            >
+              <Keyboard size={18} aria-hidden="true" />
+              {t('screen.keyboard')}
+            </Button>
+          )}
           {control && (
             <Button variant="tonal" aria-pressed={clipboard} onClick={() => setClipboard(!clipboard)}>
               <Clipboard size={18} aria-hidden="true" />
@@ -259,7 +299,13 @@ export function ScreenPanel({
           setView(next);
           if (next === 'screen') setLooked(true);
         }}
-        keep={{ screen: <div className="stack screen-panel">{stage}</div> }}
+        keep={{
+          screen: (
+            <div className="stack screen-panel" data-typing={typing || undefined}>
+              {stage}
+            </div>
+          ),
+        }}
       >
         <div className="computer-files">
           <ComputerFilesView assistant={assistant} />
