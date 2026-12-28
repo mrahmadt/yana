@@ -2345,7 +2345,7 @@
       "installed": "Yana {{version}} is installed on this server.",
       "check": "Check now",
       "upToDate": "Yana is up to date.",
-      "off": "The check for new versions is off: UPDATE_CHECK=off is set in the .env file on the server machine.",
+      "off": "The check for new versions is off: UPDATE_CHECK=off is set in the .env file on the server machine. This server also shows no urgent security notices.",
       "failed": "Yana could not check for a new version. It tries again every hour.",
       "checked": "Last successful check: {{time}}. Yana checks once a day.",
       "neverChecked": "Yana has not checked for a new version yet.",
@@ -4128,7 +4128,11 @@
     "updateText": "This server has Yana {{version}}. See what is new, then install it from Settings.",
     "seeUpdate": "See the update",
     "support": "Help more people find Yana",
-    "supportText": "Yana is open source. A star on GitHub or a post about it helps the project grow and keep improving."
+    "supportText": "Yana is open source. A star on GitHub or a post about it helps the project grow and keep improving.",
+    "security": "Security update needed",
+    "securityVersions": "This server has Yana {{installed}}. The problem is solved in Yana {{fixedIn}}.",
+    "securityUpdate": "Update now",
+    "securityLater": "Remind me tomorrow"
   },
   "share": {
     "star": "Star on GitHub",
