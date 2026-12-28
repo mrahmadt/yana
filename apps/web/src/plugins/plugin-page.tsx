@@ -2,7 +2,7 @@ import { type AssistantView, type PluginView, SERVER_TOOLS_PER_REPLY, type Serve
 import { ArrowLeft, Check, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { errorText } from '../api';
 import { ModeNote } from '../app/approvals-page';
 import { useAssistants } from '../app/data';
@@ -15,10 +15,10 @@ import { Button, Notice, Switch } from '../components/ui';
 import { commaList, formatDate, isolate } from '../i18n/format';
 import { OutLink } from '../i18n/links';
 import { AccountAccess, needsAccountChoice } from './account-access';
-import { Accounts } from './accounts';
+import { Accounts, type PairAccount } from './accounts';
 import { isSame, useCatalog } from './catalog';
 import { CatalogPage } from './catalog-page';
-import { usePluginActions, usePlugins } from './data';
+import { useManaged, usePluginActions, usePlugins } from './data';
 import { PackageServers } from './package-servers';
 import { PackageUpdate } from './package-update';
 import { PluginIcon, TierBadge, ToolRules } from './parts';
@@ -42,6 +42,7 @@ export function PluginPage() {
   );
   if (plugins.isPending) return null;
   const own = plugins.data?.find((item) => item.id === pluginId);
+  if (own?.server?.managed) return <OpenManaged base={base} id={own.id} />;
   const entry = catalog.data?.plugins?.find((item) => item.id === pluginId);
   if (!own && entry) return <CatalogPage entry={entry} back={back} base={base} />;
   // Removed here a moment ago: the page is leaving.
@@ -61,6 +62,13 @@ export function PluginPage() {
       </div>
     );
   return <OwnPage plugin={own} back={back} base={base} spaceId={space.id} spaceName={space.name} />;
+}
+
+function OpenManaged({ base, id }: { base: string; id: string }) {
+  const managed = useManaged();
+  const row = managed.data?.installations.find((item) => item.id === id);
+  if (managed.isPending) return null;
+  return <Navigate replace to={row ? `${base}/managed/${row.plugin}` : base} />;
 }
 
 function OwnPage({
@@ -368,7 +376,7 @@ function GitHubAbout({ plugin }: { plugin: PluginView }) {
 }
 
 // A server: its accounts, its tools with their rules, its changes and its address.
-function ServerAbout({ plugin }: { plugin: PluginView }) {
+export function ServerAbout({ plugin, pair }: { plugin: PluginView; pair?: PairAccount | null }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
   const { me } = useOutletContext<ShellContext>();
@@ -379,7 +387,7 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
   const account = server.accounts.find((one) => one.id === chosen) ?? server.accounts[0];
   return (
     <>
-      <Accounts plugin={plugin} />
+      <Accounts plugin={plugin} pair={pair} />
       <section className="stack">
         <div className="tool-rules-head">
           <h2>{t('plugins.server.tools')}</h2>
@@ -413,19 +421,21 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
         />
         <p className="supporting">{t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY })}</p>
       </section>
-      {!plugin.blocked && <CheckAgain plugin={plugin} />}
+      {!plugin.blocked && pair !== null && <CheckAgain plugin={plugin} />}
       <section className="stack-8">
         <h2>{t('plugins.about.title')}</h2>
         <dl className="plugin-facts">
           {server.program ? (
             <ProgramFacts program={server.program} page={server.address} />
           ) : (
-            <>
-              <dt>{t('plugins.server.address')}</dt>
-              <dd>
-                <code dir="ltr">{server.address}</code>
-              </dd>
-            </>
+            !server.managed && (
+              <>
+                <dt>{t('plugins.server.address')}</dt>
+                <dd>
+                  <code dir="ltr">{server.address}</code>
+                </dd>
+              </>
+            )
           )}
           <dt>{t('plugins.about.added')}</dt>
           <dd>{formatDate(plugin.createdAt, { dateStyle: 'medium' })}</dd>

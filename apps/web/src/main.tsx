@@ -52,6 +52,7 @@ import { withMoves } from './phone/moves';
 import { SHARE_PATH } from './phone/shared';
 import { openLastChat, tellShown } from './phone/start';
 import { AssistantPluginsPage } from './plugins/assistant-plugins';
+import { ManagedPage } from './plugins/managed-page';
 import { PluginPage } from './plugins/plugin-page';
 import { PluginSettingsPage } from './plugins/plugin-settings';
 import { PluginsPage } from './plugins/plugins-page';
@@ -95,6 +96,7 @@ function App() {
           <Route path="g/:groupId" element={<GroupPage />} />
           <Route path="g/:groupId/files" element={<FilesPage />} />
           <Route path="plugins" element={<PluginsPage />} />
+          <Route path="plugins/managed/:pluginId" element={<ManagedPage />} />
           <Route path="plugins/:pluginId" element={<PluginPage />} />
         </Route>
         <Route path="settings">
