@@ -56,7 +56,7 @@ export const attachState = (assistantId: string, file: FileRef): AttachState => 
 });
 
 // Adds a file to an assistant's Files, or to a group's (`groupId`), which every assistant of the group reads. A file
-// larger than Yana reads is taken only by an assistant that can open it on its computer: asked first, so that a large
+// larger than Yana reads is taken only where an assistant can open it on its computer: asked first, so that a large
 // one is not sent to be refused.
 // `from`: the Files page, or the message box, whose files are described only once their message is sent.
 export async function uploadFile(
@@ -65,12 +65,9 @@ export async function uploadFile(
   from: 'files' | 'chat',
 ): Promise<FileView> {
   if (file.size > FILE_MAX_BYTES) {
-    if (typeof owner === 'string' && file.size > SAVED_MAX_BYTES)
-      throw new ApiError(i18n.t('files.tooLargeForComputer'), 400);
-    const { use } =
-      typeof owner === 'string'
-        ? await api<{ use: ComputerUse }>('GET', `/api/assistants/${owner}/computer-use`)
-        : { use: 'no' };
+    if (file.size > SAVED_MAX_BYTES) throw new ApiError(i18n.t('files.tooLargeForComputer'), 400);
+    const base = typeof owner === 'string' ? `/api/assistants/${owner}` : `/api/groups/${owner.groupId}`;
+    const { use } = await api<{ use: ComputerUse }>('GET', `${base}/computer-use`);
     if (use !== 'yes') throw new ApiError(i18n.t('files.tooLarge'), 400, use === 'off' ? COMPUTER_OFF : undefined);
   }
   const path =
