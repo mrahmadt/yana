@@ -3,6 +3,7 @@ import type { ChatMessage, Personality, RoutineMessage } from '@app/contracts';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
 import { type SkillList, skillsBlock } from '../plugins/skills';
 import {
+  FILES_ROUTINE_GUIDE,
   GROUP_ROUTINE_GUIDE,
   PLACE_ROUTINE_GUIDE,
   ROUTINE_GUIDE,
@@ -539,6 +540,8 @@ export function instructionsFor(input: {
         ? computerRunGuide(Boolean(input.computerRestricted), input.computer === 'screen')
         : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted),
     input.routines ? (input.group ? `${ROUTINE_GUIDE}\n${GROUP_ROUTINE_GUIDE}` : ROUTINE_GUIDE) : '',
+    // `writeFiles` stands for the window that a task needs to read files.
+    input.routines && input.files && input.writeFiles ? FILES_ROUTINE_GUIDE : '',
     input.routines && input.offerRoutines && !input.group ? ROUTINE_OFFER_GUIDE : '',
     input.routines && input.suggestPlugins && !input.work ? ROUTINE_PLUGIN_GUIDE : '',
     input.routines && input.places ? PLACE_ROUTINE_GUIDE : '',

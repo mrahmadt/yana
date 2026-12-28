@@ -1108,6 +1108,13 @@ describe('a routine with the computer', () => {
     ai.script.push(open, act(), { text: 'NO_REPORT' });
     await start();
     expect(await ended()).toMatchObject({ status: 'failed', failure: 'check' });
+    // A file that was read does not make up for it.
+    const file = await owner.upload(`/api/assistants/${chat.assistantId}/files`, 'dates.txt', Buffer.from('Monday.'));
+    fake.nextFill = missed;
+    const read = { calls: [{ name: 'file_read', args: { id: file.json.id } }] };
+    ai.script.push(open, act(), read, { text: 'NO_REPORT' });
+    await start();
+    expect(await ended()).toMatchObject({ status: 'failed', failure: 'check' });
   });
 
   it('keeps the browser for one work until it ends, or while the other waits for the person', async () => {
