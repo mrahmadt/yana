@@ -2762,12 +2762,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .limit(1)
         : [];
     const able = forComputer ? await this.computerUse.membersOf(chat.userId, groupId) : [];
-    const from = members.flatMap((member, at) =>
-      able.length === 0 || able.includes(member.id) ? [{ ...member, name: labels[at] ?? member.name }] : [],
-    );
+    const labelled = members.map((member, at) => ({ ...member, name: labels[at] ?? member.name }));
+    const from = labelled.filter((member) => able.length === 0 || able.includes(member.id));
     const speaker = from.find((member) => member.id === last?.id)?.id ?? from[0]?.id;
     if (!speaker) return { speakers: [], quote, chosen: false };
-    const chosen = from.length > 1 ? await this.select(chat, from, text, speaker, speaker === last?.id) : [];
+    const chosen = from.length > 1 ? await this.select(chat, from, labelled, text, speaker, speaker === last?.id) : [];
     if (chosen.length === 0 && from.length < members.length) return { speakers: [speaker], quote, chosen: true };
     return chosen.length > 0
       ? { speakers: chosen, quote, chosen: true }
@@ -2781,6 +2780,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private async select(
     chat: SavedChat,
     members: { id: string; name: string; about: string }[],
+    // Every member, for who wrote what in the chat.
+    all: { id: string; name: string }[],
     text: string,
     otherwise: string,
     answeredLast: boolean,
@@ -2811,7 +2812,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           who:
             row.role === 'user'
               ? firstName
-              : (members.find((member) => member.id === row.assistantId)?.name ?? FORMER_MEMBER),
+              : (all.find((member) => member.id === row.assistantId)?.name ?? FORMER_MEMBER),
           text: row.text,
         }));
       const answer = await this.ai.generate(
