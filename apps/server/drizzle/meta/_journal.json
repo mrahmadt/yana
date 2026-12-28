@@ -820,6 +820,13 @@
       "when": 1798439364614,
       "tag": "0116_managed_revocations",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1798441667493,
+      "tag": "0117_navy_default",
+      "breakpoints": true
     }
   ]
 }

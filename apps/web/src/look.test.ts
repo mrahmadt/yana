@@ -33,17 +33,17 @@ it('has the looks of the design standard, Yana’s own first', () => {
 });
 
 it('keeps a look and puts it on the page, and Yana’s own leaves no mark', () => {
-  expect(savedLook()).toBe('sky');
-  showLook('navy');
-  expect([savedLook(), marks.get('data-look')]).toEqual(['navy', 'navy']);
+  expect(savedLook()).toBe('navy');
   showLook('sky');
-  expect([savedLook(), kept.size, marks.size]).toEqual(['sky', 0, 0]);
+  expect([savedLook(), marks.get('data-look')]).toEqual(['sky', 'sky']);
+  showLook('navy');
+  expect([savedLook(), kept.size, marks.size]).toEqual(['navy', 0, 0]);
 });
 
 it('changes a page whose browser has the look already, from another tab', () => {
-  kept.set(LOOK_KEY, 'navy');
-  showLook('navy');
-  expect(marks.get('data-look')).toBe('navy');
+  kept.set(LOOK_KEY, 'sky');
+  showLook('sky');
+  expect(marks.get('data-look')).toBe('sky');
 });
 
 it('is on the page before the first paint, and a look that is gone is not', () => {

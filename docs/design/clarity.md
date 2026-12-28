@@ -44,11 +44,11 @@ the [brand book](../../brand/brand-book.html) and a [guide to which file to use 
 
 ## Visual identity
 
-- Sky is Yana's own look, and a person can choose another ("Looks" below). Light mode: a page that is a sky, from blue at the top to nearly white, with the header lying on
-  it, white surfaces (`panel`) with a soft shadow, and navy reading text. Dark mode: a night sky, and navy surfaces with
-  a line around them and no shadow.
+- Navy is Yana's own look, and a person can choose another ("Looks" below). Light mode: a navy header with fine lines like
+  kite strings, the page under it as a pale gray sheet with a gold edge, white surfaces (`panel`) with a line around them,
+  and navy reading text. Dark mode: navy surfaces with a line around them on a darker page.
 - Golden yellow `action` for the primary action, with dark navy words on it. Keep most surfaces neutral.
-- User messages sit in a rounded bubble, white in light mode. Assistant replies are unboxed readable text; rich results and
+- User messages sit in a rounded navy bubble. Assistant replies are unboxed readable text; rich results and
   approvals have their own bounded surfaces.
 - The Yana kite artwork, wordmark and fonts are brand assets. Clarity does not recolor them.
 - English first, for a global audience, with Arabic and Spanish. Keep right-to-left support: use logical layout
@@ -70,8 +70,8 @@ names one (a test holds this).
 
 | Look | What it is |
 | --- | --- |
-| Sky | The default. The page is a sky, and the header lies on it |
-| Navy | Navy and gold: a navy header with fine lines like kite strings, and the page under it as a sheet with a gold edge |
+| Navy | The default. Navy and gold: a navy header with fine lines like kite strings, and the page under it as a sheet with a gold edge |
+| Sky | The page is a sky, from blue at the top to nearly white, and the header lies on it. White surfaces have a soft shadow |
 | Saffron | A saffron header, titles in Gabarito, and navy for the open tab, the person's message and the main button. In dark mode saffron and navy change places there |
 
 A person chooses it in Your account, Profile. It belongs to the account, on every device; the browser keeps a copy for the
@@ -113,7 +113,7 @@ is never a link, status or focus color.
 | `ink-muted` | Readable supporting text |
 | `separator` | Decorative dividers, on a card and on the page; never the only boundary of an input. It may be see-through: only for lines |
 | `control-border` | Boundary of an input or control |
-| `card-border` | Edge of a card on the canvas: none in light mode, where the shadow is the edge; a line in dark mode |
+| `card-border` | Edge of a card on the canvas: a line. Sky has none in light mode, where the shadow is the edge |
 | `composer-border` | Edge of the chat's message box and of a card that asks, in the same way |
 | `header`, `on-header`, `on-header-muted` | The bar at the top of a page with its tabs: its fill, its words and icons, and its quieter words |
 | `header-mark` | The unread dot in the header, and the line on the edge of the sheet under it |

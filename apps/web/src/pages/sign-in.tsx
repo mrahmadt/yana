@@ -35,7 +35,7 @@ export function SignInPage() {
   useEffect(() => {
     if (!signedOut) return;
     void showDeviceLanguage();
-    showLook('sky');
+    showLook();
   }, [signedOut]);
 
   if (status.isPending || session.pending) return <Loading label={t('signIn.loading')} page />;

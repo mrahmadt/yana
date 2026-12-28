@@ -158,9 +158,9 @@ export type LookValues = {
 >;
 
 // A look is a set of values on one design: it changes color, font and background, never the layout.
-export type Look = 'sky' | 'navy' | 'saffron';
+export type Look = 'navy' | 'sky' | 'saffron';
 
-export const defaultLook: Look = 'sky';
+export const defaultLook: Look = 'navy';
 
 export const looks: Record<Look, LookValues> = {
   // The page is a sky, and the header lies on it.

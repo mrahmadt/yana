@@ -409,7 +409,7 @@ export type Me = {
 };
 
 // Yana's looks (`looks` in packages/design); the first is the one of a new account.
-export const LOOKS = ['sky', 'navy', 'saffron'] as const;
+export const LOOKS = ['navy', 'sky', 'saffron'] as const;
 export type Look = (typeof LOOKS)[number];
 
 const timeZoneSchema = z.string().refine((value) => {
