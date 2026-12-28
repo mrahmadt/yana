@@ -1693,7 +1693,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       if (
         own &&
         newest?.role === 'assistant' &&
-        newest.status === 'complete' &&
+        // In a group others may still be writing: it goes on after them (`noticeToTell`).
+        (newest.status === 'complete' || (own.groupId && newest.status === 'streaming')) &&
         // Keep going comes first: no notice that nothing would answer.
         !newest.continuable &&
         name &&
@@ -2343,8 +2344,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const speaker =
         run.groupId && end.status !== 'stopped'
           ? ((await this.nextSpeaker(tx, { ...run, seq: waiting.at(-1)?.seq ?? run.seq })) ??
-            // Then a member whose job ended meanwhile, unless this reply can still be tried again or go on.
-            (end.status === 'failed' || end.continuable ? null : await this.jobToTell(tx, run.groupId, run.chatId)))
+            // Then a member whose job ended or whose plugin was enabled meanwhile, unless this reply can still be tried again or go on.
+            (end.status === 'failed' || end.continuable ? null : await this.noticeToTell(tx, run.groupId, run.chatId)))
           : null;
       if (speaker) {
         next = randomUUID();
@@ -2841,8 +2842,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return groupQueue(round.speakers, round.replies).find((id) => members.some((member) => member.id === id)) ?? null;
   }
 
-  // In a group, the member with the oldest notice of a job's end that it has not answered: it has written nothing since.
-  private async jobToTell(tx: Reader, groupId: string, chatId: string): Promise<string | null> {
+  // In a group, the member with the oldest notice of a job's end or of its enabled plugin that it has not answered: it has
+  // written nothing since.
+  private async noticeToTell(tx: Reader, groupId: string, chatId: string): Promise<string | null> {
     const later = alias(messages, 'later');
     const [notice] = await tx
       .select({ assistantId: groupMembers.assistantId })
@@ -2854,7 +2856,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(
         and(
           eq(messages.chatId, chatId),
-          sql`${messages.routine}->>'kind' = 'job' and not ${messages.routine} ? 'waits'`,
+          sql`${messages.routine}->>'kind' in ('job', 'enabled') and not ${messages.routine} ? 'waits'`,
           notExists(
             tx
               .select({ id: later.id })
