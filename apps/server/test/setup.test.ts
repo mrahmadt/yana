@@ -464,12 +464,12 @@ describe('people and spaces', () => {
     expect((await admin.get('/api/me')).json.user.language).toBeNull();
 
     // The look: Yana's own at first, then the person's choice, for them alone; left out, it stays.
-    expect((await user.get('/api/me')).json.user.look).toBe('sky');
-    expect((await user.put('/api/me/profile', { ...profile, look: 'gone' })).status).toBe(400);
-    expect((await user.put('/api/me/profile', { ...profile, look: 'navy' })).status).toBe(204);
-    expect((await user.put('/api/me/profile', profile)).status).toBe(204);
     expect((await user.get('/api/me')).json.user.look).toBe('navy');
-    expect((await admin.get('/api/me')).json.user.look).toBe('sky');
+    expect((await user.put('/api/me/profile', { ...profile, look: 'gone' })).status).toBe(400);
+    expect((await user.put('/api/me/profile', { ...profile, look: 'sky' })).status).toBe(204);
+    expect((await user.put('/api/me/profile', profile)).status).toBe(204);
+    expect((await user.get('/api/me')).json.user.look).toBe('sky');
+    expect((await admin.get('/api/me')).json.user.look).toBe('navy');
 
     // Notifications: all on at first; what the person turns off is kept, and an unknown kind is refused.
     expect((await user.get('/api/me')).json.user.notificationsOff).toEqual([]);

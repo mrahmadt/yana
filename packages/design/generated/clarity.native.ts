@@ -25,28 +25,28 @@ export const clarity = {
       "reddit": "#ee4000",
       "whatsapp": "#18924a",
       "logo-tile": "#ffffff",
-      "canvas": "#e3eef8",
-      "subtle": "#e9f1f9",
-      "ink-muted": "#3f5871",
-      "separator": "#d5dee7",
-      "control-border": "#627182",
-      "card-border": "transparent",
-      "composer-border": "transparent",
-      "header": "#a9d2f1",
-      "on-header": "#15324c",
-      "on-header-muted": "#37506a",
-      "header-mark": "#15324c",
-      "header-ring": "transparent",
-      "selection": "#ddebf7",
-      "tonal": "#d3e4f3",
-      "tonal-pressed": "#c2d8ec",
-      "user-bubble": "#ffffff",
-      "on-user-bubble": "#15324c",
-      "tab-open": "#ffffff",
-      "on-tab-open": "#15324c",
-      "danger": "#a01d46",
-      "success": "#1b6240",
-      "warning": "#7a4900"
+      "canvas": "#f3f5f8",
+      "subtle": "#eef1f5",
+      "ink-muted": "#4a5f75",
+      "separator": "#dde4eb",
+      "control-border": "#7a8899",
+      "card-border": "#dbe2ea",
+      "composer-border": "#cfd9e3",
+      "header": "#102d49",
+      "on-header": "#ffffff",
+      "on-header-muted": "#aebfd1",
+      "header-mark": "#f4b948",
+      "header-ring": "#f8d591",
+      "selection": "#dfe6ec",
+      "tonal": "#d9e1e8",
+      "tonal-pressed": "#c8d3dc",
+      "user-bubble": "#15324c",
+      "on-user-bubble": "#ffffff",
+      "tab-open": "#314a62",
+      "on-tab-open": "#ffffff",
+      "danger": "#b0234f",
+      "success": "#23704a",
+      "warning": "#8a5300"
     },
     "dark": {
       "panel": "#1b2936",
@@ -77,17 +77,17 @@ export const clarity = {
       "control-border": "#8394a5",
       "card-border": "#425466",
       "composer-border": "#8394a5",
-      "header": "#193654",
+      "header": "#15324c",
       "on-header": "#f4f6f8",
       "on-header-muted": "#a7b6c7",
-      "header-mark": "#f4f6f8",
-      "header-ring": "transparent",
+      "header-mark": "#f4b948",
+      "header-ring": "#9d7f41",
       "selection": "#293744",
       "tonal": "#2c3d4d",
       "tonal-pressed": "#384b5d",
-      "user-bubble": "#293744",
+      "user-bubble": "#21476b",
       "on-user-bubble": "#f4f6f8",
-      "tab-open": "#3c536b",
+      "tab-open": "#364f65",
       "on-tab-open": "#f4f6f8",
       "danger": "#ff7a9a",
       "success": "#5cc48a",
@@ -117,34 +117,34 @@ export const clarity = {
         "rest": {
           "fill": "#ffffff",
           "ink": "#15324c",
-          "border": "#627182"
+          "border": "#7a8899"
         },
         "hover": {
-          "fill": "#e9f1f9",
+          "fill": "#eef1f5",
           "ink": "#15324c",
-          "border": "#627182"
+          "border": "#7a8899"
         },
         "pressed": {
-          "fill": "#ddebf7",
+          "fill": "#dfe6ec",
           "ink": "#15324c",
-          "border": "#627182"
+          "border": "#7a8899"
         }
       },
       "tonal": {
         "rest": {
-          "fill": "#d3e4f3",
+          "fill": "#d9e1e8",
           "ink": "#15324c",
-          "border": "#d3e4f3"
+          "border": "#d9e1e8"
         },
         "hover": {
-          "fill": "#c2d8ec",
+          "fill": "#c8d3dc",
           "ink": "#15324c",
-          "border": "#c2d8ec"
+          "border": "#c8d3dc"
         },
         "pressed": {
-          "fill": "#c2d8ec",
+          "fill": "#c8d3dc",
           "ink": "#15324c",
-          "border": "#c2d8ec"
+          "border": "#c8d3dc"
         }
       },
       "quiet": {
@@ -154,65 +154,65 @@ export const clarity = {
           "border": "transparent"
         },
         "hover": {
-          "fill": "#e9f1f9",
+          "fill": "#eef1f5",
           "ink": "#15324c",
           "border": "transparent"
         },
         "pressed": {
-          "fill": "#ddebf7",
+          "fill": "#dfe6ec",
           "ink": "#15324c",
           "border": "transparent"
         }
       },
       "danger": {
         "rest": {
-          "fill": "#a01d46",
+          "fill": "#b0234f",
           "ink": "#ffffff",
-          "border": "#a01d46"
+          "border": "#b0234f"
         },
         "hover": {
-          "fill": "#951f46",
+          "fill": "#a4244f",
           "ink": "#ffffff",
-          "border": "#951f46"
+          "border": "#a4244f"
         },
         "pressed": {
-          "fill": "#8a2047",
+          "fill": "#97254f",
           "ink": "#ffffff",
-          "border": "#8a2047"
+          "border": "#97254f"
         }
       },
       "danger-quiet": {
         "rest": {
           "fill": "transparent",
-          "ink": "#a01d46",
+          "ink": "#b0234f",
           "border": "transparent"
         },
         "hover": {
           "fill": "#fbe8ee",
-          "ink": "#a01d46",
+          "ink": "#b0234f",
           "border": "transparent"
         },
         "pressed": {
           "fill": "#fbe8ee",
-          "ink": "#a01d46",
-          "border": "#a01d46"
+          "ink": "#b0234f",
+          "border": "#b0234f"
         }
       },
       "danger-outline": {
         "rest": {
           "fill": "#ffffff",
-          "ink": "#a01d46",
-          "border": "#627182"
+          "ink": "#b0234f",
+          "border": "#7a8899"
         },
         "hover": {
           "fill": "#fbe8ee",
-          "ink": "#a01d46",
-          "border": "#627182"
+          "ink": "#b0234f",
+          "border": "#7a8899"
         },
         "pressed": {
           "fill": "#fbe8ee",
-          "ink": "#a01d46",
-          "border": "#627182"
+          "ink": "#b0234f",
+          "border": "#7a8899"
         }
       },
       "github": {
@@ -233,9 +233,9 @@ export const clarity = {
         }
       },
       "disabled": {
-        "fill": "#e9f1f9",
-        "ink": "#3f5871",
-        "border": "#d5dee7"
+        "fill": "#eef1f5",
+        "ink": "#4a5f75",
+        "border": "#dde4eb"
       }
     },
     "dark": {

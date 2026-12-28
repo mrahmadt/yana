@@ -14,7 +14,7 @@ export function SignOutPage() {
     if (!asked) return;
     void authClient.signOut().finally(() => {
       lastLanguage.clear();
-      showLook('sky');
+      showLook();
       navigate('/sign-in', { replace: true });
       window.location.reload();
     });
