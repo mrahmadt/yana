@@ -341,7 +341,8 @@ export class ChatSearch {
       .from(messages)
       .where(and(earlier, ...words.map(messageContains)))
       .orderBy(desc(messageContains(query)), desc(messages.seq))
-      .limit(MAX_RESULTS * 2);
+      // More than are given: those of a private exchange are left out below, and a group's exchange holds more messages.
+      .limit(MAX_RESULTS * (scope.names ? 10 : 2));
     const meaning =
       current.mode === 'semantic'
         ? await this.byMeaning(scope, earlier, query).catch((error) => {
