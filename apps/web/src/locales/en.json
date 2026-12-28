@@ -2518,7 +2518,7 @@
       },
       "keyword": {
         "title": "By keyword",
-        "text": "{{name}} finds words and phrases from older messages in the same chat, also in a group."
+        "text": "{{name}} finds words and phrases from older messages of the chat it is in, also a group’s."
       },
       "semantic": {
         "title": "By meaning",
