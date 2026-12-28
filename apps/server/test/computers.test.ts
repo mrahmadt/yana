@@ -21,6 +21,7 @@ function startFakeComputers() {
     newImage: false,
     downloading: false,
     lastSpec: null as unknown,
+    opened: null as unknown,
     // The files of every computer, by their path: their bytes, or how many zeros.
     files: new Map<string, string | number>(),
     breakOff: false,
@@ -89,6 +90,10 @@ function startFakeComputers() {
         if (action === 'file') return send(200, { ok: true, path: '/home/yana', entries: [], more: false });
         if (action === 'browser-close')
           return send(200, { closed: !state.downloading, downloading: Boolean(state.downloading) });
+        if (action === 'app') {
+          state.opened = body.app;
+          return send(204);
+        }
         if (action === 'stop') {
           if (found) found.running = false;
           return send(204);
@@ -503,8 +508,15 @@ describe('computers', () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(done).toBe(false);
     expect(states).toEqual(['waiting']);
+    // The person opens an app while in control, and only then.
+    const app = `/api/assistants/${main}/computer/app`;
+    expect((await owner.post(app, { app: 'browser' })).status).toBe(204);
+    expect(fake.state.opened).toBe('browser');
+    expect((await owner.post(app, { app: 'rm -rf' })).status).toBe(400);
     ws.close();
     await work;
+    expect((await owner.post(app, { app: 'files' })).status).toBe(409);
+    expect(fake.state.opened).toBe('browser');
     expect(states).toEqual(['waiting', 'running']);
   });
 

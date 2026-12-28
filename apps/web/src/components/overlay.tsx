@@ -280,6 +280,7 @@ export function MenuButton({
   trigger,
   className,
   placement,
+  disabled,
   children,
 }: {
   label: string;
@@ -287,6 +288,7 @@ export function MenuButton({
   className?: string;
   // `auto` opens towards the side of the window with more room, for a button that may be anywhere in a list.
   placement: 'up' | 'down' | 'auto';
+  disabled?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -335,6 +337,7 @@ export function MenuButton({
         ref={button}
         type="button"
         className={className}
+        disabled={disabled}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
