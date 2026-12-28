@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
-import type { ComputerFileSaved, ComputerFiles, ComputerView } from '@app/contracts';
+import { COMPUTER_APPS, type ComputerFileSaved, type ComputerFiles, type ComputerView } from '@app/contracts';
 import { say, untranslated } from '@app/text';
 import {
   Body,
@@ -103,6 +103,16 @@ export class ComputersController {
             : error,
         ),
       );
+  }
+
+  // Opens an app on the screen that the person controls, or brings it to the front.
+  @Post('app')
+  @HttpCode(204)
+  async app(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const row = await this.withComputer(request, id);
+    const app = COMPUTER_APPS.find((each) => each === (body as { app?: unknown } | null)?.app);
+    if (!app) throw new BadRequestException(untranslated('Send app: browser, files, editor or terminal'));
+    await this.computers.openApp(row.id, app).catch(problem);
   }
 
   // The computer's newest files, for the person to take without the assistant. A computer that is not running is started.

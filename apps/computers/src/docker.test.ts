@@ -418,6 +418,33 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     }
   });
 
+  it('opens an app for the person, and brings back one that is minimized', async () => {
+    await service.ensure(a, spec);
+    const shown = async (...command: string[]) =>
+      (await api.exec(computerName(a), ['xdotool', ...command], { user: 'yana', env: ['DISPLAY=:1'] })).output.trim();
+    const front = async (name: string) =>
+      (await shown('search', '--class', name)).split('\n').includes(await shown('getactivewindow'));
+    const browser = '^(google-chrome|chromium)';
+    for (const [app, name] of [
+      ['terminal', '^xterm$'],
+      ['files', '^pcmanfm$'],
+      ['editor', '^mousepad$'],
+      ['browser', browser],
+    ] as const) {
+      await service.openApp(a, app);
+      expect([app, await front(name)]).toEqual([app, true]);
+    }
+    await shown('search', '--onlyvisible', '--class', '^mousepad$', 'windowminimize');
+    await service.openApp(a, 'editor');
+    expect(await front('^mousepad$')).toBe(true);
+    expect((await api.exec(computerName(a), ['pgrep', '-c', '-x', 'mousepad'])).output.trim()).toBe('1');
+    // The browser that the person closed opens again, also at once.
+    await service.openApp(a, 'browser');
+    await shown('key', 'alt+F4');
+    await service.openApp(a, 'browser');
+    expect(await front(browser)).toBe(true);
+  });
+
   it('pictures the screen, and types on it, Arabic too', async () => {
     await service.ensure(a, spec);
     const look = await service.screenAct(a, { actions: [] });

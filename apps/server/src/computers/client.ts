@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
 import type {
+  ComputerApp,
   ComputerFiles,
   ManagedCommand,
   ManagedRoute,
@@ -436,6 +437,9 @@ export function computerClient(url: string, secret: string) {
       call<{ closed: boolean; downloading: boolean }>('POST', `/computers/${assistantId}/browser-close`, {}, 40_000),
     screenPasswords: (assistantId: string) =>
       call<{ control: string; watch: string }>('GET', `/computers/${assistantId}/screen-passwords`),
+    // Opens an app on the screen, or brings its window to the front.
+    openApp: (assistantId: string, app: ComputerApp) =>
+      call<null>('POST', `/computers/${assistantId}/app`, { app }, 70_000),
     // A byte stream to the computer's VNC server, for the person's screen view.
     screen: (assistantId: string) => stream(assistantId, 'screen', {}, "The computer's screen did not open"),
     // A byte stream to a plugin's program that starts on the computer, and ends with the stream.
