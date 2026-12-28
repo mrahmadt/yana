@@ -3530,6 +3530,7 @@ export default interface Resources {
       "closeMenu": "Close the menu",
       "firstSpaceText": "A space groups assistants for one part of your life, such as Personal or Work. It starts with a main assistant.",
       "firstSpaceTitle": "Create your first space",
+      "hideMenu": "Hide the menu",
       "loadFailed": "Yana could not load your account.",
       "openMenu": "Open the menu",
       "skip": "Skip to content",

@@ -1,7 +1,8 @@
 import type { Me, SpaceView } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { Menu, Plus, X } from 'lucide-react';
+import { Menu, PanelLeftClose, Plus, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router';
 import type { AccessPause } from '../chat/events';
@@ -17,7 +18,7 @@ import { lastChat } from '../phone/start';
 import { TwoStepStep } from '../setup/step-basics';
 import { ActivityFeed } from './activity';
 import { CornerCards } from './corner-card';
-import { lastSpace, settingsReturn, useBackupsAttention, useMe, useUpdatesAttention } from './data';
+import { lastSpace, menuHidden, settingsReturn, useBackupsAttention, useMe, useUpdatesAttention } from './data';
 import { swipeOpensMenu, useMenuSwipe } from './menu-swipe';
 import { NewSpaceDialog } from './new-space';
 import { SettingsNav } from './settings-nav';
@@ -45,6 +46,7 @@ export function AppShell() {
   const location = useLocation();
   const { spaceId, assistantId } = useParams();
   const [drawer, setDrawer] = useState<string | null>(null);
+  const [hidden, setHidden] = useState(menuHidden.get);
   const [pause, setPause] = useState<AccessPause | null>(null);
   const menu = useRef<HTMLElement>(null);
   useMenuSwipe(menu, swipeOpensMenu(location.pathname, location.search), (open) =>
@@ -82,13 +84,22 @@ export function AppShell() {
   if (spaceId && space && space.id !== spaceId) return <Navigate to={`/s/${space.id}`} replace />;
 
   const open = drawer === location.pathname;
+  // On a wide screen the menu stands beside the page, or is hidden until the person shows it again. Never in the
+  // settings, whose menu is the way between their pages.
+  const hide = (value: boolean) => {
+    menuHidden.set(value);
+    flushSync(() => setHidden(value));
+    // The button that was pressed is gone: the other one takes the focus.
+    for (const button of document.querySelectorAll<HTMLElement>('.drawer-button, .drawer-close > button'))
+      if (button.offsetParent) button.focus();
+  };
   const drawerButton = (
     <button
       type="button"
       className="icon-button drawer-button"
       aria-label={t('shell.openMenu')}
       title={t('shell.openMenu')}
-      onClick={() => setDrawer(location.pathname)}
+      onClick={() => (isNarrow ? setDrawer(location.pathname) : hide(false))}
     >
       <Menu size={18} aria-hidden="true" />
     </button>
@@ -107,7 +118,7 @@ export function AppShell() {
   );
 
   return (
-    <div className="app">
+    <div className={`app ${hidden && !isNarrow && !settingsMode ? 'menu-hidden' : ''}`}>
       <ActivityFeed onPause={setPause} />
       <DirectWay key={me.data.user.id} />
       <PhoneRegistration />
@@ -130,17 +141,21 @@ export function AppShell() {
           if (event.key === 'Escape') setDrawer(null);
         }}
       >
-        {!menuPage && (
+        {(isNarrow ? !menuPage : !settingsMode) && (
           <div className="row spread drawer-close">
             <span />
             <button
               type="button"
               className="icon-button"
-              aria-label={t('shell.closeMenu')}
-              title={t('shell.closeMenu')}
-              onClick={() => setDrawer(null)}
+              aria-label={t(isNarrow ? 'shell.closeMenu' : 'shell.hideMenu')}
+              title={t(isNarrow ? 'shell.closeMenu' : 'shell.hideMenu')}
+              onClick={() => (isNarrow ? setDrawer(null) : hide(true))}
             >
-              <X size={18} aria-hidden="true" />
+              {isNarrow ? (
+                <X size={18} aria-hidden="true" />
+              ) : (
+                <PanelLeftClose size={18} className="flip-rtl" aria-hidden="true" />
+              )}
             </button>
           </div>
         )}
