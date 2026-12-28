@@ -171,7 +171,9 @@ export function ScreenPanel({
 
   // The keyboard goes with the control, and a field that goes away does not say that it lost the focus.
   useEffect(() => {
-    if (!control) setTyping(false);
+    if (control) return;
+    setTyping(false);
+    setAppProblem(false);
   }, [control]);
   const stage = (
     <>
@@ -240,6 +242,7 @@ export function ScreenPanel({
           {control && (
             <MenuButton
               label={t('screen.apps')}
+              disabled={status !== 'connected' || opening}
               className="button tonal"
               placement="up"
               trigger={
@@ -262,6 +265,8 @@ export function ScreenPanel({
                     className="menu-item"
                     onClick={() => {
                       close();
+                      // What the person types next is for the app.
+                      rfb.current?.focus();
                       void openApp(app);
                     }}
                   >
