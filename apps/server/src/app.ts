@@ -18,6 +18,7 @@ import { addressOf } from './files/download-links';
 import { UPLOAD_PATH } from './files/files.controller';
 import { PluginCatalogService } from './plugins/catalog';
 import { ManagedService } from './plugins/managed.service';
+import { ManagedRevocations } from './plugins/managed-revocations';
 import { QuietExceptionFilter } from './quiet-errors';
 import { DirectService } from './remote/direct.service';
 import { RemoteAccessService } from './remote/remote.service';
@@ -110,6 +111,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   if (config.MODEL_CATALOG !== 'off') await app.get(ModelCatalogService).start(config.MODEL_CATALOG_SOURCE);
   await app.get(PluginCatalogService).start();
   app.get(ManagedService).start();
+  app.get(ManagedRevocations).start();
   await app.get(UpdatesService).start();
   app.get(AnalyticsService).start();
   app.enableShutdownHooks();

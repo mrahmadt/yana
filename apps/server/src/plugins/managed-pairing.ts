@@ -4,13 +4,13 @@ import {
   discoverOAuthServerInfo,
   exchangeAuthorization,
   registerClient,
-  type StoredOAuthClientInformation,
   startAuthorization,
 } from '@modelcontextprotocol/client';
 import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { ConflictException, NotFoundException } from '../errors';
 import { PluginCatalogService } from './catalog';
 import { ManagedService } from './managed.service';
+import { ManagedRevocations, submit } from './managed-revocations';
 import { readTools } from './mcp';
 import { PluginsService } from './plugins.service';
 import type { SignedIn } from './sign-in';
@@ -20,25 +20,6 @@ const callback = 'http://127.0.0.1/callback';
 const ended = () => new NotFoundException('plugins.signInEnded');
 const changed = () => new ConflictException('plugins.managedChanged');
 type Route = Awaited<ReturnType<ManagedService['authorization']>>;
-
-async function submit(
-  route: Route,
-  path: '/par' | '/revoke',
-  client: StoredOAuthClientInformation,
-  body: URLSearchParams,
-) {
-  if (!client.client_secret) throw ended();
-  const basic = Buffer.from(
-    `${encodeURIComponent(client.client_id)}:${encodeURIComponent(client.client_secret)}`,
-  ).toString('base64');
-  const response = await route.request(new URL(path, route.endpoint), {
-    method: 'POST',
-    body,
-    headers: { authorization: `Basic ${basic}` },
-  });
-  if (!response.ok) throw ended();
-  return response;
-}
 
 async function begin(route: Route, previous: SignedIn | null) {
   const { endpoint: resource, request: fetchFn } = route;
@@ -104,7 +85,7 @@ type Flow = Awaited<ReturnType<typeof begin>> & {
   completing?: boolean;
 };
 
-// A restart invalidates outstanding handoffs. Only completed account credentials are persisted.
+// A restart invalidates outstanding handoffs. Exchanged grants are tracked until adopted or revoked.
 @Injectable()
 export class ManagedPairing {
   private readonly pending = new Map<string, Flow>();
@@ -112,6 +93,7 @@ export class ManagedPairing {
     @Inject(ManagedService) private readonly managed: ManagedService,
     @Inject(PluginsService) private readonly plugins: PluginsService,
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
+    @Inject(ManagedRevocations) private readonly revocations: ManagedRevocations,
   ) {}
 
   private find(owner: string, id: string) {
@@ -123,16 +105,12 @@ export class ManagedPairing {
     this.find(owner, id);
     this.pending.delete(id);
   }
-  async disconnect(owner: string, installation: string, accountId: string, saved: SignedIn) {
-    const route = await this.managed.authorization(owner, installation).catch(() => {
-      throw changed();
-    });
+  cancelAccount(installation: string, accountId: string) {
     for (const [id, p] of this.pending)
-      if (p.installation === installation && 'accountId' in p.input && p.input.accountId === accountId)
+      if (p.installation === installation && 'accountId' in p.input && p.input.accountId === accountId) {
+        if (p.completing) throw changed();
         this.pending.delete(id);
-    await revoke(route, saved).catch(() => {
-      throw changed();
-    });
+      }
   }
   async start(owner: string, installation: string, input: ManagedPair): Promise<ManagedHandoff> {
     if (!(await this.managed.get(owner, installation))) throw new NotFoundException('plugins.gone');
@@ -234,24 +212,38 @@ export class ManagedPairing {
         throw ended();
       this.find(owner, id);
       p.completing = true;
-      const tokens = await exchangeAuthorization(route.endpoint.origin, {
-        metadata: p.discovery.authorizationServerMetadata,
-        clientInformation: p.client,
-        authorizationCode: code,
-        codeVerifier: p.codeVerifier,
-        redirectUri: callback,
-        resource: route.endpoint,
-        fetchFn: route.request,
-      });
-      const signIn: SignedIn = {
-        managed: { owner, id: p.installation },
-        client: p.client,
-        tokens,
-        discovery: p.discovery,
-        redirectUrl: callback,
-        expiresAt: tokens.expires_in === undefined ? null : Date.now() + tokens.expires_in * 1000,
-      };
+      const { cleanup, signIn } = await this.revocations.track(
+        p.installation,
+        'accountId' in p.input ? p.input.accountId : null,
+        route,
+        async (tx) => {
+          this.find(owner, id);
+          const exchangeRoute = await this.managed
+            .authorization(owner, p.installation, p.input.revision, tx)
+            .catch(() => {
+              throw changed();
+            });
+          const tokens = await exchangeAuthorization(route.endpoint.origin, {
+            metadata: p.discovery.authorizationServerMetadata,
+            clientInformation: p.client,
+            authorizationCode: code,
+            codeVerifier: p.codeVerifier,
+            redirectUri: callback,
+            resource: route.endpoint,
+            fetchFn: exchangeRoute.request,
+          });
+          return {
+            managed: { owner, id: p.installation },
+            client: p.client,
+            tokens,
+            discovery: p.discovery,
+            redirectUrl: callback,
+            expiresAt: tokens.expires_in === undefined ? null : Date.now() + tokens.expires_in * 1000,
+          };
+        },
+      );
       try {
+        const { tokens } = signIn;
         if (tokens.token_type.toLowerCase() !== 'bearer') throw ended();
         this.find(owner, id);
         const client = await this.managed.connect(owner, p.installation, {
@@ -265,13 +257,12 @@ export class ManagedPairing {
           signIn,
           p.name,
           tools,
+          cleanup,
           () => this.pending.get(id) === p,
         );
         if ('error' in saved) throw changed();
-        if ('previous' in saved && saved.previous) await revoke(route, saved.previous).catch(() => undefined);
-      } catch (error) {
-        await revoke(route, signIn).catch(() => undefined);
-        throw error;
+      } finally {
+        await this.revocations.attempt(cleanup);
       }
       this.pending.delete(id);
       return { state: 'connected' };
@@ -281,11 +272,5 @@ export class ManagedPairing {
     } finally {
       p.busy = false;
     }
-  }
-}
-
-async function revoke(route: Route, saved: SignedIn) {
-  for (const token of [saved.tokens.refresh_token, saved.tokens.access_token]) {
-    if (token) await submit(route, '/revoke', saved.client, new URLSearchParams({ token }));
   }
 }

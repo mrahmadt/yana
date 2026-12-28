@@ -1513,6 +1513,22 @@ export const managedPlugins = pgTable(
   (table) => [uniqueIndex('managed_plugins_owner_plugin_idx').on(table.owner, table.plugin)],
 );
 
+// A private credential awaiting connector acknowledgement, including an interrupted handoff.
+export const managedRevocations = pgTable(
+  'managed_revocations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    installation: uuid('installation')
+      .notNull()
+      .references(() => managedPlugins.id, { onDelete: 'cascade' }),
+    accountId: uuid('account_id'),
+    credential: text('credential').notNull(),
+    failures: integer('failures').notNull().default(0),
+    retryAt: timestamp('retry_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('managed_revocations_retry_idx').on(table.retryAt)],
+);
+
 // A person's plugins: in step 1, skill plugins they wrote. Every row belongs to one person; their assistants use a
 // plugin through `assistant_plugins`.
 export const plugins = pgTable(
