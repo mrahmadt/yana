@@ -12,6 +12,7 @@ import {
   ROUTINE_LIMIT,
   type Routine,
   type RoutineHook,
+  type RoutineIdea,
   type RoutineInput,
   type RoutinePreview,
   RoutinePreviewSchema,
@@ -79,7 +80,7 @@ import { modelName, useModelChoices } from './model-names';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { type AgendaGroup, agenda, urgent } from './routine-agenda';
 import { CheckFilter, HookDetails } from './routine-hook';
-import { IDEAS, ideaStart, type RoutineStart } from './routine-ideas';
+import { IDEAS, ideaStart, ownIdeaStart, type RoutineStart } from './routine-ideas';
 import { dayTime, duration, OUTCOME_ICON, OUTCOME_TONE, type Outcome, outcomeOf, RunUsage } from './routine-runs';
 import { useAssistantDetail } from './settings-nav';
 import type { ShellContext } from './shell';
@@ -697,6 +698,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
             <p className="supporting">{t('routines.example')}</p>
             {!failure && (
               <Ideas
+                assistantId={assistantId}
                 timeZone={timeZone}
                 busy={busy}
                 onPick={(start) => {
@@ -1019,6 +1021,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
             // An idea chosen in the first step fills in the form anew.
             key={idea ? 'idea' : 'own'}
             onIdea={setIdea}
+            assistantId={assistantId}
             start={editing === 'new' ? (idea ?? undefined) : undefined}
             reminder={
               editing === 'new'
@@ -1087,36 +1090,78 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   );
 }
 
-// The ready ideas: one press fills in the form, and nothing is saved yet.
-function Ideas({ timeZone, busy, onPick }: { timeZone: string; busy: boolean; onPick: (start: RoutineStart) => void }) {
+// How long the saved ideas may take before the general ones show in their place.
+const IDEAS_WAIT_MS = 500;
+
+// Ideas for a routine: one press fills in the form, and nothing is saved yet.
+// They are the assistant's own, made from its instructions, with Morning brief; the general ones show while its own are
+// being made, and when it has none.
+function Ideas({
+  assistantId,
+  timeZone,
+  busy,
+  onPick,
+}: {
+  assistantId: string;
+  timeZone: string;
+  busy: boolean;
+  onPick: (start: RoutineStart) => void;
+}) {
   const { t } = useTranslation();
   const ids = useId();
+  const own = useQuery({
+    queryKey: ['routine-ideas', assistantId],
+    queryFn: () => api<RoutineIdea[]>('GET', `/api/assistants/${assistantId}/routine-ideas`),
+    // Asked again each time the ideas show: the instructions may have changed.
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), IDEAS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const general = IDEAS.map((id) => {
+    const name = t(`routines.ideas.${id}.name`);
+    return {
+      id,
+      name,
+      about: t(`routines.ideas.${id}.description`) as ReactNode,
+      start: () => ideaStart(id, { name, message: t(`routines.ideas.${id}.message`) }, timeZone),
+    };
+  });
+  const ideas = own.data?.length
+    ? [
+        ...own.data.map((idea) => ({
+          name: idea.name,
+          about: <RepeatDescription repeat={idea.repeat} time={idea.time} />,
+          start: () => ownIdeaStart(idea, timeZone),
+        })),
+        ...general.filter(({ id }) => id === 'morningBrief'),
+      ]
+    : general;
+  const waiting = own.isPending && !waited;
   return (
-    <section className="stack-8 routine-ideas" aria-labelledby={ids}>
+    <section className={`stack-8 routine-ideas ${waiting ? 'waiting' : ''}`} aria-labelledby={ids}>
       <h3 id={ids}>{t('routines.ideas.title')}</h3>
       <ul className="routine-ideas-list">
-        {IDEAS.map((id) => (
-          <li key={id}>
+        {ideas.map(({ name, about, start }, index) => (
+          // By place, so that the focus stays when the assistant's own ideas take the place of the general ones.
+          // biome-ignore lint/suspicious/noArrayIndexKey: the places are what stays.
+          <li key={index}>
             <Button
               className="routine-idea"
-              aria-labelledby={`${ids}-${id}-name`}
+              aria-labelledby={`${ids}-${index}-name`}
               disabled={busy}
-              aria-describedby={`${ids}-${id}`}
-              onClick={() =>
-                onPick(
-                  ideaStart(
-                    id,
-                    { name: t(`routines.ideas.${id}.name`), message: t(`routines.ideas.${id}.message`) },
-                    timeZone,
-                  ),
-                )
-              }
+              aria-describedby={`${ids}-${index}`}
+              onClick={() => onPick(start())}
             >
-              <span className="routine-idea-title" id={`${ids}-${id}-name`}>
-                {t(`routines.ideas.${id}.name`)}
+              <span className="routine-idea-title" id={`${ids}-${index}-name`} dir="auto">
+                {name}
               </span>
-              <span className="supporting" id={`${ids}-${id}`}>
-                {t(`routines.ideas.${id}.description`)}
+              <span className="supporting" id={`${ids}-${index}`}>
+                {about}
               </span>
             </Button>
           </li>
@@ -1130,6 +1175,7 @@ function Editor({
   reminder,
   start,
   onIdea,
+  assistantId,
   assistantName,
   assistantModel,
   path,
@@ -1145,6 +1191,7 @@ function Editor({
   // An idea's values for a new routine.
   start?: RoutineStart;
   onIdea: (start: RoutineStart) => void;
+  assistantId: string;
   assistantName: string;
   // The assistant's own model; null follows the server's default.
   assistantModel: ModelRef | null;
@@ -1641,7 +1688,7 @@ function Editor({
           ))}
         </fieldset>
       )}
-      {view === 'type' && !start && <Ideas timeZone={timeZone} busy={busy} onPick={onIdea} />}
+      {view === 'type' && !start && <Ideas assistantId={assistantId} timeZone={timeZone} busy={busy} onPick={onIdea} />}
       {view === 'what' && (
         <>
           {from !== 'name' && (
