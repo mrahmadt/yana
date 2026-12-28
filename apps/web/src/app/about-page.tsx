@@ -44,8 +44,7 @@ function OutRow({ icon, title, text, href }: { icon: ReactNode; title: string; t
   );
 }
 
-// `repositoryPublic`: false hides the links to GitHub and the ways to support Yana. The documentation
-// and the license get their lines here when they exist.
+// `repositoryPublic`: false hides the links to GitHub and the ways to support Yana.
 export function About({
   about,
   repositoryPublic = REPOSITORY_PUBLIC,

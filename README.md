@@ -23,8 +23,8 @@ matters and keeps working while you are away. You use them in a browser, on your
 
 - **Use a computer.** It opens websites, runs programs and makes Word, Excel, PowerPoint and PDF files, on a desktop of
   its own. You can watch the screen and take control at any time.
-- **Work on its own.** Routines start at a set time, when a web page changes, when a tool has something new or when you
-  arrive somewhere.
+- **Work on its own.** Routines start at a set time, when a web page changes, when a plugin has something new, when
+  another service calls, or when you arrive at a place or leave it.
 - **Use your tools.** Connect mail, calendars and other services with plugins and MCP servers. Teach your own way of
   working with skills.
 - **Remember.** It keeps facts and preferences, and a list of the work it promised. You can read, change or delete all
@@ -35,8 +35,8 @@ matters and keeps working while you are away. You use them in a browser, on your
 
 - **Approvals.** You choose when assistants ask before they act: always, only when it is not clear that you wanted it, or
   never. Payments need your approval, unless you choose never and set a spending limit.
-- **Your server.** Chats, files and memory stay on the machine you run Yana on. What an assistant needs for a reply goes to
-  the AI provider you choose.
+- **Your server.** Chats, files and memory are kept on the machine you run Yana on. What an assistant needs for its work
+  goes to the AI provider you choose, and to the services it uses, such as web search and plugins.
 - **Your secrets.** Assistants use the logins in your Vault without seeing the passwords.
 - **Your AI.** Use an API key (OpenAI, Anthropic, Google, Mistral, DeepSeek and others), a ChatGPT or GitHub Copilot plan,
   or a model server of your own.
@@ -53,6 +53,8 @@ for you. The assistants' computers need about 3 GB more disk space.
    [releases page](https://github.com/mrahmadt/yana/releases).
 2. Run the install command from its notes in a terminal, on a network you trust.
 3. Open the link that the installer shows, and finish the setup in your browser.
+
+The Mac app is on the same page, as **Yana Desktop**.
 
 On a rented cloud server, read [the steps that keep the setup private](docs/install.md#guided-setup-on-a-rented-cloud-server)
 first.
@@ -96,5 +98,5 @@ Please do not report a security problem in a public issue. [SECURITY.md](SECURIT
 
 ## License
 
-Yana is open source under the [Apache License 2.0](LICENSE). The name Yana, its logo and its kites are not part of that
+Yana is open source under the [Apache License 2.0](LICENSE). The name Yana, its logo and its assistant kites are not part of that
 license: see [brand/LICENSE](brand/LICENSE).

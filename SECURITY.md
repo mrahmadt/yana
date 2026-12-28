@@ -2,7 +2,7 @@
 
 ## Report a security problem
 
-Please do not open a public issue. Everyone can read it, also before there is a fix.
+Please do not open a public issue. Everyone can read it, even before there is a fix.
 
 Use [GitHub's private form](https://github.com/mrahmadt/yana/security/advisories/new) instead. You need a GitHub account.
 Only the maintainers of Yana and you can read the report.
@@ -12,7 +12,7 @@ Please write:
 - what someone could do with the problem, and what they need for it (an account, the same network, a web page that an
   assistant opens);
 - the steps that show it;
-- the version of Yana. An admin finds it in **Settings → This server → About Yana**.
+- the version of Yana. An admin finds it in **Settings → This server → About**.
 
 Leave out real passwords, keys and private chats. Test only on a server of your own, or with the permission of its owner.
 
