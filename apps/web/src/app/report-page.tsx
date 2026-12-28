@@ -19,7 +19,7 @@ import { reportDevice } from './report-device';
 import { SettingsPage } from './settings-pages';
 
 // The report exactly as it is copied. The admin pastes it into the issue: it is never put in the issue's address, which
-// GitHub and the browser's history keep. `repositoryPublic`: the button to open an issue waits for the public repository.
+// GitHub and the browser's history keep. `repositoryPublic`: false hides the button to open an issue.
 export function Report({
   report,
   device,
