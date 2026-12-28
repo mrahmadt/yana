@@ -7,6 +7,10 @@ import {
   GitHubAddSchema,
   type GitHubList,
   type GitHubPreview,
+  ManagedChangeSchema,
+  type ManagedInstallation,
+  ManagedInstallSchema,
+  type ManagedOverview,
   OwnPluginSchema,
   type PluginAccountGrants,
   PluginAskSchema,
@@ -55,6 +59,7 @@ import {
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Auth } from '../auth';
+import { ComputerServiceError } from '../computers/client';
 import type { Config } from '../config';
 import {
   BadRequestException,
@@ -69,6 +74,7 @@ import { GITHUB_KEY, SettingsStore } from '../settings/settings-store';
 import { AUTH, CONFIG } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { type GitHubAddress, GitHubProblem, gitHubAddress, gitHubFetch, previewGitHub, readGitHub } from './github';
+import { ManagedService, managedView } from './managed.service';
 import {
   type Access,
   connect,
@@ -136,6 +142,7 @@ export class PluginsController {
     @Inject(ProgramsService) private readonly programs: ProgramsService,
     @Inject(SignInService) private readonly signIns: SignInService,
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
+    @Inject(ManagedService) private readonly managed: ManagedService,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
@@ -523,6 +530,37 @@ export class PluginsController {
   @Get()
   list(@Req() request: AuthedRequest): Promise<PluginView[]> {
     return this.plugins.list(userOf(request));
+  }
+
+  @Get('managed')
+  managedOverview(@Req() request: AuthedRequest): Promise<ManagedOverview> {
+    return this.managed.overview(userOf(request));
+  }
+
+  @Post('managed')
+  async installManaged(@Req() request: AuthedRequest, @Body() body: unknown): Promise<ManagedInstallation> {
+    const { plugin, image } = parseBody(ManagedInstallSchema, body);
+    const row = await this.managed.install(userOf(request), plugin, image);
+    if (!row) throw new ConflictException('plugins.managedChanged');
+    return managedView(row);
+  }
+
+  @Post('managed/:id')
+  @HttpCode(200)
+  async changeManaged(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<ManagedInstallation> {
+    const owner = userOf(request);
+    const change = parseBody(ManagedChangeSchema, body);
+    const row = await this.managed.change(owner, id, change).catch((error) => {
+      if (error instanceof ComputerServiceError) throw new ServiceUnavailableException('plugins.managedUnavailable');
+      throw error;
+    });
+    if (row) return managedView(row);
+    if (!(await this.managed.get(owner, id))) throw new NotFoundException('plugins.gone');
+    throw new ConflictException('plugins.managedChanged');
   }
 
   // The plugins that Browse shows.
