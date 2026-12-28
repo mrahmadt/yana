@@ -8871,6 +8871,21 @@ a.file-card:hover {
     flex-wrap: wrap;
   }
 
+  /* Each as wide as its word needs, in every language. */
+  .screen-actions:has(> .screen-keyboard-open) > * {
+    flex: 1 1 auto;
+  }
+
+  .screen-actions:has(> .screen-keyboard-open) .button {
+    inline-size: 100%;
+    padding-inline: var(--space-8);
+    white-space: nowrap;
+  }
+
+  .screen-actions:has(> .screen-keyboard-open) > .button:not(.primary) {
+    inline-size: auto;
+  }
+
   .screen-actions:has(> .screen-keyboard-open) > .primary {
     flex-basis: 100%;
   }
