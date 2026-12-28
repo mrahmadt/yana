@@ -1,4 +1,5 @@
 import type { OpenWorkItem, ToolCall } from '@app/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
@@ -299,7 +300,11 @@ describe('the chat lines of open work', () => {
       createElement(
         MemoryRouter,
         null,
-        createElement(ChatAssistant.Provider, { value: 'a1' }, createElement(ToolLine, { call: value })),
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(ChatAssistant.Provider, { value: 'a1' }, createElement(ToolLine, { call: value })),
+        ),
       ),
     );
 
