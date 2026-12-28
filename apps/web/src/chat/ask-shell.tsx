@@ -109,11 +109,18 @@ export function AskFacts({ facts }: { facts: { name: ReactNode; value: ReactNode
 // The usual names of what a tool gets, said in the person's language. Any other name stays as the plugin wrote it.
 const FIELDS = ['to', 'cc', 'bcc', 'subject', 'message', 'title', 'description', 'location', 'date', 'time'] as const;
 
-function FieldName({ name, mail }: { name: string; mail: boolean }) {
-  const { t } = useTranslation();
-  // In a mail, `body` and `text` are the message itself.
-  const known = FIELDS.find((field) => field === (mail && (name === 'body' || name === 'text') ? 'message' : name));
-  return known ? t(`chat.approval.fields.${known}`) : <bdi className="vault-mono">{name}</bdi>;
+// The fields that are said so. In a mail, `body` or `text` is the message itself. Two rows never have the same words:
+// names that would read alike all stay raw.
+function sayable(names: string[]) {
+  const said = names.map((name) => {
+    const field = names.includes('to') && (name === 'body' || name === 'text') ? 'message' : name;
+    return { name, field: FIELDS.find((known) => known === field), word: field.trim().toLowerCase() };
+  });
+  return new Map(
+    said.flatMap(({ name, field, word }) =>
+      field && said.filter((other) => other.word === word).length === 1 ? [[name, field] as const] : [],
+    ),
+  );
 }
 
 // What a plugin's tool would get comes as JSON: each of its values is a fact, with nothing left out. Anything else is
@@ -129,12 +136,17 @@ export function AskDetail({ detail }: { detail: string }) {
     );
   const entries = Object.entries(values);
   if (!entries.length) return null;
+  const fields = sayable(Object.keys(values));
+  const nameOf = (name: string) => {
+    const field = fields.get(name);
+    return field ? t(`chat.approval.fields.${field}`) : <bdi className="vault-mono">{name}</bdi>;
+  };
   return (
     <div className="stack-8">
       <p className="label">{t('chat.approval.sends')}</p>
       <AskFacts
         facts={entries.map(([name, value]) => ({
-          name: <FieldName name={name} mail={'to' in values && !('body' in values && 'text' in values)} />,
+          name: nameOf(name),
           value: (
             <span className="reminder-text" dir="auto">
               {typeof value === 'string' && value ? value : JSON.stringify(value)}
