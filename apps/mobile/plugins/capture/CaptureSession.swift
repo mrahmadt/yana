@@ -25,6 +25,9 @@ final class CaptureSession {
   // The one that listens now.
   private static var current: CaptureSession?
 
+  // The one of the Live Activity, until that is gone.
+  private static var shown: CaptureSession?
+
   // While one waits for the microphone, a second press changes nothing.
   private static var starting = false
 
@@ -33,13 +36,19 @@ final class CaptureSession {
     guard !starting else { return }
     starting = true
     defer { starting = false }
-    try await CaptureSession().start()
+    let session = try CaptureSession()
+    shown = session
+    await session.start()
   }
 
   static func end(send: Bool) async {
     if let current { return current.finish(sending: send) }
+    // It waits for the microphone, or for the last words.
+    if let shown {
+      if !send { shown.cancelled = true }
+      return
+    }
     // One whose app died while it listened.
-    guard !starting else { return }
     for old in Activity<CaptureAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
   }
 
@@ -58,6 +67,7 @@ final class CaptureSession {
   private var done = ""
   private var now = ""
   private var ended = false
+  private var cancelled = false
   // The speech service stopped by itself, other than for silence.
   private var broke = false
 
@@ -90,6 +100,7 @@ final class CaptureSession {
       return close(.failed)
     }
     Self.current = self
+    if cancelled { return finish(sending: false) }
     began = .now
     touch()
     // Such as a phone call: what was said until then counts.
@@ -221,6 +232,10 @@ final class CaptureSession {
       let limit = Date.now.addingTimeInterval(Self.lastWords)
       while !ended, Date.now < limit { try? await Task.sleep(for: .milliseconds(50)) }
       task?.cancel()
+      guard !cancelled else {
+        quiet()
+        return dismiss()
+      }
       let words = (done + now).trimmingCharacters(in: .whitespacesAndNewlines)
       guard !words.isEmpty else {
         quiet()
@@ -246,6 +261,7 @@ final class CaptureSession {
   }
 
   private func dismiss() {
+    if Self.shown === self { Self.shown = nil }
     Task {
       await activity.end(nil, dismissalPolicy: .immediate)
       stopRunning()
