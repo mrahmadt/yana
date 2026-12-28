@@ -14,6 +14,8 @@ export class ComputerError extends Error {
     readonly code:
       | 'no-room'
       | 'image'
+      | 'blocked'
+      | 'catalog'
       | 'docker'
       | 'not-ready'
       | 'not-ours'

@@ -15,7 +15,17 @@ import type { BackupsView, RecoveryKey } from '@app/contracts';
 import pg from 'pg';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { sealTo } from '../src/backups/archive';
-import { check, clean, describe as describeBackup, load, saveFirst, swap, swapBegan } from '../src/backups/restore';
+import {
+  check,
+  clean,
+  describe as describeBackup,
+  load,
+  saveFirst,
+  stopComputers,
+  swap,
+  swapBegan,
+} from '../src/backups/restore';
+import { ManagedService } from '../src/plugins/managed.service';
 import { createSetupLink } from '../src/setup/links';
 import { startFakeVolumes } from './fake-volumes';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -89,6 +99,12 @@ beforeAll(async () => {
   routines = `/api/assistants/${space.json.mainAssistantId}/routines`;
   expect((await admin.post(routines, { message: 'Call', date: '2099-03-07', time: '09:00' })).status).toBe(201);
   write('kept.txt', 'as in the backup');
+  await query(`insert into managed_plugins (owner,user_id,plugin,image,previous_image,desired,state,failures,retry_at)
+    select u.id,u.id,v.plugin,'target','old',v.desired,v.state,3,now()+interval '1 day' from "user" u
+    cross join (values ('active','running','running'),('upgrade','running','pending'),('deleting','delete','failed'),
+      ('retained','retain','retained')) as v(plugin,desired,state)`);
+  await query(`insert into managed_plugins (owner,plugin,image,retry_at)
+    values ('former','orphan','target',now()+interval '1 day')`);
   key = ((await admin.post('/api/settings/backups/key')).json as RecoveryKey).key;
   await admin.post('/api/settings/backups/on');
   expect((await admin.post('/api/settings/backups/run')).status).toBe(204);
@@ -125,6 +141,27 @@ it('refuses a wrong key, a cut part and a newer Yana before anything is touched'
   });
 });
 
+it('stops current plugins even for a backup without computer files and refuses to proceed if the manager is down', async () => {
+  const folder = copy();
+  edit(folder, (list) => {
+    delete list.volumes;
+  });
+  const [added] = await query(`insert into managed_plugins (owner,user_id,plugin,image,retry_at)
+    select id,id,'newer','target',now()+interval '1 day' from "user" returning id,owner`);
+  try {
+    fake.state.up = false;
+    await expect(stopComputers(yana.config, folder)).rejects.toThrow();
+    fake.state.up = true;
+    fake.managed.length = 0;
+    await stopComputers(yana.config, folder);
+    expect(fake.managed).toContainEqual({ id: added.id, owner: added.owner, plugin: 'newer', action: 'stop' });
+    expect(fake.managed.every((command) => command.action === 'stop')).toBe(true);
+  } finally {
+    fake.state.up = true;
+    await query(`delete from managed_plugins where plugin='newer'`);
+  }
+});
+
 it('puts back the database and the files, with routines paused, and can be undone', async () => {
   await admin.post('/api/people', { name: 'Mira', email: 'mira@example.com', password: 'correct horse 2' });
   write('kept.txt', 'changed later');
@@ -139,6 +176,21 @@ it('puts back the database and the files, with routines paused, and can be undon
   const planned = "select backups->'schedule'->>'every' as every, backups ? 'next' as next from server_settings";
   expect(await query(planned)).toEqual([{ every: 'day', next: true }]);
   await restore(backup);
+  fake.managed.length = 0;
+  await yana.app.get(ManagedService).tick();
+  expect(fake.managed).toEqual([]);
+  expect(
+    await query(`select plugin,desired,state,previous_image,failures,retry_at from managed_plugins order by plugin`),
+  ).toEqual(
+    ['active', 'deleting', 'retained', 'upgrade'].map((plugin) => ({
+      plugin,
+      desired: plugin === 'retained' ? 'retain' : 'paused',
+      state: plugin === 'retained' ? 'retained' : 'paused',
+      previous_image: null,
+      failures: 0,
+      retry_at: null,
+    })),
+  );
   // No automatic backup starts for a time before the restore.
   expect(await query(planned)).toEqual([{ every: 'day', next: false }]);
   expect(await people()).toEqual(['sam@example.com']);
