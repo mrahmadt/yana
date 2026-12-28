@@ -1222,7 +1222,7 @@ function Marks({ item, all = false }: { item: VaultItem; all?: boolean }) {
       icon: <PlugZap size={14} aria-hidden="true" />,
       words: t('vault.ssh.untested'),
     });
-  if (item.ask && !all)
+  if (item.ask && item.kind !== 'variable' && !all)
     marks.push({ key: 'ask', icon: <Hand size={14} aria-hidden="true" />, words: t('vault.marks.ask') });
   if (!marks.length) return null;
   return (
@@ -1240,6 +1240,9 @@ function Marks({ item, all = false }: { item: VaultItem; all?: boolean }) {
 // These ask every time, so there is nothing to choose.
 const ALWAYS_ASKS: VaultItem['kind'][] = ['card', 'ssh', 'document'];
 
+// Commands on an assistant's computer get the item's value, always without a card.
+const forCommands = (item: VaultItem) => item.kind === 'variable' || (item.kind === 'apiKey' && !!item.commandVar);
+
 // Who may use the item and whether they ask, in one line.
 function Who({ item, assistants, onChange }: { item: VaultItem; assistants: AssistantView[]; onChange: () => void }) {
   const { t } = useTranslation();
@@ -1247,8 +1250,15 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
   const names = useNames();
   const { kept, allowed } = split(item, assistants);
   const nobody = kept.length > 0 && !allowed.length;
-  const asks = item.ask || ALWAYS_ASKS.includes(item.kind) ? 'ask' : item.kind === 'apiKey' ? 'key' : 'free';
-  // Never ask and Auto overrule the item, but not a card: it asks unless Never ask has a spending limit.
+  const asks =
+    item.kind === 'variable'
+      ? 'free'
+      : item.ask || ALWAYS_ASKS.includes(item.kind)
+        ? 'ask'
+        : item.kind === 'apiKey'
+          ? 'key'
+          : 'free';
+  // Never ask and Auto overrule the item, but not a card: it asks unless Never ask has a limit for all payments.
   const how =
     asks === 'free' || item.kind === 'card' || me.user.approvalMode === 'ask'
       ? asks
@@ -1264,6 +1274,7 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
     t('vault.access.later'),
     ...(how === 'key' || how === 'autoKey' ? [t('vault.access.freeKey')] : []),
     ...(trusted ? [t('vault.access.askExcept')] : []),
+    ...(forCommands(item) ? [t('vault.access.commands')] : []),
   ];
   return (
     <>
@@ -1448,7 +1459,7 @@ function AccessDialog({
             </fieldset>
           )}
         </fieldset>
-        {!ALWAYS_ASKS.includes(item.kind) && (
+        {!ALWAYS_ASKS.includes(item.kind) && item.kind !== 'variable' && (
           <fieldset className="plain-fieldset stack-8">
             <legend className="label">{t('vault.access.when')}</legend>
             <label className="choice">
@@ -1467,6 +1478,7 @@ function AccessDialog({
             </label>
           </fieldset>
         )}
+        {forCommands(item) && <p className="supporting">{t('vault.access.commands')}</p>}
         <div className="row spread vault-foot">
           <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
             {t('common.cancel')}

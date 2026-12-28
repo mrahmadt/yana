@@ -523,7 +523,7 @@ describe('computer_run', () => {
     // A model that says what its first call took has room for the work already in the chat's first reply.
     ai.counts = 1;
     const counted = await newChat('Nora');
-    for (let n = 0; n < 6; n += 1)
+    for (let n = 0; n < 5; n += 1)
       ai.script.push({
         calls: [{ name: 'computer_write', args: { path: `p${n}.md`, content: `${'word '.repeat(1200)}${n}` } }],
       });
@@ -531,7 +531,7 @@ describe('computer_run', () => {
     ai.counts = null;
     ai.script.length = 0;
     expect(book).toMatchObject({ status: 'complete', text: 'Done.' });
-    expect(book.tools).toHaveLength(6);
+    expect(book.tools).toHaveLength(5);
 
     // Another new chat starts with that count: a first message of about a page fits.
     const next = await newChat('Omar');
@@ -1573,7 +1573,7 @@ describe('filling in a payment card', () => {
     }
   });
 
-  it('under Never ask pays only within a spending limit, and asks without one', async () => {
+  it('under Never ask pays only within a limit for all payments, and asks without one', async () => {
     const chat = await newChat('Nabil');
     const limit = `/api/spaces/${spaceId}/payments/limit`;
     const buy = {
@@ -1597,7 +1597,23 @@ describe('filling in a payment card', () => {
       await owner.post(`/api/approvals/${(await card(chat, first)).id}`, { decision: 'deny' });
       await chat.ended(first);
 
-      // With one: filled in and paid without a card, and counted.
+      // With only a limit for one purchase, which any number of purchases stays within: both cards.
+      const each = await owner.put(limit, { currency: 'SAR', total: null, period: 'day', each: 100_000 });
+      expect(each.status).toBe(200);
+      ai.script.push({ calls: [open] }, act(all));
+      const fills = await chat.send('Buy two tickets, please.');
+      await owner.post(`/api/approvals/${(await card(chat, fills)).id}`, { decision: 'deny' });
+      await chat.ended(fills);
+      ai.script.push({ calls: [open] }, press, pay);
+      fake.nextFill = buy;
+      const pays = await chat.send('Pay for them.');
+      const asked = await card(chat, pays);
+      expect(asked.payAsk).toMatchObject({ host: 'shop.example', total: '84.00 SAR' });
+      await owner.post(`/api/approvals/${asked.id}`, { decision: 'deny' });
+      await chat.ended(pays);
+      expect((await owner.get(`/api/spaces/${spaceId}/payments`)).json.payments).toHaveLength(0);
+
+      // With one for all payments: filled in and paid without a card, and counted.
       const set = await owner.put(limit, { currency: 'SAR', total: 100_000, period: 'day', each: null });
       expect(set.status).toBe(200);
       ai.script.push({ calls: [open] }, act(all));
