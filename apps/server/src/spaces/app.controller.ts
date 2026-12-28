@@ -524,7 +524,7 @@ export class AppController {
     if (updated.instructions !== row.instructions) void this.ideas.prepare(row.userId, row.id);
     // Turned off: the files that waited to be described are not.
     if (input.describeFiles === false) await this.describer.cancel(row.id);
-    if (input.chatSearch === 'semantic') this.search.schedule(row.id);
+    if (input.chatSearch === 'semantic') await this.search.scheduleAll(row.id);
     // Turned off: its computer stops; its home stays. The minute's check stops it if the service is away now.
     if (input.computer === false) await this.computers.stop(row.id).catch(() => {});
     return assistantView(updated, space.mainAssistantId, (await this.activity([row.id])).get(row.id));

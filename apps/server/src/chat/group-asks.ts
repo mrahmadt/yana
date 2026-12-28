@@ -1,4 +1,5 @@
 import { GROUP_REPLIES_MAX } from '@app/contracts';
+import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RunTool, ToolOutcome } from './tools';
 
@@ -45,6 +46,15 @@ export const askedBy = (tools: { name: string; status: string; ask?: { assistant
   (tools ?? []).flatMap((call) =>
     call.name === 'ask_member' && call.status === 'done' && call.ask ? [call.ask.assistantId] : [],
   );
+
+// In a group, the other replies to the same message of the person: together they have one card of each kind that suggests
+// something (About you, a plugin, a skill). None in a private chat.
+export const repliesBeside = (replyId: string) => sql`(select m.id from messages m join messages r on r.id = ${replyId}
+  where m.chat_id = r.chat_id and r.assistant_id is not null and m.id <> r.id and m.role = 'assistant'
+    and m.seq > coalesce((select max(u.seq) from messages u
+      where u.chat_id = r.chat_id and u.role = 'user' and u.seq < r.seq), 0))`;
+export const suggestedBeside = (kind: string) =>
+  `Not suggested: another reply to this message already has a card for ${kind}, and a message has one at most. If yours is needed too, say that the person can ask you for it in a new message.`;
 
 // How many more members the reply being written may ask: the replies that the person's message may still get, less
 // those already waiting. `earlier`: its replies before this one; `writer`: this reply's member.
