@@ -17,6 +17,7 @@ import type { Config } from '../config';
 import type { Db } from '../db';
 import { user } from '../db/schema';
 import { ConflictException, ServiceUnavailableException } from '../errors';
+import { PhonesService } from '../phones/phones.service';
 import { noteError } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
@@ -55,6 +56,7 @@ export class UpdatesService implements OnApplicationShutdown {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(BackupsService) private readonly backups: BackupsService,
+    @Inject(PhonesService) private readonly phones: PhonesService,
   ) {}
 
   async start(): Promise<void> {
@@ -207,7 +209,9 @@ export class UpdatesService implements OnApplicationShutdown {
       if (!response.ok) throw new Error(`Yana Cloud answered HTTP ${response.status}`);
       const { notice } = SecurityNoticeFileSchema.parse(await response.json());
       const { notice: before } = await this.stored();
-      if (notice?.id !== before?.id) await this.save({ notice });
+      if (notice?.id === before?.id) return;
+      await this.save({ notice });
+      if (this.concerns(notice)) await this.phones.tellSecurity(notice.id);
     } catch (error) {
       noteError('updates', error);
     }

@@ -9,6 +9,7 @@ import { assistants, chats, messages, phones } from '../src/db/schema';
 import { deliver } from '../src/routines/delivery';
 import { ReminderSnooze } from '../src/routines/snooze';
 import { createSetupLink } from '../src/setup/links';
+import { UpdatesService } from '../src/updates/updates.service';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 // The phone app's own endpoints, and the pushes a person's phones get through Yana Cloud's relay.
@@ -522,6 +523,29 @@ describe('phones', () => {
     expect((await yana.browser().post(path, { choice: 'later' }, phone)).status).toBe(400);
     expect((await yana.browser().post(path, { choice: '1h' }, phone)).status).toBe(204);
     expect(((await newest()).snoozeAt?.getTime() ?? 0) - Date.now()).toBeGreaterThan(59 * 60_000);
+  });
+
+  it('tells the phones of admins of a new security notice, once, and only when it concerns this server', async () => {
+    await register(owner);
+    await register(other, 'theirs');
+    const updates = yana.app.get(UpdatesService);
+    const cloud = async (id: string, fixedIn: string) => {
+      const notice = { id, fixedIn, message: { en: 'Update.', ar: 'حدّث.', es: 'Actualiza.' } };
+      // GitHub gets the same answer, which is no list of releases.
+      Object.assign(updates, { triedAt: 0, fetchImpl: async () => Response.json({ format: 1, notice }) });
+      await updates.checkNow();
+    };
+    const id = crypto.randomUUID();
+    yana.config.UPDATE_CHECK = 'on';
+    try {
+      await cloud(crypto.randomUUID(), '0.0.1');
+      await cloud(id, '999.0.0');
+      await cloud(id, '999.0.0');
+      await settled();
+    } finally {
+      yana.config.UPDATE_CHECK = 'off';
+    }
+    expect(news()).toEqual([{ token: 'sealed', message: { kind: 'security_notice', id } }]);
   });
 
   it('forgets a phone that signs out, goes to another server or no longer has the app', async () => {
