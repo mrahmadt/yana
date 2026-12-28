@@ -1573,7 +1573,7 @@ describe('filling in a payment card', () => {
     }
   });
 
-  it('under Never ask pays only within a spending limit, and asks without one', async () => {
+  it('under Never ask pays only within a limit for all payments, and asks without one', async () => {
     const chat = await newChat('Nabil');
     const limit = `/api/spaces/${spaceId}/payments/limit`;
     const buy = {
@@ -1597,7 +1597,23 @@ describe('filling in a payment card', () => {
       await owner.post(`/api/approvals/${(await card(chat, first)).id}`, { decision: 'deny' });
       await chat.ended(first);
 
-      // With one: filled in and paid without a card, and counted.
+      // With only a limit for one purchase, which any number of purchases stays within: both cards.
+      const each = await owner.put(limit, { currency: 'SAR', total: null, period: 'day', each: 100_000 });
+      expect(each.status).toBe(200);
+      ai.script.push({ calls: [open] }, act(all));
+      const fills = await chat.send('Buy two tickets, please.');
+      await owner.post(`/api/approvals/${(await card(chat, fills)).id}`, { decision: 'deny' });
+      await chat.ended(fills);
+      ai.script.push({ calls: [open] }, press, pay);
+      fake.nextFill = buy;
+      const pays = await chat.send('Pay for them.');
+      const asked = await card(chat, pays);
+      expect(asked.payAsk).toMatchObject({ host: 'shop.example', total: '84.00 SAR' });
+      await owner.post(`/api/approvals/${asked.id}`, { decision: 'deny' });
+      await chat.ended(pays);
+      expect((await owner.get(`/api/spaces/${spaceId}/payments`)).json.payments).toHaveLength(0);
+
+      // With one for all payments: filled in and paid without a card, and counted.
       const set = await owner.put(limit, { currency: 'SAR', total: 100_000, period: 'day', each: null });
       expect(set.status).toBe(200);
       ai.script.push({ calls: [open] }, act(all));
