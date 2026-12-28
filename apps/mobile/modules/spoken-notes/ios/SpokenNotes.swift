@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import UserNotifications
 import os
 
@@ -151,9 +152,10 @@ public final class SpokenNotes: NSObject {
       return .sent(captured.name)
     }
     // The server's own no is JSON; that of a proxy whose server is off is not. The app gets a new secret each time it
-    // opens.
+    // opens, a moment after the server.
     let itsOwn = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } != nil
-    let old = status == 401 && CaptureSend.phone?.secret != secret
+    let opens = UIApplication.shared.applicationState != .background
+    let old = status == 401 && (opens || CaptureSend.phone?.secret != secret)
     let refused = itsOwn && !old && (400..<500).contains(status) && ![408, 409, 429].contains(status)
     if refused || -note.at.timeIntervalSinceNow > Self.longest {
       drop(note.id)
@@ -161,7 +163,7 @@ public final class SpokenNotes: NSObject {
       return .refused
     }
     var again = note
-    if status != 0 && !old { again.tries += 1 }
+    if status != 0 { again.tries += 1 }
     keep(again)
     hand(again)
     return .waiting
