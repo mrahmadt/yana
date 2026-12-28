@@ -1804,6 +1804,20 @@ async function startNotes(name: string) {
         { description: 'Reads', inputSchema: z.object({}), annotations: { readOnlyHint: true } },
         () => ({ content: [{ type: 'text', text: 'A page from outside' }] }),
       );
+      const mimeType = 'text/html;profile=mcp-app';
+      server.registerTool(
+        'board',
+        {
+          description: 'Shows',
+          inputSchema: z.object({}),
+          annotations: { readOnlyHint: true },
+          _meta: { ui: { resourceUri: 'ui://board' } },
+        },
+        () => ({ content: [{ type: 'text', text: `The board of ${name}` }] }),
+      );
+      server.registerResource('board', 'ui://board', { mimeType }, (uri) => ({
+        contents: [{ uri: uri.href, mimeType, text: `<!doctype html><p>${name}</p>` }],
+      }));
       return server;
     }),
   );
@@ -1888,8 +1902,8 @@ describe('the plugins of a group’s members', () => {
       [money, 'complete', 'Noted the price.'],
     ]);
     const server = (names: string[]) => names.filter((name) => name.includes('__')).sort();
-    expect(server(toolNames(requestsOf(TRAVEL).at(-1)))).toEqual(['tickets__look', 'tickets__note']);
-    expect(server(toolNames(requestsOf(MONEY).at(-1)))).toEqual(['ledger__look', 'ledger__note']);
+    expect(server(toolNames(requestsOf(TRAVEL).at(-1)))).toEqual(['tickets__board', 'tickets__look', 'tickets__note']);
+    expect(server(toolNames(requestsOf(MONEY).at(-1)))).toEqual(['ledger__board', 'ledger__look', 'ledger__note']);
   });
 
   it('are not used after Deny or a message instead, and the turn goes on', async () => {
@@ -1975,6 +1989,27 @@ describe('the plugins of a group’s members', () => {
     await answered('@Money keep five', pair.chatId);
     expect(ofMoney.notes).toEqual(['one', 'two', 'five']);
     await rule(ledger, 'note', 'ask');
+  });
+
+  it('show their views, each with the plugins of the member that wrote the reply', async () => {
+    await rule(tickets, 'board', 'allow');
+    await rule(ledger, 'board', 'allow');
+    script(TRAVEL, uses('tickets__board'), { text: 'Your tickets.' });
+    script(MONEY, uses('ledger__board'), { text: 'Your costs.' });
+    expect((await say('@Travel @Money show me', pair.chatId)).status).toBe(201);
+    await quiet(pair.chatId);
+    const shown = (await calls()).filter((call) => call.pluginView);
+    expect(shown.map((call) => call.by)).toEqual([travel, money]);
+    const [ofTickets, ofLedger] = shown.map((call) => `/api/plugins/views/${call.pluginView}`);
+    expect((await owner.get(ofTickets as string)).json.plugin).toBe('Tickets');
+    expect(String((await owner.raw('GET', `${ofLedger}/page`)).body)).toContain('<p>Ledger</p>');
+    // A call from a view: only a tool of its own plugin, while its writer uses the plugin.
+    const call = (tool: string) => owner.post(`${ofTickets}/call`, { tool, arguments: {} });
+    expect((await call('board')).json.result.content[0].text).toBe('The board of Tickets');
+    expect((await call('note')).json).toEqual({ ask: {} });
+    await owner.request('DELETE', `/api/plugins/${tickets.id}/assistants/${travel}`);
+    expect((await call('board')).status).toBe(404);
+    expect((await owner.put(`/api/plugins/${tickets.id}/assistants/${travel}`, {})).status).toBe(204);
   });
 
   it('close their card when the person stops the turn, or deletes the member that asks', async () => {
