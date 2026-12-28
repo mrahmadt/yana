@@ -517,14 +517,14 @@ private struct OnLockScreen: View {
 struct CaptureLive: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: CaptureAttributes.self) { context in
-      Captured(state: context.state)
+      Captured(state: context.state, isStale: context.isStale)
     } dynamicIsland: { context in
       DynamicIsland {
-        DynamicIslandExpandedRegion(.center) { CaptureLine(state: context.state) }
+        DynamicIslandExpandedRegion(.center) { CaptureLine(state: context.state, isStale: context.isStale) }
       } compactLeading: {
         IslandKite()
       } compactTrailing: {
-        CaptureMark(phase: context.state.phase)
+        if !context.isStale { CaptureMark(phase: context.state.phase) }
       } minimal: {
         IslandKite()
       }
@@ -537,13 +537,14 @@ struct CaptureLive: Widget {
 private struct Captured: View {
   @Environment(\.colorScheme) private var scheme
   let state: CaptureAttributes.ContentState
+  let isStale: Bool
 
   var body: some View {
     HStack(spacing: 10) {
       YanaKite().frame(width: 36, height: 36)
-      CaptureLine(state: state).foregroundStyle(Clarity.ink(scheme))
+      CaptureLine(state: state, isStale: isStale).foregroundStyle(Clarity.ink(scheme))
       Spacer(minLength: 0)
-      CaptureMark(phase: state.phase).foregroundStyle(Clarity.muted(scheme))
+      if !isStale { CaptureMark(phase: state.phase).foregroundStyle(Clarity.muted(scheme)) }
     }
     .padding(16)
     .environment(\.layoutDirection, language == "ar" ? .rightToLeft : .leftToRight)
@@ -554,11 +555,14 @@ private struct Captured: View {
 @available(iOS 18.0, *)
 private struct CaptureLine: View {
   let state: CaptureAttributes.ContentState
+  // The app died before it could say how the note ended.
+  let isStale: Bool
 
   var body: some View {
     // Marks around the name keep its own order in an Arabic line, as in src/news-words.ts.
     let name = state.name.map { language == "ar" ? "\u{2068}\($0)\u{2069}" : $0 } ?? ""
-    Text(state.phase == .signIn ? words("signIn") : words("capture_\(state.phase.rawValue)", ["name": name]))
+    let phase = isStale ? "tell" : state.phase.rawValue
+    Text(phase == "signIn" ? words("signIn") : words("capture_\(phase)", ["name": name]))
       .font(face(16, .semibold)).lineLimit(2)
   }
 }

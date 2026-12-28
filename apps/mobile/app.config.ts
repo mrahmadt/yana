@@ -153,7 +153,7 @@ const config: ExpoConfig = {
     ],
     [
       'expo-audio',
-      // Only for recording what a person dictates: nothing plays or records while the app is closed.
+      // Only for what a person dictates in the open app; plugins/capture.ts records while it is closed.
       { microphonePermission: reasons.microphone, enableBackgroundPlayback: false, enableBackgroundRecording: false },
     ],
     [

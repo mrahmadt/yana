@@ -17,6 +17,8 @@ final class CaptureSession {
   private static let longest: TimeInterval = 60
   // The last words come a moment after the microphone stops.
   private static let lastWords: TimeInterval = 3
+  // Longer than any phase takes: iOS then shows that nothing listens, should the app have died.
+  private static let stale: TimeInterval = 90
   private static let log = Logger(subsystem: "app.yana", category: "capture")
 
   // The one that listens now.
@@ -42,6 +44,8 @@ final class CaptureSession {
   private var done = ""
   private var now = ""
   private var ended = false
+  // The speech service stopped by itself, other than for silence.
+  private var broke = false
 
   // The Live Activity comes before the microphone: without one, iOS ends an app that records.
   private init() throws {
@@ -50,7 +54,7 @@ final class CaptureSession {
     }
     do {
       activity = try Activity.request(
-        attributes: CaptureAttributes(), content: .init(state: .init(phase: .listening), staleDate: nil))
+        attributes: CaptureAttributes(), content: .init(state: .init(phase: .listening), staleDate: .now + Self.stale))
     } catch {
       Self.log.error("No Live Activity: \(error, privacy: .public)")
       throw NoLiveActivity()
@@ -76,7 +80,14 @@ final class CaptureSession {
     // Such as a phone call: what was said until then counts.
     interrupted = NotificationCenter.default.addObserver(
       forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
-    ) { [weak self] _ in MainActor.assumeIsolated { self?.finish() } }
+    ) { [weak self] notice in
+      // iOS also tells of its end, and late of one from when the app last slept.
+      let told = notice.userInfo ?? [:]
+      guard told[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue,
+        told[AVAudioSessionInterruptionReasonKey] as? UInt != Self.slept
+      else { return }
+      MainActor.assumeIsolated { self?.finish() }
+    }
     clock = Task { [weak self] in
       while let self, !self.isOver {
         guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
@@ -84,6 +95,9 @@ final class CaptureSession {
       self?.finish()
     }
   }
+
+  // `AVAudioSession.InterruptionReason.appWasSuspended`, which Swift calls deprecated though iOS still sends it.
+  private nonisolated static let slept: UInt = 1
 
   private var isOver: Bool {
     if ended || -began.timeIntervalSinceNow > Self.longest { return true }
@@ -105,9 +119,13 @@ final class CaptureSession {
     engine.prepare()
     try engine.start()
     task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-      let text = result?.bestTranscription.formattedString
-      let over = error != nil || result?.isFinal == true
-      Task { @MainActor in self?.hear(text, over: over) }
+      let text = result?.bestTranscription.formattedString ?? ""
+      let piece = result?.speechRecognitionMetadata != nil
+      let final = result?.isFinal == true
+      Task { @MainActor in
+        self?.hear(text, piece: piece, final: final)
+        if let error { self?.stopped(error as NSError) }
+      }
     }
   }
 
@@ -119,24 +137,37 @@ final class CaptureSession {
     }
   }
 
-  // Yana's language, as the person's phone has it (en-GB), or as Apple has it.
+  // Yana's language, as the person's phone has it (en-GB), or the nearest one that Apple has, as in
+  // src/speech-words.ts. Never another language: its words would make no sense.
   private static func recognizer() -> SFSpeechRecognizer? {
     let language = CaptureSend.language
-    let own = Locale.preferredLanguages.first { $0.split(separator: "-").first.map(String.init) == language }
-    return own.flatMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
-      ?? SFSpeechRecognizer(locale: Locale(identifier: language)) ?? SFSpeechRecognizer()
+    let offered = SFSpeechRecognizer.supportedLocales().map { $0.identifier(.bcp47) }
+      .filter { $0.split(separator: "-").first.map(String.init) == language }.sorted()
+    let own = Locale.preferredLanguages.first { offered.contains($0) }
+    return (own ?? offered.first { $0 == "en-US" } ?? offered.first)
+      .flatMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
   }
 
-  private func hear(_ text: String?, over: Bool) {
-    if let text, !text.isEmpty, text != now {
-      // After a short pause the phone can start anew, without what it heard before.
-      if text.count < now.count, text.split(separator: " ").first != now.split(separator: " ").first {
-        done += now + " "
-      }
+  // `piece`: after a pause the phone starts anew, without what it heard before.
+  private func hear(_ text: String, piece: Bool, final: Bool) {
+    Self.log.info("Heard \(text.count) letters, piece \(piece), final \(final)")
+    // The very last result can repeat the piece before it.
+    if !text.isEmpty, !(final && now.isEmpty && !done.isEmpty) {
+      if text != now { heardAt = .now }
       now = text
-      heardAt = .now
     }
-    if over { ended = true }
+    if piece || final {
+      if !now.isEmpty { done += now + " " }
+      now = ""
+    }
+    if final { ended = true }
+  }
+
+  private func stopped(_ error: NSError) {
+    Self.log.error("Speech stopped: \(error, privacy: .public)")
+    // 1110: it heard no speech.
+    if Self.current === self, error.code != 1110 { broke = true }
+    ended = true
   }
 
   // Stops listening, and sends what was heard.
@@ -157,7 +188,7 @@ final class CaptureSession {
       let words = (done + now).trimmingCharacters(in: .whitespacesAndNewlines)
       guard !words.isEmpty else {
         quiet()
-        return close(.nothing)
+        return close(broke ? .failed : .nothing)
       }
       await show(.init(phase: .sending))
       let name = await CaptureSend.send(words)
@@ -179,7 +210,7 @@ final class CaptureSession {
   }
 
   private func show(_ state: CaptureAttributes.ContentState) async {
-    await activity.update(.init(state: state, staleDate: nil))
+    await activity.update(.init(state: state, staleDate: .now + Self.stale))
   }
 
   // With what the person said, so that it is not lost.
