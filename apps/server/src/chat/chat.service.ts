@@ -4348,7 +4348,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                       : // With its id, so that the person can ask to change it.
                         call.name === 'generate_image' && call.file?.id
                         ? `${call.summary} (id ${call.file.id})`
-                        : call.summary;
+                        : // The found messages are not sent again: without a word on them, a model may take back a right answer.
+                          call.name === 'chat_search' && call.status === 'done' && call.summary === 'Searched this chat'
+                          ? 'Searched this chat and found messages. They are not repeated here; the reply was written with them.'
+                          : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
