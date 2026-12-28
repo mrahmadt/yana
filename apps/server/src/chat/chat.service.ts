@@ -1672,11 +1672,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       await client.query('begin');
       const tx = drizzle(client, { schema });
-      const [own] = await tx
-        .select()
-        .from(chats)
-        .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)))
-        .for('update');
+      // A card in a group that the assistant has left: nothing goes on, as `asked` is not in its own chat.
+      const own = await this.startedIn(tx, { userId, assistantId, replyId });
       const [newest] = own
         ? await tx
             .select()
@@ -1694,7 +1691,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const card = ((asked?.tools ?? []) as ToolCall[]).find((call) => call.pluginSuggestion?.id === cardId);
       const { name, reason } = card?.pluginSuggestion ?? {};
       if (
-        own?.assistantId &&
+        own &&
         newest?.role === 'assistant' &&
         newest.status === 'complete' &&
         // Keep going comes first: no notice that nothing would answer.
@@ -1703,7 +1700,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         reason !== undefined &&
         !(newest.tools as ToolCall[]).some((call) => call.proposal && !call.proposal.decision)
       ) {
-        chat = { ...own, assistantId: own.assistantId };
+        chat = own;
         rows = await this.addNotice(tx, client, chat, '', { kind: 'enabled', cardId, name, reason });
       }
       await client.query('commit');
@@ -3008,12 +3005,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // sent to the person's pages and returned.
   async republish(userId: string, chatId: string, replyId: string): Promise<ChatMessage> {
     const [found] = await this.db
-      .select({ message: messages, assistantId: chats.assistantId })
+      .select({ message: messages, chat: chats })
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, replyId), eq(messages.chatId, chatId), eq(chats.userId, userId)));
-    const { assistantId } = found ?? {};
-    if (!found || !assistantId) throw new NotFoundException('chat.messageGone');
+    if (!found) throw new NotFoundException('chat.messageGone');
     const run = this.runs.get(replyId);
     const live = run && found.message.status === 'streaming' && run.attempt === found.message.attempt;
     const shown = view(found.message);
@@ -3021,7 +3017,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...shown,
       ...(live && { text: run.text, tools: run.tools }),
     });
-    this.events.publish(userId, { type: 'message', chatId, assistantId, message });
+    this.say(userId, found.chat, message);
     return message;
   }
 
@@ -4232,7 +4228,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.assistantId,
     );
     // In a group's chat, a turn has what the assistant has in its own chat, with the group's files in place of its own and
-    // the other members to ask in place of its team. About you suggestions are not there.
+    // the other members to ask in place of its team.
     const group = run.groupId ? await this.groupOf(run.groupId) : null;
     const multiplier = hopeful ? HOPEFUL : await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
@@ -4451,9 +4447,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // The practice action, while the server offers it: a recovered reply offers what the first try did.
       practice: !group && this.config.APPROVAL_PRACTICE === 'on',
       // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
-      aboutYou: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
-      suggestPlugins: !group && assistant.suggestions && run.model.window >= OPEN_WORK_MIN_WINDOW,
-      suggestSkills: !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? { offers: assistant.suggestions } : undefined,
+      aboutYou: run.model.window >= OPEN_WORK_MIN_WINDOW,
+      suggestPlugins: assistant.suggestions && run.model.window >= OPEN_WORK_MIN_WINDOW,
+      suggestSkills: run.model.window >= OPEN_WORK_MIN_WINDOW ? { offers: assistant.suggestions } : undefined,
       vault: run.model.window >= OPEN_WORK_MIN_WINDOW,
       vaultAllows: await this.vault.allows(assistant.id),
       computer,
@@ -4926,7 +4922,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         computerOffer: withTools && run.choices?.noComputer === 'off' && (usedComputer ? 'used' : true),
         computerRestricted: this.computers.restricted,
         routines: withTools && Boolean(run.choices?.reminderAt),
-        // With the plugins it may suggest: in its own chat, with Suggestions on.
+        // With the plugins it may suggest, with Suggestions on; the guide leaves it out of a group.
         offerRoutines: Boolean(run.choices?.suggestPlugins),
         places: withTools && Boolean(run.choices?.places),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,

@@ -14,6 +14,7 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { repliesBeside, suggestedBeside } from '../chat/group-asks';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 import type { Db } from '../db';
 import { assistants, skillSuggestions } from '../db/schema';
@@ -142,6 +143,17 @@ export class SkillSuggestions {
         return earlier.workflowId === reply.workflowId && earlier.callId === callId
           ? card(earlier)
           : refused('Not suggested: a reply has one card for a skill at most.');
+      const [beside] = await tx
+        .select({ id: skillSuggestions.id })
+        .from(skillSuggestions)
+        .where(
+          and(
+            sql`${skillSuggestions.replyId} in ${repliesBeside(reply.replyId)}`,
+            inArray(skillSuggestions.status, ['waiting', 'dismissed']),
+          ),
+        )
+        .limit(1);
+      if (beside) return refused(suggestedBeside('a skill'));
       const target = input.changes?.trim();
       const found = target ? await this.plugins.skillNamed(reply.assistantId, target, tx) : null;
       if (target && !found) return refused(`Not suggested: you have no skill named ${target}.`);
