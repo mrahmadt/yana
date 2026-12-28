@@ -36,6 +36,13 @@ final class CaptureSession {
     try await CaptureSession().start()
   }
 
+  static func end(send: Bool) async {
+    if let current { return current.finish(sending: send) }
+    // One whose app died while it listened.
+    guard !starting else { return }
+    for old in Activity<CaptureAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
+  }
+
   private let activity: Activity<CaptureAttributes>
   private var engine = AVAudioEngine()
   private let request = SFSpeechAudioBufferRecognitionRequest()
@@ -194,8 +201,8 @@ final class CaptureSession {
     ended = true
   }
 
-  // Stops listening, and sends what was heard.
-  private func finish() {
+  // Stops listening, and sends what was heard, unless the person cancels.
+  private func finish(sending: Bool = true) {
     guard Self.current === self else { return }
     Self.current = nil
     clock?.cancel()
@@ -205,6 +212,11 @@ final class CaptureSession {
     engine.stop()
     engine.inputNode.removeTap(onBus: 0)
     request.endAudio()
+    guard sending else {
+      task?.cancel()
+      quiet()
+      return dismiss()
+    }
     Task {
       let limit = Date.now.addingTimeInterval(Self.lastWords)
       while !ended, Date.now < limit { try? await Task.sleep(for: .milliseconds(50)) }
@@ -219,7 +231,8 @@ final class CaptureSession {
       if name == nil { await tellUnsent(words) }
       touch()
       quiet()
-      close(name == nil ? .unsent : .sent, name)
+      // With Yana's own lock on, no names.
+      close(name == nil ? .unsent : .sent, CaptureSend.locked ? "Yana" : name)
     }
   }
 
@@ -228,6 +241,12 @@ final class CaptureSession {
     Task {
       await show(.init(phase: phase, name: name))
       try? await Task.sleep(for: .seconds(phase == .sent || phase == .nothing ? 3 : 4))
+      dismiss()
+    }
+  }
+
+  private func dismiss() {
+    Task {
       await activity.end(nil, dismissalPolicy: .immediate)
       stopRunning()
     }
