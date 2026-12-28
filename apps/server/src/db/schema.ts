@@ -460,6 +460,8 @@ export const routines = pgTable(
     openWork: boolean('open_work').notNull().default(false),
     // Started by requests to its address, it may use the assistant's computer. Others may without it.
     computer: boolean('computer').notNull().default(false),
+    // The same for reading the files in Files.
+    files: boolean('files').notNull().default(false),
     // Requests refused by the hourly limit since one was last accepted.
     hookRefused: integer('hook_refused').notNull().default(0),
     hookRefusedAt: timestamp('hook_refused_at', { withTimezone: true }),

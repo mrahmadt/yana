@@ -2465,6 +2465,41 @@ describe('a group’s files', () => {
     expect((await sara.upload(`/api/groups/${shared.id}/files`, 'x.txt', Buffer.from('x'))).status).toBe(404);
   });
 
+  it('gives a routine that writes in the group the group’s files, and not its member’s own', async () => {
+    const board = await group('Board', [travel, money]);
+    const path = `/api/assistants/${travel}/routines`;
+    const propose = {
+      action: 'propose',
+      name: 'Offers',
+      message: 'Sum up the offer.',
+      date: '2099-06-01',
+      time: '09:00',
+    };
+    script(TRAVEL, { text: '', calls: [{ name: 'routine', args: propose }] });
+    await say('@Travel sum up the offer later', board.chatId);
+    await quiet(board.chatId);
+    const messages = async () => (await owner.get(`/api/groups/${board.id}/chat`)).json.messages as ChatMessage[];
+    const reply = (await messages()).at(-1);
+    const proposal = reply?.tools.find((call) => call.proposal)?.proposal;
+    await owner.post(`${path}/proposals/${reply?.id}/${proposal?.id}`, { decision: 'save' });
+    const { id } = (await owner.get(path)).json.routines.find((each: { name: string }) => each.name === 'Offers');
+    const shared = (await upload(board.id, 'offer.txt', OFFER)).json.id;
+    const mine = await owner.upload(`/api/assistants/${travel}/files`, 'mine.txt', Buffer.from('Only for Travel.'));
+    const reads = (file: string) => ({ text: '', calls: [{ name: 'file_read', args: { id: file } }] });
+    script(TRAVEL, reads(shared), reads(mine.json.id), { text: 'It costs 540.' });
+    expect((await owner.post(`${path}/${id}/runs`)).status).toBe(201);
+    await vi.waitFor(async () => expect((await messages()).at(-1)?.text).toBe('It costs 540.'), { timeout: 15_000 });
+    const given = requestsOf(TRAVEL)
+      .at(-1)
+      ?.messages.filter((turn) => turn.role === 'tool')
+      .map((turn) => String(turn.content));
+    expect(given?.[0]).toContain(OFFER);
+    expect(given?.[1]).toContain('not in Files');
+    expect(systemOfGroup(TRAVEL)).toContain('The group chat where your report goes has its own files');
+    await owner.request('DELETE', `/api/files/${mine.json.id}`);
+    await owner.request('DELETE', `${path}/${id}`);
+  });
+
   it('lets a member that joins later find and open it, and deletes it with the group', async () => {
     const late = await group('Late', [travel, money]);
     const file = await upload(late.id, 'offer.txt', OFFER);

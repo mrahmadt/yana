@@ -34,6 +34,7 @@ import {
   ClipboardList,
   Cpu,
   Eye,
+  FileText,
   Filter,
   Globe2,
   Hand,
@@ -116,8 +117,8 @@ const formatDay = (at: Date, timeZone: string) =>
 const titleOf = (r: Routine | PlaceRoutine) => r.name || r.message;
 
 // The editor's views, and the summary lines that open one of them.
-type View = 'type' | 'what' | 'when' | 'messages' | 'model' | 'computer' | 'summary';
-type Line = 'message' | 'name' | 'when' | 'messages' | 'model' | 'openWork' | 'computer';
+type View = 'type' | 'what' | 'when' | 'messages' | 'model' | 'computer' | 'files' | 'summary';
+type Line = 'message' | 'name' | 'when' | 'messages' | 'model' | 'openWork' | 'computer' | 'files';
 type SummaryLine = { line: Line; Icon: LucideIcon; label: string; value: ReactNode };
 const STEPS: View[] = ['type', 'what', 'when'];
 const LINE_VIEW: Record<Line, View> = {
@@ -128,6 +129,7 @@ const LINE_VIEW: Record<Line, View> = {
   model: 'model',
   openWork: 'model',
   computer: 'computer',
+  files: 'files',
 };
 const sameModel = (a: ModelRef | null, b: ModelRef | null) =>
   a?.connectionId === b?.connectionId && a?.model === b?.model && (a?.effort ?? null) === (b?.effort ?? null);
@@ -145,6 +147,7 @@ function editingVersion(opened: Routine, latest: Routine | undefined) {
     opened.webhook === latest.webhook &&
     opened.openWork === latest.openWork &&
     opened.computer === latest.computer &&
+    opened.files === latest.files &&
     sameModel(opened.model, latest.model) &&
     original.enabled === current.enabled &&
     original.done === current.done &&
@@ -1233,6 +1236,8 @@ function Editor({
   const openWorkHint = useId();
   const [computer, setComputer] = useState(!!task?.computer);
   const computerHint = useId();
+  const [readsFiles, setReadsFiles] = useState(!!task?.files);
+  const filesHint = useId();
   const [endAfterReport, setEndAfterReport] = useState(!!task?.endAfterReport);
   const [model, setModel] = useState<ModelRef | null>(task?.model ?? null);
   const choices = useModelChoices(work);
@@ -1274,6 +1279,7 @@ function Editor({
         endAfterReport === task.endAfterReport &&
         openWork === task.openWork &&
         computer === task.computer &&
+        readsFiles === task.files &&
         sameModel(model, task.model)));
   const { date, time, repeat } = draft;
   const staysEnded =
@@ -1372,7 +1378,7 @@ function Editor({
         check: check && { every: check.every },
         schedule: scheduled ? { ...schedule, expectedNext } : null,
         ...(openWork !== !!task?.openWork && { openWork }),
-        ...((trigger === 'webhook' || watching || check) && { computer }),
+        ...((trigger === 'webhook' || watching || check) && { computer, files: readsFiles }),
         // Sent only when changed: an edit never re-sends a model that may have gone meanwhile.
         ...(!sameModel(model, task?.model ?? null) && { model }),
       });
@@ -1631,6 +1637,12 @@ function Editor({
                       label: t('routines.computer.label'),
                       value: t(computer ? 'routines.computer.on' : 'routines.computer.off'),
                     },
+                    {
+                      line: 'files' as const,
+                      Icon: FileText,
+                      label: t('routines.files.label'),
+                      value: t(readsFiles ? 'routines.files.on' : 'routines.files.off'),
+                    },
                   ]
                 : []),
             ],
@@ -1645,6 +1657,7 @@ function Editor({
     messages: t('routines.steps.messagesTitle'),
     model: t(from === 'openWork' ? 'routines.steps.openWorkTitle' : 'routines.steps.modelTitle'),
     computer: t('routines.computer.title'),
+    files: t('routines.files.title'),
     // An edit's lines need no title of their own: the dialog has the routine's name.
     summary: fresh && t('routines.summary.check'),
   }[view];
@@ -1744,6 +1757,7 @@ function Editor({
                       setTrigger(kind);
                       // Allowed for one kind of start only: others can write on a page than call an address.
                       setComputer(!!task?.computer && kind === started);
+                      setReadsFiles(!!task?.files && kind === started);
                       // Pages change in ways that matter to nobody: a new one starts with a message only when needed.
                       if (kind === 'page' && fresh) setOnlyWhenNeeded(true);
                     }}
@@ -1763,8 +1777,12 @@ function Editor({
               busy={busy}
               onChange={(next) => {
                 setPage(next);
-                // Others write on another page: the computer is allowed again for it.
-                if (next.url !== page.url) setComputer(!!task?.computer && pageOf(next)?.url === task.watch?.url);
+                // Others write on another page: the computer and the files are allowed again for it.
+                if (next.url !== page.url) {
+                  const samePage = pageOf(next)?.url === task?.watch?.url;
+                  setComputer(!!task?.computer && samePage);
+                  setReadsFiles(!!task?.files && samePage);
+                }
               }}
             />
           )}
@@ -1860,6 +1878,25 @@ function Editor({
                   : 'routines.computer.hint',
               { name: assistantName },
             )}
+          </p>
+        </div>
+      )}
+      {view === 'files' && (
+        <div className="tight">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={readsFiles}
+              disabled={busy}
+              aria-describedby={filesHint}
+              onChange={(e) => setReadsFiles(e.target.checked)}
+            />
+            {t('routines.files.label')}
+          </label>
+          <p className="supporting" id={filesHint}>
+            {t(watching ? 'routines.page.filesHint' : check ? 'routines.plugin.filesHint' : 'routines.files.hint', {
+              name: assistantName,
+            })}
           </p>
         </div>
       )}

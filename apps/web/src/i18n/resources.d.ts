@@ -1938,6 +1938,13 @@ export default interface Resources {
       },
       "failureName": "Routine failed: {{name}}",
       "failureTitle": "An assistant task failed",
+      "files": {
+        "hint": "Turn this on only if you trust everyone who can send to this address. {{name}} can then read what is in Files, and a harmful request could try to make it send that on.",
+        "label": "Can read Files",
+        "off": "No",
+        "on": "Yes",
+        "title": "Can it read Files?"
+      },
       "filter": {
         "addField": "Add field",
         "event": {
@@ -2089,6 +2096,7 @@ export default interface Resources {
         "every": "{{every}}, Yana checks the page",
         "failureName": "Couldn’t check the page: {{name}}",
         "failureTitle": "Couldn’t check a web page",
+        "filesHint": "Turn this on only if you trust everyone who can write on this page, also in comments or reviews. {{name}} can then read what is in Files when the page changes, and harmful text there could try to make it send that on.",
         "goesOn": "Yana keeps checking it.",
         "often": "Check",
         "page": "Page",
@@ -2127,6 +2135,7 @@ export default interface Resources {
         "every": "{{every}}, Yana checks the plugin",
         "failureName": "Couldn’t check the plugin: {{name}}",
         "failureTitle": "Couldn’t check a plugin",
+        "filesHint": "Turn this on only if you trust everyone whose words can reach this plugin, such as anyone who can email you. {{name}} can then read what is in Files when something new comes, and harmful text in it could try to make it send that on.",
         "filter": {
           "fieldsHint": "Each field must have one of its values, as a whole value. Write a field as the plugin names it, or as a path, such as author.name.",
           "hint": "A new item that doesn’t match starts nothing and uses no AI. Every part you fill in must match.",

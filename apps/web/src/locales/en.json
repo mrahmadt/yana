@@ -339,7 +339,8 @@
       "paused": "Paused: the page can’t be checked",
       "pausedHint": "The routine is paused. Resume it when the page works again, or choose another page in Edit routine.",
       "addressWrong": "Enter the full address of a public web page, such as example.com/news.",
-      "computerHint": "Turn this on only if you trust everyone who can write on this page, also in comments or reviews. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when the page changes. Its Computer must be on too."
+      "computerHint": "Turn this on only if you trust everyone who can write on this page, also in comments or reviews. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when the page changes. Its Computer must be on too.",
+      "filesHint": "Turn this on only if you trust everyone who can write on this page, also in comments or reviews. {{name}} can then read what is in Files when the page changes, and harmful text there could try to make it send that on."
     },
     "plugin": {
       "starts": "When {{plugin}} has something new",
@@ -365,7 +366,8 @@
       "paused": "Paused: the plugin can’t be checked",
       "goesOn": "Yana keeps checking it.",
       "pausedHint": "The routine is paused. Resume it when this is fixed.",
-      "computerHint": "Turn this on only if you trust everyone whose words can reach this plugin, such as anyone who can email you. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when something new comes. Its Computer must be on too."
+      "computerHint": "Turn this on only if you trust everyone whose words can reach this plugin, such as anyone who can email you. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when something new comes. Its Computer must be on too.",
+      "filesHint": "Turn this on only if you trust everyone whose words can reach this plugin, such as anyone who can email you. {{name}} can then read what is in Files when something new comes, and harmful text in it could try to make it send that on."
     },
     "failure": {
       "auth": "The AI service rejected the sign-in. Ask the admin to check the AI connection.",
@@ -539,6 +541,13 @@
       "title": "Can it use the computer?",
       "label": "Can use the computer",
       "hint": "Turn this on only if you trust everyone who can send to this address. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to, as requests ask. Its Computer must be on too.",
+      "on": "Yes",
+      "off": "No"
+    },
+    "files": {
+      "title": "Can it read Files?",
+      "label": "Can read Files",
+      "hint": "Turn this on only if you trust everyone who can send to this address. {{name}} can then read what is in Files, and a harmful request could try to make it send that on.",
       "on": "Yes",
       "off": "No"
     },

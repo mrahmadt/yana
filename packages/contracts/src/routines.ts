@@ -137,6 +137,8 @@ export const WorkInputSchema = z
     openWork: z.boolean().optional(),
     // With `webhook`, `watch` or a plugin's check: its runs may use the assistant's computer; left out keeps the task's. Set in the form only.
     computer: z.boolean().optional(),
+    // The same for reading the files in Files.
+    files: z.boolean().optional(),
     version: z.uuid().optional(),
   })
   .refine((work) => !work.webhook || !work.schedule, problem('validation.scheduleOrAddress'))
@@ -199,6 +201,8 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   openWork: boolean;
   // Whether runs that a request, a page or a plugin starts may use the assistant's computer.
   computer: boolean;
+  // Whether those runs may read the files in Files; others always may.
+  files: boolean;
   // Started by requests to its address; `enabled` says whether it accepts them.
   webhook: boolean;
   // Started when this page changes; `enabled` says whether Yana checks it.
