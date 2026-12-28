@@ -155,6 +155,17 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       if (phone.approves) void this.push(phone, { kind: 'sign_in', id });
   }
 
+  // A new security notice: every admin, also one who turned other notifications off. The app has the words, and Yana
+  // shows the notice when it opens.
+  async tellSecurity(id: string): Promise<void> {
+    const found = await this.db
+      .select({ phone: phones })
+      .from(phones)
+      .innerJoin(user, eq(user.id, phones.userId))
+      .where(and(eq(user.role, 'admin'), isNotNull(phones.relayToken), gt(phones.seenAt, IDLE)));
+    for (const { phone } of found) void this.push(phone, { kind: 'security_notice', id });
+  }
+
   async setApproves(sessionId: string, on: boolean): Promise<boolean> {
     const set = await this.db
       .update(phones)
