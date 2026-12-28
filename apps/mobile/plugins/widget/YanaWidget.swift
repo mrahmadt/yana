@@ -597,8 +597,10 @@ struct CaptureLive: Widget {
       DynamicIsland {
         DynamicIslandExpandedRegion(.center) { CaptureLine(state: context.state, isStale: context.isStale) }
         DynamicIslandExpandedRegion(.bottom) {
-          // The island is always black.
-          if context.state.phase == .listening, !context.isStale { CaptureButtons(scheme: .dark) }
+          // The island is always black, and its round corners would cut the buttons.
+          if context.state.phase == .listening, !context.isStale {
+            CaptureButtons(scheme: .dark).padding([.horizontal, .bottom], 8)
+          }
         }
       } compactLeading: {
         IslandKite()
