@@ -230,6 +230,9 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
       : draft.schedule === undefined
         ? prior
         : draft.schedule && definition(prior, { ...draft.schedule, message, name }, clock);
+  // Others can start it, and what they write reaches its run; and it was started by the same ones before.
+  const byOthers = webhook || !!watch || !!check;
+  const sameStart = webhook ? row?.webhook : watch ? row?.watch?.url === watch.url : sameTool;
   const onlyWhenNeeded = draft.onlyWhenNeeded ?? row?.onlyWhenNeeded ?? false;
   const endAfterReport = draft.endAfterReport ?? row?.endAfterReport ?? false;
   if (endAfterReport && (!(when?.repeat || watch || check) || !onlyWhenNeeded))
@@ -269,11 +272,8 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
     // Left out keeps the setting: the chat never sets it.
     openWork: draft.openWork ?? row?.openWork ?? false,
     // Allowed for those who can start it: another kind of start, another page or another check asks again.
-    computer:
-      (webhook || !!watch || !!check) &&
-      (draft.computer ??
-        ((webhook ? row?.webhook : watch ? row?.watch?.url === watch.url : sameTool) && row?.computer) ??
-        false),
+    computer: byOthers && (draft.computer ?? (sameStart && row?.computer) ?? false),
+    files: byOthers && (draft.files ?? (sameStart && row?.files) ?? false),
   };
 }
 
@@ -550,6 +550,7 @@ export class RoutinesService {
         modelMissing: false,
         openWork: task.openWork,
         computer: task.computer,
+        files: task.files,
         hasGithub: !!task.hookGithub,
         hasStandard: !!task.hookStandard,
         refused: task.hookRefused,

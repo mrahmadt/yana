@@ -1,0 +1,1 @@
+ALTER TABLE "routines" ADD COLUMN "files" boolean DEFAULT false NOT NULL;

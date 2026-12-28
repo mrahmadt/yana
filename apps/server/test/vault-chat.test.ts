@@ -806,6 +806,25 @@ describe('vault: the assistant reads with a key', () => {
     expect((await routine.cards())[0]?.tools).toMatchObject([{ status: 'done' }]);
   });
 
+  it('has a file that it read before a restart again after it', async () => {
+    const id = await key({ title: 'File API' });
+    const routine = await newRoutine('Add the school dates to my page.');
+    const file = await owner.upload(
+      `/api/assistants/${routine.assistantId}/files`,
+      'school-dates.txt',
+      Buffer.from('Thursday: no school.'),
+    );
+    expect(file.status).toBe(201);
+    ai.script.push({ calls: [{ name: 'file_read', args: { id: file.json.id } }] }, post(id), { text: 'Added.' });
+    await routine.start();
+    const card = await routine.waiting();
+    await yana.restart();
+    expect((await decide(card.id, 'allow')).status).toBe(204);
+    await routine.ended();
+    expect(await routine.report()).toContain('Added.');
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('Thursday: no school.');
+  });
+
   it('goes on without the action when no one answers in time', async () => {
     const id = await key({ title: 'Late API' });
     const routine = await newRoutine('Add a page.');

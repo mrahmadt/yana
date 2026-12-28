@@ -116,8 +116,6 @@ import { BadRequestException, ConflictException, InternalServerErrorException, N
 import { ComputerUseService } from '../files/computer-use';
 import { DescribeService } from '../files/describe';
 import { type FileOwner, FilesService, type Reader, shownName } from '../files/files.service';
-import { heavy } from '../files/images';
-import { drawPages } from '../files/pdf';
 import { type Fact, FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
@@ -158,7 +156,6 @@ import { type VideoEnd, VideoJobs, type VideoRow } from '../videos/jobs';
 import {
   cutAtLeast,
   documentsSent,
-  earlierPicture,
   exchangesOf,
   fileBlock,
   fileReference,
@@ -206,6 +203,7 @@ import {
   workflowState,
 } from './durable';
 import { ChatEvents } from './events';
+import { type FileBytes, loadFile, notCarried, partOf, wantPages } from './file-content';
 import { cannotSee, fileTools, fileWriteTool, noToolImages, pagePicture } from './file-tools';
 import { askedBy, askMemberTool, type GroupReply, groupQueue, groupRoom, type SavedTurn } from './group-asks';
 import { imageTool } from './image-tool';
@@ -433,7 +431,7 @@ type Run = {
   fileContents?: Map<string, string>;
   // The pictures among them, as references; and their bytes once read, for this reply only.
   fileImages?: Map<string, ImageRef>;
-  imageBytes?: Map<string, { data: Uint8Array; mediaType: string } | null>;
+  fileBytes: FileBytes;
   // Whether its model sees pictures, and whether its route takes one in a tool's result, as it chose them; and the
   // same for a PDF as itself, in a message and in a tool's result. The PDFs among the files in view, and the pictures
   // of PDF pages that reads gave, as references.
@@ -441,7 +439,6 @@ type Run = {
   pdf?: { message: boolean; tool: boolean };
   fileDocuments?: Map<string, PdfRef>;
   filePages?: Map<string, ImageRef[]>;
-  wantedPages?: Map<string, Set<number>>;
   // The parts of files' text that its request carries, by their text: what a saved request keeps in their place.
   blocks?: Map<string, Block>;
   // The occurrences whose pictures its request carried, to leave the view when the request is refused for its size.
@@ -582,7 +579,6 @@ const TOOLS_NEEDED =
   'This file is longer than the model can read at once, and this model cannot read the rest with tools. Attach a shorter part, or choose another model.';
 // The least of a long file that goes with a message; a model that cannot hold this much refuses the file.
 const LONG_START = 2000;
-const BUSY_DRAWING = untranslated('Yana is busy with other files.');
 const cannotReadPdfs = (name: string, inReply: boolean) =>
   inReply
     ? `${name}'s current model can't open PDFs from Files inside a reply. Try again: it will read them by pages.`
@@ -3068,6 +3064,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       text: '',
       tools: [],
       outcomes: new Map(),
+      fileBytes: {},
       running: new Set(),
       asking: new Map(),
       leaving: new Set(),
@@ -3486,25 +3483,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // when a saved step gives the result back.
       forModelContent: async (result: unknown) => {
         const outcome = result && typeof result === 'object' ? (result as ToolOutcome) : undefined;
-        // A part of a file (pages of a PDF among them): its text read again now, under the file's owner, so that what a
-        // reply saves holds where the part is, never its text; a file deleted since is its line.
-        const read = outcome?.output as
-          | { partRead?: boolean; id: string; name: string; start: number; end: number; note?: string }
-          | undefined;
-        if (read?.partRead) {
-          const row = await this.files.row(run.userId, read.id, filesOf(run)).catch(() => null);
-          const text = row && (await this.files.textOf(row).catch(() => null));
-          if (!row || typeof text !== 'string') return { text: `${read.name} has since been deleted.`, images: [] };
-          const end = Math.min(read.end, text.length);
-          const { partRead: _, ...shown } = read as typeof read & Record<string, unknown>;
-          const block = fileBlock(
-            read.name,
-            text.slice(read.start, end),
-            end < text.length ? await this.files.goesOn(row, end, text.length) : undefined,
-          );
-          this.want(run, outcome?.images ?? []);
-          return { text: JSON.stringify({ ...shown, text: block }), images: outcome?.images ?? [] };
-        }
+        const part = await partOf(this.files, run.userId, filesOf(run), run.fileBytes, outcome);
+        if (part) return part;
         if (outcome?.document)
           return { text: pdfResult(outcome.document.name), images: [], documents: [outcome.document] };
         if (outcome?.images?.length) return { text: JSON.stringify(outcome.output), images: outcome.images };
@@ -5320,12 +5300,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         pdfs: PDFS_IN_VIEW,
         pdfBytes: PDF_BYTES_IN_VIEW,
         screens: SCREENS_IN_VIEW,
-        reference: (file: { fileId: string; name: string; page?: number }) =>
-          keptPicture(file.fileId)
-            ? earlierPicture(file)
-            : file.page !== undefined
-              ? pictureNotShown(file.name)
-              : fileReference(file.name, false, file.fileId, true),
+        reference: notCarried,
       },
       // A request that ended the reply (Stop, no answer): no other model call.
       stopNow: () => run.stopNow,
@@ -5651,7 +5626,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             for (let page = first; page <= last; page += 1)
               if (each.form === 'look' || !pdf.pages[page - 1]?.trim()) drawn.push(pagePicture(file, each.name, page));
             pagesOf.set(each.id, drawn);
-            this.want(run, drawn);
+            wantPages(run.fileBytes, drawn);
           }
         }
       run.fileContents = contents;
@@ -5894,58 +5869,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       );
   }
 
-  // Pages of PDFs that the request will send as pictures, so that each PDF is opened once to draw them.
-  private want(run: Run, pictures: ImageRef[]): void {
-    run.wantedPages ??= new Map();
-    for (const picture of pictures)
-      if (picture.page !== undefined)
-        run.wantedPages.set(picture.fileId, new Set([...(run.wantedPages.get(picture.fileId) ?? []), picture.page]));
-  }
-
-  // A picture's resized copy, a PDF's original or a page of it drawn, as a request sends it: read once for the reply and
-  // never kept beyond it. A file deleted meanwhile becomes its line; a page that could not be drawn says so.
+  // A picture, a PDF's original or a page of it drawn, as a request sends it.
   private async loadFile(run: Run, file: ImageRef | PdfRef) {
-    run.imageBytes ??= new Map();
     // A picture of the assistant's screen or of a file on its computer, kept with its reply.
     const kept = keptPicture(file.fileId);
-    if (kept) {
-      const [row] = await this.db
-        .select({ data: screenPictures.data })
-        .from(screenPictures)
-        .where(eq(screenPictures.id, kept));
-      return row
-        ? { data: new Uint8Array(row.data), mediaType: pictureType(row.data) }
-        : { text: `[A picture of ${file.name}, no longer kept.]`, gone: true };
-    }
-    const page = 'page' in file ? file.page : undefined;
-    const key = `${file.fileId}:${'cost' in file ? 'pdf' : (page ?? 'sized')}`;
-    let found = run.imageBytes.get(key);
-    const row =
-      found === undefined ? await this.files.row(run.userId, file.fileId, filesOf(run)).catch(() => null) : null;
-    if (found === undefined && !row) return { text: fileReference(file.name, true), gone: true };
-    if (found === undefined && row) {
-      if ('cost' in file) {
-        const bytes = await this.files.pdfBytes(row);
-        found = bytes ? { data: bytes, mediaType: 'application/pdf' } : null;
-      } else if (page !== undefined) {
-        // The pages of this PDF that the request names, drawn together from one opened document, in the queue of heavy
-        // files.
-        const pages = [...new Set([page, ...(run.wantedPages?.get(file.fileId) ?? [])])];
-        const bytes = await this.files.pdfBytes(row);
-        const drawn = bytes ? await heavy(() => drawPages(bytes, pages), BUSY_DRAWING).catch(() => null) : null;
-        for (const [at, each] of pages.entries()) {
-          const picture = drawn?.[at];
-          if (picture) run.imageBytes.set(`${file.fileId}:${each}`, { data: picture, mediaType: 'image/jpeg' });
-        }
-        found = run.imageBytes.get(key) ?? null;
-        if (!found) return { text: `[Page ${page} of ${row.name} could not be drawn as a picture.]` };
-      } else {
-        const copy = await this.files.copyOf(row, 'sized');
-        found = copy ? { data: copy.bytes, mediaType: copy.type } : null;
-      }
-      run.imageBytes.set(key, found);
-    }
-    return found ?? { text: fileReference(file.name, true), gone: true };
+    if (!kept) return loadFile(this.files, run.userId, filesOf(run), run.fileBytes, file);
+    const [row] = await this.db
+      .select({ data: screenPictures.data })
+      .from(screenPictures)
+      .where(eq(screenPictures.id, kept));
+    return row
+      ? { data: new Uint8Array(row.data), mediaType: pictureType(row.data) }
+      : { text: `[A picture of ${file.name}, no longer kept.]`, gone: true };
   }
 
   // Saved steps as they are sent again: a part of a file that a step read is read again from where it was, or said to
@@ -6070,7 +6005,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           ...(drawn.length > 0 && {
             images: (() => {
               const pictures = drawn.map((page) => pagePicture(file, kept.name, page));
-              this.want(run, pictures);
+              wantPages(run.fileBytes, pictures);
               return pictures;
             })(),
           }),

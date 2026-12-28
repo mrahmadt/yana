@@ -79,6 +79,9 @@ export const ROUTINE_GUIDE = [
   '- To be told when an app has something new (an email, an issue, an event) and a plugin has a tool for it, propose with tool, its input and no schedule. Do not call the tool first: propose tries it once. The tool must only read and give a list; if it is refused for that, offer a schedule. Ask it for the narrowest list, newest first, with at least 25 items and no dates that go stale. Yana then calls it without AI, remembers what it has seen and runs the task on each new item only. Set onlyWhenNeeded when not every new item matters.',
   '- A task has the web, the vault and, when you have a computer, its commands, files and browser with the saved logins; it cannot pay, and what needs the person is left for its report. One with webhook, page or tool uses the computer only when the person turns on “Can use the computer” on the Routines page, which you cannot do.',
 ].join('\n');
+// With it, where the reply has files and a model large enough for a task to read them.
+export const FILES_ROUTINE_GUIDE =
+  '- A task can also find and read the files in Files, not change them. For work on what the person keeps there (school dates, a contract), propose a task that finds and reads it at each run, and says so when it is not there. Do not look in Files first: after files_find or file_read you cannot propose in the same reply. Do not ask for the file. One with webhook, page or tool reads Files only when the person turns on “Can read Files” on the Routines page, which you cannot do: say so when it needs them.';
 // With it, in the assistant's own chat while its Suggestions are on: it may ask, in words, whether to come back by itself.
 export const ROUTINE_OFFER_GUIDE = [
   '- One exception: end the reply with one short question that offers to come back by yourself, at these three moments and no other (a date in a plan or a text is not one):',
