@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { hostname } from 'node:os';
 import { pipeline } from 'node:stream/promises';
+import { type ManagedCommand, ManagedCommandSchema, ManagedRouteSchema } from '@app/contracts';
 import type { BrowserStep } from './browser';
 import {
   ComputerError,
@@ -14,6 +15,7 @@ import {
   type Spec,
 } from './computers';
 import { docker } from './docker';
+import { managed, managedStream, stopBlocked } from './managed';
 import { installationOf, isId } from './names';
 import { MAX_OFFICE_BYTES, type Office, office } from './office';
 import { isVersion, type Updates, updates } from './update';
@@ -34,6 +36,8 @@ const STATUS = {
   file: 422,
   lost: 502,
   image: 503,
+  blocked: 403,
+  catalog: 503,
   network: 503,
   docker: 503,
   'not-ready': 504,
@@ -51,6 +55,7 @@ export function handler(
   reader?: Office,
   updater?: Updates,
   usage?: Usages,
+  manage?: (id: string, command: ManagedCommand) => Promise<unknown>,
 ) {
   const expected = Buffer.from(`Bearer ${secret}`);
   const allowed = (header: string | undefined) => {
@@ -86,6 +91,12 @@ export function handler(
     }
     const [kind, id, action] = parts;
     if (!isId(id)) return { status: 404 };
+    if (manage && kind === 'managed' && method === 'POST' && parts.length === 3) {
+      if (!body || typeof body !== 'object' || 'action' in body) return { status: 400 };
+      const command = ManagedCommandSchema.safeParse({ ...body, action }).data;
+      if (!command) return { status: 400 };
+      return { status: 200, body: await manage(id, command) };
+    }
     if (kind === 'computers') {
       if (method === 'GET' && !action) return { status: 200, body: await service.one(id) };
       if (method === 'POST' && action === 'ensure') {
@@ -379,7 +390,7 @@ export function parseProgram(header: unknown): ProgramSpec | null {
 // GET /computers/<id>/screen with `Upgrade: yana-screen`, or /computers/<id>/program with `Upgrade: yana-program`: the
 // connection becomes a byte stream to the computer's VNC server, for the main server's screen view, or to a plugin's
 // program.
-export function streamUpgrade(service: Computers, secret: string) {
+export function streamUpgrade(service: Computers, secret: string, open?: ReturnType<typeof managedStream>) {
   const expected = Buffer.from(`Bearer ${secret}`);
   return async (req: http.IncomingMessage, socket: import('node:net').Socket, head: Buffer) => {
     socket.on('error', () => socket.destroy());
@@ -388,15 +399,22 @@ export function streamUpgrade(service: Computers, secret: string) {
     };
     const given = Buffer.from(req.headers.authorization ?? '');
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return refuse(401, 'Unauthorized');
-    const [kind, id, action] = (req.url ?? '').split('/').filter(Boolean);
-    if (kind !== 'computers' || !isId(id) || !(action === 'screen' || action === 'program'))
+    const [kind, id, action, extra] = (req.url ?? '').split('/').filter(Boolean);
+    const mcp = kind === 'managed' && action === 'mcp' && open;
+    if (extra || !isId(id) || (!mcp && !(kind === 'computers' && (action === 'screen' || action === 'program'))))
       return refuse(404, 'Not Found');
     if (req.headers.upgrade !== `yana-${action}`) return refuse(404, 'Not Found');
     const spec = action === 'program' ? parseProgram(req.headers['x-yana-program']) : null;
     if (action === 'program' && !spec) return refuse(400, 'Bad Request');
     let stream: Awaited<ReturnType<Computers['screen']>>;
     try {
-      stream = spec ? await service.program(id, spec) : await service.screen(id);
+      if (mcp) {
+        const header = req.headers['x-yana-managed'];
+        if (typeof header !== 'string') return refuse(400, 'Bad Request');
+        const route = ManagedRouteSchema.safeParse(JSON.parse(header)).data;
+        if (!route) return refuse(400, 'Bad Request');
+        stream = await mcp(id, route);
+      } else stream = spec ? await service.program(id, spec) : await service.screen(id);
     } catch (error) {
       return refuse(error instanceof ComputerError && error.code === 'asleep' ? 409 : 503, 'Unavailable');
     }
@@ -433,6 +451,12 @@ function main() {
   const service = computers(docker(socket), installation, undefined, {
     restricted: process.env.COMPUTERS_NETWORK === 'restricted',
   });
+  const pluginDocker = docker(socket, 120_000);
+  const checkBlocks = () => {
+    void stopBlocked(pluginDocker, installation).catch(() => console.error('Managed plugin block check failed'));
+  };
+  checkBlocks();
+  setInterval(checkBlocks, 60 * 60 * 1000).unref();
   const server = http.createServer(
     handler(
       service,
@@ -442,11 +466,12 @@ function main() {
       updates(docker(socket), hostname(), socket),
       // Reading the size of many files takes long.
       usages(docker(socket, 120_000), installation, project),
+      managed(pluginDocker, installation, { restricted: process.env.COMPUTERS_NETWORK === 'restricted' }),
     ),
   );
   // The files of a computer may take hours to come in.
   server.requestTimeout = 0;
-  server.on('upgrade', streamUpgrade(service, secret));
+  server.on('upgrade', streamUpgrade(service, secret, managedStream(pluginDocker, installation)));
   server.listen(port, '0.0.0.0', () => console.log(`Computers on port ${port}`));
 }
 

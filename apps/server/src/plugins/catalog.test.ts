@@ -16,7 +16,7 @@ const listing = {
 const server = { ...listing, signIn: { kind: 'self' }, server: { address: 'https://MCP.acme.example' } };
 const github = { address: 'https://github.com/acme/tools/tree/main/work', commit: 'a'.repeat(40), folder: 'work' };
 
-const image = `registry.example/acme/pages@sha256:${'a'.repeat(64)}`;
+const image = `ghcr.io/acme/pages@sha256:${'a'.repeat(64)}`;
 const container = {
   registryType: 'oci',
   identifier: image,
@@ -83,12 +83,13 @@ describe('reviewed managed packages', () => {
 
   it('rejects mutable or malformed image references and publisher runtime settings', () => {
     for (const change of [
-      { identifier: 'registry.example/acme/pages:latest' },
-      { identifier: 'registry.example/acme/pages:1.0.0' },
+      { identifier: 'ghcr.io/acme/pages:latest' },
+      { identifier: 'ghcr.io/acme/pages:1.0.0' },
       { identifier: image.slice(0, -1) },
-      { identifier: image.replace('registry.example', '127.0.0.1:5000') },
-      { identifier: image.replace('registry.example', 'registry.internal') },
-      { identifier: image.replace('registry.example', 'registry.local') },
+      { identifier: image.replace('ghcr.io', '127.0.0.1:5000') },
+      { identifier: image.replace('ghcr.io', 'registry.example') },
+      { identifier: image.replace('ghcr.io', 'ghcr.io.example') },
+      { identifier: image.replace('ghcr.io', 'mirror.ghcr.io') },
       { identifier: `--privileged ${image}` },
       { registryType: 'npm' },
       { registryBaseUrl: 'https://other.example' },
@@ -124,7 +125,7 @@ describe('reviewed managed packages', () => {
   });
 
   it('honors a block on the registry, repository or exact release', () => {
-    for (const address of ['https://registry.example/', 'https://registry.example/acme/pages', `https://${image}`]) {
+    for (const address of ['https://ghcr.io/', 'https://ghcr.io/acme/pages', `https://${image}`]) {
       const blocked = [{ address, reason: 'Withdrawn' }];
       expect(parseCatalog({ format: 1, plugins: [managed], blocked })?.managed).toEqual([]);
     }

@@ -205,3 +205,7 @@ database password; the restore replaces `AUTH_SECRET` and `SECRETS_KEY` in `.env
 during replacement, rerun the same restore command before starting Yana manually. Afterward, save
 the updated `.env` securely, sign in with the password from the backup and review paused routines
 before enabling them again. Restore a single computer from **Backups** in Yana instead.
+
+Restoring the whole server stops managed plugins, including those installed since the backup.
+Restored installations stay paused until their owners enable them. Plugin data stays on the
+original machine. The backup does not include it or move it to a new host.
