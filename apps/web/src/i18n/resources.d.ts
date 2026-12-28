@@ -237,6 +237,10 @@ export default interface Resources {
       "wrongPassword": "That password is not right."
     },
     "cards": {
+      "security": "Security update needed",
+      "securityLater": "Remind me tomorrow",
+      "securityUpdate": "Update now",
+      "securityVersions": "This server has Yana {{installed}}. The problem is solved in Yana {{fixedIn}}.",
       "seeUpdate": "See the update",
       "support": "Help more people find Yana",
       "supportText": "Yana is open source. A star on GitHub or a post about it helps the project grow and keep improving.",
@@ -2998,7 +3002,7 @@ export default interface Resources {
         "loadFailed": "Updates could not be loaded",
         "loading": "Loading updates…",
         "neverChecked": "Yana has not checked for a new version yet.",
-        "off": "The check for new versions is off: UPDATE_CHECK=off is set in the .env file on the server machine.",
+        "off": "The check for new versions is off: UPDATE_CHECK=off is set in the .env file on the server machine. This server also shows no urgent security notices.",
         "published": "Published on {{date}}",
         "ready": "Yana {{version}} is ready",
         "reminder": "Yana reminds you again on {{date}}.",

@@ -2387,7 +2387,7 @@
       "installed": "Yana {{version}} está instalada en este servidor.",
       "check": "Comprobar ahora",
       "upToDate": "Yana está actualizada.",
-      "off": "La comprobación de versiones nuevas está desactivada: el archivo .env de la máquina del servidor contiene UPDATE_CHECK=off.",
+      "off": "La comprobación de versiones nuevas está desactivada: el archivo .env de la máquina del servidor contiene UPDATE_CHECK=off. Este servidor tampoco muestra avisos de seguridad urgentes.",
       "failed": "Yana no pudo comprobar si hay una versión nueva. Lo intenta de nuevo cada hora.",
       "checked": "Última comprobación correcta: {{time}}. Yana lo comprueba una vez al día.",
       "neverChecked": "Yana todavía no ha comprobado si hay una versión nueva.",
@@ -4215,7 +4215,11 @@
     "updateText": "Este servidor tiene Yana {{version}}. Mira las novedades e instala la actualización desde Configuración.",
     "seeUpdate": "Ver la actualización",
     "support": "Ayuda a que más personas conozcan Yana",
-    "supportText": "Yana es de código abierto. Una estrella en GitHub o una publicación sobre el proyecto lo ayuda a crecer y a seguir mejorando."
+    "supportText": "Yana es de código abierto. Una estrella en GitHub o una publicación sobre el proyecto lo ayuda a crecer y a seguir mejorando.",
+    "security": "Se necesita una actualización de seguridad",
+    "securityVersions": "Este servidor tiene Yana {{installed}}. El problema está resuelto en Yana {{fixedIn}}.",
+    "securityUpdate": "Actualizar ahora",
+    "securityLater": "Recordármelo mañana"
   },
   "share": {
     "star": "Dar una estrella en GitHub",

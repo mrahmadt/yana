@@ -85,6 +85,8 @@ export const user = pgTable('user', {
   supportClosedAt: timestamp('support_closed_at', { withTimezone: true }),
   supportClosedVersion: text('support_closed_version'),
   supported: boolean('supported').notNull().default(false),
+  // The security notice that this admin put off, and until when.
+  securityLater: jsonb('security_later').$type<{ id: string; until: string }>(),
 });
 
 export const session = pgTable(
@@ -190,7 +192,8 @@ export const serverSettings = pgTable('server_settings', {
   plugins: jsonb('plugins'),
   // Backups: whether they are on, how many to keep, and why the last one failed.
   backups: jsonb('backups'),
-  // Updates of Yana: the last check, the newest release, and until when the mark in the menus is hidden.
+  // Updates of Yana: the last check, the newest release, until when the mark in the menus is hidden, and the security
+  // notice of Yana Cloud.
   updates: jsonb('updates'),
   // Anonymous analytics: whether they are on (null: off), the month of the last report, and when the next one is due.
   analytics: jsonb('analytics'),
