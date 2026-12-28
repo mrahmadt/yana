@@ -273,6 +273,18 @@ export default interface Resources {
         "always": "Always allow",
         "alwaysText": "Always allow lets the assistant use this tool without asking, whatever it sends, except after it has read outside material in a reply. You can change this in Plugins.",
         "deny": "Deny",
+        "fields": {
+          "bcc": "Bcc",
+          "cc": "Cc",
+          "date": "Date",
+          "description": "Description",
+          "location": "Location",
+          "message": "Message",
+          "subject": "Subject",
+          "time": "Time",
+          "title": "Title",
+          "to": "To"
+        },
         "from": "<name>{{name}}</name> asks",
         "messageCounts": "Sending a message counts as Deny.",
         "runAgain": "You allowed commands on this server. It asks again because this reply has read outside material, such as a web page or a command’s output, which could try to steer the assistant.",

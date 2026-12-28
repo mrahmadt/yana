@@ -1608,6 +1608,18 @@
       "title": "¿<action>{{action}}</action>?",
       "from": "<name>{{name}}</name> lo pide",
       "sends": "Lo que enviaría",
+      "fields": {
+        "to": "Para",
+        "cc": "Cc",
+        "bcc": "Cco",
+        "subject": "Asunto",
+        "message": "Mensaje",
+        "title": "Título",
+        "description": "Descripción",
+        "location": "Lugar",
+        "date": "Fecha",
+        "time": "Hora"
+      },
       "allow": "Permitir una vez",
       "always": "Permitir siempre",
       "deny": "Denegar",
