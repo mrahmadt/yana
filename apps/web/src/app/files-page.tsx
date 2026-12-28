@@ -1,10 +1,12 @@
 import {
   type AssistantDetail,
+  type AssistantView,
   type ChatEvent,
   type DescribingView,
   FILE_DESCRIPTION_MAX,
   FILE_FOLDER_MAX,
   type FileView,
+  type GroupView,
   isUnreadable,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -48,7 +50,7 @@ import {
 } from '../files/files';
 import { DeleteFileBody, FileVersionsLine } from '../files/versions';
 import { formatBytes, formatDate } from '../i18n/format';
-import { useGroups } from './data';
+import { useAssistants, useGroups } from './data';
 
 // The folders of a list of files, by name, with how many files each holds.
 export function foldersOf(files: FileView[]): { name: string; count: number }[] {
@@ -77,6 +79,7 @@ export function FilesPage() {
   });
   const groups = useGroups(groupId ? spaceId : undefined);
   const group = groups.data?.find((each) => each.id === groupId);
+  const assistants = useAssistants(groupId ? spaceId : undefined);
   const files = useQuery({
     queryKey: ['files', assistantId],
     queryFn: () => api<FileView[]>('GET', `${base}/files`),
@@ -155,8 +158,9 @@ export function FilesPage() {
     await queryClient.invalidateQueries({ queryKey: FILES });
   };
 
-  // Its assistant can open the files that Yana cannot read; a group has no computer.
-  const whose = { id: assistantId, name, group: groupId !== '', computer: !groupId && openComputer !== null, chat };
+  // Its assistant can open the files that Yana cannot read; in a group, one of its assistants can.
+  const computer = group ? withComputer(group, assistants.data) : openComputer !== null;
+  const whose = { id: assistantId, name, group: groupId !== '', computer, chat };
 
   return (
     <div className="files-page">
@@ -265,7 +269,11 @@ export function FilesPage() {
 // Every list of files is read under this key.
 export const FILES = ['files'];
 
-// Whose a file is: an assistant (`computer`: with one that is on) or a group, and the address of its chat.
+// Whether an assistant of the group has its computer on.
+export const withComputer = (group: GroupView, assistants: AssistantView[] | undefined) =>
+  assistants?.some((each) => each.computerOn && group.members.includes(each.id)) === true;
+
+// Whose a file is: an assistant or a group (`computer`: with one that is on), and the address of its chat.
 export type WhoseFile = { id: string; name: string; group: boolean; computer: boolean; chat: string };
 
 // The tiles of a list of files, and the dialogs that their menus open. `named`: each tile says whose it is.
@@ -337,7 +345,8 @@ export function FileTiles<Item extends FileView>({
                 key={file.id}
                 file={file}
                 whose={named ? whose : undefined}
-                computer={whose.computer ? whose.name : null}
+                computer={whose.computer}
+                opener={whose.computer && !whose.group ? whose.name : null}
                 onView={() => setPreviewing({ file, whose })}
                 onUse={() => sendToChat(whose, file)}
                 onDelete={() => setDeleting(file)}
@@ -408,7 +417,8 @@ export function FileTiles<Item extends FileView>({
 export function FileTile({
   file,
   whose,
-  computer = null,
+  computer = false,
+  opener = null,
   onView,
   onUse,
   onDelete,
@@ -419,8 +429,9 @@ export function FileTile({
   file: FileView;
   // Whose it is, when the tile says so.
   whose?: WhoseFile;
-  // The name of the assistant that can open files on its computer; null for none.
-  computer?: string | null;
+  // Whether what Yana cannot read can be opened on a computer, and the name of the one assistant that does it.
+  computer?: boolean;
+  opener?: string | null;
   onView: () => void;
   onUse: () => void;
   onDelete: () => void;
@@ -483,9 +494,9 @@ export function FileTile({
             {file.description}
           </p>
         )}
-        {unreadable && computer && !file.description && (
+        {unreadable && opener && !file.description && (
           <p className="file-tile-description">
-            <Trans i18nKey="files.onlyOnComputer" values={{ name: computer }} components={{ name: <bdi /> }} />
+            <Trans i18nKey="files.onlyOnComputer" values={{ name: opener }} components={{ name: <bdi /> }} />
           </p>
         )}
       </div>
