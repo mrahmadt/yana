@@ -1719,6 +1719,18 @@
       "title": "<action>{{action}}</action>؟",
       "from": "<name>{{name}}</name> يطلب موافقتك",
       "sends": "ما سيرسله",
+      "fields": {
+        "to": "إلى",
+        "cc": "نسخة",
+        "bcc": "نسخة مخفية",
+        "subject": "الموضوع",
+        "message": "الرسالة",
+        "title": "العنوان",
+        "description": "الوصف",
+        "location": "الموقع",
+        "date": "التاريخ",
+        "time": "الوقت"
+      },
       "allow": "السماح مرة واحدة",
       "always": "السماح دائمًا",
       "deny": "رفض",
