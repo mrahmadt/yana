@@ -3232,6 +3232,16 @@ export default interface Resources {
           "none": "None of your connections can make pictures yet. OpenAI with an API key, Google and OpenRouter can. A ChatGPT plan can’t.",
           "off": "Off"
         },
+        "power": {
+          "assistants": "Assistants that use its models go back to the default model. Routines that use its models stop until another model is chosen.",
+          "confirm": "Turn off",
+          "inUse": "In use: {{places}}. Choose something else there before you turn this connection off.",
+          "kept": "Its key and your model choices are kept, so you can turn it on again at any time.",
+          "label": "Use this connection",
+          "off": "Off",
+          "offHint": "Nobody can use it. Its key and your model choices are kept.",
+          "title": "Turn off {{name}}?"
+        },
         "remove": {
           "again": "To use it again later, connect it again.",
           "confirm": "Remove connection",

@@ -136,6 +136,7 @@ it('uses the first available assistant model regardless of the safety recommenda
   const connection = {
     label: 'One',
     provider: 'openai',
+    enabled: true,
     disabledModels: [],
     embeddingModels: [],
     transcriptionModels: [],
@@ -176,6 +177,7 @@ it('switches each chat model of a connection, and keeps on one that the server u
         providerLabel: 'OpenAI',
         label: 'One',
         baseUrl: null,
+        enabled: true,
         models: [model('beta'), model('gamma')],
         disabledModels: [model('alpha')],
         embeddingModels: [],
@@ -200,4 +202,43 @@ it('switches each chat model of a connection, and keeps on one that the server u
   expect(beta).toContain('disabled');
   expect(gamma).toContain('aria-checked="true"');
   expect(gamma).not.toContain('disabled');
+});
+
+it('keeps a connection that is off on the page, and offers none of its models', () => {
+  const { client, render } = page('ai', true);
+  const lists = { disabledModels: [], embeddingModels: [], transcriptionModels: [], imageModels: [], videoModels: [] };
+  const connection = (id: string, enabled: boolean) => ({
+    ...lists,
+    id,
+    label: id,
+    provider: 'openai',
+    providerLabel: id,
+    enabled,
+    models: [{ id: 'model', name: 'model', efforts: [], contextWindow: null }],
+  });
+  client.setQueryData(
+    ['ai', 'connections'],
+    [connection('off', false), connection('on', true), connection('spare', true)],
+  );
+  client.setQueryData(['ai', 'defaults'], {
+    defaults: {
+      assistantModel: { connectionId: 'on', model: 'model' },
+      backgroundModel: null,
+      judgeModel: null,
+      dictation: { kind: 'device' },
+      readAloud: { kind: 'automatic' },
+      pictures: { kind: 'automatic' },
+      videos: { kind: 'automatic' },
+    },
+    recommendedJudge: null,
+  });
+  const html = render();
+  expect(html).not.toContain('off::model');
+  expect(html).toContain('spare::model');
+  const [off, on, spare] = html.match(/<label class="switch-row">.*?<\/label>/g) ?? [];
+  expect(off).toContain('aria-checked="false"');
+  expect(off).toContain('Nobody can use it.');
+  expect(on).toContain('In use: Default assistant model.');
+  expect(on).toContain('disabled');
+  expect(spare).not.toContain('disabled');
 });
