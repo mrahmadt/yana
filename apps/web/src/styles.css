@@ -64,6 +64,7 @@
    numbers (phone/touch.ts); its keyboard covers the home bar. */
 :root {
   --edge-top: var(--phone-top, env(safe-area-inset-top, 0px));
+  --edge-right: var(--phone-right, 0px);
   --edge-bottom: max(0px, calc(var(--phone-bottom, env(safe-area-inset-bottom, 0px)) - var(--keyboard, 0px)));
 }
 
@@ -9746,5 +9747,149 @@ fieldset:disabled .row-card-row {
     border-start-start-radius: var(--sheet-radius);
     border-start-end-radius: var(--sheet-radius);
     box-shadow: 0 calc(-1 * var(--sheet-radius)) 0 0 var(--color-header);
+  }
+}
+
+/* An iPhone Duo keeps its clock in a strip on the right, in every language: folded, and unfolded on its long side. The
+   header goes on down that strip and has its buttons there, under the clock (`data-strip`, phone/touch.ts). */
+:root[data-strip] {
+  /* Where the clock ends, folded and unfolded. */
+  --strip-start: calc(2 * var(--space-48) + var(--space-24));
+  --strip-button: calc(var(--space-48) - var(--space-4));
+  --strip-group: calc(var(--strip-button) + 2 * var(--space-4));
+}
+
+:root[data-strip] body {
+  padding-right: var(--edge-right);
+}
+
+:root[data-strip] .app::after {
+  position: fixed;
+  inset-block: 0;
+  right: 0;
+  z-index: 2;
+  inline-size: var(--edge-right);
+  background: var(--strip-fill);
+  content: "";
+}
+
+:root[data-strip][data-clock] .app::after {
+  background: var(--header-fill);
+}
+
+/* A menu that opens over the page, and what stands on the page's end, stay beside the strip. */
+:root[data-strip] .corner-card,
+:root[data-strip] .save-bar {
+  margin-right: var(--edge-right);
+}
+
+:root[data-strip][dir="rtl"] .corner-card {
+  margin-right: 0;
+}
+
+:root[data-strip] .chat-head {
+  container: none;
+  flex-wrap: nowrap;
+}
+
+:root[data-strip] :is(.drawer-button, .page-tabs, .chat-actions, .chat-head > .menu-wrapper) {
+  position: fixed;
+  right: calc((var(--edge-right) - var(--strip-group)) / 2);
+  z-index: 3;
+  box-sizing: border-box;
+  inline-size: var(--strip-group);
+  margin: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-on-header) 12%, transparent);
+}
+
+:root[data-strip] .drawer-button {
+  inset-block-start: var(--strip-start);
+  block-size: var(--strip-group);
+  color: var(--color-on-header);
+}
+
+:root[data-strip] :is(.page-tabs, .chat-head > .menu-wrapper) {
+  inset-block-start: var(--strip-start);
+}
+
+:root[data-strip] .menu-hidden :is(.page-tabs, .chat-head > .menu-wrapper) {
+  inset-block-start: calc(var(--strip-start) + var(--strip-group) + var(--space-12));
+}
+
+:root[data-strip] .chat-actions {
+  inset-block-end: max(var(--space-12), var(--phone-bottom, 0px));
+}
+
+:root[data-strip] :is(.page-tabs, .chat-actions) {
+  flex-direction: column;
+  gap: 0;
+}
+
+:root[data-strip] .page-tabs {
+  overflow: visible;
+}
+
+:root[data-strip] :is(.page-tab, .chat-actions > .icon-button, .chat-head > .menu-wrapper > .icon-button) {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  justify-content: center;
+  inline-size: var(--strip-button);
+  block-size: var(--strip-button);
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  color: var(--color-on-header);
+}
+
+/* Only its icon shows; its name is still there for a screen reader. */
+:root[data-strip] .page-tab {
+  font-size: 0;
+}
+
+:root[data-strip] :is(.drawer-button, .page-tab, .chat-actions > .icon-button, .chat-head > .menu-wrapper) > svg {
+  display: block;
+  inline-size: var(--space-24);
+  block-size: var(--space-24);
+}
+
+:root[data-strip] .page-tab[aria-current="page"] {
+  background: var(--color-header-mark);
+  color: var(--color-header);
+}
+
+:root[data-strip] .page-tab > :is(.page-tab-count, .unread-dot) {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--space-4));
+  right: calc(-1 * var(--space-4));
+}
+
+:root[data-strip] .page-tab-count {
+  display: block;
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-pill);
+}
+
+@media (max-width: 47.99rem) {
+  :root[data-strip] {
+    --strip-start: calc(3 * var(--space-48) + var(--space-16));
+  }
+
+  :root[data-strip] :is(.page-tabs, .chat-head > .menu-wrapper) {
+    inset-block-start: calc(var(--strip-start) + var(--strip-group) + var(--space-12));
+  }
+
+  /* From the right in Arabic: not behind the clock. */
+  :root[data-strip][dir="rtl"] .app > .sidebar {
+    right: var(--edge-right);
+  }
+
+  :root[data-phone][data-strip] .dialog[open],
+  :root[data-phone][data-strip] .sheet-scrim > .menu {
+    right: var(--edge-right);
+    inline-size: calc(100% - var(--edge-right));
+    max-inline-size: calc(100% - var(--edge-right));
   }
 }
