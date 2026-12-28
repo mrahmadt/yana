@@ -1462,9 +1462,11 @@ describe('a member that searches the group’s earlier chat', () => {
     expect((await search(one.chatId, 'voucher', { role: 'user' })).map((hit) => hit.text)).toEqual([
       'Voucher Lisbon is mine',
     ]);
-    const tool = requestsOf(TRAVEL)
-      .at(-1)
-      ?.tools?.find((each) => each.function.name === 'chat_search');
+    const offered = requestsOf(TRAVEL).at(-1);
+    // A later request says that the search found something, whose text it no longer holds.
+    await answered('@Travel thanks', one.chatId);
+    expect(JSON.stringify(turnsOf(requestsOf(TRAVEL).at(-1)))).toContain('Searched this chat and found messages.');
+    const tool = offered?.tools?.find((each) => each.function.name === 'chat_search');
     expect(JSON.stringify(tool)).toContain('this group chat');
   });
 
