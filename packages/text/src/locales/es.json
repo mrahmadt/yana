@@ -231,6 +231,8 @@
     "keyRefused": "{{server}} rechazó la clave: es posible que necesite una nueva.",
     "labelTaken": "Cada cuenta de un servidor necesita su propia etiqueta.",
     "lastAccount": "Un servidor conserva al menos una cuenta. Quita el servidor en su lugar.",
+    "managedChanged": "Esta acción ya no está disponible. Revisa el estado del plugin y la versión disponible.",
+    "managedUnavailable": "Yana no pudo confirmar el cambio. Revisa el estado del plugin antes de volver a intentarlo.",
     "needsComputer": "Este asistente no tiene computadora. Actívala en la configuración del asistente.",
     "needsSignIn": "{{server}} necesita que vuelvas a iniciar sesión en Plugins.",
     "noPackage": "{{where}} no tiene {{name}}.",
