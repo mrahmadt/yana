@@ -594,13 +594,13 @@ describe('a captured note', () => {
     });
     const first = await capture(phone, { text: ' Remember the passport ' });
     expect([first.status, first.json]).toEqual([200, { name: 'Nora' }]);
-    expect(send).toHaveBeenLastCalledWith(chat.userId, chat.id, 'Remember the passport');
+    expect(send).toHaveBeenLastCalledWith(chat.userId, chat.id, 'Remember the passport', [], undefined, true);
 
     // Its chat was never opened.
     const named = await capture(phone, { text: 'Check the price', assistantId: lina.json.id });
     expect([named.status, named.json]).toEqual([200, { name: 'Lina' }]);
     const [hers] = await yana.db.db.select().from(chats).where(eq(chats.assistantId, lina.json.id));
-    expect(send).toHaveBeenLastCalledWith(chat.userId, hers?.id, 'Check the price');
+    expect(send).toHaveBeenLastCalledWith(chat.userId, hers?.id, 'Check the price', [], undefined, true);
     send.mockRestore();
   });
 

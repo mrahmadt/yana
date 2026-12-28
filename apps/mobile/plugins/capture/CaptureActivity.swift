@@ -4,7 +4,7 @@ import ActivityKit
 // (CaptureSession.swift); the widget extension draws it (plugins/widget/YanaWidget.swift).
 @available(iOS 18.0, *)
 struct CaptureAttributes: ActivityAttributes {
-  // By the names of its words, after `capture_`.
+  // By the names of its words, after `capture_`; `signIn` has the widget's own.
   enum Phase: String, Codable { case listening, sending, sent, unsent, nothing, allow, failed, signIn }
 
   struct ContentState: Codable, Hashable {

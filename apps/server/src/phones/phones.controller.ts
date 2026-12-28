@@ -174,7 +174,7 @@ export class PhoneController {
     const userId = request.phone?.userId ?? '';
     const { assistantId, name } = await this.phones.captureTarget(userId, asked);
     const { chatId } = await this.chat.open(userId, assistantId);
-    await this.chat.send(userId, chatId, text);
+    await this.chat.send(userId, chatId, text, [], undefined, true);
     return { name };
   }
 
