@@ -135,8 +135,11 @@ export class PluginCatalogService implements OnApplicationShutdown {
 
   // Resolve the exact reviewed release. A changed repository or digest requires a new choice.
   managedPackage(id: string, image: string): ManagedPlugin | undefined {
-    if (this.off) return undefined;
-    return this.file?.managed.find((plugin) => plugin.id === id && plugin.managed.packages[0].identifier === image);
+    return this.managedListings().find((plugin) => plugin.id === id && plugin.managed.packages[0].identifier === image);
+  }
+
+  managedListings(): ManagedPlugin[] {
+    return this.off ? [] : (this.file?.managed ?? []);
   }
 
   managedBlocked(image: string) {
