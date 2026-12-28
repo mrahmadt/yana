@@ -2117,6 +2117,50 @@ describe('what a group’s members suggest', () => {
     expect((await privateMessages(travel)).some((message) => message.text.includes('packing list'))).toBe(false);
   });
 
+  it('goes on after the others when its plugin is enabled while one of them writes', async () => {
+    const plugin = await ownPlugin('Early lists', 'early');
+    script(TRAVEL, suggests('plugin_suggest', { plugin, reason: 'Writes early lists.' }), { text: 'See the card.' });
+    script(MONEY, { hold: true });
+    await say('@Travel @Money write an early list', team.chatId);
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 15_000 });
+    const id = (await cards()).at(-1)?.pluginSuggestion?.id;
+    await owner.put(`/api/plugins/${plugin}/assistants/${travel}`, {});
+    expect((await owner.post(`/api/assistants/plugin-suggestions/${id}`, { decision: 'enable' })).status).toBe(204);
+    script(TRAVEL, { text: 'Here is the early list.' });
+    ai.finish({ text: 'Mine is done.' });
+    await wait(async () =>
+      expect((await newest(3, team.chatId)).map((row) => row[2]).filter(Boolean)).toEqual([
+        'Mine is done.',
+        'Here is the early list.',
+      ]),
+    );
+    expect(readBy(TRAVEL)).toContain('the person pressed Enable on your card');
+  });
+
+  it('is not suggested again by the member after Ignore, and stays on a reply that is tried again', async () => {
+    const plugin = await ownPlugin('Lost lists', 'lost');
+    const suggestion = suggests('plugin_suggest', { plugin, reason: 'Writes lists.' });
+    script(TRAVEL, suggestion, { fail: 500 }, { fail: 500 }, { fail: 500 }, { fail: 500 });
+    const failed = await answered('@Travel a list', team.chatId);
+    expect(failed?.status).toBe('failed');
+    ai.scripts.get(TRAVEL)?.splice(0);
+    const [card] = (await cards()).filter((call) => call.replyId === failed?.id);
+    const { rows } = await yana.db.pool.query('select attempt from messages where id = $1', [failed?.id]);
+    script(TRAVEL, suggestion, { text: 'Now it works.' });
+    await owner.post(`/api/chats/${team.chatId}/messages/${failed?.id}/retry`, { attempt: rows[0].attempt });
+    await quiet(team.chatId);
+    const kept = (await cards()).filter((call) => call.replyId === failed?.id);
+    expect(kept.map((call) => call.pluginSuggestion?.id)).toEqual([card?.pluginSuggestion?.id]);
+    const ignored = await owner.post(`/api/assistants/plugin-suggestions/${card?.pluginSuggestion?.id}`, {
+      decision: 'ignore',
+    });
+    expect(ignored.status).toBe(204);
+    const before = (await cards()).length;
+    script(TRAVEL, suggestion, { text: 'I leave it.' });
+    await answered('@Travel a list again', team.chatId);
+    expect(await cards()).toHaveLength(before);
+  });
+
   it('writes nothing after Enable once the member left the group', async () => {
     const plugin = await ownPlugin('Late lists', 'late');
     const leaving = await group('Leaving', [nora, travel, money]);
