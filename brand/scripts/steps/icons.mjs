@@ -14,7 +14,8 @@ async function render(raster, { kind, size, detail }) {
 }
 
 const kiteOnly = (variant, size) => {
-  const kite = masterKite({ variant, detail: detailFor(size) });
+  // The kite on its own has its tail from 32 px up; the icon never has it.
+  const kite = masterKite({ variant, detail: size < 32 ? detailFor(size) : 'full' });
   const scale = Math.min(100 / kite.width, 100 / kite.height) * 0.9;
   const body = `<g transform="translate(${fmt((100 - kite.width * scale) / 2)} ${fmt((100 - kite.height * scale) / 2)}) scale(${fmt(scale)})">${kite.body}</g>`;
   return svgDocument({ width: 100, height: 100, title: 'Yana kite', body });
