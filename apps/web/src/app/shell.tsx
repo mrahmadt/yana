@@ -92,7 +92,7 @@ export function AppShell() {
     flushSync(() => setHidden(value));
     // The button that was pressed is gone: the other one takes the focus.
     for (const button of document.querySelectorAll<HTMLElement>('.drawer-button, .drawer-close > button'))
-      if (button.offsetParent) button.focus();
+      if (button.getClientRects().length) button.focus();
   };
   const drawerButton = (
     <button
