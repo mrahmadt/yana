@@ -2679,6 +2679,7 @@
     "checkAccess": "Revisar de nuevo el acceso remoto",
     "skip": "Ir al contenido",
     "closeMenu": "Cerrar el menú",
+    "hideMenu": "Ocultar el menú",
     "openMenu": "Abrir el menú",
     "firstSpaceTitle": "Crea tu primer espacio",
     "firstSpaceText": "Un espacio agrupa asistentes para una parte de tu vida, como Personal o Trabajo. Empieza con un asistente principal.",

@@ -2079,6 +2079,7 @@ p.vault-mono[dir],
 }
 
 .sidebar {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -2117,6 +2118,10 @@ p.vault-mono[dir],
 
 .mobile-bar {
   display: none;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border-block-end: 1px solid transparent;
 }
 
 .drawer-backdrop {
@@ -2130,8 +2135,13 @@ p.vault-mono[dir],
   display: block;
 }
 
+/* On the line of the logo, or of the way back from the settings. */
 .drawer-close {
-  display: none;
+  position: absolute;
+  inset-block-start: var(--space-12);
+  inset-inline-end: var(--space-12);
+  display: flex;
+  block-size: calc(var(--space-32) + 2 * var(--space-4));
 }
 
 /* A card over the corner of the page (corner-card.tsx): under menus, the drawer and dialogs. */
@@ -2273,15 +2283,6 @@ a.row-card-row {
     display: flex;
   }
 
-  /* On the line of the logo, or of the way back from the settings. */
-  .drawer-close {
-    position: absolute;
-    inset-block-start: var(--space-12);
-    inset-inline-end: var(--space-12);
-    display: flex;
-    block-size: calc(var(--space-32) + 2 * var(--space-4));
-  }
-
   /* The kite's tail hangs under the name: the name is what stands beside the X. */
   .drawer-close ~ .logo {
     margin-block-start: var(--space-12);
@@ -2314,11 +2315,22 @@ a.row-card-row {
 
   .mobile-bar {
     display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    padding: var(--space-8) var(--space-12);
-    border-block-end: 1px solid transparent;
   }
+}
+
+/* On a wide screen a person can hide the menu, for the page to fill the screen (shell.tsx): the drawer's button shows it
+   again. */
+.menu-hidden > .sidebar,
+.menu-hidden .app-main:has(.chat-head, .saved-reader-head) > .mobile-bar {
+  display: none;
+}
+
+.menu-hidden .mobile-bar {
+  display: flex;
+}
+
+.menu-hidden .chat-head .drawer-button {
+  display: inline-flex;
 }
 
 /* The way that pages and the drawer move: turned around where people read from right to left. */
