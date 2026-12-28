@@ -51,6 +51,7 @@ import {
   type Connection,
   type CopilotPoll,
   isLocalSite,
+  type MemorySettings,
   type Model,
   type ModelRef,
   type ModelTestResult,
@@ -151,6 +152,9 @@ function ownWindow(model: ListedModel | undefined, limits: Limits[string] = {}):
     : (known ?? limits.learned ?? null);
 }
 
+// Whether the admin turned a chat model of a connection off.
+const isOff = (row: Pick<Row, 'disabledModels'>, model: string) => (row.disabledModels as string[]).includes(model);
+
 // The server's AI connections. Only the admin adds them, and every user's assistants use them.
 @Injectable()
 export class AiService implements OnApplicationBootstrap {
@@ -198,24 +202,25 @@ export class AiService implements OnApplicationBootstrap {
     }
   }
 
-  // A connection as the apps see it: its chat models with the effort levels that each accepts.
+  // A connection as the apps see it: its chat models with the effort levels that each accepts, and apart from them the
+  // ones that the admin turned off.
   private view(row: Row): Connection {
     const catalog = this.catalog.current();
+    const chat = (row.models as ListedModel[]).map((model) => ({
+      ...plain(model),
+      // On the person's own server, the size that Yana counts.
+      contextWindow:
+        row.provider === 'openai-compatible' ? ownWindow(model, (row.limits as Limits)[model.id]) : model.contextWindow,
+      efforts: effortLevelsFor(model, row.provider, catalog),
+    }));
     return {
       id: row.id,
       provider: row.provider,
       providerLabel: PROVIDERS.find((item) => item.id === row.provider)?.label ?? row.provider,
       label: row.label,
       baseUrl: row.baseUrl,
-      models: (row.models as ListedModel[]).map((model) => ({
-        ...plain(model),
-        // On the person's own server, the size that Yana counts.
-        contextWindow:
-          row.provider === 'openai-compatible'
-            ? ownWindow(model, (row.limits as Limits)[model.id])
-            : model.contextWindow,
-        efforts: effortLevelsFor(model, row.provider, catalog),
-      })),
+      models: chat.filter((model) => !isOff(row, model.id)),
+      disabledModels: chat.filter((model) => isOff(row, model.id)),
       embeddingModels: (row.embeddingModels as ListedModel[]).map(plain),
       transcriptionModels: (row.transcriptionModels as ListedModel[]).map(plain),
       imageModels: ((row.imageModels ?? []) as ListedModel[]).map(plain),
@@ -371,7 +376,16 @@ export class AiService implements OnApplicationBootstrap {
       );
       const [updated] = await this.db
         .update(aiConnections)
-        .set({ models, embeddingModels, transcriptionModels, imageModels, videoModels, limits })
+        .set({
+          models,
+          // A model that the provider no longer lists is forgotten here too.
+          disabledModels: sql`(select coalesce(jsonb_agg(off.model), '[]'::jsonb) from jsonb_array_elements(${aiConnections.disabledModels}) as off(model) where ${JSON.stringify(models.map((model) => model.id))}::jsonb @> off.model)`,
+          embeddingModels,
+          transcriptionModels,
+          imageModels,
+          videoModels,
+          limits,
+        })
         .where(eq(aiConnections.id, row.id))
         .returning();
       return this.view(updated ?? row);
@@ -837,10 +851,11 @@ export class AiService implements OnApplicationBootstrap {
 
   private async listed(ref: ModelRef): Promise<ListedModel | undefined> {
     const [row] = await this.db
-      .select({ models: aiConnections.models })
+      .select({ models: aiConnections.models, disabledModels: aiConnections.disabledModels })
       .from(aiConnections)
       .where(eq(aiConnections.id, ref.connectionId));
-    return (row?.models as ListedModel[] | undefined)?.find((item) => item.id === ref.model);
+    if (!row || isOff(row, ref.model)) return undefined;
+    return (row.models as ListedModel[]).find((item) => item.id === ref.model);
   }
 
   // An assistant's models. Its reply model: its own while a connection offers it, else the server's assistant model.
@@ -950,7 +965,10 @@ export class AiService implements OnApplicationBootstrap {
     const rows = await this.db.select().from(aiConnections);
     return rows.some((row) =>
       (row.models as ListedModel[]).some(
-        (model) => !(row.id === ref?.connectionId && model.id === ref.model) && this.sees(row, model.id),
+        (model) =>
+          !(row.id === ref?.connectionId && model.id === ref.model) &&
+          !isOff(row, model.id) &&
+          this.sees(row, model.id),
       ),
     );
   }
@@ -968,6 +986,37 @@ export class AiService implements OnApplicationBootstrap {
         limits: sql`${aiConnections.limits} || jsonb_build_object(${model}::text, coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb) || jsonb_build_object(${which}::text, true))`,
       })
       .where(eq(aiConnections.id, ref.connectionId));
+  }
+
+  // Turns a chat model on or off for everyone. One that the server's own choices use stays on.
+  async switchModel(id: string, input: { model: string; enabled: boolean }): Promise<Connection> {
+    const { row } = await this.credential(id);
+    const { model, enabled } = input;
+    if (!(row.models as ListedModel[]).some((item) => item.id === model))
+      throw new BadRequestException('ai.noSuchModel');
+    if (!enabled && (await this.usedByServer({ connectionId: id, model })))
+      throw new BadRequestException('ai.modelInUse');
+    const others = sql`${aiConnections.disabledModels} - ${model}::text`;
+    const [updated] = await this.db
+      .update(aiConnections)
+      .set({ disabledModels: enabled ? others : sql`(${others}) || jsonb_build_array(${model}::text)` })
+      .where(eq(aiConnections.id, id))
+      .returning();
+    if (!updated) throw new NotFoundException('ai.connectionGone');
+    return this.view(updated);
+  }
+
+  // Whether the admin chose a chat model for the assistants, background work, the safety check or memory.
+  private async usedByServer(ref: ModelRef): Promise<boolean> {
+    const settings = await this.settings.get();
+    const defaults = settings.aiDefaults as Partial<AiDefaults>;
+    const memory = settings.memory as MemorySettings | null;
+    return [
+      defaults.assistantModel,
+      defaults.backgroundModel,
+      defaults.judgeModel,
+      memory?.mode === 'advanced' ? memory.memoryModel : null,
+    ].some((used) => used?.connectionId === ref.connectionId && used.model === ref.model);
   }
 
   // A model's context window as the admin entered it, on a connection to their own server only.

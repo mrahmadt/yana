@@ -3248,6 +3248,15 @@ export default interface Resources {
           "title": "Replace the API key of {{name}}"
         },
         "saveAndContinue": "Save and continue",
+        "switches": {
+          "action": "Choose models",
+          "done": "Done",
+          "inUse": "In use: {{places}}. Choose another model there before you turn this one off.",
+          "intro": "Models that are on can be chosen by everyone on this server. If you turn one off, assistants that use it go back to the default model, and routines that use it stop until another model is chosen.",
+          "none": "No models match. Try another word.",
+          "search": "Search models",
+          "title": "Models of {{name}}"
+        },
         "test": {
           "answered": "The model answered in {{seconds}} seconds.",
           "intro": "Sends one short test message to the provider, which may charge for it. No chat is saved.",

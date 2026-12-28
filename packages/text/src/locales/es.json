@@ -18,6 +18,7 @@
     "effortNotOffered": "Este modelo no ofrece ese nivel de esfuerzo",
     "enterKey": "Ingresa la clave de API",
     "enterServer": "Ingresa la dirección del servidor",
+    "modelInUse": "Este modelo es una de las opciones del propio servidor. Elige otro allí antes de desactivarlo.",
     "modelNotAvailable": "Elige un modelo disponible",
     "noChatModels": "Esta conexión funciona, pero no ofrece modelos de chat.",
     "noDictation": "Este servidor no tiene un modelo que convierta voz en texto",

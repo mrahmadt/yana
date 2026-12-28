@@ -3,6 +3,7 @@ import {
   AiDefaultsSchema,
   ChatGptFinishSchema,
   ModelRefSchema,
+  ModelSwitchSchema,
   ModelWindowSchema,
   ReplaceKeySchema,
   VoiceSampleSchema,
@@ -75,6 +76,12 @@ export class AiController {
   @Get('connections/:id/voices')
   voices(@Param('id', ParseUUIDPipe) id: string) {
     return this.ai.voicesOf(id);
+  }
+
+  // Turns a chat model on or off for everyone.
+  @Put('connections/:id/models')
+  switchModel(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.ai.switchModel(id, parseBody(ModelSwitchSchema, body));
   }
 
   // The context window of a model of the admin's own server.

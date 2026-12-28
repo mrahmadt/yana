@@ -993,6 +993,15 @@
         "again": "Para usarla de nuevo, vuelve a conectarla.",
         "confirm": "Quitar conexión"
       },
+      "switches": {
+        "action": "Elegir modelos",
+        "title": "Modelos de {{name}}",
+        "intro": "Todas las personas de este servidor pueden elegir los modelos activados. Si desactivas uno, los asistentes que lo usan vuelven al modelo predeterminado y las rutinas que lo usan se detienen hasta que se elija otro modelo.",
+        "search": "Buscar modelos",
+        "none": "Ningún modelo coincide. Prueba con otra palabra.",
+        "inUse": "En uso: {{places}}. Elige otro modelo allí antes de desactivar este.",
+        "done": "Listo"
+      },
       "windows": {
         "title": "Ventanas de contexto",
         "unknown": "Yana aún no sabe cuánto puede leer {{model}} a la vez, así que cuenta 32000 tokens. Si este aviso sigue aquí después de la primera respuesta, ingresa el tamaño que usa tu servidor.",

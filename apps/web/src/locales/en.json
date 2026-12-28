@@ -971,6 +971,15 @@
         "again": "To use it again later, connect it again.",
         "confirm": "Remove connection"
       },
+      "switches": {
+        "action": "Choose models",
+        "title": "Models of {{name}}",
+        "intro": "Models that are on can be chosen by everyone on this server. If you turn one off, assistants that use it go back to the default model, and routines that use it stop until another model is chosen.",
+        "search": "Search models",
+        "none": "No models match. Try another word.",
+        "inUse": "In use: {{places}}. Choose another model there before you turn this one off.",
+        "done": "Done"
+      },
       "windows": {
         "title": "Context windows",
         "unknown": "Yana does not know yet how much {{model}} can read at once, so it counts 32,000 tokens. If this is still here after a first reply, enter the size from your server.",

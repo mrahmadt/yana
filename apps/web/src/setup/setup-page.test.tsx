@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { startI18n } from '../i18n';
 import { SetupPage } from './setup-page';
+import { ModelsDialog } from './step-ai';
 
 let admin = false;
 vi.mock('../auth', () => ({
@@ -135,6 +136,7 @@ it('uses the first available assistant model regardless of the safety recommenda
   const connection = {
     label: 'One',
     provider: 'openai',
+    disabledModels: [],
     embeddingModels: [],
     transcriptionModels: [],
     imageModels: [],
@@ -162,4 +164,40 @@ it('uses the first available assistant model regardless of the safety recommenda
   };
   client.setQueryData(['ai', 'defaults'], { defaults, recommendedJudge });
   expect(render()).toContain('value="one::manual" selected');
+});
+
+it('switches each chat model of a connection, and keeps on one that the server uses', () => {
+  const model = (id: string) => ({ id, name: id, efforts: [], contextWindow: null });
+  const html = renderToStaticMarkup(
+    <ModelsDialog
+      connection={{
+        id: 'one',
+        provider: 'openai',
+        providerLabel: 'OpenAI',
+        label: 'One',
+        baseUrl: null,
+        models: [model('beta'), model('gamma')],
+        disabledModels: [model('alpha')],
+        embeddingModels: [],
+        transcriptionModels: [],
+        imageModels: [],
+        videoModels: [],
+        speech: false,
+      }}
+      uses={[
+        { place: 'Default assistant model', ref: { connectionId: 'one', model: 'beta' } },
+        { place: 'Safety check', ref: { connectionId: 'other', model: 'gamma' } },
+      ]}
+      onClose={() => {}}
+      onChanged={async () => {}}
+    />,
+  );
+  const [alpha, beta, gamma] = html.match(/<label class="switch-row">.*?<\/label>/g) ?? [];
+  expect(alpha).toContain('alpha');
+  expect(alpha).toContain('aria-checked="false"');
+  expect(alpha).not.toContain('disabled');
+  expect(beta).toContain('In use: Default assistant model.');
+  expect(beta).toContain('disabled');
+  expect(gamma).toContain('aria-checked="true"');
+  expect(gamma).not.toContain('disabled');
 });
