@@ -9,6 +9,7 @@ import {
   type GitHubPreview,
   OwnPluginSchema,
   type PluginAccountGrants,
+  PluginAskSchema,
   PluginAssignmentSchema,
   type PluginCatalog,
   type PluginProgram,
@@ -55,7 +56,13 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Auth } from '../auth';
 import type { Config } from '../config';
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '../errors';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { GITHUB_KEY, SettingsStore } from '../settings/settings-store';
@@ -522,6 +529,13 @@ export class PluginsController {
   @Get('catalog')
   catalogRead(): Promise<PluginCatalog> {
     return this.catalog.read();
+  }
+
+  @Post('ask')
+  @HttpCode(204)
+  async ask(@Body() body: unknown): Promise<void> {
+    const { name } = parseBody(PluginAskSchema, body);
+    if (!(await this.catalog.ask(name))) throw new ServiceUnavailableException('plugins.notAsked');
   }
 
   // The picture of a plugin of the catalog. Its name changes with it, so a browser keeps it.

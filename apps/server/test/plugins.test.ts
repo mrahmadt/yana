@@ -1920,8 +1920,10 @@ describe('the plugin catalog', () => {
     expect(await read()).toEqual({ plugins: null });
     let answer: () => Response = () => Response.json({ format: 1, plugins: [entry] });
     const asked: string[] = [];
-    const http = (async (url: URL) => {
+    let lastBody: unknown;
+    const http = (async (url: URL, init?: RequestInit) => {
       asked.push(url.href);
+      lastBody = init?.body;
       return answer();
     }) as unknown as typeof fetch;
     await catalog().start(http);
@@ -1962,6 +1964,16 @@ describe('the plugin catalog', () => {
     expect(asked.slice(asks)).toEqual([`http://cloud.invalid/plugins/icons/${icon}`]);
     expect((await admin.get(`/api/plugins/icons/${'b'.repeat(32)}.svg`)).status).toBe(404);
     expect((await yana.browser().get(`/api/plugins/icons/${icon}`)).status).toBe(401);
+    // Asks for one that the catalog does not have: Yana Cloud gets its name only.
+    const sent = asked.length;
+    answer = () => Response.json({ received: true });
+    expect((await admin.post('/api/plugins/ask', { name: ' Trello ' })).status).toBe(204);
+    expect(asked.slice(sent)).toEqual(['http://cloud.invalid/api/plugin-requests']);
+    expect(lastBody).toBe('{"name":"Trello"}');
+    expect((await admin.post('/api/plugins/ask', { name: ' x ' })).status).toBe(400);
+    expect((await yana.browser().post('/api/plugins/ask', { name: 'Trello' })).status).toBe(401);
+    answer = () => new Response('', { status: 429 });
+    expect((await admin.post('/api/plugins/ask', { name: 'Trello' })).status).toBe(503);
     // A kind of picture that this Yana does not know costs the plugin only its picture.
     answer = () => Response.json({ format: 1, plugins: [{ ...entry, icon: 'new.avif' }] });
     await catalog().refresh();
