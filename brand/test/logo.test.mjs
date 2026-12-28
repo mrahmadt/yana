@@ -28,7 +28,7 @@ test('every kite detail comes in every variant', () => {
 });
 
 test('all logo files exist', () => {
-  assert.equal(LOCKUP_FILES.length, 37);
+  assert.equal(LOCKUP_FILES.length, 39);
   for (const { file } of LOCKUP_FILES) {
     assert.ok(existsSync(new URL(file, kit)), `${file} is missing`);
     const svg = read(file);
