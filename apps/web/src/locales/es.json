@@ -4550,7 +4550,7 @@
       "localNetwork": "Yana se conecta a tu servidor Yana en tu red.",
       "camera": "Yana usa la cámara para escanear el código QR de tu servidor y para tomar las fotos que envías a un asistente.",
       "microphone": "Yana usa el micrófono cuando grabas o dictas para un asistente.",
-      "speech": "Yana usa el servicio de voz del dispositivo para pasar a texto lo que dictas.",
+      "speech": "Yana usa el servicio de voz del dispositivo para «Dile a Yana» y para pasar a texto lo que dictas si eliges este dispositivo para ello.",
       "location": "Yana usa tu ubicación cuando guardas el lugar donde estás o cuando lo permites para una solicitud.",
       "locationAlways": "Yana detecta cuándo llegas a un lugar que guardaste o sales de él, también con la app cerrada, para iniciar las rutinas que creaste para ese lugar.",
       "photos": "Yana guarda una imagen en tus fotos cuando tú lo eliges.",
