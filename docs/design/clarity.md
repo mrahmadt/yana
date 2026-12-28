@@ -143,6 +143,9 @@ Surfaces:
 - `subtle` is for a quiet part inside a white surface. Avoid it for a box on the canvas, where it hardly shows.
 - The header has `--header-fill`, with no line and no shadow. What opens from it, such as a menu, has the usual colors.
   The side menu stays `panel`. In the phone app the header goes on behind the clock.
+- An iPhone Duo keeps its clock in a strip on the right (folded, and unfolded on its long side). There the header goes on
+  down the strip, with the chat's buttons under the clock as icons: the menu button, the assistant's tabs, and at the
+  bottom its other buttons. The open tab is `header-mark` with a `header` icon. The strip stays on the right in Arabic.
 
 Accessibility:
 
@@ -283,6 +286,7 @@ Icons come from one family, Lucide, on every platform.
 | Loading | `Loading` in `apps/web/src/components/loading.tsx`. Nothing for 300 ms, then a skeleton of the content's shape (chat, rows or form) with a shimmer; on a whole page still waiting after 1 s, the Working kite (the assistant's own when known) and words for what it waits for. An action the person started shows `Waiting`: a small Working kite and specific words. |
 | Refreshing | Content that stays on screen while it reloads keeps showing and gets a thin line moving under the page header instead of a skeleton. Build it with the first screen that refreshes this way. |
 | Corner card | `CornerCards` in `apps/web/src/app/corner-card.tsx`. News that can wait, over the page: under the header at the end on a wide screen, above the message box or the save bar on a phone. One at a time, and the server says which. It blocks nothing, takes no focus and is announced politely; Close and every answer are kept on the server. |
+| Security notice | `SecurityNotice` in `apps/web/src/app/security-notice.tsx`. For admins, above every page: an error Notice with a message from Yana Cloud, until the server has the version that solves the problem. Update now leads to Updates; Remind me tomorrow hides it for a day, for this admin. It has no Close. The message is plain text, never with links. |
 | Share Yana | `ShareYana` in `apps/web/src/components/share-yana.tsx`. "Star on GitHub" and one icon for each site, as plain links: nothing of those sites is loaded. The marks are in `brand-icons.tsx` (Simple Icons, CC0). |
 | Dialog and sheet | Title, content, actions, close or back, safe scrolling, focus kept inside and returned on close. In the phone app dialogs and row menus are sheets: from the bottom, with a grip, and pulled down to close beside their Close button. |
 | Confirmation | `ConfirmDialog` names the action and its consequence, with a distinct Cancel. Use solid `danger` for a loss (the default) and `primary` for an action that keeps the person’s data. |

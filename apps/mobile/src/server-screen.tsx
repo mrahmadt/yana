@@ -79,9 +79,10 @@ export function ServerScreen({
   makesRoom: boolean;
   onMakesRoom: () => void;
   // What the clock and the home bar cover. `fills`: the page goes behind them. One from before does not say so.
-  edges: { top: number; bottom: number };
+  edges: { top: number; bottom: number; right: number };
   fills: boolean;
-  onFills: () => void;
+  // `right`: the page also goes behind what is on the right, as on an iPhone Duo.
+  onFills: (right: boolean) => void;
 }) {
   const { colors } = useLook();
   const web = useRef<WebView<object>>(null);
@@ -241,12 +242,13 @@ export function ServerScreen({
     };
   }, [makesRoom, bottom, fills]);
 
-  const { top: edgeTop, bottom: edgeBottom } = edges;
+  const { top: edgeTop, bottom: edgeBottom, right: edgeRight } = edges;
   useEffect(() => {
     if (!fills) return;
-    const event = `new CustomEvent('yana-edges', { detail: ${JSON.stringify({ top: edgeTop, bottom: edgeBottom })} })`;
+    const detail = { top: edgeTop, bottom: edgeBottom, right: edgeRight };
+    const event = `new CustomEvent('yana-edges', { detail: ${JSON.stringify(detail)} })`;
     web.current?.injectJavaScript(`window.dispatchEvent(${event}); true;`);
-  }, [fills, edgeTop, edgeBottom]);
+  }, [fills, edgeTop, edgeBottom, edgeRight]);
 
   const outside = (address: string) => {
     if (linkTarget(address, server) !== 'refuse') void Linking.openURL(address).catch(() => {});
@@ -323,7 +325,7 @@ export function ServerScreen({
       case 'keyboard':
         return onMakesRoom();
       case 'edges':
-        onFills();
+        onFills((args as { right?: boolean } | null)?.right === true);
         return edges;
       // The page starts again: what it was listening to is over, and it asks for the edge and the clock again. Not from
       // onLoadStart, which Android also sends for each step inside the page.

@@ -1,6 +1,13 @@
-import { InstallUpdateSchema, type UpdatesAttention, type UpdatesView } from '@app/contracts';
-import { Body, Controller, Delete, Get, HttpCode, Inject, Post, UseGuards } from '@nestjs/common';
-import { AdminGuard } from '../guards';
+import {
+  InstallUpdateSchema,
+  NoticeLaterSchema,
+  type SecurityNoticeView,
+  type UpdatesAttention,
+  type UpdatesView,
+} from '@app/contracts';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common';
+import { UnauthorizedException } from '../errors';
+import { AdminGuard, type AuthedRequest } from '../guards';
 import { parseBody } from '../http';
 import { UpdatesService } from './updates.service';
 
@@ -18,6 +25,21 @@ export class UpdatesController {
   @Get('attention')
   async attention(): Promise<UpdatesAttention> {
     return { attention: await this.updates.attention() };
+  }
+
+  // The security notice, for the banner on every page.
+  @Get('notice')
+  async notice(@Req() { user }: AuthedRequest): Promise<{ notice: SecurityNoticeView | null }> {
+    if (!user) throw new UnauthorizedException('signIn.continue');
+    return { notice: await this.updates.notice(user.id) };
+  }
+
+  // Remind me tomorrow: for this admin only.
+  @Post('notice/later')
+  @HttpCode(204)
+  async noticeLater(@Req() { user }: AuthedRequest, @Body() body: unknown): Promise<void> {
+    if (!user) throw new UnauthorizedException('signIn.continue');
+    await this.updates.noticeLater(user.id, parseBody(NoticeLaterSchema, body).id);
   }
 
   @Post('check')
