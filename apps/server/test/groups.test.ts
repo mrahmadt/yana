@@ -6,6 +6,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { ChatSearch } from '../src/chat/chat-search';
 import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
 import { FactsService } from '../src/memory/facts';
@@ -1410,12 +1411,136 @@ describe('a long group chat', () => {
   });
 });
 
+const memoryIs = async (memory: Record<string, unknown>) =>
+  expect((await owner.put('/api/settings/memory', memory)).status).toBe(204);
+
+describe('a member that searches the group’s earlier chat', () => {
+  const insert = async (chat: string, rows: [who: string | null, text: string, delivery?: 'joined'][]) => {
+    for (const [who, text, delivery] of rows)
+      await yana.db.pool.query(
+        'insert into messages (chat_id, role, text, assistant_id, delivery) values ($1, $2, $3, $4, $5)',
+        [chat, who ? 'assistant' : 'user', text, who, delivery ?? null],
+      );
+  };
+  // Everything so far is only in the summary, not in what a member reads.
+  const summarized = (chat: string) =>
+    yana.db.pool.query(
+      `insert into chat_summaries (chat_id, through_seq, text, period_start, period_end, model)
+       select $1, max(seq), 'Old discussion', now(), now(), 'test' from messages where chat_id = $1`,
+      [chat],
+    );
+  const search = async (chat: string, query: string, more: Record<string, string> = {}) => {
+    script(TRAVEL, { text: '', calls: [{ name: 'chat_search', args: { query, ...more } }] }, { text: 'Found it.' });
+    expect((await answered('@Travel look it up.', chat))?.status).toBe('complete');
+    const result = requestsOf(TRAVEL)
+      .at(-1)
+      ?.messages.findLast((message) => message.role === 'tool');
+    return JSON.parse(result?.content ?? 'null').matches as { role: string; from?: string; text: string }[];
+  };
+
+  it('finds who said it, in this group only', async () => {
+    const [one, other] = [await group('Searched', [travel, money]), await group('Not searched', [travel, money])];
+    const gone = await assistant('Gone', GUIDE);
+    await insert(one.chatId, [
+      [null, 'Voucher Lisbon is mine'],
+      [travel, 'Voucher Lisbon noted'],
+      [money, 'Voucher Lisbon costs 40'],
+      [gone, 'Voucher Lisbon, bye'],
+    ]);
+    await insert(other.chatId, [[null, 'Voucher Lisbon elsewhere']]);
+    const own = (await owner.get(`/api/assistants/${travel}/chat`)).json.chatId;
+    await insert(own, [[null, 'Voucher Lisbon in private']]);
+    await owner.request('DELETE', `/api/assistants/${gone}`);
+    await summarized(one.chatId);
+    await insert(one.chatId, [[null, 'Voucher Lisbon just now']]);
+    expect((await search(one.chatId, 'voucher lisbon')).map(({ role, from, text }) => [role, from, text])).toEqual([
+      ['assistant', 'An assistant that left the group', 'Voucher Lisbon, bye'],
+      ['assistant', 'Money', 'Voucher Lisbon costs 40'],
+      ['assistant', 'you', 'Voucher Lisbon noted'],
+      ['user', undefined, 'Voucher Lisbon is mine'],
+    ]);
+    expect((await search(one.chatId, 'voucher', { role: 'user' })).map((hit) => hit.text)).toEqual([
+      'Voucher Lisbon is mine',
+    ]);
+    const tool = requestsOf(TRAVEL)
+      .at(-1)
+      ?.tools?.find((each) => each.function.name === 'chat_search');
+    expect(JSON.stringify(tool)).toContain('this group chat');
+  });
+
+  it('leaves out every reply to a message with a secret, and what joined it', async () => {
+    const { chatId: chat } = await group('Secrets', [travel, money]);
+    await insert(chat, [
+      [null, 'Train tickets please'],
+      [travel, 'Train ticket for Oslo'],
+      [null, 'Door PIN 5678'],
+      [travel, 'Noted.'],
+      [money, 'The train ticket opens with 5678'],
+      [null, 'And the garage', 'joined'],
+      [travel, 'Train ticket and 5678 for the garage'],
+      [null, 'Thanks'],
+      [money, 'Train ticket paid'],
+    ]);
+    await summarized(chat);
+    expect((await search(chat, 'train ticket')).map((hit) => hit.text)).toEqual([
+      'Train ticket paid',
+      'Train ticket for Oslo',
+      'Train tickets please',
+    ]);
+  });
+
+  it('follows each member’s own setting', async () => {
+    const { chatId: chat } = await group('Settings', [travel, money]);
+    await insert(chat, [[null, 'Sunday lunch']]);
+    await summarized(chat);
+    await owner.patch(`/api/assistants/${travel}`, { chatSearch: 'off' });
+    try {
+      await say('@Travel @Money hello', chat);
+      await quiet(chat);
+      expect(toolNames(requestsOf(TRAVEL).at(-1))).not.toContain('chat_search');
+      expect(toolNames(requestsOf(MONEY).at(-1))).toContain('chat_search');
+    } finally {
+      await owner.patch(`/api/assistants/${travel}`, { chatSearch: 'keyword' });
+    }
+  });
+
+  it('finds by meaning in the index that the members share', async () => {
+    const { chatId: chat } = await group('Meaning', [money, travel]);
+    await insert(chat, [
+      [null, 'The hotel by the harbour'],
+      [money, 'It is called Blue Door'],
+      [null, 'My PIN 5678'],
+      [money, 'Harbour saved with 5678'],
+    ]);
+    await summarized(chat);
+    const connectionId = (await yana.db.pool.query('select id from ai_connections')).rows[0].id;
+    await memoryIs({
+      mode: 'advanced',
+      memoryModel: { connectionId, model: 'test-model' },
+      embeddingModel: { connectionId, model: 'text-embedding-test' },
+    });
+    try {
+      expect((await owner.patch(`/api/assistants/${travel}`, { chatSearch: 'semantic' })).status).toBe(200);
+      await yana.app.get(ChatSearch).settled(chat);
+      const { rows } = await yana.db.pool.query(
+        'select m.text from message_embeddings e join messages m on m.id = e.message_id where m.chat_id = $1',
+        [chat],
+      );
+      expect(rows.map((row) => row.text).sort()).toEqual(['It is called Blue Door', 'The hotel by the harbour']);
+      // Not all the words are there: only the meaning finds it.
+      expect((await search(chat, 'harbour hotel place'))[0]?.text).toBe('The hotel by the harbour');
+      ai.scripts.get(LEARN)?.splice(0);
+    } finally {
+      await owner.patch(`/api/assistants/${travel}`, { chatSearch: 'keyword' });
+      await memoryIs({ mode: 'off' });
+    }
+  });
+});
+
 describe('what each member knows in a group', () => {
   const systemOf = (who: string) => requestsOf(who).at(-1)?.messages[0]?.content ?? '';
   const notesOf = async (id: string) =>
     (await yana.db.pool.query('select content from memory_notes where assistant_id = $1', [id])).rows[0]?.content ?? '';
-  const memoryIs = async (memory: Record<string, unknown>) =>
-    expect((await owner.put('/api/settings/memory', memory)).status).toBe(204);
   afterAll(() => memoryIs({ mode: 'off' }));
 
   it('is its own notes and open work, which it changes for itself only', async () => {

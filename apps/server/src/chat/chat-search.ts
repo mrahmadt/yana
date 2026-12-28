@@ -4,12 +4,12 @@ import { and, desc, eq, inArray, isNull, lt, lte, ne, type SQL, sql } from 'driz
 import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { assistants, chatSummaries, chats, messageEmbeddings, messages } from '../db/schema';
+import { assistants, chatSummaries, chats, groupMembers, messageEmbeddings, messages } from '../db/schema';
 import { looksLikeSecret } from '../memory/secret-like';
 import { noteError } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { DB } from '../tokens';
-import { stampOf } from './instructions';
+import { FORMER_MEMBER, stampOf } from './instructions';
 import type { RunTool, ToolOutcome } from './tools';
 
 // The same literal match as /find, including punctuation, % and _.
@@ -23,6 +23,8 @@ export type SearchScope = {
   throughSeq: number;
   zone: string;
   memoryOff: boolean;
+  // In a group's chat: its members' names by their ids, as the others read them.
+  names?: Record<string, string>;
 };
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -40,26 +42,40 @@ const SearchInput = z.object({
 const endsTask = (reply: string) =>
   `coalesce((select n.continues from messages n where n.chat_id = ${reply}.chat_id and n.role = 'assistant'
     and n.routine is null and n.seq > ${reply}.seq order by n.seq limit 1) <> ${reply}.id, true)`;
-const otherHalf = sql<string[] | null>`(select array_agg(o.text order by o.seq) from messages o
+const privateExchange = sql<string[] | null>`(select array_agg(o.text order by o.seq) from messages o
   where o.chat_id = messages.chat_id and messages.routine is null and o.routine is null
     and o.seq > coalesce((select p.seq from messages p where p.chat_id = messages.chat_id and p.role = 'assistant'
       and p.routine is null and p.seq < messages.seq and ${sql.raw(endsTask('p'))} order by p.seq desc limit 1), 0)
     and o.seq <= coalesce((select q.seq from messages q where q.chat_id = messages.chat_id and q.role = 'assistant'
       and q.routine is null and q.seq >= messages.seq and ${sql.raw(endsTask('q'))} order by q.seq limit 1), 9223372036854775807))`;
+// In a group's chat several members answer a message, and what the person sends meanwhile joins it: an exchange is all
+// from a message that begins a request up to the next that does.
+const beginsRequest = (message: string) =>
+  `${message}.chat_id = messages.chat_id and ${message}.role = 'user' and ${message}.routine is null
+    and ${message}.delivery is distinct from 'joined'
+    and coalesce((select n.role from messages n where n.chat_id = ${message}.chat_id and n.routine is null
+      and n.seq < ${message}.seq order by n.seq desc limit 1), 'assistant') = 'assistant'`;
+const groupExchange = sql<string[] | null>`(select array_agg(o.text order by o.seq) from messages o
+  where o.chat_id = messages.chat_id and messages.routine is null and o.routine is null
+    and o.seq >= coalesce((select max(p.seq) from messages p
+      where p.seq <= messages.seq and ${sql.raw(beginsRequest('p'))}), 0)
+    and o.seq < coalesce((select min(q.seq) from messages q
+      where q.seq > messages.seq and ${sql.raw(beginsRequest('q'))}), 9223372036854775807))`;
 // The whole exchange, this message included. Each message on its own, as one label can swallow the next when joined;
 // and joined, as a label and its value can come in two messages.
 const safe = (row: { text: string; other: string[] | null }) => {
   const exchange = row.other ?? [row.text];
   return !exchange.some(looksLikeSecret) && !looksLikeSecret(exchange.join('\n'));
 };
-const pick = {
+const pick = (inGroup: boolean) => ({
   id: messages.id,
   role: messages.role,
+  assistantId: messages.assistantId,
   text: messages.text,
   createdAt: messages.createdAt,
-  other: otherHalf,
-};
-type Hit = Pick<typeof messages.$inferSelect, 'id' | 'role' | 'text' | 'createdAt'> & {
+  other: inGroup ? groupExchange : privateExchange,
+});
+type Hit = Pick<typeof messages.$inferSelect, 'id' | 'role' | 'assistantId' | 'text' | 'createdAt'> & {
   other: string[] | null;
   start?: number;
 };
@@ -132,45 +148,72 @@ export class ChatSearch {
     return connection?.embeddingModels.some((model) => model.id === ref.model) ? ref : null;
   }
 
-  // Enabling search, fitting a reply and publishing a summary can happen together. Only one writer per assistant.
+  // Enabling search, fitting a reply and publishing a summary can happen together. Only one writer per chat.
   // A failed batch stays eligible for the next reply. Neither saving a setting nor answering waits for this work.
-  schedule(assistantId: string): void {
-    const next = this.settled(assistantId)
-      .then(() => this.indexOlder(assistantId))
+  schedule(chatId: string): void {
+    const next = this.settled(chatId)
+      .then(() => this.indexOlder(chatId))
       .catch((error) => this.logger.warn(`Could not index earlier messages: ${noteError('memory', error)}`))
       .finally(() => {
-        if (this.indexing.get(assistantId) === next) this.indexing.delete(assistantId);
+        if (this.indexing.get(chatId) === next) this.indexing.delete(chatId);
       });
-    this.indexing.set(assistantId, next);
+    this.indexing.set(chatId, next);
   }
 
-  settled(assistantId: string): Promise<void> {
-    return this.indexing.get(assistantId) ?? Promise.resolve();
+  // The chats that an assistant searches: its own, and those of its groups.
+  async scheduleAll(assistantId: string): Promise<void> {
+    for (const { id } of await this.searchers(eq(assistants.id, assistantId))) this.schedule(id);
   }
 
-  private async indexScope(assistantId: string) {
-    const [chat] = await this.db
-      .select({ id: chats.id, cut: chats.searchThrough, summary: chatSummaries.throughSeq })
+  settled(chatId: string): Promise<void> {
+    return this.indexing.get(chatId) ?? Promise.resolve();
+  }
+
+  // Chats with the assistants that search in them: a private chat's own, a group's members.
+  private searchers(where: SQL | undefined) {
+    return this.db
+      .select({ id: chats.id, mode: assistants.chatSearch })
       .from(chats)
-      .innerJoin(assistants, eq(assistants.id, chats.assistantId))
+      .leftJoin(groupMembers, eq(groupMembers.groupId, chats.groupId))
+      .innerJoin(assistants, eq(assistants.id, sql`coalesce(${chats.assistantId}, ${groupMembers.assistantId})`))
+      .where(where);
+  }
+
+  // A group's members share the index, made while one of them searches by meaning.
+  private async indexScope(chatId: string) {
+    const [chat] = await this.db
+      .select({
+        assistantId: assistants.id,
+        groupId: chats.groupId,
+        cut: chats.searchThrough,
+        summary: chatSummaries.throughSeq,
+      })
+      .from(chats)
+      .leftJoin(groupMembers, eq(groupMembers.groupId, chats.groupId))
+      .innerJoin(assistants, eq(assistants.id, sql`coalesce(${chats.assistantId}, ${groupMembers.assistantId})`))
       .leftJoin(chatSummaries, eq(chatSummaries.chatId, chats.id))
-      .where(and(eq(assistants.id, assistantId), eq(assistants.chatSearch, 'semantic')))
+      .where(and(eq(chats.id, chatId), eq(assistants.chatSearch, 'semantic')))
       .orderBy(desc(chatSummaries.throughSeq))
       .limit(1);
     if (!chat) return null;
     const through = Math.max(chat.cut, chat.summary ?? 0);
     const ref = through ? await this.embeddingModel() : null;
-    return ref && { chatId: chat.id, through, ref, model: keyOf(ref) };
+    return ref && { ...chat, through, ref, model: keyOf(ref) };
   }
 
-  private async indexOlder(assistantId: string) {
+  private async indexOlder(chatId: string) {
     let before: number | undefined;
     for (;;) {
-      const scope = await this.indexScope(assistantId);
+      const scope = await this.indexScope(chatId);
       if (!scope) return;
-      const { chatId, through, model, ref } = scope;
+      const { assistantId, through, model, ref } = scope;
       const rows = await this.db
-        .select({ id: messages.id, seq: messages.seq, text: messages.text, other: otherHalf })
+        .select({
+          id: messages.id,
+          seq: messages.seq,
+          text: messages.text,
+          other: scope.groupId ? groupExchange : privateExchange,
+        })
         .from(messages)
         .leftJoin(
           messageEmbeddings,
@@ -198,8 +241,8 @@ export class ChatSearch {
       for (let i = 0; i < parts.length; i += BATCH) {
         // Even one long message can span several calls. Stop on a reset or change of setting between them.
         if (i > 0) {
-          const current = await this.indexScope(assistantId);
-          if (current?.model !== model || current.chatId !== chatId || current.through < through) return;
+          const current = await this.indexScope(chatId);
+          if (current?.model !== model || current.through < through) return;
         }
         const texts = parts.slice(i, i + BATCH).map((part) => part.text);
         vectors.push(...(await this.ai.embed(ref, texts, { kind: 'embed', assistantId, chatId })));
@@ -221,7 +264,7 @@ export class ChatSearch {
   }
 
   private async byMeaning(
-    { assistantId, chatId }: SearchScope,
+    { assistantId, chatId, names }: SearchScope,
     earlier: SQL | undefined,
     query: string,
   ): Promise<Hit[]> {
@@ -250,7 +293,7 @@ export class ChatSearch {
       .as('nearest');
     return (
       this.db
-        .select({ ...pick, start: nearest.start })
+        .select({ ...pick(Boolean(names)), start: nearest.start })
         .from(nearest)
         .innerJoin(messages, eq(messages.id, nearest.id))
         // Exclude weak neighbours (cosine similarity at most 0.2) even when there are fewer than five hits.
@@ -263,7 +306,7 @@ export class ChatSearch {
   tool(scope: SearchScope): RunTool {
     return {
       description: [
-        'Find earlier messages outside your current view of this private chat, including before a summary.',
+        `Find earlier messages outside your current view of this ${scope.names ? 'group' : 'private'} chat, including before a summary.`,
         scope.memoryOff
           ? 'Use only when the person explicitly asks about an earlier conversation.'
           : 'Use when an earlier detail matters and is missing or uncertain, not on every reply.',
@@ -277,11 +320,9 @@ export class ChatSearch {
 
   private async find(scope: SearchScope, input: z.output<typeof SearchInput>): Promise<ToolOutcome> {
     // The owner can turn search off while a reply is being written or recovered.
-    const [current] = await this.db
-      .select({ mode: assistants.chatSearch })
-      .from(chats)
-      .innerJoin(assistants, eq(assistants.id, chats.assistantId))
-      .where(and(eq(chats.id, scope.chatId), eq(chats.userId, scope.userId), eq(chats.assistantId, scope.assistantId)));
+    const [current] = await this.searchers(
+      and(eq(chats.id, scope.chatId), eq(chats.userId, scope.userId), eq(assistants.id, scope.assistantId)),
+    );
     if (!current || current.mode === 'off')
       return { output: { error: 'Chat search is off.' }, status: 'failed', summary: 'Chat search is off' };
     const { query, role, from, to } = input;
@@ -296,7 +337,7 @@ export class ChatSearch {
     );
     const words = query.split(/\s+/);
     const literal = await this.db
-      .select(pick)
+      .select(pick(Boolean(scope.names)))
       .from(messages)
       .where(and(earlier, ...words.map(messageContains)))
       .orderBy(desc(messageContains(query)), desc(messages.seq))
@@ -313,6 +354,10 @@ export class ChatSearch {
       .slice(0, MAX_RESULTS)
       .map((hit) => ({
         role: hit.role,
+        ...(scope.names &&
+          hit.role === 'assistant' && {
+            from: hit.assistantId === scope.assistantId ? 'you' : (scope.names[hit.assistantId ?? ''] ?? FORMER_MEMBER),
+          }),
         time: stampOf(hit.createdAt, scope.zone),
         text: excerpt(hit, query.toLowerCase()),
       }));

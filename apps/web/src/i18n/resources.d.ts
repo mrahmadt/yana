@@ -110,12 +110,12 @@ export default interface Resources {
       "chatSearch": {
         "fallback": "Using keyword search until the admin sets up an embedding model in This server › Memory.",
         "keyword": {
-          "text": "{{name}} finds words and phrases from older messages in this chat.",
+          "text": "{{name}} finds words and phrases from older messages in the same chat, also in a group.",
           "title": "By keyword"
         },
         "label": "Search in earlier chat",
         "off": {
-          "text": "{{name}} can’t look up older messages in this chat.",
+          "text": "{{name}} can’t look up older messages in its chats.",
           "title": "Off"
         },
         "semantic": {

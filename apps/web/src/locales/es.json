@@ -2558,11 +2558,11 @@
     "chatSearch": {
       "off": {
         "title": "Desactivada",
-        "text": "{{name}} no puede buscar mensajes anteriores en este chat."
+        "text": "{{name}} no puede buscar mensajes anteriores en sus chats."
       },
       "keyword": {
         "title": "Por palabra clave",
-        "text": "{{name}} encuentra palabras y frases de mensajes anteriores de este chat."
+        "text": "{{name}} encuentra palabras y frases de mensajes anteriores del mismo chat, también en un grupo."
       },
       "semantic": {
         "title": "Por significado",
