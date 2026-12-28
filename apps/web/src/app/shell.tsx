@@ -21,6 +21,7 @@ import { CornerCards } from './corner-card';
 import { lastSpace, menuHidden, settingsReturn, useBackupsAttention, useMe, useUpdatesAttention } from './data';
 import { swipeOpensMenu, useMenuSwipe } from './menu-swipe';
 import { NewSpaceDialog } from './new-space';
+import { SecurityNotice } from './security-notice';
 import { SettingsNav } from './settings-nav';
 import { AccountMenu, Sidebar, SpaceMark } from './sidebar';
 
@@ -181,6 +182,7 @@ export function AppShell() {
             </div>
           </Notice>
         )}
+        {me.data.user.role === 'admin' && <SecurityNotice userId={me.data.user.id} />}
         <CornerCards userId={me.data.user.id} />
         <main id="main" tabIndex={-1} className="page-area">
           <Outlet context={{ me: me.data, space, drawerButton, accessPaused: Boolean(pause) } satisfies ShellContext} />
