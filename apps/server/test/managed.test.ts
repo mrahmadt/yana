@@ -359,6 +359,17 @@ it('holds an upgrade when creation fails after the old container has been remove
   expect(command).not.toHaveBeenCalled();
 });
 
+it('reports a pending installation failure and backs off while the manager is offline', async () => {
+  const service = manager();
+  const a = await service.install('alice', 'test', image);
+  if (!a) throw new Error('Missing installation');
+  command.mockRejectedValueOnce(new ComputerServiceError('unreachable', 'offline'));
+  await service.tick();
+  expect(await service.get('alice', a.id)).toMatchObject({ state: 'failed', retryAt: expect.any(Date) });
+  await service.tick();
+  expect(command).toHaveBeenCalledTimes(1);
+});
+
 it('does not reset healthy installations on redundant enable or manager outages', async () => {
   const service = manager();
   const a = await service.install('alice', 'test', image);

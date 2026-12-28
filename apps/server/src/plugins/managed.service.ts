@@ -375,7 +375,14 @@ export class ManagedService implements OnApplicationShutdown {
         }
       }
     } catch (error) {
-      if (error instanceof ComputerServiceError && (error.code === 'unreachable' || error.code === 'secret')) return;
+      // Losing contact is not evidence that an active process stopped. Pending owner
+      // requests, however, need a visible failure and the ordinary retry delay.
+      if (
+        (row.state === 'running' || row.state === 'starting') &&
+        error instanceof ComputerServiceError &&
+        (error.code === 'unreachable' || error.code === 'secret')
+      )
+        return;
       const blocked = error instanceof ComputerServiceError && error.code === 'blocked' && desired === 'running';
       const delay = minute * Math.min(60, 2 ** row.failures);
       await this.db

@@ -15,8 +15,9 @@ import { commaList } from '../i18n/format';
 import { AskDialog } from './ask-dialog';
 import { isOf, matches, updateReady, useCatalog } from './catalog';
 import { AddEntryDialog } from './catalog-page';
-import { usePluginActions, usePlugins } from './data';
+import { useManaged, usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
+import { managedStatus } from './managed';
 import { ConnectDialog, connectedTo } from './package-servers';
 import { accountNeeds, brokenAccount, PluginIcon, TierBadge, useHolds } from './parts';
 import { ProgramDialog } from './program-dialog';
@@ -242,6 +243,7 @@ function CatalogTile({
 function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) => void }) {
   const { t } = useTranslation();
   const catalog = useCatalog();
+  const managed = useManaged();
   const [words, setWords] = useState('');
   const [category, setCategory] = useState('');
   const [asking, setAsking] = useState(false);
@@ -255,7 +257,7 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
         {t('plugins.catalog.loading')}
       </p>
     );
-  const all = catalog.data?.plugins;
+  const all = catalog.data?.plugins && [...catalog.data.plugins, ...(managed.data?.catalog ?? [])];
   if (!all)
     return (
       <Notice tone={catalog.isError ? 'error' : undefined}>
@@ -269,7 +271,7 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
   const looked = words.trim();
   const found = all.filter((plugin) => matches(plugin, looked, category));
   // Also in no other category.
-  const missing = looked.length > 1 && !all.some((plugin) => matches(plugin, looked, ''));
+  const missing = managed.isSuccess && looked.length > 1 && !all.some((plugin) => matches(plugin, looked, ''));
   return (
     <div className="stack">
       <div className="plugin-filters">
@@ -312,6 +314,14 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
             ? t('plugins.browse.found', { count: found.length })
             : ''}
       </p>
+      {managed.isError && (
+        <LoadProblem
+          error={managed.error}
+          title={t('plugins.loadFailed')}
+          busy={managed.isFetching}
+          onRetry={() => void managed.refetch()}
+        />
+      )}
       {found.length === 0 ? (
         <div className="stack">
           <p className="supporting">{t(missing && asked === looked ? 'plugins.ask.sent' : 'plugins.browse.none')}</p>
@@ -335,9 +345,34 @@ function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) =
         </div>
       ) : (
         <ul className="list-plain plugin-grid">
-          {found.map((plugin) => (
-            <CatalogTile key={plugin.id} entry={plugin} base={base} onAdd={onAdd} />
-          ))}
+          {found.map((plugin) =>
+            'image' in plugin ? (
+              <li key={plugin.id} className="card plugin-card">
+                <span className="plugin-card-head">
+                  <PluginIcon plugin={plugin} />
+                  <span className="plugin-card-text">
+                    <Link className="label plugin-card-name" to={`${base}/managed/${plugin.id}`}>
+                      {plugin.name}
+                    </Link>
+                    <span className="supporting">{plugin.summary}</span>
+                  </span>
+                  <span className="supporting">
+                    {t(
+                      managed.data?.installations.some((row) => row.plugin === plugin.id && row.state !== 'retained')
+                        ? 'plugins.catalog.added'
+                        : 'plugins.managed.local',
+                    )}
+                  </span>
+                </span>
+                <span className="row plugin-card-foot">
+                  <TierBadge tier={plugin.tier} />
+                  <bdi className="supporting">{plugin.publisher}</bdi>
+                </span>
+              </li>
+            ) : (
+              <CatalogTile key={plugin.id} entry={plugin} base={base} onAdd={onAdd} />
+            ),
+          )}
         </ul>
       )}
     </div>
@@ -348,6 +383,7 @@ function Yours({ base, spaceId }: { base: string; spaceId: string }) {
   const { t } = useTranslation();
   const holds = useHolds();
   const plugins = usePlugins();
+  const managed = useManaged();
   const assistants = useAssistants(spaceId);
   const catalog = useCatalog().data?.plugins;
   const [removing, setRemoving] = useState<PluginView | null>(null);
@@ -361,55 +397,86 @@ function Yours({ base, spaceId }: { base: string; spaceId: string }) {
         onRetry={() => void plugins.refetch()}
       />
     );
-  if (plugins.data.length === 0) return <p className="supporting">{t('plugins.yours.none')}</p>;
+  if (!plugins.data.length && !managed.data?.installations.length && !managed.isError)
+    return managed.isPending ? null : <p className="supporting">{t('plugins.yours.none')}</p>;
   return (
     <>
-      <ul className="card list plugin-list">
-        {plugins.data.map((plugin) => {
-          const users = (assistants.data ?? []).filter((assistant) => plugin.assistants.includes(assistant.id));
-          const does = catalog?.find((entry) => isOf(plugin, entry))?.summary ?? plugin.skills[0]?.description;
-          const broken = plugin.blocked ? undefined : brokenAccount(plugin);
-          const state = plugin.blocked
-            ? t('plugins.blocked.short')
-            : broken
-              ? t(accountNeeds(broken))
-              : updateReady(plugin, catalog) && t('plugins.update.ready');
-          return (
-            <li key={plugin.id}>
-              <Link className="plugin-row" to={`${base}/${plugin.id}`}>
-                <PluginIcon plugin={plugin} />
-                <span className="plugin-row-text">
-                  <span className="label">
-                    <bdi>{plugin.name}</bdi>
+      {managed.isError && (
+        <LoadProblem
+          error={managed.error}
+          title={t('plugins.loadFailed')}
+          busy={managed.isFetching}
+          onRetry={() => void managed.refetch()}
+        />
+      )}
+      {!!(plugins.data.length || managed.data?.installations.length) && (
+        <ul className="card list plugin-list">
+          {managed.data?.installations.map((row) => {
+            const entry = managed.data.catalog.find((item) => item.id === row.plugin);
+            const name = entry?.name ?? row.plugin;
+            return (
+              <li key={row.id}>
+                <Link className="plugin-row" to={`${base}/managed/${row.plugin}`}>
+                  <PluginIcon plugin={entry ?? { id: row.plugin, name }} />
+                  <span className="plugin-row-text">
+                    <span className="label">
+                      <bdi>{name}</bdi>
+                    </span>
+                    <span className="supporting">{t(`plugins.managed.status.${managedStatus(row)}`)}</span>
                   </span>
-                  <span className="supporting plugin-does" dir="auto">
-                    {does ?? holds.plugin(plugin)}
-                  </span>
-                  {state && (
-                    <span className={`pill ${plugin.blocked ? 'danger' : broken ? 'warning' : ''}`}>{state}</span>
+                  {row.state === 'running' && entry && entry.image !== row.image && (
+                    <span className="pill">{t('plugins.update.ready')}</span>
                   )}
-                </span>
-                {users.length > 0 ? (
-                  <AssistantStack assistants={users} />
-                ) : (
-                  assistants.data && <span className="supporting plugin-unused">{t('plugins.yours.unused')}</span>
-                )}
-              </Link>
-              <RowMenu
-                label={t('plugins.more', { name: plugin.name })}
-                items={[
-                  {
-                    label: t('plugins.remove.action'),
-                    icon: <Trash2 size={16} aria-hidden="true" />,
-                    danger: true,
-                    onSelect: () => setRemoving(plugin),
-                  },
-                ]}
-              />
-            </li>
-          );
-        })}
-      </ul>
+                </Link>
+              </li>
+            );
+          })}
+          {plugins.data.map((plugin) => {
+            const users = (assistants.data ?? []).filter((assistant) => plugin.assistants.includes(assistant.id));
+            const does = catalog?.find((entry) => isOf(plugin, entry))?.summary ?? plugin.skills[0]?.description;
+            const broken = plugin.blocked ? undefined : brokenAccount(plugin);
+            const state = plugin.blocked
+              ? t('plugins.blocked.short')
+              : broken
+                ? t(accountNeeds(broken))
+                : updateReady(plugin, catalog) && t('plugins.update.ready');
+            return (
+              <li key={plugin.id}>
+                <Link className="plugin-row" to={`${base}/${plugin.id}`}>
+                  <PluginIcon plugin={plugin} />
+                  <span className="plugin-row-text">
+                    <span className="label">
+                      <bdi>{plugin.name}</bdi>
+                    </span>
+                    <span className="supporting plugin-does" dir="auto">
+                      {does ?? holds.plugin(plugin)}
+                    </span>
+                    {state && (
+                      <span className={`pill ${plugin.blocked ? 'danger' : broken ? 'warning' : ''}`}>{state}</span>
+                    )}
+                  </span>
+                  {users.length > 0 ? (
+                    <AssistantStack assistants={users} />
+                  ) : (
+                    assistants.data && <span className="supporting plugin-unused">{t('plugins.yours.unused')}</span>
+                  )}
+                </Link>
+                <RowMenu
+                  label={t('plugins.more', { name: plugin.name })}
+                  items={[
+                    {
+                      label: t('plugins.remove.action'),
+                      icon: <Trash2 size={16} aria-hidden="true" />,
+                      danger: true,
+                      onSelect: () => setRemoving(plugin),
+                    },
+                  ]}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {removing && (
         <RemoveDialog plugin={removing} onClose={() => setRemoving(null)} onRemoved={() => setRemoving(null)} />
       )}
