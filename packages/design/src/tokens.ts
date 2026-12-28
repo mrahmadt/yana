@@ -490,6 +490,8 @@ export const picture = {
 export const control = {
   // Minimum visual height of a web or desktop control for a mouse.
   height: 40,
+  // Visual height of a small button: an optional action under a line of the chat. Its tap area is still `touch-target`.
+  'small-height': 32,
   // Minimum effective target on touch screens in the browser.
   'touch-target': 44,
   // Minimum height of a native phone control (44pt on iOS and 48dp on Android are the floors).

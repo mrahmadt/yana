@@ -2025,6 +2025,11 @@ describe('chat reminders', () => {
       time: due.slice(11, 16),
     });
     expect(call?.summary).toContain(saved.time);
+    // The page says it as "today at …": the instant, with Riyadh's three hours taken off again.
+    expect(call?.reminder).toMatchObject({
+      at: new Date(Date.parse(`${saved.date}T${saved.time}:00Z`) - 180 * 60_000).toISOString(),
+      timeZone: 'Asia/Riyadh',
+    });
     await say('Which reminders are set?', { action: 'list' });
     expect(JSON.stringify(ai.requests.at(-1)?.messages.at(-1))).toContain('Stand up');
     await say('Set that reminder again', { action: 'save', message: 'Stand up', date: saved.date, time: saved.time });

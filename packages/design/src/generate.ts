@@ -132,6 +132,7 @@ export function renderCss() {
     ]),
     `  --picture-height: ${rem(picture.height)};`,
     `  --control-height: ${rem(control.height)};`,
+    `  --control-small-height: ${rem(control['small-height'])};`,
     `  --control-touch-target: ${rem(control['touch-target'])};`,
     `  --focus-ring-gap: ${focusRing.gap}px;`,
     `  --focus-ring-width: ${focusRing.width}px;`,

@@ -1202,6 +1202,9 @@ describe('a reminder for an open item', () => {
     );
     const second = await chat.say('Make it a day later at 10');
     expect(second.tools[0]?.summary).toMatch(/^Reminder for this item changed: /);
+    // What the page needs to say it in its own words.
+    expect(second.tools[0]?.reminder).toMatchObject({ item: 'Compare three laptops', changed: true });
+    expect(second.tools[0]?.reminder?.at).toMatch(new RegExp(`^${later(4)}T`));
     rows = await reminderRows(chat.assistantId);
     expect(rows.filter((row) => row.open_work_id === item.id)).toMatchObject([{ date: later(4), time: '10:00' }]);
     expect(rows).toHaveLength(2);

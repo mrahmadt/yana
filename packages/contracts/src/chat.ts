@@ -153,8 +153,19 @@ export type ToolCall = {
   queries?: string[];
   // A file of the person that the call read or handed back, for the page to open; its id is null once it was deleted.
   file?: MessageFile;
-  // A plain reminder action in this assistant's chat. Never the message or the previous values.
-  reminder?: { assistantId: string; id: string; receiptId?: string; undone?: boolean };
+  // A plain reminder action in this assistant's chat. Never the previous values, nor the message (`item` below is a title).
+  // `at` and `timeZone`: when a one-time reminder that the call set is due, for the page to say it as "tomorrow".
+  reminder?: {
+    assistantId: string;
+    id: string;
+    receiptId?: string;
+    undone?: boolean;
+    at?: string;
+    timeZone?: string;
+    // The title of the open work that the reminder is for, and whether the call changed the item's own reminder.
+    item?: string;
+    changed?: boolean;
+  };
   proposal?: RoutineProposal;
   // A suggestion for About you (`about_you_suggest`): its card. The call holds the suggestion's id and texts; the
   // decision is the suggestion's own (`POST /api/about-you-suggestions/:id`), given when the chat is read and in the

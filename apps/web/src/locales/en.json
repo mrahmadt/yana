@@ -237,16 +237,26 @@
     "undone": "Undone",
     "loading": "Loading routines…",
     "reminder": "Reminder",
+    "setFor": "Reminder set for {{when}}",
+    "setForWork": "Reminder set for {{when}} · Open work: “{{item}}”",
+    "changedForWork": "Reminder changed to {{when}} · Open work: “{{item}}”",
+    "dueWhen": {
+      "today": "today at {{time}}",
+      "yesterday": "yesterday at {{time}}",
+      "tomorrow": "tomorrow at {{time}}",
+      "other": "{{date}} at {{time}}",
+      "zone": "{{when}} ({{zone}})"
+    },
     "snooze": {
       "label": "Snooze",
       "10m": "For 10 minutes",
       "1h": "For 1 hour",
       "3h": "For 3 hours",
       "tomorrow": "Tomorrow at 9:00",
-      "until": "Snoozed until {{date}}",
+      "until": "Snoozed until {{when}}",
       "cancel": "Cancel snooze",
       "copy": "Snoozed reminder",
-      "late": "Snoozed reminder · Due {{date}} ({{zone}})"
+      "late": "Snoozed reminder · Due {{when}}"
     },
     "instructions": "Instructions",
     "reminderHint": "{{name}} will post these exact words in your chat. No AI is used.",
@@ -403,7 +413,7 @@
     "removeWork": "Delete task",
     "confirmWork": "Delete this task?",
     "saveWork": "Save routine",
-    "lateReminder": "Reminder · Due {{date}} ({{zone}})",
+    "lateReminder": "Reminder · Due {{when}}",
     "history": "History",
     "noRuns": "No runs yet",
     "fired": "Ran on {{at}}",

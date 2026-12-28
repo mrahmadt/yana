@@ -358,6 +358,7 @@ function reported(
   change: typeof routineChanges.$inferSelect,
   assistantId: string,
   line: Pick<ToolOutcome, 'summary'> = { summary: change.summary },
+  due?: Pick<NonNullable<ToolCall['reminder']>, 'at' | 'timeZone' | 'item' | 'changed'>,
 ): ToolOutcome {
   const summary = change.undone ? 'Reminder change undone.' : change.summary;
   return {
@@ -369,6 +370,7 @@ function reported(
       assistantId,
       ...(change.occurrenceId && { receiptId: change.id }),
       ...(change.undone && { undone: true }),
+      ...due,
     },
   };
 }
@@ -1251,6 +1253,7 @@ export class RoutinesService {
       let summary: string;
       // The usual receipt: a new reminder at one time.
       let line: Pick<ToolOutcome, 'summary'> | undefined;
+      let due: Parameters<typeof reported>[3];
       let saved: Reminder;
       call.signal.throwIfAborted();
       // The open item that the reminder is for: under the assistant's lock, as open work changes its items.
@@ -1296,8 +1299,16 @@ export class RoutinesService {
           ? `Reminder for this item changed${saved.enabled ? '' : ' (paused)'}: ${whenSaved(saved, clock)}`
           : `Reminder ${same ? 'already ' : ''}${saved.enabled ? 'set' : 'paused'}${saved.repeat ? ' · ' : ' for '}${whenSaved(saved, clock)}`;
         if (item) summary += ` · for open work: ${JSON.stringify(item.title)}`;
-        if (!item && !same && saved.enabled && !saved.repeat)
-          line = toolLine('toolLines.reminderSet', { when: whenSaved(saved, clock) });
+        if (!same && saved.enabled && !saved.repeat) {
+          if (!item) line = toolLine('toolLines.reminderSet', { when: whenSaved(saved, clock) });
+          if (saved.date && saved.time)
+            due = {
+              at: dueInstant(saved.date, saved.time, clock.timeZone).toISOString(),
+              timeZone: clock.timeZone,
+              ...(item && { item: item.title }),
+              ...(changed && { changed: true }),
+            };
+        }
         if (same) {
           return { status: 'done' as const, summary, output: { id: saved.id, result: summary } };
         }
@@ -1333,7 +1344,7 @@ export class RoutinesService {
         })
         .returning();
       if (!receipt) throw missing();
-      return reported(receipt, call.assistantId, line);
+      return reported(receipt, call.assistantId, line, due);
     });
   }
 
