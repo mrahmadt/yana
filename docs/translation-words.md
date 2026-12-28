@@ -13,6 +13,9 @@ before changing `ar.json` or `es.json`; add a word here when a new feature bring
 - **Arabic:** simple Modern Standard Arabic that every country understands, no dialect. Buttons are verbal nouns (حفظ,
   إلغاء, حذف); hints speak to the person in the masculine singular, the usual form in apps (اختر, أدخل). Digits are
   1 2 3. Punctuation is ، ؛ ؟ and quotes are «…». Add a vowel mark only where a word could be misread.
+- **Arabic, an assistant's name:** a person can give an assistant a man's or a woman's name, so no verb, adjective or
+  pronoun agrees with `{{name}}`. Use a noun or the passive: "بطلب من {{name}}", "{{name}} بحاجة إليك", "يمكن لـ {{name}}", not "يطلب {{name}}". The
+  word مساعد itself stays masculine.
 - **Spanish:** neutral Spanish for Spain and Latin America, with "tú". No "vosotros", no voseo. Buttons are infinitives
   (Guardar, Eliminar). Only the first word of a title has a capital. Questions and exclamations open with ¿ and ¡;
   quotes are «…».
@@ -23,6 +26,7 @@ before changing `ar.json` or `es.json`; add a word here when a new feature bring
 | --- | --- | --- |
 | assistant | مساعد، مساعدون | asistente |
 | main assistant | المساعد الرئيسي | asistente principal |
+| needs you | بحاجة إليك | te necesita |
 | space | مساحة، مساحات | espacio |
 | group | مجموعة | grupo |
 | chat | محادثة | chat |
