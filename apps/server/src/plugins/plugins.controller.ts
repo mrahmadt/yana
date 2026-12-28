@@ -11,6 +11,7 @@ import {
   type ManagedInstallation,
   ManagedInstallSchema,
   type ManagedOverview,
+  ManagedPairSchema,
   OwnPluginSchema,
   type PluginAccountGrants,
   PluginAskSchema,
@@ -75,6 +76,7 @@ import { AUTH, CONFIG } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { type GitHubAddress, GitHubProblem, gitHubAddress, gitHubFetch, previewGitHub, readGitHub } from './github';
 import { ManagedService, managedView } from './managed.service';
+import { ManagedPairing } from './managed-pairing';
 import {
   type Access,
   connect,
@@ -143,6 +145,7 @@ export class PluginsController {
     @Inject(SignInService) private readonly signIns: SignInService,
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
     @Inject(ManagedService) private readonly managed: ManagedService,
+    @Inject(ManagedPairing) private readonly pairing: ManagedPairing,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
@@ -442,6 +445,7 @@ export class PluginsController {
     const input = parseBody(AccountAddSchema, body);
     const server = await this.plugins.ownServer(userOf(request), id);
     if (!server) throw new NotFoundException(GONE);
+    if (server.address.startsWith('managed:')) throw new ConflictException('plugins.managedChanged');
     const env = input.env ?? {};
     if (server.program) await this.savedProgramTools(userOf(request), id, server.program, env);
     const read = server.program
@@ -472,6 +476,7 @@ export class PluginsController {
     const { signIn } = parseBody(SignInAgainSchema, body);
     const server = await this.plugins.ownServer(userOf(request), id);
     if (!server) throw new NotFoundException(GONE);
+    if (server.address.startsWith('managed:')) throw new ConflictException('plugins.managedChanged');
     const read = await this.readServer(userOf(request), server.address, { signIn }).catch((error) => {
       throw asRequestError(error);
     });
@@ -492,6 +497,7 @@ export class PluginsController {
     const { header, env = {} } = parseBody(AccountKeySchema, body);
     const server = await this.plugins.ownServer(userOf(request), id);
     if (!server) throw new NotFoundException(GONE);
+    if (server.address.startsWith('managed:')) throw new ConflictException('plugins.managedChanged');
     if (!server.program && !header) throw new BadRequestException('plugins.giveHeader');
     const view = await this.plugins.one(userOf(request), id);
     if (view?.server?.accounts.find((account) => account.id === accountId)?.signIn)
@@ -524,12 +530,46 @@ export class PluginsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Param('accountId', ParseUUIDPipe) accountId: string,
   ): Promise<PluginView> {
-    return accountAnswer(await this.plugins.removeAccount(userOf(request), id, accountId));
+    const owner = userOf(request);
+    return accountAnswer(
+      await this.plugins.removeAccount(owner, id, accountId, (saved) =>
+        this.pairing.disconnect(owner, id, accountId, saved),
+      ),
+    );
   }
 
   @Get()
   list(@Req() request: AuthedRequest): Promise<PluginView[]> {
     return this.plugins.list(userOf(request));
+  }
+
+  @Post('managed/:id/pair')
+  pair(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.pairing.start(userOf(request), id, parseBody(ManagedPairSchema, body));
+  }
+  @Get('managed/pair/:id')
+  async pairPage(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Res() reply: FastifyReply) {
+    const html = await this.pairing.page(userOf(request), id);
+    return reply
+      .header('content-type', 'text/html; charset=utf-8')
+      .header('cache-control', 'no-store')
+      .header('referrer-policy', 'no-referrer')
+      .header('x-content-type-options', 'nosniff')
+      .header(
+        'content-security-policy',
+        "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+      )
+      .send(html);
+  }
+  @Post('managed/pair/:id')
+  @HttpCode(200)
+  pairStatus(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.pairing.poll(userOf(request), id);
+  }
+  @Delete('managed/pair/:id')
+  @HttpCode(204)
+  cancelPair(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    this.pairing.cancel(userOf(request), id);
   }
 
   @Get('managed')
@@ -666,7 +706,7 @@ export class PluginsController {
       if (error instanceof BadRequestException) throw error;
       const problem = server.program
         ? programProblem(error, who, endedOf(client), secretsIn(server.access.headers, server.program.args))
-        : problemOf(error, server.address, Boolean(server.access.auth));
+        : problemOf(error, server.address, Boolean(server.access.auth || server.access.managed));
       const message = server.program ? problem.message : problem.message.replace(/^\S+/, who);
       // Shown on the plugin, as after an assistant's call; not when the server only refused this call.
       if (!(error instanceof ProtocolError))

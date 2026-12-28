@@ -20,6 +20,7 @@ import { RemoteAccessService } from '../remote/remote.service';
 import type { SecretBox } from '../secret-box';
 import { CONFIG, DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
+import { ManagedService } from './managed.service';
 import { type Access, guardedFetch, ServerProblem, SignInNeeded, SignInRenewed } from './mcp';
 
 // Where a service sends the person back after they signed in.
@@ -46,6 +47,7 @@ type Flow = {
 // An account the person signed in to: the client, its tokens and when the access token expires (ms), and the return
 // address it was registered with. `own`: the client is the person's own app, which they may use again.
 export type SignedIn = {
+  managed?: { owner: string; id: string };
   client: StoredOAuthClientInformation;
   own?: true;
   tokens: StoredOAuthTokens;
@@ -120,6 +122,7 @@ export class SignInService {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(RemoteAccessService) private readonly remote: RemoteAccessService,
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
+    @Inject(ManagedService) private readonly managed: ManagedService,
   ) {}
 
   private get loopback() {
@@ -418,6 +421,29 @@ export class SignInService {
   async accountAccess(accountId: string): Promise<Access | null> {
     const first = await this.current(accountId);
     if (!first) return null;
+    if (first.managed) {
+      const { owner, id } = first.managed;
+      return {
+        headers: {},
+        managed: async (signal, held) => {
+          const now = await this.current(accountId);
+          if (!now || now.dead || now.managed?.id !== id || now.managed.owner !== owner) throw new SignInNeeded();
+          return this.managed.connect(
+            owner,
+            id,
+            { authorization: `Bearer ${now.tokens.access_token}` },
+            signal,
+            held,
+            async () => {
+              const current = await this.current(accountId, true);
+              if (current?.renewed) throw new SignInRenewed();
+              if (!current || current.dead) throw new SignInNeeded();
+              throw new Error('The sign-in service could not renew the sign-in');
+            },
+          );
+        },
+      };
+    }
     const flow: Flow = { client: first.client, ...(first.discovery && { discovery: first.discovery }) };
     const sdk = provider(first.redirectUrl, flow, {});
     return {
@@ -468,9 +494,21 @@ export class SignInService {
       };
       const refreshToken = signedIn.tokens.refresh_token;
       if (!refreshToken) return force || (signedIn.expiresAt ?? 0) <= Date.now() ? dead() : signedIn;
-      const discovery = signedIn.discovery;
+      let discovery = signedIn.discovery;
       let tokens: StoredOAuthTokens;
       try {
+        const route = signedIn.managed
+          ? await this.managed.authorization(signedIn.managed.owner, signedIn.managed.id)
+          : null;
+        if (route && route.endpoint.origin !== discovery?.authorizationServerUrl) {
+          discovery = await discoverOAuthServerInfo(route.endpoint, { fetchFn: route.request });
+          if (
+            discovery.authorizationServerUrl !== route.endpoint.origin ||
+            discovery.resourceMetadata?.resource !== route.endpoint.href ||
+            discovery.authorizationServerMetadata?.token_endpoint !== `${route.endpoint.origin}/token`
+          )
+            return signedIn;
+        }
         tokens = await refreshAuthorization(
           discovery?.authorizationServerUrl ?? new URL('/', await this.addressOf(tx, accountId)),
           {
@@ -478,7 +516,7 @@ export class SignInService {
             clientInformation: signedIn.client,
             refreshToken,
             ...(discovery?.resourceMetadata?.resource && { resource: discovery.resourceMetadata.resource }),
-            fetchFn: guardedFetch(this.loopback, TOKEN_MS),
+            fetchFn: route?.request ?? guardedFetch(this.loopback, TOKEN_MS),
           },
         );
       } catch (error) {
@@ -488,6 +526,7 @@ export class SignInService {
       }
       const next: SignedIn = {
         ...signedIn,
+        ...(discovery && { discovery }),
         tokens: { ...tokens, refresh_token: tokens.refresh_token ?? refreshToken },
         expiresAt: expiry(tokens),
       };

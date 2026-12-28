@@ -1433,6 +1433,67 @@ export default interface Resources {
         "viewLabel": "View {{name}}"
       },
       "loadFailed": "Couldn’t load your plugins",
+      "managed": {
+        "available": "Version {{version}} available",
+        "changed": "The plugin changed. Close this window and check its status.",
+        "confirm": {
+          "erase": "This removes the plugin and permanently deletes local data and sign-ins for all its accounts. Yana backups cannot restore this data.",
+          "install": "Yana will run version {{version}} on your server. Yana backups do not include this plugin’s local data.",
+          "reinstall": "Version {{version}} will use the data kept on this server. Previously connected accounts may reconnect.",
+          "remove": "All accounts will stop. Keep local data to reuse it if you reinstall on this server.",
+          "reset": "This permanently deletes local data and sign-ins for every account in this plugin. You’ll need to reconnect them. Yana backups cannot restore this data.",
+          "upgrade": "Update to version {{version}} with your existing data? Active accounts may disconnect briefly. Paused plugins stay paused."
+        },
+        "connect": "Connect account",
+        "continue": "Continue to {{name}}",
+        "enable": "Resume",
+        "erase": "Delete data",
+        "eraseConfirm": "Permanently delete data",
+        "expired": "The link expired. Start again to get a new one.",
+        "first": "Connect your first account",
+        "fixed": "The update failed. Try the available version with your existing data.",
+        "heading": {
+          "erase": "Local data",
+          "remove": "Remove plugin",
+          "reset": "Reset all accounts",
+          "upgrade": "Plugin update"
+        },
+        "hint": {
+          "erase": "Kept for reinstallation on this server.",
+          "remove": "Keep or delete local data.",
+          "reset": "Deletes local data and requires reconnection."
+        },
+        "install": "Install",
+        "keep": "Remove and keep data",
+        "local": "Runs on your server",
+        "pause": "Pause",
+        "paused": "Assistants and routines can’t use this plugin until you resume it. Your data stays on this server.",
+        "private": "New accounts are private. Choose which assistants can use them after connecting.",
+        "reconnect": "Reconnect {{label}}",
+        "reinstall": "Reinstall",
+        "remove": "Remove",
+        "reset": "Reset",
+        "resetConfirm": "Delete data and reset",
+        "restart": "Start again",
+        "restricted": "This plugin needs the computer service with restricted networking. Ask the server admin to enable it.",
+        "retry": "Retry",
+        "status": {
+          "attention": "Update failed · Plugin stopped",
+          "blocked": "Blocked by the catalog",
+          "failed": "Couldn’t finish. Yana will retry automatically.",
+          "paused": "Paused",
+          "pausing": "Pausing…",
+          "pending": "Preparing plugin…",
+          "removing": "Removing…",
+          "retained": "Removed · Local data kept",
+          "running": "Running",
+          "starting": "Starting…"
+        },
+        "stopped": "The new version couldn’t start. Your local data is still on this server.",
+        "unlisted": "The catalog has no available version right now.",
+        "upgrade": "Update",
+        "waiting": "Complete the connection using the instructions below. Keep this code private."
+      },
       "more": "More actions for {{name}}",
       "notFound": "This plugin no longer exists",
       "ofAssistant": {

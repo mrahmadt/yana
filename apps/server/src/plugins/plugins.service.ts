@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  type ManagedPair,
   type OwnPluginInput,
   type PackageServer,
   PLUGINS_MAX,
@@ -18,6 +19,7 @@ import {
   assistants,
   chats,
   assistantPluginAccounts as grants,
+  managedPlugins,
   messages,
   pluginAccounts,
   pluginServers,
@@ -33,6 +35,7 @@ import { ConflictException, ForbiddenException } from '../errors';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
+import { serving } from './managed.service';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
 import { secretsIn } from './programs.service';
 import type { ChoiceAccount, KeptView, NotedAccount, Reached, ServerChoice } from './server-tools';
@@ -175,6 +178,7 @@ export class PluginsService {
           ),
           server: {
             address: server.address,
+            ...(server.address === `managed:${row.id}` && { managed: true }),
             accounts: accounts
               .filter((account) => account.pluginId === row.id)
               .map(({ id, label, headers, signIn, needsSignIn }) => ({
@@ -261,13 +265,15 @@ export class PluginsService {
       address: string;
       headers: Headers | null;
       signIn?: SignedIn;
+      label?: string;
       tools: ServerTool[];
       // A program, and the assistant that uses it from now on.
       program?: PluginProgram;
       assistantId?: string;
     },
+    db: Reader = this.db,
   ): Promise<PluginResult> {
-    return this.db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       await tx.execute(sql`select 1 from "user" where id = ${userId} for no key update`);
       const owned = await tx.select({ slug: plugins.slug }).from(plugins).where(eq(plugins.userId, userId));
       if (owned.length >= PLUGINS_MAX) return { error: 'full' as const };
@@ -277,7 +283,14 @@ export class PluginsService {
       );
       const [row] = await tx
         .insert(plugins)
-        .values({ userId, kind: 'server', name: input.name, source: input.address, slug })
+        .values({
+          ...(input.signIn?.managed && { id: input.signIn.managed.id }),
+          userId,
+          kind: 'server',
+          name: input.name,
+          source: input.address,
+          slug,
+        })
         .returning();
       if (!row) throw new Error('The plugin was not saved');
       await tx.insert(pluginServers).values({
@@ -292,6 +305,7 @@ export class PluginsService {
         .insert(pluginAccounts)
         .values({
           pluginId: row.id,
+          label: input.label ?? '',
           headers: input.headers ? this.box.sealJson(input.headers) : null,
           signIn: input.signIn ? this.box.sealJson(input.signIn) : null,
         })
@@ -344,9 +358,18 @@ export class PluginsService {
         ),
       )
       .orderBy(asc(plugins.slug), asc(pluginTools.name));
-    const tools = found.flatMap(({ address, ...tool }) =>
-      this.catalog.blockedReason({ server: address }) ? [] : [tool],
-    );
+    const managedIds = found.filter((tool) => tool.address.startsWith('managed:')).map((tool) => tool.pluginId);
+    const active = new Set<string>();
+    if (managedIds.length) {
+      const rows = await db.select().from(managedPlugins).where(inArray(managedPlugins.id, managedIds));
+      for (const row of rows) {
+        const image = serving(row);
+        if (image && !this.catalog.managedBlocked(image)) active.add(row.id);
+      }
+    }
+    const tools = found
+      .filter((tool) => !tool.address.startsWith('managed:') || active.has(tool.pluginId))
+      .flatMap(({ address, ...tool }) => (this.catalog.blockedReason({ server: address }) ? [] : [tool]));
     if (tools.length === 0) return [];
     const accounts = await db
       .select({
@@ -673,8 +696,14 @@ export class PluginsService {
   }
 
   // A new sign-in of an account (its sign-in expired, or it had a key): its key is no longer sent.
-  async signInAgain(userId: string, pluginId: string, accountId: string, signIn: SignedIn): Promise<AccountResult> {
-    return this.db.transaction(async (tx) => {
+  async signInAgain(
+    userId: string,
+    pluginId: string,
+    accountId: string,
+    signIn: SignedIn,
+    db: Reader = this.db,
+  ): Promise<AccountResult> {
+    return db.transaction(async (tx) => {
       const accounts = await this.accountsLocked(tx, userId, pluginId);
       if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
       await tx
@@ -707,8 +736,9 @@ export class PluginsService {
     userId: string,
     pluginId: string,
     input: { label: string; headers: Headers | null; signIn?: SignedIn; firstLabel?: string },
+    db: Reader = this.db,
   ): Promise<AccountResult> {
-    return this.db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       const accounts = await this.accountsLocked(tx, userId, pluginId);
       if (!accounts) return { error: 'gone' as const };
       if (accounts.length >= ACCOUNTS_MAX) return { error: 'full' as const };
@@ -727,6 +757,60 @@ export class PluginsService {
       });
       await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
       return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
+    });
+  }
+
+  async managedCredential(owner: string, id: string, accountId: string, db: Reader = this.db) {
+    const [row] = await db
+      .select({ signIn: pluginAccounts.signIn })
+      .from(pluginAccounts)
+      .innerJoin(plugins, eq(plugins.id, pluginAccounts.pluginId))
+      .where(and(eq(plugins.userId, owner), eq(plugins.id, id), eq(pluginAccounts.id, accountId)));
+    const saved = row?.signIn ? this.box.openJson<SignedIn>(row.signIn) : null;
+    return saved?.managed?.owner === owner && saved.managed.id === id ? saved : null;
+  }
+
+  // Serialize the first account, subsequent additions and reconnects against pause, removal and replacement.
+  async pairAccount(
+    owner: string,
+    id: string,
+    input: ManagedPair,
+    signIn: SignedIn,
+    name: string,
+    read: { name: string; tools: ServerTool[] },
+    valid: () => boolean,
+  ) {
+    return this.db.transaction(async (tx) => {
+      const [installation] = await tx
+        .select()
+        .from(managedPlugins)
+        .where(and(eq(managedPlugins.id, id), eq(managedPlugins.userId, owner)))
+        .for('update');
+      if (
+        installation?.state !== 'running' ||
+        installation.desired !== 'running' ||
+        installation.revision !== input.revision ||
+        this.catalog.managedBlocked(installation.image) ||
+        !valid()
+      )
+        throw new ConflictException('plugins.managedChanged');
+      if ('accountId' in input) {
+        const accountId = input.accountId;
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`plugin-account:${accountId}`}))`);
+        const previous = await this.managedCredential(owner, id, accountId, tx);
+        if (!previous || previous.client.client_id !== signIn.client.client_id || !valid())
+          throw new ConflictException('plugins.managedChanged');
+        return { ...(await this.signInAgain(owner, id, accountId, signIn, tx)), previous };
+      }
+      const address = `managed:${id}`;
+      const existing = await this.one(owner, id, tx);
+      if (existing) return this.addAccount(owner, id, { label: input.label, headers: null, signIn }, tx);
+      const result = await this.addServer(
+        owner,
+        { address, name, label: input.label, headers: null, signIn, serverName: read.name, tools: read.tools },
+        tx,
+      );
+      return { plugin: savedPlugin(result) };
     });
   }
 
@@ -779,11 +863,22 @@ export class PluginsService {
   }
 
   // Removes an account and its rules; a server keeps at least one.
-  async removeAccount(userId: string, pluginId: string, accountId: string): Promise<AccountResult> {
+  async removeAccount(
+    userId: string,
+    pluginId: string,
+    accountId: string,
+    disconnect?: (saved: SignedIn) => Promise<void>,
+  ): Promise<AccountResult> {
     return this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`plugin-account:${accountId}`}))`);
       const accounts = await this.accountsLocked(tx, userId, pluginId);
       if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
-      if (accounts.length === 1) return { error: 'last' as const };
+      const managed = await this.managedCredential(userId, pluginId, accountId, tx);
+      if (managed) {
+        if (!disconnect) throw new ConflictException('plugins.managedChanged');
+        await disconnect(managed);
+      }
+      if (accounts.length === 1 && !managed) return { error: 'last' as const };
       await tx.delete(pluginAccounts).where(eq(pluginAccounts.id, accountId));
       await tx
         .delete(assistantPlugins)
@@ -794,7 +889,10 @@ export class PluginsService {
           ),
         );
       await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
-      return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
+      const plugin = (await this.one(userId, pluginId, tx)) as PluginView;
+      if (managed && accounts.length === 1)
+        await tx.delete(plugins).where(and(eq(plugins.id, pluginId), eq(plugins.source, `managed:${pluginId}`)));
+      return { plugin };
     });
   }
 
@@ -1033,7 +1131,7 @@ export class PluginsService {
   async remove(userId: string, id: string): Promise<boolean> {
     const removed = await this.db
       .delete(plugins)
-      .where(and(eq(plugins.id, id), eq(plugins.userId, userId)))
+      .where(and(eq(plugins.id, id), eq(plugins.userId, userId), ne(plugins.source, `managed:${id}`)))
       .returning({ id: plugins.id });
     return removed.length > 0;
   }
