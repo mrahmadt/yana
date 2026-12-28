@@ -928,7 +928,7 @@
         "assistantHint": "New assistants and their routines use this model.",
         "choose": "Choose a model",
         "background": "Background work",
-        "backgroundHint": "Memory and conversation summaries. A small, fast model keeps costs down.",
+        "backgroundHint": "Small tasks, such as chat summaries. A small, fast model keeps costs down.",
         "sameAsAssistant": "Same as the assistant model",
         "judge": "Safety check",
         "judgeHint": "When someone lets assistants act on their own (Auto), this model checks which actions are safe.",
