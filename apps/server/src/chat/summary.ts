@@ -297,7 +297,7 @@ export class SummaryService {
     });
     if (mark === 'overtaken') return 'changed';
     if (mark) {
-      if (job.memory === 'advanced') this.search.schedule(job.assistantId);
+      if (job.memory === 'advanced' || job.group) this.search.schedule(job.chatId);
       this.events.publish(job.userId, {
         type: 'summary',
         chatId: job.chatId,

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { type PluginSuggestionStates, type PluginSuggestionStatus, SUGGESTION_REASON_MAX } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { repliesBeside, suggestedBeside } from '../chat/group-asks';
 import { type RunTool, type ToolOutcome, toolLine } from '../chat/tools';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
@@ -73,7 +74,7 @@ export class PluginSuggestions {
     });
   }
 
-  // The tools of a reply in the person's own chat with the assistant.
+  // The tools of a reply in the person's own chat with the assistant, or in a group's.
   tools(reply: SuggestingReply): Record<string, RunTool> {
     return {
       plugin_find: {
@@ -141,7 +142,21 @@ export class PluginSuggestions {
       const same = ofReply.find(({ row }) => row.workflowId === reply.workflowId && row.callId === callId);
       if (same) return card(same.row.id);
       if (ofReply.length > 0) return refused('Not suggested: a reply has one card for a plugin at most.');
-      if (cards.some(({ row, recent }) => row.key === key && row.status === 'waiting' && recent)) return waits;
+      const [here] = await tx.select({ chatId: messages.chatId }).from(messages).where(eq(messages.id, reply.id));
+      if (
+        cards.some(
+          ({ row, recent, chatId }) => row.key === key && row.status === 'waiting' && recent && chatId === here?.chatId,
+        )
+      )
+        return waits;
+      const [beside] = await tx
+        .select({ id: pluginSuggestions.id })
+        .from(pluginSuggestions)
+        .where(
+          and(sql`${pluginSuggestions.replyId} in ${repliesBeside(reply.id)}`, ne(pluginSuggestions.status, 'enabled')),
+        )
+        .limit(1);
+      if (beside) return refused(suggestedBeside('a plugin'));
       const [saved] = await tx
         .insert(pluginSuggestions)
         .values({ assistantId, key, replyId: reply.id, workflowId: reply.workflowId, callId })
@@ -160,7 +175,11 @@ export class PluginSuggestions {
   // The cards of an assistant that still have their message.
   private cards(db: Pick<Db, 'select'>, assistantId: string) {
     return db
-      .select({ row: pluginSuggestions, recent: gt(pluginSuggestions.createdAt, WAITING).mapWith(Boolean) })
+      .select({
+        row: pluginSuggestions,
+        recent: gt(pluginSuggestions.createdAt, WAITING).mapWith(Boolean),
+        chatId: messages.chatId,
+      })
       .from(pluginSuggestions)
       .innerJoin(messages, eq(messages.id, pluginSuggestions.replyId))
       .where(eq(pluginSuggestions.assistantId, assistantId));

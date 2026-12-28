@@ -6,6 +6,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { ChatSearch } from '../src/chat/chat-search';
 import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
 import { FactsService } from '../src/memory/facts';
@@ -444,7 +445,7 @@ describe('a turn in a group’s chat', () => {
   });
 
   it('has the assistant’s own instructions, memory and open work, and the web; not its files or its team', async () => {
-    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work, vault, routines and places only.
+    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work, vault, routines, places and suggestions only.
     expect((await owner.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
     expect((await owner.upload(`/api/assistants/${nora}/files`, 'plan.txt', Buffer.from('The plan.'))).status).toBe(
       201,
@@ -468,7 +469,9 @@ describe('a turn in a group’s chat', () => {
       [
         'ask_member',
         ...alone.filter((name) =>
-          /^(web_|open_work_|vault_|remember$|routine$|place|current_location$|file_write$)/.test(name),
+          /^(web_|open_work_|vault_|remember$|routine$|place|current_location$|file_write$|plugin_|(about_you|skill)_suggest$)/.test(
+            name,
+          ),
         ),
       ].sort(),
     );
@@ -1410,12 +1413,138 @@ describe('a long group chat', () => {
   });
 });
 
+const memoryIs = async (memory: Record<string, unknown>) =>
+  expect((await owner.put('/api/settings/memory', memory)).status).toBe(204);
+
+describe('a member that searches the group’s earlier chat', () => {
+  const insert = async (chat: string, rows: [who: string | null, text: string, delivery?: 'joined'][]) => {
+    for (const [who, text, delivery] of rows)
+      await yana.db.pool.query(
+        'insert into messages (chat_id, role, text, assistant_id, delivery) values ($1, $2, $3, $4, $5)',
+        [chat, who ? 'assistant' : 'user', text, who, delivery ?? null],
+      );
+  };
+  // Everything so far is only in the summary, not in what a member reads.
+  const summarized = (chat: string) =>
+    yana.db.pool.query(
+      `insert into chat_summaries (chat_id, through_seq, text, period_start, period_end, model)
+       select $1, max(seq), 'Old discussion', now(), now(), 'test' from messages where chat_id = $1`,
+      [chat],
+    );
+  const search = async (chat: string, query: string, more: Record<string, string> = {}) => {
+    script(TRAVEL, { text: '', calls: [{ name: 'chat_search', args: { query, ...more } }] }, { text: 'Found it.' });
+    expect((await answered('@Travel look it up.', chat))?.status).toBe('complete');
+    const result = requestsOf(TRAVEL)
+      .at(-1)
+      ?.messages.findLast((message) => message.role === 'tool');
+    return JSON.parse(result?.content ?? 'null').matches as { role: string; from?: string; text: string }[];
+  };
+
+  it('finds who said it, in this group only', async () => {
+    const [one, other] = [await group('Searched', [travel, money]), await group('Not searched', [travel, money])];
+    const gone = await assistant('Gone', GUIDE);
+    await insert(one.chatId, [
+      [null, 'Voucher Lisbon is mine'],
+      [travel, 'Voucher Lisbon noted'],
+      [money, 'Voucher Lisbon costs 40'],
+      [gone, 'Voucher Lisbon, bye'],
+    ]);
+    await insert(other.chatId, [[null, 'Voucher Lisbon elsewhere']]);
+    const own = (await owner.get(`/api/assistants/${travel}/chat`)).json.chatId;
+    await insert(own, [[null, 'Voucher Lisbon in private']]);
+    await owner.request('DELETE', `/api/assistants/${gone}`);
+    await summarized(one.chatId);
+    await insert(one.chatId, [[null, 'Voucher Lisbon just now']]);
+    expect((await search(one.chatId, 'voucher lisbon')).map(({ role, from, text }) => [role, from, text])).toEqual([
+      ['assistant', 'An assistant that left the group', 'Voucher Lisbon, bye'],
+      ['assistant', 'Money', 'Voucher Lisbon costs 40'],
+      ['assistant', 'you', 'Voucher Lisbon noted'],
+      ['user', undefined, 'Voucher Lisbon is mine'],
+    ]);
+    expect((await search(one.chatId, 'voucher', { role: 'user' })).map((hit) => hit.text)).toEqual([
+      'Voucher Lisbon is mine',
+    ]);
+    const offered = requestsOf(TRAVEL).at(-1);
+    // A later request says that the search found something, whose text it no longer holds.
+    await answered('@Travel thanks', one.chatId);
+    expect(JSON.stringify(turnsOf(requestsOf(TRAVEL).at(-1)))).toContain('Searched this chat and found messages.');
+    const tool = offered?.tools?.find((each) => each.function.name === 'chat_search');
+    expect(JSON.stringify(tool)).toContain('this group chat');
+  });
+
+  it('leaves out every reply to a message with a secret, and what joined it', async () => {
+    const { chatId: chat } = await group('Secrets', [travel, money]);
+    await insert(chat, [
+      [null, 'Train tickets please'],
+      [travel, 'Train ticket for Oslo'],
+      [null, 'Door PIN 5678'],
+      [travel, 'Noted.'],
+      [money, 'The train ticket opens with 5678'],
+      [null, 'And the garage', 'joined'],
+      [travel, 'Train ticket and 5678 for the garage'],
+      [null, 'Thanks'],
+      [money, 'Train ticket paid'],
+    ]);
+    await summarized(chat);
+    expect((await search(chat, 'train ticket')).map((hit) => hit.text)).toEqual([
+      'Train ticket paid',
+      'Train ticket for Oslo',
+      'Train tickets please',
+    ]);
+  });
+
+  it('follows each member’s own setting', async () => {
+    const { chatId: chat } = await group('Settings', [travel, money]);
+    await insert(chat, [[null, 'Sunday lunch']]);
+    await summarized(chat);
+    await owner.patch(`/api/assistants/${travel}`, { chatSearch: 'off' });
+    try {
+      await say('@Travel @Money hello', chat);
+      await quiet(chat);
+      expect(toolNames(requestsOf(TRAVEL).at(-1))).not.toContain('chat_search');
+      expect(toolNames(requestsOf(MONEY).at(-1))).toContain('chat_search');
+    } finally {
+      await owner.patch(`/api/assistants/${travel}`, { chatSearch: 'keyword' });
+    }
+  });
+
+  it('finds by meaning in the index that the members share', async () => {
+    const { chatId: chat } = await group('Meaning', [money, travel]);
+    await insert(chat, [
+      [null, 'The hotel by the harbour'],
+      [money, 'It is called Blue Door'],
+      [null, 'My PIN 5678'],
+      [money, 'Harbour saved with 5678'],
+    ]);
+    await summarized(chat);
+    const connectionId = (await yana.db.pool.query('select id from ai_connections')).rows[0].id;
+    await memoryIs({
+      mode: 'advanced',
+      memoryModel: { connectionId, model: 'test-model' },
+      embeddingModel: { connectionId, model: 'text-embedding-test' },
+    });
+    try {
+      expect((await owner.patch(`/api/assistants/${travel}`, { chatSearch: 'semantic' })).status).toBe(200);
+      await yana.app.get(ChatSearch).settled(chat);
+      const { rows } = await yana.db.pool.query(
+        'select m.text from message_embeddings e join messages m on m.id = e.message_id where m.chat_id = $1',
+        [chat],
+      );
+      expect(rows.map((row) => row.text).sort()).toEqual(['It is called Blue Door', 'The hotel by the harbour']);
+      // Not all the words are there: only the meaning finds it.
+      expect((await search(chat, 'harbour hotel place'))[0]?.text).toBe('The hotel by the harbour');
+      ai.scripts.get(LEARN)?.splice(0);
+    } finally {
+      await owner.patch(`/api/assistants/${travel}`, { chatSearch: 'keyword' });
+      await memoryIs({ mode: 'off' });
+    }
+  });
+});
+
 describe('what each member knows in a group', () => {
   const systemOf = (who: string) => requestsOf(who).at(-1)?.messages[0]?.content ?? '';
   const notesOf = async (id: string) =>
     (await yana.db.pool.query('select content from memory_notes where assistant_id = $1', [id])).rows[0]?.content ?? '';
-  const memoryIs = async (memory: Record<string, unknown>) =>
-    expect((await owner.put('/api/settings/memory', memory)).status).toBe(204);
   afterAll(() => memoryIs({ mode: 'off' }));
 
   it('is its own notes and open work, which it changes for itself only', async () => {
@@ -1679,6 +1808,20 @@ async function startNotes(name: string) {
         { description: 'Reads', inputSchema: z.object({}), annotations: { readOnlyHint: true } },
         () => ({ content: [{ type: 'text', text: 'A page from outside' }] }),
       );
+      const mimeType = 'text/html;profile=mcp-app';
+      server.registerTool(
+        'board',
+        {
+          description: 'Shows',
+          inputSchema: z.object({}),
+          annotations: { readOnlyHint: true },
+          _meta: { ui: { resourceUri: 'ui://board' } },
+        },
+        () => ({ content: [{ type: 'text', text: `The board of ${name}` }] }),
+      );
+      server.registerResource('board', 'ui://board', { mimeType }, (uri) => ({
+        contents: [{ uri: uri.href, mimeType, text: `<!doctype html><p>${name}</p>` }],
+      }));
       return server;
     }),
   );
@@ -1763,8 +1906,8 @@ describe('the plugins of a group’s members', () => {
       [money, 'complete', 'Noted the price.'],
     ]);
     const server = (names: string[]) => names.filter((name) => name.includes('__')).sort();
-    expect(server(toolNames(requestsOf(TRAVEL).at(-1)))).toEqual(['tickets__look', 'tickets__note']);
-    expect(server(toolNames(requestsOf(MONEY).at(-1)))).toEqual(['ledger__look', 'ledger__note']);
+    expect(server(toolNames(requestsOf(TRAVEL).at(-1)))).toEqual(['tickets__board', 'tickets__look', 'tickets__note']);
+    expect(server(toolNames(requestsOf(MONEY).at(-1)))).toEqual(['ledger__board', 'ledger__look', 'ledger__note']);
   });
 
   it('are not used after Deny or a message instead, and the turn goes on', async () => {
@@ -1852,6 +1995,32 @@ describe('the plugins of a group’s members', () => {
     await rule(ledger, 'note', 'ask');
   });
 
+  it('show their views, each with the plugins of the member that wrote the reply', async () => {
+    await rule(tickets, 'board', 'allow');
+    await rule(ledger, 'board', 'allow');
+    script(TRAVEL, uses('tickets__board'), { text: 'Your tickets.' });
+    script(MONEY, uses('ledger__board'), { text: 'Your costs.' });
+    expect((await say('@Travel @Money show me', pair.chatId)).status).toBe(201);
+    await quiet(pair.chatId);
+    const shown = (await calls()).filter((call) => call.pluginView);
+    expect(shown.map((call) => call.by)).toEqual([travel, money]);
+    const [ofTickets, ofLedger] = shown.map((call) => `/api/plugins/views/${call.pluginView}`);
+    expect((await owner.get(ofTickets as string)).json.plugin).toBe('Tickets');
+    expect(String((await owner.raw('GET', `${ofLedger}/page`)).body)).toContain('<p>Ledger</p>');
+    // Its writer left the group: the reply and its view stay.
+    const members = 'group_members where group_id = $1 and assistant_id = $2';
+    await yana.db.pool.query(`delete from ${members}`, [pair.id, travel]);
+    expect((await owner.get(ofTickets as string)).status).toBe(200);
+    await join(pair.id, travel, 0);
+    // A call from a view: only a tool of its own plugin, while its writer uses the plugin.
+    const call = (tool: string) => owner.post(`${ofTickets}/call`, { tool, arguments: {} });
+    expect((await call('board')).json.result.content[0].text).toBe('The board of Tickets');
+    expect((await call('note')).json).toEqual({ ask: {} });
+    await owner.request('DELETE', `/api/plugins/${tickets.id}/assistants/${travel}`);
+    expect((await call('board')).status).toBe(404);
+    expect((await owner.put(`/api/plugins/${tickets.id}/assistants/${travel}`, {})).status).toBe(204);
+  });
+
   it('close their card when the person stops the turn, or deletes the member that asks', async () => {
     ofTravel.notes.length = 0;
     script(TRAVEL, uses('tickets__note', { text: 'stopped' }));
@@ -1873,6 +2042,202 @@ describe('the plugins of a group’s members', () => {
     expect(rows).toEqual([{ state: 'denied', how: 'deleted' }]);
     await quiet(pair.chatId);
     expect(ofTravel.notes).toEqual([]);
+  });
+});
+
+describe('what a group’s members suggest', () => {
+  const suggests = (name: string, args: Record<string, unknown>): Step => ({ text: '', calls: [{ name, args }] });
+  const skill = (name: string) => ({ title: name, name, description: 'For lists.', instructions: 'Write a list.' });
+  let team: GroupView;
+  // The calls of the group's replies that hold a card, each with the member that made it.
+  const cards = async () => {
+    const view = (await owner.get(`/api/groups/${team.id}/chat`)).json;
+    return (view.messages as ChatMessage[]).flatMap((message) =>
+      message.tools
+        .filter((call) => call.aboutYou || call.pluginSuggestion || call.skillSuggestion)
+        .map((call) => ({ ...call, by: message.assistantId, replyId: message.id })),
+    );
+  };
+  const ownPlugin = async (name: string, skill: string) =>
+    (
+      await owner.post('/api/plugins', {
+        name,
+        skills: [{ name: skill, description: 'Write lists.', instructions: 'Write them.' }],
+      })
+    ).json.id as string;
+  const wait = (test: () => Promise<void>) => vi.waitFor(test, { timeout: 20_000, interval: 50 });
+
+  beforeAll(async () => {
+    team = await group('Suggesting', [travel, money]);
+  });
+
+  it('is one line for About you for each message, which the person adds in the group', async () => {
+    script(TRAVEL, suggests('about_you_suggest', { content: 'I live in Riyadh.' }), { text: 'Noted.' });
+    script(MONEY, suggests('about_you_suggest', { content: 'I pay in riyals.' }), { text: 'Fine.' });
+    expect((await say('@Travel @Money I live in Riyadh', team.chatId)).status).toBe(201);
+    await quiet(team.chatId);
+    const [card, ...more] = await cards();
+    expect(more).toEqual([]);
+    expect(card).toMatchObject({ by: travel, aboutYou: { content: 'I live in Riyadh.' } });
+    expect(readBy(MONEY)).toContain('another reply to this message already has a card for About you');
+    const page = await listen();
+    const added = await owner.post(`/api/about-you-suggestions/${card?.aboutYou?.id}`, { decision: 'add' });
+    expect(added.json.message.tools[0].aboutYou.decision).toBe('added');
+    expect((await owner.get('/api/me/about-you')).json.aboutYou).toContain('I live in Riyadh.');
+    // The person's other pages are told it as the group's.
+    await wait(async () =>
+      expect(
+        page.events.find((event) => event.type === 'group-message' && event.message.id === card?.replyId),
+      ).toMatchObject({
+        groupId: team.id,
+        message: { tools: [{ aboutYou: { decision: 'added' } }] },
+      }),
+    );
+    // And opened again, the chat shows it answered.
+    expect((await cards())[0]?.aboutYou?.decision).toBe('added');
+    // The next message may have a card again.
+    script(MONEY, suggests('about_you_suggest', { content: 'I pay in riyals.' }), { text: 'Now.' });
+    await answered('@Money I pay in riyals', team.chatId);
+    expect((await cards()).at(-1)).toMatchObject({ by: money });
+  });
+
+  it('is a plugin for the member that suggests it, which goes on in the group once it is enabled', async () => {
+    const plugin = await ownPlugin('Packing lists', 'packing');
+    const suggestion = suggests('plugin_suggest', { plugin, reason: 'Writes your packing list.' });
+    script(TRAVEL, suggestion, { text: 'Packing lists would let me.' });
+    script(MONEY, suggestion, { text: 'I will wait.' });
+    await say('@Travel @Money write my packing list', team.chatId);
+    await quiet(team.chatId);
+    const found = (await cards()).filter((call) => call.pluginSuggestion);
+    expect(found.map((call) => call.by)).toEqual([travel]);
+    expect(readBy(MONEY)).toContain('another reply to this message already has a card for a plugin');
+    const id = found[0]?.pluginSuggestion?.id;
+    const other = requestsOf(MONEY).length;
+    await owner.put(`/api/plugins/${plugin}/assistants/${travel}`, {});
+    script(TRAVEL, { text: 'Here is your packing list.' });
+    expect((await owner.post(`/api/assistants/plugin-suggestions/${id}`, { decision: 'enable' })).status).toBe(204);
+    await wait(async () =>
+      expect(await newest(1, team.chatId)).toEqual([[travel, 'complete', 'Here is your packing list.']]),
+    );
+    expect(readBy(TRAVEL)).toContain('the person pressed Enable on your card');
+    expect(requestsOf(MONEY)).toHaveLength(other);
+    expect((await privateMessages(travel)).some((message) => message.text.includes('packing list'))).toBe(false);
+  });
+
+  it('goes on after the others when its plugin is enabled while one of them writes', async () => {
+    const plugin = await ownPlugin('Early lists', 'early');
+    script(TRAVEL, suggests('plugin_suggest', { plugin, reason: 'Writes early lists.' }), { text: 'See the card.' });
+    script(MONEY, { hold: true });
+    await say('@Travel @Money write an early list', team.chatId);
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 15_000 });
+    const id = (await cards()).at(-1)?.pluginSuggestion?.id;
+    await owner.put(`/api/plugins/${plugin}/assistants/${travel}`, {});
+    expect((await owner.post(`/api/assistants/plugin-suggestions/${id}`, { decision: 'enable' })).status).toBe(204);
+    script(TRAVEL, { text: 'Here is the early list.' });
+    ai.finish({ text: 'Mine is done.' });
+    await wait(async () =>
+      expect((await newest(3, team.chatId)).map((row) => row[2]).filter(Boolean)).toEqual([
+        'Mine is done.',
+        'Here is the early list.',
+      ]),
+    );
+    expect(readBy(TRAVEL)).toContain('the person pressed Enable on your card');
+  });
+
+  it('is not suggested again by the member after Ignore, and stays on a reply that is tried again', async () => {
+    const plugin = await ownPlugin('Lost lists', 'lost');
+    const suggestion = suggests('plugin_suggest', { plugin, reason: 'Writes lists.' });
+    script(TRAVEL, suggestion, { fail: 500 }, { fail: 500 }, { fail: 500 }, { fail: 500 });
+    const failed = await answered('@Travel a list', team.chatId);
+    expect(failed?.status).toBe('failed');
+    ai.scripts.get(TRAVEL)?.splice(0);
+    const [card] = (await cards()).filter((call) => call.replyId === failed?.id);
+    const { rows } = await yana.db.pool.query('select attempt from messages where id = $1', [failed?.id]);
+    script(TRAVEL, suggestion, { text: 'Now it works.' });
+    await owner.post(`/api/chats/${team.chatId}/messages/${failed?.id}/retry`, { attempt: rows[0].attempt });
+    await quiet(team.chatId);
+    const kept = (await cards()).filter((call) => call.replyId === failed?.id);
+    expect(kept.map((call) => call.pluginSuggestion?.id)).toEqual([card?.pluginSuggestion?.id]);
+    const ignored = await owner.post(`/api/assistants/plugin-suggestions/${card?.pluginSuggestion?.id}`, {
+      decision: 'ignore',
+    });
+    expect(ignored.status).toBe(204);
+    const before = (await cards()).length;
+    script(TRAVEL, suggestion, { text: 'I leave it.' });
+    await answered('@Travel a list again', team.chatId);
+    expect(await cards()).toHaveLength(before);
+  });
+
+  it('leaves its routine’s card to answer after Enable, also when another member wrote last', async () => {
+    const plugin = await ownPlugin('Morning lists', 'morning');
+    const propose = { action: 'propose', name: 'Morning', message: 'Write it.', date: '2099-06-01', time: '09:00' };
+    // Nothing follows a routine's card in its reply.
+    script(TRAVEL, {
+      text: '',
+      calls: [
+        { name: 'plugin_suggest', args: { plugin, reason: 'Writes morning lists.' } },
+        { name: 'routine', args: propose },
+      ],
+    });
+    script(MONEY, { text: 'Fine.' });
+    await say('@Travel @Money a list every morning', team.chatId);
+    await quiet(team.chatId);
+    const card = (await cards()).at(-1);
+    const view = (await owner.get(`/api/groups/${team.id}/chat`)).json.messages as ChatMessage[];
+    const reply = view.find((message) => message.id === card?.replyId);
+    const proposal = reply?.tools.find((call) => call.proposal)?.proposal;
+    expect(proposal).toBeDefined();
+    await owner.put(`/api/plugins/${plugin}/assistants/${travel}`, {});
+    const id = card?.pluginSuggestion?.id;
+    const before = (await rowsOf(team.chatId)).length;
+    expect((await owner.post(`/api/assistants/plugin-suggestions/${id}`, { decision: 'enable' })).status).toBe(204);
+    expect(await rowsOf(team.chatId)).toHaveLength(before);
+    const save = `/api/assistants/${travel}/routines/proposals/${reply?.id}/${proposal?.id}`;
+    expect((await owner.post(save, { decision: 'save' })).status).toBeLessThan(300);
+  });
+
+  it('writes nothing after Enable once the member left the group', async () => {
+    const plugin = await ownPlugin('Late lists', 'late');
+    const leaving = await group('Leaving', [nora, travel, money]);
+    script(TRAVEL, suggests('plugin_suggest', { plugin, reason: 'Writes lists.' }), { text: 'See the card.' });
+    await answered('@Travel a late list', leaving.chatId);
+    const { rows } = await yana.db.pool.query(
+      `select id from plugin_suggestions where key = $1 and assistant_id = $2`,
+      [plugin, travel],
+    );
+    await yana.db.pool.query('delete from group_members where group_id = $1 and assistant_id = $2', [
+      leaving.id,
+      travel,
+    ]);
+    const before = [await rowsOf(leaving.chatId), await privateMessages(travel)];
+    await owner.put(`/api/plugins/${plugin}/assistants/${travel}`, {});
+    const answer = await owner.post(`/api/assistants/plugin-suggestions/${rows[0].id}`, { decision: 'enable' });
+    expect(answer.status).toBe(204);
+    expect([await rowsOf(leaving.chatId), await privateMessages(travel)]).toEqual(before);
+  });
+
+  it('is a skill, saved for the member that wrote it', async () => {
+    script(TRAVEL, suggests('skill_suggest', skill('travel-list')), { text: 'See the card.' });
+    script(MONEY, suggests('skill_suggest', skill('money-list')), { text: 'Mine waits.' });
+    await say('@Travel @Money save this as a skill', team.chatId);
+    await quiet(team.chatId);
+    const found = (await cards()).filter((call) => call.skillSuggestion);
+    expect(found.map((call) => call.by)).toEqual([travel]);
+    const id = found[0]?.skillSuggestion?.id;
+    expect((await owner.post(`/api/assistants/skill-suggestions/${id}`, { decision: 'save' })).status).toBe(204);
+    const saved = ((await owner.get('/api/plugins')).json as PluginView[]).find((each) => each.name === 'travel-list');
+    expect(saved?.assistants).toEqual([travel]);
+  });
+
+  it('is no plugin with Suggestions off', async () => {
+    await owner.patch(`/api/assistants/${travel}`, { suggestions: false });
+    await answered('@Travel hello', team.chatId);
+    expect(toolNames(requestsOf(TRAVEL).at(-1))).not.toContain('plugin_suggest');
+    await owner.patch(`/api/assistants/${travel}`, { suggestions: true });
+    await answered('@Travel hello', team.chatId);
+    expect(toolNames(requestsOf(TRAVEL).at(-1))).toEqual(
+      expect.arrayContaining(['plugin_suggest', 'about_you_suggest', 'skill_suggest']),
+    );
   });
 });
 

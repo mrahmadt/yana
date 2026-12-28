@@ -1665,7 +1665,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // Enable was pressed on a plugin's card of a reply, also an older one: the assistant goes on with what was asked, by a
   // notice and its follow-up, as after a background job. Not for a card of a message that came by itself, nor when the
-  // chat's newest message is no finished reply, nor while a routine's card of that one waits, which a newer reply would
+  // chat's newest message is no finished reply, nor while a routine's card of its newest reply waits, which a newer one would
   // leave behind.
   async pluginEnabled(userId: string, assistantId: string, replyId: string, cardId: string): Promise<void> {
     const client = await this.pool.connect();
@@ -1674,11 +1674,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       await client.query('begin');
       const tx = drizzle(client, { schema });
-      const [own] = await tx
-        .select()
-        .from(chats)
-        .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)))
-        .for('update');
+      // A card in a group that the assistant has left: nothing goes on, as `asked` is not in its own chat.
+      const own = await this.startedIn(tx, { userId, assistantId, replyId });
       const [newest] = own
         ? await tx
             .select()
@@ -1687,6 +1684,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .orderBy(desc(messages.seq))
             .limit(1)
         : [];
+      // In a group, a routine's card waits until its own writer writes again, whoever wrote since.
+      const [mine] = own?.groupId
+        ? await tx
+            .select({ tools: messages.tools })
+            .from(messages)
+            .where(
+              and(eq(messages.chatId, own.id), eq(messages.assistantId, own.assistantId), isNull(messages.routine)),
+            )
+            .orderBy(desc(messages.seq))
+            .limit(1)
+        : [newest];
       const [asked] = own
         ? await tx
             .select({ tools: messages.tools })
@@ -1696,16 +1704,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const card = ((asked?.tools ?? []) as ToolCall[]).find((call) => call.pluginSuggestion?.id === cardId);
       const { name, reason } = card?.pluginSuggestion ?? {};
       if (
-        own?.assistantId &&
+        own &&
         newest?.role === 'assistant' &&
-        newest.status === 'complete' &&
+        // In a group others may still be writing: it goes on after them (`noticeToTell`).
+        (newest.status === 'complete' || (own.groupId && newest.status === 'streaming')) &&
         // Keep going comes first: no notice that nothing would answer.
         !newest.continuable &&
         name &&
         reason !== undefined &&
-        !(newest.tools as ToolCall[]).some((call) => call.proposal && !call.proposal.decision)
+        !((mine?.tools ?? []) as ToolCall[]).some((call) => call.proposal && !call.proposal.decision)
       ) {
-        chat = { ...own, assistantId: own.assistantId };
+        chat = own;
         rows = await this.addNotice(tx, client, chat, '', { kind: 'enabled', cardId, name, reason });
       }
       await client.query('commit');
@@ -2348,8 +2357,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const speaker =
         run.groupId && end.status !== 'stopped'
           ? ((await this.nextSpeaker(tx, { ...run, seq: waiting.at(-1)?.seq ?? run.seq })) ??
-            // Then a member whose job ended meanwhile, unless this reply can still be tried again or go on.
-            (end.status === 'failed' || end.continuable ? null : await this.jobToTell(tx, run.groupId, run.chatId)))
+            // Then a member whose job ended or whose plugin was enabled meanwhile, unless this reply can still be tried again or go on.
+            (end.status === 'failed' || end.continuable ? null : await this.noticeToTell(tx, run.groupId, run.chatId)))
           : null;
       if (speaker) {
         next = randomUUID();
@@ -2846,8 +2855,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return groupQueue(round.speakers, round.replies).find((id) => members.some((member) => member.id === id)) ?? null;
   }
 
-  // In a group, the member with the oldest notice of a job's end that it has not answered: it has written nothing since.
-  private async jobToTell(tx: Reader, groupId: string, chatId: string): Promise<string | null> {
+  // In a group, the member with the oldest notice of a job's end or of its enabled plugin that it has not answered: it has
+  // written nothing since.
+  private async noticeToTell(tx: Reader, groupId: string, chatId: string): Promise<string | null> {
     const later = alias(messages, 'later');
     const [notice] = await tx
       .select({ assistantId: groupMembers.assistantId })
@@ -2859,7 +2869,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(
         and(
           eq(messages.chatId, chatId),
-          sql`${messages.routine}->>'kind' = 'job' and not ${messages.routine} ? 'waits'`,
+          sql`${messages.routine}->>'kind' in ('job', 'enabled') and not ${messages.routine} ? 'waits'`,
           notExists(
             tx
               .select({ id: later.id })
@@ -3010,12 +3020,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // sent to the person's pages and returned.
   async republish(userId: string, chatId: string, replyId: string): Promise<ChatMessage> {
     const [found] = await this.db
-      .select({ message: messages, assistantId: chats.assistantId })
+      .select({ message: messages, chat: chats })
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, replyId), eq(messages.chatId, chatId), eq(chats.userId, userId)));
-    const { assistantId } = found ?? {};
-    if (!found || !assistantId) throw new NotFoundException('chat.messageGone');
+    if (!found) throw new NotFoundException('chat.messageGone');
     const run = this.runs.get(replyId);
     const live = run && found.message.status === 'streaming' && run.attempt === found.message.attempt;
     const shown = view(found.message);
@@ -3023,7 +3032,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...shown,
       ...(live && { text: run.text, tools: run.tools }),
     });
-    this.events.publish(userId, { type: 'message', chatId, assistantId, message });
+    this.say(userId, found.chat, message);
     return message;
   }
 
@@ -4238,7 +4247,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.assistantId,
     );
     // In a group's chat, a turn has what the assistant has in its own chat, with the group's files in place of its own and
-    // the other members to ask in place of its team. About you suggestions, chat search and plugin views are not there.
+    // the other members to ask in place of its team.
     const group = run.groupId ? await this.groupOf(run.groupId) : null;
     const multiplier = hopeful ? HOPEFUL : await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
@@ -4354,7 +4363,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                       : // With its id, so that the person can ask to change it.
                         call.name === 'generate_image' && call.file?.id
                         ? `${call.summary} (id ${call.file.id})`
-                        : call.summary;
+                        : // The found messages are not sent again: without a word on them, a model may take back a right answer.
+                          call.name === 'chat_search' && call.status === 'done' && call.summary === 'Searched this chat'
+                          ? 'Searched this chat and found messages. They are not repeated here; the reply was written with them.'
+                          : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
@@ -4457,9 +4469,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // The practice action, while the server offers it: a recovered reply offers what the first try did.
       practice: !group && this.config.APPROVAL_PRACTICE === 'on',
       // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
-      aboutYou: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
-      suggestPlugins: !group && assistant.suggestions && run.model.window >= OPEN_WORK_MIN_WINDOW,
-      suggestSkills: !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? { offers: assistant.suggestions } : undefined,
+      aboutYou: run.model.window >= OPEN_WORK_MIN_WINDOW,
+      suggestPlugins: assistant.suggestions && run.model.window >= OPEN_WORK_MIN_WINDOW,
+      suggestSkills: run.model.window >= OPEN_WORK_MIN_WINDOW ? { offers: assistant.suggestions } : undefined,
       vault: run.model.window >= OPEN_WORK_MIN_WINDOW,
       vaultAllows: await this.vault.allows(assistant.id),
       computer,
@@ -4602,8 +4614,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         },
         secrets: serverSecrets,
         held: (question, call) => this.heldQuestion(run, question, call),
-        // A group's chat shows no views yet.
-        ...(!run.groupId && { keepView: (view) => this.plugins.keepView(run.id, view) }),
+        keepView: (view) => this.plugins.keepView(run.id, view),
       });
     if (servers) run.closeServers = servers.close;
     const pluginTool = (name: string) => run.choices?.servers?.find((each) => each.name === name);
@@ -4933,7 +4944,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         computerOffer: withTools && run.choices?.noComputer === 'off' && (usedComputer ? 'used' : true),
         computerRestricted: this.computers.restricted,
         routines: withTools && Boolean(run.choices?.reminderAt),
-        // With the plugins it may suggest: in its own chat, with Suggestions on.
+        // With the plugins it may suggest, with Suggestions on; the guide leaves it out of a group.
         offerRoutines: Boolean(run.choices?.suggestPlugins),
         places: withTools && Boolean(run.choices?.places),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
@@ -5188,7 +5199,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const mode = memory?.kind ?? 'off';
     let fitted = fit();
     let search: SearchScope | null = null;
-    if (!group && assistant.chatSearch !== 'off' && (summary || fitted.throughSeq)) {
+    if (assistant.chatSearch !== 'off' && (summary || fitted.throughSeq)) {
       const scope = {
         userId: person.id,
         assistantId: assistant.id,
@@ -5196,6 +5207,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         throughSeq: 0,
         zone,
         memoryOff: mode === 'off',
+        ...(group && { names: Object.fromEntries(group.names) }),
       };
       const withSearch = `${toolsText}\n${toolsTextOf({ chat_search: this.search.tool(scope) })}`;
       // Do not fail an otherwise valid reply just to include an optional tool.
@@ -5232,10 +5244,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       fitted.sent = selected.sent;
     }
     const { turns: conversation, system, summaryText, left } = fitted;
-    if (fitted.throughSeq !== searchThrough)
+    // A group's members leave out more or less, each for its own model's room: the most counts, for the index they share.
+    if (group ? fitted.throughSeq > searchThrough : fitted.throughSeq !== searchThrough)
       await this.db.update(chats).set({ searchThrough: fitted.throughSeq }).where(eq(chats.id, run.chatId));
     if (assistant.chatSearch === 'semantic' && mode === 'advanced' && (summary || fitted.throughSeq))
-      this.search.schedule(assistant.id);
+      this.search.schedule(run.chatId);
     // In a group, the member whose reply this is; memory has no part in a group's summary.
     run.summary = {
       chatId: run.chatId,
