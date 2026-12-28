@@ -4,6 +4,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { readEvents } from './events';
 import {
   connect,
   guardedFetch,
@@ -19,6 +20,55 @@ import {
 import { type ChoiceAccount, chooseServerTools, FIND_TOOL, serverRunTools, USE_TOOL } from './server-tools';
 
 describe('server tools', () => {
+  it('only offers client-opened event modes and refuses oversized discovery results', async () => {
+    const descriptor = {
+      name: 'changed',
+      inputSchema: { type: 'object' },
+      payloadSchema: { type: 'object' },
+      delivery: ['poll', 'webhook'],
+    };
+    let events = [descriptor, { ...descriptor, name: 'callback', delivery: ['webhook'] }];
+    const http = createServer(async (request, response) => {
+      if (request.method !== 'POST') return void response.writeHead(405).end();
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk as Buffer);
+      const { method, id } = JSON.parse(Buffer.concat(chunks).toString());
+      const result =
+        method === 'server/discover'
+          ? {
+              supportedVersions: ['2026-07-28'],
+              capabilities: { extensions: { 'io.modelcontextprotocol/events': {} } },
+              ttlMs: 0,
+              cacheScope: 'private',
+            }
+          : { events };
+      response.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            ...result,
+            resultType: 'complete',
+            _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'Fixture', version: '1' } },
+          },
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const address = `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`;
+    const discover = () => readEvents(address, { headers: {} }, undefined, true);
+    try {
+      expect(await discover()).toEqual([{ ...descriptor, delivery: ['poll'] }]);
+      events = [{ ...descriptor, payloadSchema: { type: 'x'.repeat(41000) } }];
+      await expect(discover()).rejects.toThrow('Event definition too large');
+      events = Array.from({ length: 1001 }, (_, i) => ({ ...descriptor, name: `item${i}` }));
+      await expect(discover()).rejects.toThrow('Too many event types');
+    } finally {
+      http.closeAllConnections();
+      http.close();
+    }
+  });
+
   it('offers every input: written out, or open with the server’s description of it', () => {
     const sent = (schema: Record<string, unknown>) =>
       z.toJSONSchema(toolInput(schema), { io: 'input' }) as {
@@ -172,6 +222,7 @@ describe('server tools', () => {
         const client = await connect(address, { headers: {} }, true);
         expect(client.getNegotiatedProtocolVersion()).toBe(version);
         await client.close();
+        expect(await readEvents(address, { headers: {} }, undefined, true)).toEqual([]);
       }
     } finally {
       http.closeAllConnections();

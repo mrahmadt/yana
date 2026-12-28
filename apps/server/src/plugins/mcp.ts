@@ -15,6 +15,7 @@ import {
   type Transport,
   UnauthorizedError,
 } from '@modelcontextprotocol/client';
+import type { EventsClientExtension } from '@modelcontextprotocol/client/ext/events';
 import { Agent, buildConnector, fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 import { VIEWS_SHOWN, viewOfTool } from './views';
@@ -128,7 +129,7 @@ export type Headers = Record<string, string>;
 export type Access = {
   headers: Headers;
   auth?: OAuthClientProvider;
-  managed?: (signal?: AbortSignal, held?: Held) => Promise<Client>;
+  managed?: (signal?: AbortSignal, held?: Held, events?: EventsClientExtension) => Promise<Client>;
 };
 
 // Answers a question of a server that holds its call open.
@@ -138,13 +139,20 @@ export type Held = (params: unknown, signal: AbortSignal) => Promise<ElicitResul
 // questions.
 export async function connectOver(
   transport: () => Promise<Transport>,
-  { signal, held, timeout = MCP_TIMEOUT_MS }: { signal?: AbortSignal; held?: Held; timeout?: number },
+  {
+    signal,
+    held,
+    events,
+    timeout = MCP_TIMEOUT_MS,
+  }: { signal?: AbortSignal; held?: Held; events?: EventsClientExtension; timeout?: number },
 ): Promise<Client> {
   const open = async (mode: 'auto' | 'legacy') => {
     const client = new Client(
       { name: 'Yana', version: '1' },
       {
         versionNegotiation: { mode },
+        // One extension instance belongs to one client. A legacy retry cannot offer Events.
+        ...(events && mode === 'auto' && { extensions: [events] }),
         capabilities: { extensions: VIEWS_SHOWN, ...(held && { elicitation: { form: {}, url: {} } }) },
         ...(held && { inputRequired: { autoFulfill: false } }),
       },
@@ -175,9 +183,10 @@ export async function connect(
   allowLoopback = false,
   signal?: AbortSignal,
   held?: Held,
+  events?: EventsClientExtension,
 ): Promise<Client> {
   try {
-    if (access.managed) return await access.managed(signal, held);
+    if (access.managed) return await access.managed(signal, held, events);
     if (address.startsWith('managed:')) throw new SignInNeeded();
     return await connectOver(
       async () =>
@@ -186,7 +195,7 @@ export async function connect(
           requestInit: { headers: access.headers },
           ...(access.auth && { authProvider: access.auth }),
         }),
-      { ...(signal && { signal }), ...(held && { held }) },
+      { signal, held, events },
     );
   } catch (error) {
     throw problemOf(error, address, Boolean(access.auth || access.managed));

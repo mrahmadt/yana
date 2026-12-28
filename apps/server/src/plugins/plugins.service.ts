@@ -35,6 +35,7 @@ import { ConflictException, ForbiddenException } from '../errors';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
+import { readEvents } from './events';
 import { serving } from './managed.service';
 import { ManagedRevocations } from './managed-revocations';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
@@ -589,6 +590,14 @@ export class PluginsService {
         return null;
     }
     return { address: row.address, access: await this.accessOf(row), program: row.program };
+  }
+
+  // Event types can differ between accounts. Never discover with another account's token.
+  async eventsFor(userId: string, assistantId: string, pluginId: string, accountId: string, signal?: AbortSignal) {
+    const account = await this.accountFor(userId, assistantId, pluginId, accountId);
+    if (!account) return null;
+    if (account.program) return [];
+    return readEvents(account.address, account.access, signal);
   }
 
   // How a connection to an account proves who it is: its key, or its sign-in (refreshed when due).
