@@ -54,15 +54,20 @@ export function ScreenKeyboard({
     const view = window.visualViewport;
     if (!open || !view) return;
     const page = document.documentElement;
-    let least = view.height;
+    const { width } = view;
+    // The keyboard is not up yet.
+    const full = view.height;
+    let up = false;
     let settled: ReturnType<typeof setTimeout>;
     const resized = () => {
       clearTimeout(settled);
       // While Android's keyboard comes up, the height jumps down and back.
       settled = setTimeout(() => {
         page.style.setProperty('--covered', `${Math.max(0, window.innerHeight - view.height)}px`);
-        least = Math.min(least, view.height);
-        if (view.height > least + KEYBOARD_PX) field.current?.blur();
+        // Turned on its side or back, the device has other heights, which say nothing about the keyboard.
+        if (view.width !== width) up = false;
+        else if (view.height < full - KEYBOARD_PX) up = true;
+        else if (up) field.current?.blur();
       }, 250);
     };
     resized();
