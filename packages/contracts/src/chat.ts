@@ -153,7 +153,7 @@ export type ToolCall = {
   queries?: string[];
   // A file of the person that the call read or handed back, for the page to open; its id is null once it was deleted.
   file?: MessageFile;
-  // A plain reminder action in this assistant's chat. Never the message or the previous values.
+  // A plain reminder action in this assistant's chat. Never the previous values, nor the message (`item` below is a title).
   // `at` and `timeZone`: when a one-time reminder that the call set is due, for the page to say it as "tomorrow".
   reminder?: {
     assistantId: string;

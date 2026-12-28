@@ -243,7 +243,7 @@
     "reminder": "Recordatorio",
     "setFor": "Recordatorio programado para {{when}}",
     "setForWork": "Recordatorio programado para {{when}} · Trabajo pendiente: «{{item}}»",
-    "changedForWork": "Recordatorio cambiado para {{when}} · Trabajo pendiente: «{{item}}»",
+    "changedForWork": "Recordatorio cambiado a {{when}} · Trabajo pendiente: «{{item}}»",
     "dueWhen": {
       "today": "hoy, {{time}}",
       "yesterday": "ayer, {{time}}",
