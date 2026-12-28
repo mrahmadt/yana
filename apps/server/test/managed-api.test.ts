@@ -2,7 +2,9 @@ import { createServer } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { EventsExtension } from '@modelcontextprotocol/server/ext/events';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { ComputerServiceError } from '../src/computers/client';
 import { managedPlugins, managedRevocations } from '../src/db/schema';
 import { PluginCatalogService } from '../src/plugins/catalog';
@@ -89,9 +91,17 @@ afterAll(async () => {
 
 it('pairs through the private listener, keeps credentials private and rejects stale and foreign handoffs', async () => {
   const base = 'http://127.0.0.1:8080';
+  const events = new EventsExtension();
+  const check = vi.fn(async () => ({ events: [], cursor: '0', hasMore: false }));
+  events.registerEvent('page.created', {
+    inputSchema: z.object({ folder: z.string() }),
+    payloadSchema: z.object({ title: z.string() }),
+    check,
+  });
+  let offerEvents = false;
   const mcp = toNodeHandler(
     createMcpHandler(() => {
-      const server = new McpServer({ name: 'Pages', version: '1' });
+      const server = new McpServer({ name: 'Pages', version: '1' }, offerEvents ? { extensions: [events] } : {});
       server.registerTool('pages', { description: 'List pages' }, async () => ({
         content: [{ type: 'text', text: 'ok' }],
       }));
@@ -188,7 +198,7 @@ it('pairs through the private listener, keeps credentials private and rejects st
     const { id } = (await owner.post(api, install)).json;
     command.mockResolvedValue({ state: 'running', image, port: '8080' });
     await service.tick();
-    const { revision } = (await owner.get(api)).json.installations[0];
+    let { revision } = (await owner.get(api)).json.installations[0];
     const start = `${api}/${id}/pair`;
     const pair = async (input: object) => {
       ready = false;
@@ -267,6 +277,28 @@ it('pairs through the private listener, keeps credentials private and rejects st
     ]);
     expect((await plugins.serverTools(assistant))[0]?.accounts.map((a) => a.label)).toEqual(['Work']);
     expect(await plugins.accountFor(userId, assistant, id, after.server.accounts[1].id)).toBeNull();
+    const discover = (account: number) => plugins.eventsFor(userId, assistant, id, after.server.accounts[account].id);
+    expect(await discover(0)).toEqual([]);
+    offerEvents = true;
+    const streams = tunnel.mock.calls.length;
+    expect(await discover(1)).toBeNull();
+    expect(tunnel.mock.calls).toHaveLength(streams);
+    expect(await discover(0)).toMatchObject([
+      {
+        name: 'page.created',
+        delivery: ['poll', 'push'],
+        inputSchema: { properties: { folder: { type: 'string' } } },
+        payloadSchema: { properties: { title: { type: 'string' } } },
+      },
+    ]);
+    expect(check).not.toHaveBeenCalled();
+    const stopped = await owner.post(`${api}/${id}`, { action: 'pause', revision });
+    expect(stopped.json.desired).toBe('paused');
+    await expect(discover(0)).rejects.toMatchObject({ kind: 'unreachable' });
+    const resumed = await owner.post(`${api}/${id}`, { action: 'enable', revision: stopped.json.revision });
+    revision = resumed.json.revision;
+    await service.tick();
+    expect(await discover(0)).toMatchObject([{ name: 'page.created' }]);
     const work = await plugins.accountFor(userId, assistant, id, after.server.accounts[0].id);
     if (!work) throw new Error('Missing account');
     const client = await connectMcp(work.address, work.access);
@@ -310,6 +342,7 @@ it('pairs through the private listener, keeps credentials private and rejects st
     expect((await owner.post(stale, {})).status).toBe(409);
     expect(issued).toBe(4);
     expect(await plugins.serverTools(assistant)).toEqual([]);
+    await expect(discover(0)).rejects.toMatchObject({ kind: 'signIn' });
     await owner.post(`${api}/${id}`, { action: 'enable', revision: paused.json.revision });
     await service.tick();
     await yana.db.db.update(managedRevocations).set({ retryAt: new Date(0) });

@@ -1,6 +1,7 @@
 import type { ManagedInstallation, ManagedOverview } from '@app/contracts';
 import { say } from '@app/text';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import type { EventsClientExtension } from '@modelcontextprotocol/client/ext/events';
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { and, eq, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { Agent, fetch as undiciFetch } from 'undici';
@@ -323,6 +324,7 @@ export class ManagedService implements OnApplicationShutdown {
     signal?: AbortSignal,
     held?: Held,
     refused?: () => Promise<never>,
+    events?: EventsClientExtension,
   ) {
     const { endpoint, request } = await this.route(owner, id, false);
     const authenticated: typeof fetch = async (input, init) => {
@@ -335,7 +337,7 @@ export class ManagedService implements OnApplicationShutdown {
     };
     return connectOver(
       async () => new StreamableHTTPClientTransport(endpoint, { fetch: authenticated, requestInit: { headers } }),
-      { signal, held },
+      { signal, held, events },
     );
   }
 
