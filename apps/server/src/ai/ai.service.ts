@@ -659,8 +659,12 @@ export class AiService implements OnApplicationBootstrap {
   // The outside companies that get what people write on this server: every connection's, as Automatic can use any of
   // them. An AI on this machine or the home network is the server's own; another address is named by its host.
   async outsideCompanies(): Promise<string[]> {
-    const names = (await this.list()).flatMap(({ provider, providerLabel, baseUrl }) => {
-      if (provider !== 'openai-compatible') return [COMPANIES[provider] ?? providerLabel];
+    const rows = await this.db
+      .select({ provider: aiConnections.provider, baseUrl: aiConnections.baseUrl })
+      .from(aiConnections);
+    const names = rows.flatMap(({ provider, baseUrl }) => {
+      if (provider !== 'openai-compatible')
+        return [COMPANIES[provider] ?? PROVIDERS.find((item) => item.id === provider)?.label ?? provider];
       const host = URL.parse(baseUrl ?? '')?.hostname ?? '';
       return !host || isLocalSite(baseUrl ?? '') || isThisMachine(host) ? [] : [host];
     });

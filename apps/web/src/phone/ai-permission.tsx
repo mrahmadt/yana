@@ -38,6 +38,16 @@ function Question({ me }: { me: Me }) {
   const [error, setError] = useState<string | null>(null);
   const needed = notAllowed(me.ai).length > 0;
 
+  // The admin may have added a company while the app was away.
+  const client = useQueryClient();
+  useEffect(() => {
+    const seen = () => {
+      if (document.visibilityState === 'visible') void client.invalidateQueries({ queryKey: ['me'] });
+    };
+    document.addEventListener('visibilitychange', seen);
+    return () => document.removeEventListener('visibilitychange', seen);
+  }, [client]);
+
   useEffect(() => {
     if (!needed) return;
     setAiAsk(

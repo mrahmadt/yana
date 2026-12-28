@@ -253,6 +253,8 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
 
   const changed = async () => {
     await queryClient.invalidateQueries({ queryKey: ['ai'] });
+    // The account names the companies that the server uses.
+    await queryClient.invalidateQueries({ queryKey: ['me'] });
   };
 
   const save = async () => {

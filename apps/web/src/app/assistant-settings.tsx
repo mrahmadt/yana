@@ -32,6 +32,7 @@ import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { saidText } from '../i18n/said';
+import { aiAsks } from '../phone/ai-ask';
 import { SuggestedAfterSave } from '../plugins/suggested';
 import { EffortField, ModelSelect } from '../setup/step-ai';
 import { WritingHelp } from '../setup/step-assistant';
@@ -144,7 +145,7 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
   const [suggested, setSuggested] = useState<{ for: string; plugins: PluginSuggestion[] }>({ for: '', plugins: [] });
   const asked = useRef('');
   const suggestFor = async (goal: string) => {
-    if (!goal || assistant.suggestions === false || suggested.for === goal) return;
+    if (!goal || assistant.suggestions === false || suggested.for === goal || aiAsks()) return;
     asked.current = goal;
     try {
       const { plugins } = await api<AssistantDraft>('POST', '/api/assistants/draft', {
