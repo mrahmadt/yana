@@ -1021,6 +1021,16 @@ export default interface Resources {
       "title": "What {{name}} remembers"
     },
     "mobile": {
+      "ai": {
+        "allow": "Allow",
+        "later": "You can change this later in Settings, under Mobile app.",
+        "refuse": "Not now",
+        "refused": "Nothing was sent, because you have not allowed it yet.",
+        "setting": "Send my messages to AI",
+        "settingText": "Your Yana server uses AI from {{companies}} to answer you. When this is off, Yana asks again before you send something from this app.",
+        "text": "Your assistants use AI from {{companies}}. To answer you, your Yana server sends it your messages, files and voice recordings, and what your assistants know about you.",
+        "title": "Allow AI to get your messages?"
+      },
       "answers": {
         "10m": "Snooze for 10 minutes",
         "1h": "Snooze for 1 hour",

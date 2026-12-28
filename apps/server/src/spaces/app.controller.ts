@@ -2,6 +2,7 @@ import {
   AboutYouHelpSchema,
   type AboutYouHelpStep,
   AboutYouSchema,
+  AiAllowedSchema,
   type AssistantCounts,
   type AssistantDetail,
   AssistantUpdateSchema,
@@ -246,6 +247,7 @@ export class AppController {
       memoryMode: (settings.memory as { mode?: Me['memoryMode'] } | null)?.mode ?? 'off',
       readAloud: await this.ai.readAloudView(),
       dictation: await this.ai.dictationName(),
+      ai: { companies: await this.ai.outsideCompanies(), allowed: row.aiAllowed },
       spaces: rows.map(spaceView),
     };
   }
@@ -285,6 +287,17 @@ export class AppController {
     await this.db
       .update(user)
       .set({ notificationsOff: [...new Set(off)] })
+      .where(eq(user.id, userId(request)));
+  }
+
+  @Put('me/ai-allowed')
+  @UseGuards(SignedInGuard)
+  @HttpCode(204)
+  async aiAllowed(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const { companies } = parseBody(AiAllowedSchema, body);
+    await this.db
+      .update(user)
+      .set({ aiAllowed: [...new Set(companies)] })
       .where(eq(user.id, userId(request)));
   }
 

@@ -50,6 +50,7 @@ import {
   type AiDefaultsView,
   type Connection,
   type CopilotPoll,
+  isLocalSite,
   type Model,
   type ModelRef,
   type ModelTestResult,
@@ -73,6 +74,10 @@ import { aiErrorSaid } from './errors';
 import { ModelCatalogService } from './model-catalog';
 
 type Row = typeof aiConnections.$inferSelect;
+
+// The company behind a product whose name is not the company's.
+const COMPANIES: Record<string, string> = { chatgpt: 'OpenAI', 'github-copilot': 'GitHub' };
+const isThisMachine = (host: string) => /(^|\.)localhost$|^127\.|^\[::1\]$/.test(host);
 
 // What a model call is for, and whose, as its usage row records it.
 export type UsageMeta = {
@@ -649,6 +654,21 @@ export class AiService implements OnApplicationBootstrap {
     const connection = (await this.list()).find((item) => item.id === connectionId);
     const model = connection?.transcriptionModels.find((item) => item.id === id);
     return model ? { ref: choice.model, name: model.name } : null;
+  }
+
+  // The outside companies that get what people write on this server: every connection's, as Automatic can use any of
+  // them. An AI on this machine or the home network is the server's own; another address is named by its host.
+  async outsideCompanies(): Promise<string[]> {
+    const rows = await this.db
+      .select({ provider: aiConnections.provider, baseUrl: aiConnections.baseUrl })
+      .from(aiConnections);
+    const names = rows.flatMap(({ provider, baseUrl }) => {
+      if (provider !== 'openai-compatible')
+        return [COMPANIES[provider] ?? PROVIDERS.find((item) => item.id === provider)?.label ?? provider];
+      const host = URL.parse(baseUrl ?? '')?.hostname ?? '';
+      return !host || isLocalSite(baseUrl ?? '') || isThisMachine(host) ? [] : [host];
+    });
+    return [...new Set(names)].sort();
   }
 
   // Its name, for the people who dictate.

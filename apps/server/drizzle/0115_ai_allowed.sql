@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "ai_allowed" jsonb DEFAULT '[]'::jsonb NOT NULL;
