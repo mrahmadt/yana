@@ -1189,7 +1189,7 @@
       "review": "Revisar",
       "setUp": "Configurar",
       "mobileTitle": "Yana en tu teléfono",
-      "mobileText": "Escanea un código para descargar la app para iPhone o Android",
+      "mobileText": "Escanea un código para descargar la app",
       "qrTitle": "Página de descarga de la app móvil",
       "openDownload": "Abrir la página de descarga ↗",
       "ready": "Ya puedes usar {{name}}",
@@ -1971,7 +1971,7 @@
       "resultText": "Una rutina tiene algo que contarte."
     },
     "phone": {
-      "intro": "Yana en tu iPhone, iPad o dispositivo Android.",
+      "intro": "Yana en tu teléfono o tableta.",
       "connectTitle": "Conectar tu teléfono",
       "connectText": "En la app de Yana, elige «Escanear un código QR» y apunta el teléfono a este código. Después, permite aquí la entrada del teléfono. No necesitas tu contraseña.",
       "qrTitle": "Código QR para conectar un teléfono",
