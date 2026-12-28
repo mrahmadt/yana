@@ -17,6 +17,28 @@ Removing Yana leaves Docker installed. If no other applications use Docker, foll
 [Ubuntu](https://docs.docker.com/engine/install/ubuntu/#uninstall-docker-engine) or
 [Debian](https://docs.docker.com/engine/install/debian/#uninstall-docker-engine) removal instructions.
 
+## Guided setup on a rented cloud server
+
+A cloud server is open to the internet, and the first address has no encryption. Keep Yana's ports closed and
+open the setup through SSH instead.
+
+1. In your cloud provider's firewall, block incoming TCP ports `3000` and `3443`. Keep SSH open. Don't rely on
+   `ufw` or `firewalld` on the server: [ports that Docker publishes bypass them](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
+2. Run the install command on the server. At **Change these settings?**, answer `yes`. Keep port `3000` and enter
+   `http://localhost:3000` for **Address people open in a browser**. If the installer suggests another port because
+   `3000` is taken, use that port in every step here.
+3. On your own computer, run this command with your server's sign-in details, and leave it running:
+
+   ```sh
+   ssh -L 3000:localhost:3000 you@your-server
+   ```
+
+4. Open the setup link from the installer in a browser on your own computer.
+
+To use Yana without this connection, turn on remote access through Yana Cloud during setup or later in Settings.
+To use your own domain, put an HTTPS reverse proxy in front of the web port. Then run `./install.sh` again in the
+`yana` folder and enter the proxy's address as the browser address.
+
 ## 1. Prepare the host
 
 Use a machine with a local Docker daemon running Linux containers, the Docker Compose plugin, Bash,

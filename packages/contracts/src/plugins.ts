@@ -411,6 +411,33 @@ export const ManagedPluginSchema = z.strictObject({
 });
 export type ManagedPlugin = z.output<typeof ManagedPluginSchema>;
 
+// The person chooses a reviewed release. Only the catalog supplies its runtime settings.
+export const ManagedInstallSchema = z.strictObject({ plugin: ListingSchema.shape.id, image: ImageSchema });
+const revision = z.int().min(0);
+export const ManagedChangeSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('pause'), revision }),
+  z.strictObject({ action: z.literal('enable'), revision }),
+  z.strictObject({ action: z.literal('retry'), revision }),
+  z.strictObject({ action: z.literal('reset'), revision, confirmDeleteData: z.literal(true) }),
+  z.strictObject({ action: z.literal('upgrade'), revision, image: ImageSchema }),
+  z.strictObject({ action: z.literal('remove'), revision, deleteData: z.boolean() }),
+]);
+export type ManagedChange = z.output<typeof ManagedChangeSchema>;
+export type ManagedInstallation = {
+  id: string;
+  plugin: string;
+  image: string;
+  revision: number;
+  desired: 'running' | 'paused' | 'retain' | 'delete';
+  state: 'pending' | 'running' | 'paused' | 'retained' | 'blocked' | 'failed' | 'starting' | 'attention';
+  retryAt: string | null;
+};
+export type ManagedOverview = {
+  configured: boolean;
+  catalog: (Omit<ManagedPlugin, 'managed'> & { image: string; version: string })[];
+  installations: ManagedInstallation[];
+};
+
 const BlockedSchema = z.object({
   address: z.url({ protocol: /^https$/ }).max(500),
   reason: z.string().trim().min(1).max(300),
