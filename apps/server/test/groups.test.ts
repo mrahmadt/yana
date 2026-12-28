@@ -2007,6 +2007,11 @@ describe('the plugins of a group’s members', () => {
     const [ofTickets, ofLedger] = shown.map((call) => `/api/plugins/views/${call.pluginView}`);
     expect((await owner.get(ofTickets as string)).json.plugin).toBe('Tickets');
     expect(String((await owner.raw('GET', `${ofLedger}/page`)).body)).toContain('<p>Ledger</p>');
+    // Its writer left the group: the reply and its view stay.
+    const members = 'group_members where group_id = $1 and assistant_id = $2';
+    await yana.db.pool.query(`delete from ${members}`, [pair.id, travel]);
+    expect((await owner.get(ofTickets as string)).status).toBe(200);
+    await join(pair.id, travel, 0);
     // A call from a view: only a tool of its own plugin, while its writer uses the plugin.
     const call = (tool: string) => owner.post(`${ofTickets}/call`, { tool, arguments: {} });
     expect((await call('board')).json.result.content[0].text).toBe('The board of Tickets');
