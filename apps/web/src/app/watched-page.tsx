@@ -58,7 +58,9 @@ export function PluginAsks({ check }: { check: PluginCheck }) {
   const input = Object.entries(check.input);
   return (
     <span className="tight">
-      <bdi dir="ltr">{check.tool}</bdi>
+      <bdi dir="ltr" className="reminder-text">
+        {check.event ?? check.tool}
+      </bdi>
       {input.map(([name, value]) => (
         <bdi key={name} className="supporting reminder-text">
           {name}: {typeof value === 'string' ? value : JSON.stringify(value)}
@@ -77,6 +79,9 @@ export function WatchRowText({ routine, timeZone }: { routine: AssistantWork; ti
     <span className="tight">
       {watch && <PageStartText watch={watch} />}
       {check && <PluginStartText check={check} />}
+      {check?.delivery && last?.gapAt && (
+        <span>{t('routines.plugin.gap', { at: dayTime(t, last.gapAt, timeZone) })}</span>
+      )}
       {enabled && (
         <span>
           {!last
