@@ -3850,7 +3850,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // Whether the person's mode, as it is now, lets a call run without its card, and which: Never ask, or Auto when its
   // check said yes (`checked`). A card for what only the person can give is always shown; paying runs only under Never
-  // ask, and within the space's spending limit.
+  // ask, and within the space's limit for all payments: one for each purchase alone does not limit how many there are.
   private async runsUnasked(
     db: Pick<Db, 'select'>,
     run: Pick<Run, 'chatId' | 'assistantId'>,
@@ -3863,6 +3863,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         mode: user.approvalMode,
         limit: sql<boolean>`exists (
           select 1 from ${vaultPayLimits} l join ${assistants} a on a.space_id = l.space_id where a.id = ${run.assistantId}
+            and l.total is not null
         )`,
       })
       .from(chats)
