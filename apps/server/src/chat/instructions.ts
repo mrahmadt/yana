@@ -12,7 +12,7 @@ import {
 import { VAULT_GUIDE, VAULT_WORK_ASKS_GUIDE, VAULT_WORK_GUIDE } from '../vault/tools';
 import { pdfResult, photoResult } from './attachments';
 import { computerGuide, computerRunGuide } from './computer-tools';
-import { FILES_GUIDE, fileWriteGuide, GROUP_FILES_GUIDE } from './file-tools';
+import { FILES_GUIDE, filesRunGuide, fileWriteGuide, GROUP_FILES_GUIDE } from './file-tools';
 import { picturesGuide } from './image-tool';
 import { VIDEOS_GUIDE } from './video-tool';
 import { webGuide } from './web-tools';
@@ -176,6 +176,12 @@ export const OPEN_WORK_READ_ONLY =
 // An assistant task's run that reads open work: never changes it.
 export const OPEN_WORK_RUN =
   'Your open work is at the end of these instructions inside <open_work>; with no such block, the list is empty. You cannot change it on this run.';
+
+// Why a routine's run cannot open files, for its report.
+const NO_FILES = {
+  empty: ' There are no files in Files now: when the task needs one, say so in the report.',
+  off: ' When the task needs a file from Files, say in the report that the person can turn on “Can read Files” for this routine on the Routines page.',
+};
 
 const INSTRUCTIONS_LEAD = 'What you help with, as whoever set you up wrote it:';
 
@@ -387,6 +393,8 @@ export function instructionsFor(input: {
   vault?: boolean;
   // Whether the reply has the tools of the assistant's files; 'group': of the group's, in its chat.
   files?: boolean | 'group';
+  // Why a routine's run has none: there are none, or the person has not turned them on for one that others can start.
+  noFiles?: 'empty' | 'off';
   // Whether the reply can write files; 'group': into the group's.
   writeFiles?: boolean | 'group';
   // Whether it can make pictures (generate_image).
@@ -483,7 +491,7 @@ export function instructionsFor(input: {
       (input.asked
         ? `- Give ${input.asked.direct ? person : input.asked.by} the finished result as your answer, complete in itself. Do not wait for a reply. You cannot ${noSearch}save notes, set reminders, open files, use apps, ask other assistants or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web for this task.'}\n- When you need something that only ${person} knows, do not guess: do what you can, then end your answer with the question.`
         : input.work
-          ? `- Send the finished result to the person as your answer.${input.workGroup ? ` The app posts it in the group chat ${JSON.stringify(input.workGroup)} for you, whatever the task says about posting: write only what is to stand there, and do not try to post it or say that you cannot.` : ''} Do not wait for a reply. You cannot ${noSearch}save notes, set reminders${input.asks ? ` or open ${input.computer ? 'the files in their Files' : 'files'}. Of what a tool can change or send elsewhere, do only what the task asks for` : ', open files, use apps or send anything elsewhere'}. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}\n- Begin the report with the result itself, without a heading or a greeting before it: the notification on ${person}'s phone shows only its first words.`
+          ? `- Send the finished result to the person as your answer.${input.workGroup ? ` The app posts it in the group chat ${JSON.stringify(input.workGroup)} for you, whatever the task says about posting: write only what is to stand there, and do not try to post it or say that you cannot.` : ''} Do not wait for a reply. You cannot ${noSearch}save notes${input.asks ? `${input.files ? ' or set reminders' : `, set reminders or open ${input.computer ? 'the files in their Files' : 'files'}`}.${input.noFiles ? NO_FILES[input.noFiles] : ''} Of what a tool can change or send elsewhere, do only what the task asks for` : ', set reminders, open files, use apps or send anything elsewhere'}. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}\n- Begin the report with the result itself, without a heading or a greeting before it: the notification on ${person}'s phone shows only its first words.`
           : limits(
               Boolean(memory),
               Boolean(input.web),
@@ -508,9 +516,20 @@ export function instructionsFor(input: {
       : '',
     input.web ? webGuide(input.addressRule !== false, input.search !== false) : '',
     input.vault ? (input.work ? (input.asks ? VAULT_WORK_ASKS_GUIDE : VAULT_WORK_GUIDE) : VAULT_GUIDE) : '',
-    input.files ? (input.files === 'group' ? GROUP_FILES_GUIDE : FILES_GUIDE) : '',
+    !input.files
+      ? ''
+      : input.work
+        ? filesRunGuide(input.files === 'group')
+        : input.files === 'group'
+          ? GROUP_FILES_GUIDE
+          : FILES_GUIDE,
     input.writeFiles
-      ? fileWriteGuide(input.writeFiles === 'group', Boolean(input.files), input.pictures, Boolean(input.computer))
+      ? fileWriteGuide(
+          input.writeFiles === 'group',
+          Boolean(input.files) && !input.work,
+          input.pictures,
+          Boolean(input.computer),
+        )
       : '',
     input.pictures ? picturesGuide(!input.work) : '',
     input.videos ? VIDEOS_GUIDE : '',
