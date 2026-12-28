@@ -1754,6 +1754,7 @@ export default interface Resources {
       "autoPaused": "Paused after three failed runs. Resume when you’re ready.",
       "calls_one": "{{amount}} AI call",
       "calls_other": "{{amount}} AI calls",
+      "changedForWork": "Reminder changed to {{when}} · Open work: “{{item}}”",
       "computer": {
         "hint": "Turn this on only if you trust everyone who can send to this address. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to, as requests ask. Its Computer must be on too.",
         "label": "Can use the computer",
@@ -2131,6 +2132,7 @@ export default interface Resources {
       "scheduledFor": "Scheduled for {{at}}",
       "sent": "Reminder sent to chat.",
       "setFor": "Reminder set for {{when}}",
+      "setForWork": "Reminder set for {{when}} · Open work: “{{item}}”",
       "skipMonth": "Months without this day are skipped.",
       "snooze": {
         "10m": "For 10 minutes",

@@ -27,6 +27,7 @@ import {
   type VoiceChoice,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import {
   ArrowDown,
   Ban,
@@ -2557,6 +2558,15 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
   return <CallLine {...props} />;
 }
 
+// "Reminder set for tomorrow at 9:00 AM", with the open work it is for. None for a call that kept no time.
+function reminderLine(t: TFunction, { at, timeZone, item, changed }: NonNullable<ToolCall['reminder']>) {
+  if (!at || !timeZone) return null;
+  const when = reminderTime(at, timeZone);
+  if (!item) return t('routines.setFor', { when });
+  const values = { when, item: isolate(item) };
+  return changed ? t('routines.changedForWork', values) : t('routines.setForWork', values);
+}
+
 function ReminderAction({ action }: { action: NonNullable<ToolCall['reminder']> }) {
   const { t } = useTranslation();
   const { spaceId } = useParams();
@@ -2770,10 +2780,8 @@ function CallLine({
             <span dir="auto">
               {call.name.startsWith('computer_') ? (
                 <WithCode text={lineText(call)} />
-              ) : call.reminder?.at && call.reminder.timeZone ? (
-                t('routines.setFor', { when: reminderTime(call.reminder.at, call.reminder.timeZone) })
               ) : (
-                lineText(call)
+                (call.reminder && reminderLine(t, call.reminder)) || lineText(call)
               )}
             </span>
           )}

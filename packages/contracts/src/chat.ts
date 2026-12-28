@@ -162,6 +162,9 @@ export type ToolCall = {
     undone?: boolean;
     at?: string;
     timeZone?: string;
+    // The title of the open work that the reminder is for, and whether the call changed the item's own reminder.
+    item?: string;
+    changed?: boolean;
   };
   proposal?: RoutineProposal;
   // A suggestion for About you (`about_you_suggest`): its card. The call holds the suggestion's id and texts; the

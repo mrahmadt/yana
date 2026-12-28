@@ -238,6 +238,8 @@
     "loading": "Loading routines…",
     "reminder": "Reminder",
     "setFor": "Reminder set for {{when}}",
+    "setForWork": "Reminder set for {{when}} · Open work: “{{item}}”",
+    "changedForWork": "Reminder changed to {{when}} · Open work: “{{item}}”",
     "dueWhen": {
       "today": "today at {{time}}",
       "yesterday": "yesterday at {{time}}",
