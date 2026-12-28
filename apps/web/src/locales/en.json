@@ -1167,7 +1167,7 @@
       "review": "Review",
       "setUp": "Set up",
       "mobileTitle": "Yana on your phone",
-      "mobileText": "Scan a code to get the app for iPhone or Android",
+      "mobileText": "Scan a code to get the app",
       "qrTitle": "Mobile app download page",
       "openDownload": "Open the download page ↗",
       "ready": "{{name}} is ready",
@@ -1934,7 +1934,7 @@
       "resultText": "A routine has something to report."
     },
     "phone": {
-      "intro": "Yana on your iPhone, iPad or Android device.",
+      "intro": "Yana on your phone or tablet.",
       "connectTitle": "Connect your phone",
       "connectText": "In the Yana app, choose Scan a QR code and point the phone at this code. Then allow the phone here. You don’t need your password.",
       "qrTitle": "QR code to connect a phone",
