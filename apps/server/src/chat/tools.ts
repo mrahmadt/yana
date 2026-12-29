@@ -3,6 +3,7 @@ import type {
   ChatMessage,
   MessageFile,
   PayAsk,
+  PluginToolRelease,
   QuestionAnswer,
   ServerQuestion,
   ToolCall,
@@ -113,6 +114,7 @@ export type RunTool = {
     needsYou?: true;
     pluginToolId?: string;
     pluginAccountId?: string;
+    pluginRelease?: PluginToolRelease;
     onceOnly?: true;
     again?: true;
     // A use of a vault item that "Always allow" can cover, with `again` as above; in `call.always` as `allowKey` gives it.

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { AiError, type ImageRef, type PdfRef } from '@app/ai';
 import type { ChatMessage, ModelRef, Personality, PlaceEvent, RoutineFailure, ToolCall } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
@@ -12,6 +13,7 @@ import { type FileBytes, loadFile, notCarried, partOf } from '../chat/file-conte
 import { fileTools, fileWriteTool } from '../chat/file-tools';
 import { imageTool } from '../chat/image-tool';
 import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
+import { changedKey } from '../chat/plugin-release';
 import { RequiredSkills, requiredOutput } from '../chat/required-skills';
 import {
   GO_ON,
@@ -499,6 +501,33 @@ export class RoutineWork {
     });
     signal.throwIfAborted();
     if ('failure' in input && input.failure) throw new WorkFailure(input.failure);
+    // A queued run must not pick up a new identity between its list read and its
+    // saved tool selection. Recheck the saved choice too on recovery.
+    if (subscription && !subscription.delivery && subscription.release) {
+      const choice = input.servers.find(
+        (each) =>
+          each.pluginId === subscription.pluginId &&
+          each.tool === subscription.tool &&
+          each.hash === subscription.hash &&
+          each.readOnly,
+      );
+      const offered = choice?.accounts?.find((each) => each.id === subscription.accountId && !each.onceOnly);
+      if (offered && changedKey(subscription.release, choice?.release)) throw new WorkFailure('tool_identity');
+      if (
+        !choice ||
+        !offered ||
+        !isDeepStrictEqual(choice.release, subscription.release) ||
+        !(await this.plugins.accountFor(
+          task.userId,
+          task.assistantId,
+          subscription.pluginId,
+          subscription.accountId,
+          choice,
+          offered,
+        ))
+      )
+        throw new WorkFailure('tool_gone');
+    }
     const { ref, system, systemWithoutTools, room, effort, maxOutputTokens } = input;
     const run = { routineId: task.id, routineRunId: runId };
     if (input.nativeSearch && !own) own = await this.ai.ownSearchFor(ref, effort.callsPerTurn, true).catch(() => null);

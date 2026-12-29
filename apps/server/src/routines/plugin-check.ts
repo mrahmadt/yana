@@ -38,7 +38,7 @@ export const checkProblem = (error: unknown, known: boolean) => {
   const reason: RoutineFailure = error instanceof CheckProblem ? error.reason : 'tool_down';
   return {
     reason,
-    passing: reason === 'tool_unreadable' ? known : reason !== 'tool_gone',
+    passing: reason === 'tool_unreadable' ? known : reason !== 'tool_gone' && reason !== 'tool_identity',
     told: error instanceof CheckProblem && error.told,
   };
 };

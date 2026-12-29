@@ -1989,6 +1989,7 @@ export default interface Resources {
         "size": "The task exceeded the model’s limits. Shorten the instructions or choose a larger model.",
         "tool_down": "The plugin didn’t answer or couldn’t be reached.",
         "tool_gone": "The plugin’s tool changed, was blocked or is no longer available. Ask your assistant in chat to set this up again.",
+        "tool_identity": "The plugin key changed. Review the routine and turn it back on to use the new key.",
         "tool_sign_in": "The plugin needs you to sign in again or enter a new key in Plugins.",
         "tool_unreadable": "The plugin’s answer had no list that Yana can check."
       },

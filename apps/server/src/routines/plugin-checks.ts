@@ -1,11 +1,14 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { PluginEventCheck, PluginListCheck } from '@app/contracts';
 import { untranslated } from '@app/text';
 import { type Client, isInputRequiredResult, ProtocolError } from '@modelcontextprotocol/client';
 import { EventsError } from '@modelcontextprotocol/client/ext/events';
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
+import { changedKey } from '../chat/plugin-release';
 import { hiddenIn } from '../chat/tools';
 import type { Config } from '../config';
+import type { Db } from '../db';
 import { BadRequestException } from '../errors';
 import { looksLikeSecret } from '../memory/secret-like';
 import { AccountNotices } from '../plugins/account-notices';
@@ -106,6 +109,7 @@ export class PluginChecks {
       account: choice.several ? account.label : null,
       tool,
       hash,
+      ...(choice.release && { release: choice.release }),
       input: rest,
     };
   }
@@ -172,18 +176,33 @@ export class PluginChecks {
     }
   }
 
+  async listTarget(assistantId: string, check: Omit<PluginListCheck, 'every'>, db?: Pick<Db, 'select'>) {
+    const { pluginId, accountId, tool } = check;
+    // As the person accepted it, still only reading, and not blocked since.
+    const same = (await this.plugins.serverTools(assistantId, db)).find(
+      (each) => each.pluginId === pluginId && each.name === tool && each.hash === check.hash && each.readOnly,
+    );
+    const choice = same && chooseServerTools([same])[0];
+    const offered = choice?.accounts?.find(
+      (account) => account.id === accountId && !account.onceOnly && account.rule !== 'block',
+    );
+    return choice && offered ? { choice, offered } : null;
+  }
+
   // The items that the tool gives now. `known`: an earlier check read a list from it.
   async items(owner: Owner, check: Omit<PluginListCheck, 'every'>, known: boolean, signal?: AbortSignal) {
     const { userId, assistantId } = owner;
     const { pluginId, accountId, tool, plugin } = check;
-    // As the person accepted it, still only reading, and not blocked since.
-    const same = (await this.plugins.serverTools(assistantId)).find(
-      (each) => each.pluginId === pluginId && each.name === tool && each.hash === check.hash && each.readOnly,
-    );
-    const choice = same && chooseServerTools([same])[0];
-    const offered = choice?.accounts?.find((account) => account.id === accountId && !account.onceOnly);
+    const target = await this.listTarget(assistantId, check);
+    if (changedKey(check.release, target?.choice.release))
+      throw new CheckProblem(
+        'tool_identity',
+        untranslated('The key changed. Ask the person to review and re-enable this routine.'),
+      );
     const server =
-      choice && offered && (await this.plugins.accountFor(userId, assistantId, pluginId, accountId, choice, offered));
+      target &&
+      isDeepStrictEqual(target.choice.release, check.release) &&
+      (await this.plugins.accountFor(userId, assistantId, pluginId, accountId, target.choice, target.offered));
     if (!server) throw new CheckProblem('tool_gone', untranslated(`${tool} of ${plugin} is no longer available.`));
     const secrets = await this.plugins.serverSecrets(assistantId);
     const who = check.account ? `${plugin} (${check.account})` : plugin;

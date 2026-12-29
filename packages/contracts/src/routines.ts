@@ -96,8 +96,11 @@ export type PluginEventCheck = CheckedAccount & {
   tool?: never;
   parts?: never;
 };
+// Only installation tools have a release. Only key-dependent operations carry the key generation.
+export type PluginToolRelease = { image: string; credentialRevision?: number };
 export type PluginListCheck = CheckedAccount & {
   tool: string;
+  release?: PluginToolRelease;
   delivery?: never;
   event?: never;
   // The tool gives a part of its answer for each item, as the trial in the chat showed.
@@ -180,6 +183,7 @@ export const ROUTINE_FAILURES = [
   'tool_down',
   'tool_sign_in',
   'tool_gone',
+  'tool_identity',
   'tool_unreadable',
 ] as const;
 export type RoutineFailure = (typeof ROUTINE_FAILURES)[number];

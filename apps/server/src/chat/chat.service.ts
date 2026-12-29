@@ -234,6 +234,7 @@ import {
   webReferences,
 } from './instructions';
 import { messageEvent, messageView } from './message-view';
+import { releaseFailure } from './plugin-release';
 import { practiceTools } from './practice-tool';
 import { RequiredSkills } from './required-skills';
 import { allowsAction, CHECK_MESSAGES } from './safety-check';
@@ -3907,6 +3908,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           detail: ask.detail ?? null,
           pluginToolId: ask.pluginToolId ?? null,
           pluginAccountId: ask.pluginAccountId ?? null,
+          pluginRelease: ask.pluginRelease ?? null,
           vaultItemId: ask.vault?.itemId ?? null,
           vaultUse: ask.vault?.use ?? null,
           question: ask.question ?? null,
@@ -3996,6 +3998,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         action: approvals.action,
         pluginToolId: approvals.pluginToolId,
         pluginAccountId: approvals.pluginAccountId,
+        pluginRelease: approvals.pluginRelease,
         vaultItemId: approvals.vaultItemId,
         vaultUse: approvals.vaultUse,
         assistantId: writerId,
@@ -4042,6 +4045,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       );
       // A stale card must not restore access or overwrite a block.
       if (closed > 0 && always && toolId) {
+        if (found.pluginRelease && (await releaseFailure(tx, userId, found.pluginAccountId, found.pluginRelease)))
+          throw new ConflictException('plugins.accessChanged');
         const saved = await tx.execute(sql`
           insert into ${pluginToolRules} (tool_id, account_id, rule)
           select t.id, a.id, 'allow' from ${pluginTools} t
@@ -4049,6 +4054,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             join ${pluginAccounts} a on a.plugin_id = p.id
             join ${assistantPluginAccounts} g on g.account_id = a.id and g.assistant_id = ${assistantId}
           where t.id = ${toolId} and a.id = ${found.pluginAccountId} and not (g.restrictions ? t.id::text)
+            and a.installation_only = ${!!found.pluginRelease}
           on conflict (tool_id, account_id) do update set rule = 'allow' where plugin_tool_rules.rule <> 'block'
           returning tool_id`);
         if (!saved.rows.length) throw new ConflictException('plugins.accessChanged');

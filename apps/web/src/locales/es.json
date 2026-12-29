@@ -397,6 +397,7 @@
       "tool_down": "El plugin no respondió o no se pudo conectar con él.",
       "tool_sign_in": "El plugin necesita que inicies sesión otra vez o que pongas una clave nueva en Plugins.",
       "tool_gone": "La herramienta del plugin cambió, se bloqueó o ya no está disponible. Pídele a tu asistente en el chat que lo prepare de nuevo.",
+      "tool_identity": "La clave del plugin cambió. Revisa la rutina y vuelve a activarla para usar la nueva clave.",
       "tool_unreadable": "La respuesta del plugin no tenía una lista que Yana pueda revisar."
     },
     "run": "Ejecutar ahora",

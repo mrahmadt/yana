@@ -1,5 +1,6 @@
 import {
   type PluginProgram,
+  type PluginToolRelease,
   type QuestionAnswer,
   SERVER_TOOLS_FOUND_MAX,
   SERVER_TOOLS_PER_REPLY,
@@ -42,6 +43,7 @@ export type ChoiceAccount = { id: string; label: string; rule: ToolRule; onceOnl
 export type ServerChoice = {
   // Missing on choices saved before the pre-approval skill checkpoint.
   checkSkills?: true;
+  release?: PluginToolRelease;
   name: string;
   toolId: string;
   pluginId: string;
@@ -87,6 +89,7 @@ export function chooseServerTools(
     slug: string;
     name: string;
     hash: string;
+    release?: PluginToolRelease;
     readOnly: boolean;
     accounts: ChoiceAccount[];
     several: boolean;
@@ -101,6 +104,7 @@ export function chooseServerTools(
     names.add(name);
     chosen.push({
       checkSkills: true,
+      ...(row.release && { release: row.release }),
       name,
       toolId: row.id,
       pluginId: row.pluginId,
@@ -260,6 +264,7 @@ export function serverRunTools(options: {
           detail: shownInput(args),
           whole: `Use the tool ${label}${several ? ` (${account.label})` : ''} with ${JSON.stringify(args)}`,
           pluginToolId: choice.toolId,
+          ...(choice.release && { pluginRelease: choice.release }),
           ...(account.onceOnly && { onceOnly: true as const }),
           ...(account.id && { pluginAccountId: account.id }),
           ...(allowed && { again: true as const }),

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { RoutineFailure } from '@app/contracts';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { and, asc, eq, isNull, lte, not, notExists, notInArray, type SQL, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
+import { releaseFailure } from '../chat/plugin-release';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, pluginAccounts, routineEvents, routineRuns, routines } from '../db/schema';
@@ -247,6 +249,13 @@ export class PageWatches implements OnModuleDestroy {
       const every = (row?.watch ?? row?.pluginCheck)?.every;
       if (!row || !every || !row.enabled || (plugin?.delivery !== 'push' && (await this.running(tx, id)).length))
         return;
+      // Activation may carry a list to another image without changing its occurrence.
+      if (
+        plugin &&
+        !plugin.delivery &&
+        (row.pluginCheck?.delivery || !isDeepStrictEqual(plugin.release, row.pluginCheck?.release))
+      )
+        return;
       const [assistant] = await tx
         .select({ paused: assistants.routinesPaused })
         .from(assistants)
@@ -288,6 +297,11 @@ export class PageWatches implements OnModuleDestroy {
             ? new Date(at.getTime() + 300_000)
             : nextCheckAt;
         return this.failed(tx, row, failure, at, retry);
+      }
+      // Rotation can finish after the read returns, before this transaction admits the items.
+      if (items && plugin && !plugin.delivery && plugin.release) {
+        const reason = await releaseFailure(tx, userId, plugin.accountId, plugin.release);
+        if (reason) return this.failed(tx, row, { reason, passing: false }, at, nextCheckAt);
       }
       const first = row.watchText === null;
       let events: string[] = [];

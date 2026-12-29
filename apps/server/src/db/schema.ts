@@ -12,6 +12,7 @@ import type {
   PayLimit,
   PluginCheck,
   PluginProgram,
+  PluginToolRelease,
   Reminder,
   Repeat,
   RoutineFailure,
@@ -1231,6 +1232,7 @@ export const approvals = pgTable(
     // A plugin tool's card: the tool it asks for, and whether the person chose "Always allow" (which set its rule).
     pluginToolId: uuid('plugin_tool_id'),
     pluginAccountId: uuid('plugin_account_id'),
+    pluginRelease: jsonb('plugin_release').$type<PluginToolRelease>(),
     // A card for a use of a vault item that can be allowed for good: the item, and the use.
     vaultItemId: uuid('vault_item_id'),
     vaultUse: text('vault_use', { enum: ['login', 'contact', 'read', 'change', 'run'] }),

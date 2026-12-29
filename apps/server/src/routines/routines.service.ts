@@ -37,6 +37,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import { messageEvent, messageView } from '../chat/message-view';
+import { changedKey, releaseFailure } from '../chat/plugin-release';
 import { type ToolOutcome, toolLine } from '../chat/tools';
 import type { Config } from '../config';
 import type { Db } from '../db';
@@ -766,6 +767,32 @@ export class RoutinesService {
       if (row?.nextCheckAt)
         values.causes = row.causes.filter((cause) => !isPageFailure(cause) && !isToolFailure(cause));
     }
+    // Only the owner's explicit switch may renew an existing list's credential.
+    // A proposal, a normal edit and a queued run keep their original generation.
+    if (
+      'enabled' in draft &&
+      draft.enabled &&
+      row &&
+      !row.enabled &&
+      row.pluginCheck &&
+      !row.pluginCheck.delivery &&
+      row.pluginCheck.release?.credentialRevision !== undefined
+    ) {
+      const check = row.pluginCheck;
+      const target = await this.checks.listTarget(owner.assistantId, check, tx);
+      const release = target?.choice.release;
+      if (!release || release.image !== check.release?.image || release.credentialRevision === undefined) throw stale();
+      if (changedKey(check.release, release)) {
+        const [active] = await tx
+          .select({ id: routineRuns.id })
+          .from(routineRuns)
+          .where(and(eq(routineRuns.routineId, row.id), eq(routineRuns.status, 'running')))
+          .limit(1);
+        if (active) throw new ConflictException('routines.stopFirst');
+        await dropWaiting(tx, row.id);
+        values = { ...values, pluginCheck: { ...check, release }, watchText: null, watchState: null };
+      }
+    }
     const subscription = values.pluginCheck === undefined ? row?.pluginCheck : values.pluginCheck;
     const model = values.model === undefined ? row?.model : values.model;
     if (
@@ -776,6 +803,12 @@ export class RoutinesService {
         !isDeepStrictEqual(model, row.model) ||
         (values.message !== undefined && values.message !== row.message))
     ) {
+      if (
+        !subscription.delivery &&
+        subscription.release &&
+        (await releaseFailure(tx, owner.userId, subscription.accountId, subscription.release))
+      )
+        throw stale();
       await this.runner.checkCapacity(
         { ...owner, groupId: row?.groupId ?? groupId },
         subscription,

@@ -246,6 +246,7 @@ export class RoutineAsks {
           detail: ask.detail ?? null,
           pluginToolId: ask.pluginToolId ?? null,
           pluginAccountId: ask.pluginAccountId ?? null,
+          pluginRelease: ask.pluginRelease ?? null,
           vaultItemId: ask.vault?.itemId ?? null,
           vaultUse: ask.vault?.use ?? null,
           expiresAt: new Date(now + wait),

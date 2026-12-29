@@ -5,6 +5,8 @@ import { SERVER_TOOLS_PER_REPLY, type ToolCall } from '@app/contracts';
 import type { Client } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { PluginsService } from '../src/plugins/plugins.service';
+import { chooseServerTools } from '../src/plugins/server-tools';
+import { PageWatches } from '../src/routines/page-watches';
 import { PluginChecks } from '../src/routines/plugin-checks';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -43,6 +45,8 @@ let admin: ReturnType<Yana['browser']>;
 let assistantId: string;
 let chatId: string;
 const pluginId = randomUUID();
+const toolId = randomUUID();
+let release: { image: string; credentialRevision?: number } | undefined;
 const account = { id: randomUUID(), label: '', rule: 'ask' as const };
 const guide = { id: '', name: 'forecast-guide', instructions: 'Use degrees Celsius.' };
 let required: (typeof guide)[] | null;
@@ -98,7 +102,8 @@ beforeAll(async () => {
   vi.spyOn(service, 'requiredSkills').mockImplementation(async () => required);
   vi.spyOn(service, 'serverTools').mockImplementation(async () =>
     Array.from({ length: finder ? SERVER_TOOLS_PER_REPLY + 1 : 1 }, (_, i) => ({
-      id: randomUUID(),
+      id: i === 0 ? toolId : randomUUID(),
+      release,
       pluginId,
       plugin: 'Weather',
       slug: 'weather',
@@ -153,6 +158,7 @@ afterAll(async () => {
   await yana?.close();
 });
 beforeEach(() => {
+  release = undefined;
   required = [guide];
   finder = false;
   inputs.length = script.length = ran.length = opened = closed = 0;
@@ -180,6 +186,80 @@ const approval = () =>
   }, wait);
 const allow = (id: string) => admin.post(`/api/approvals/${id}`, { decision: 'allow' });
 
+it('keeps trial and scheduled reads on the release and identity the person approved', async () => {
+  const checks = yana.app.get(PluginChecks);
+  const owner = { userId: randomUUID(), assistantId };
+  release = { image: 'first', credentialRevision: 2 };
+  const [choice] = chooseServerTools(await yana.app.get(PluginsService).serverTools(assistantId));
+  const trial = await checks.resolve(choice, 'weather__forecast0', { city: 'Paris' });
+  await checks.items(owner, trial, false);
+  release = { image: 'first', credentialRevision: 3 };
+  await expect(checks.items(owner, trial, true)).rejects.toMatchObject({ reason: 'tool_identity' });
+  release = { image: 'second', credentialRevision: 2 };
+  await expect(checks.items(owner, trial, true)).rejects.toMatchObject({ reason: 'tool_gone' });
+  expect(ran).toEqual(['Paris']);
+});
+
+beforeAll(async () => {
+  const { pool } = yana.db;
+  await pool.query(
+    "insert into plugins(id,user_id,kind,name,source) select $1::uuid,user_id,'server','Weather','managed:'||$1::uuid::text from assistants where id=$2",
+    [pluginId, assistantId],
+  );
+  await pool.query(
+    "insert into managed_plugins(id,owner,user_id,plugin,image,state,credential_revision,credential,policy) select id,user_id,user_id,'Weather','first','running',2,'sealed','{\"access\":\"installation\"}' from plugins where id=$1",
+    [pluginId],
+  );
+  await pool.query(
+    "insert into plugin_tools(id,plugin_id,name,description,schema,hash,read_only) values ($1,$2,'forecast0','Forecast','{}','hash',true)",
+    [toolId, pluginId],
+  );
+  await pool.query('insert into plugin_accounts(id,plugin_id,installation_only) values ($1,$2,true)', [
+    account.id,
+    pluginId,
+  ]);
+  await pool.query('insert into assistant_plugins(assistant_id,plugin_id) values ($1,$2)', [assistantId, pluginId]);
+  await pool.query('insert into assistant_plugin_accounts(assistant_id,plugin_id,account_id) values ($1,$2,$3)', [
+    assistantId,
+    pluginId,
+    account.id,
+  ]);
+});
+
+it('rejects stale Always cards after rotation and replacement without granting the tool', async () => {
+  const { pool } = yana.db;
+  required = [];
+  for (const [image, rev, expected, routine] of [
+    ['first', 3, 409, false],
+    ['second', 2, 409, false],
+    ['first', 3, 409, true],
+    ['first', 2, 204, false],
+  ] as const) {
+    finder = routine || image === 'second';
+    release = { image: 'first', credentialRevision: 2 };
+    await pool.query("update managed_plugins set image='first',credential_revision=2 where id=$1", [pluginId]);
+    script.push([call('Paris')]);
+    let runs = '';
+    if (routine) {
+      const path = `/api/assistants/${assistantId}/routines`;
+      const made = await admin.post(path, { kind: 'work', name: 'Forecast', message: 'Forecast?' });
+      runs = `${path}/${made.json.id}/runs`;
+      expect((await admin.post(runs)).status).toBe(201);
+    }
+    const id = routine ? null : await send();
+    const card = await approval();
+    await pool.query('update managed_plugins set image=$2,credential_revision=$3 where id=$1', [pluginId, image, rev]);
+    expect((await admin.post(`/api/approvals/${card.id}`, { decision: 'always' })).status).toBe(expected);
+    if (expected === 409) {
+      expect((await pool.query('select rule from plugin_tool_rules where tool_id=$1', [toolId])).rows).toEqual([]);
+      await admin.post(`/api/approvals/${card.id}`, { decision: 'deny' });
+    }
+    if (id) await ended(id);
+    else await vi.waitFor(async () => expect((await admin.get(runs)).json[0].status).not.toBe('running'), wait);
+  }
+  expect(ran).toEqual(['Paris']);
+});
+
 const check = {
   pluginId,
   plugin: 'Weather',
@@ -189,6 +269,100 @@ const check = {
   account: null,
   input: { city: 'Paris' },
 };
+it('does not start a model for queued list work with a different key generation', async () => {
+  const path = `/api/assistants/${assistantId}/routines`;
+  const made = await admin.post(path, { kind: 'work', name: 'Check forecast', message: 'What changed?' });
+  await yana.db.pool.query(
+    "update routines set plugin_check=$2, enabled=true, next_check_at=now()+interval '1 day' where id=$1",
+    [made.json.id, { ...check, every: 15, release: { image: 'first', credentialRevision: 2 } }],
+  );
+  release = { image: 'first', credentialRevision: 3 };
+  const runs = `${path}/${made.json.id}/runs`;
+  expect((await admin.post(runs)).status).toBe(201);
+  await vi.waitFor(async () => expect((await admin.get(runs)).json[0].failure).toBe('tool_identity'), wait);
+  expect(inputs).toEqual([]);
+});
+
+it('discards a list read when activation carries the check to a new release during the read', async () => {
+  const { pool } = yana.db;
+  const path = `/api/assistants/${assistantId}/routines`;
+  const made = await admin.post(path, { kind: 'work', name: 'During upgrade', message: 'What changed?' });
+  const id = made.json.id;
+  release = { image: 'first' };
+  const checks = yana.app.get(PluginChecks);
+  const read = checks.items.bind(checks);
+  const spy = vi.spyOn(checks, 'items').mockImplementationOnce(async (...args) => {
+    const result = await read(...args);
+    await pool.query("update managed_plugins set image='second' where id=$1", [pluginId]);
+    await pool.query(
+      `update routines set plugin_check=jsonb_set(plugin_check,'{release,image}','"second"'),next_check_at=now()+interval '1 day' where id=$1`,
+      [id],
+    );
+    return result;
+  });
+  try {
+    await pool.query('update routines set plugin_check=$2,enabled=true,next_check_at=now() where id=$1', [
+      id,
+      { ...check, every: 15, release },
+    ]);
+    const watches = yana.app.get(PageWatches);
+    await watches.sweep();
+    await watches['checking'].get(id);
+    const result = await pool.query('select enabled,plugin_check,watch_text,watch_state from routines where id=$1', [
+      id,
+    ]);
+    expect(result.rows[0]).toMatchObject({
+      enabled: true,
+      plugin_check: { release: { image: 'second' } },
+      watch_text: null,
+      watch_state: null,
+    });
+  } finally {
+    spy.mockRestore();
+    await pool.query("update managed_plugins set image='first' where id=$1", [pluginId]);
+  }
+});
+
+it('renews only the same approved list on explicit re-enable and takes a clean first look', async () => {
+  const { pool } = yana.db;
+  const path = `/api/assistants/${assistantId}/routines`;
+  const made = await admin.post(path, { kind: 'work', name: 'Watch forecasts', message: 'What changed?' });
+  const id = made.json.id;
+  const item = `${path}/${id}`;
+  const prior = { image: 'first', credentialRevision: 2 };
+  await pool.query(
+    'update routines set plugin_check=$2,enabled=true,next_check_at=now(),watch_text=\'["old"]\' where id=$1',
+    [id, { ...check, every: 15, release: prior }],
+  );
+  release = { image: 'first', credentialRevision: 3 };
+  await pool.query("update managed_plugins set image='first',credential_revision=3 where id=$1", [pluginId]);
+  const row = async () =>
+    (await pool.query('select enabled,plugin_check,watch_text,causes,watch_state from routines where id=$1', [id]))
+      .rows[0];
+  const watches = yana.app.get(PageWatches);
+  await watches.sweep();
+  await vi.waitFor(
+    async () =>
+      expect(await row()).toMatchObject({
+        enabled: false,
+        causes: ['tool_identity'],
+        plugin_check: { release: prior },
+      }),
+    wait,
+  );
+  await pool.query("insert into routine_events(routine_id,source,body) values ($1,'plugin','old identity')", [id]);
+  await pool.query(`update routines set plugin_check=jsonb_set(plugin_check,'{hash}','"changed"') where id=$1`, [id]);
+  expect((await admin.patch(item, { enabled: true })).status).toBe(409);
+  await pool.query(`update routines set plugin_check=jsonb_set(plugin_check,'{hash}','"hash"') where id=$1`, [id]);
+  expect((await admin.patch(item, { enabled: true })).status).toBe(200);
+  expect(await row()).toMatchObject({ enabled: true, plugin_check: { release } });
+  expect((await pool.query('select id from routine_events where routine_id=$1', [id])).rows).toEqual([]);
+  await watches.sweep();
+  await vi.waitFor(async () => expect((await row()).watch_state?.found).toBe('first'), wait);
+  expect((await admin.get(`${item}/runs`)).json).toEqual([]);
+  expect(inputs).toEqual([]);
+  await admin.patch(item, { enabled: false });
+});
 it('binds a scheduled list read to its approved tool and permission without starting a model', async () => {
   await yana.app.get(PluginChecks).items({ userId: randomUUID(), assistantId }, check, false);
   expect(ran).toEqual(['Paris']);
