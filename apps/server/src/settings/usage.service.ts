@@ -13,7 +13,16 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gte, inArray, lt, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { aiConnections, aiUsage, assistants, type spaces, speechJobs, speechPolicy, user } from '../db/schema';
+import {
+  aiConnections,
+  aiUsage,
+  assistants,
+  type spaces,
+  speechJobs,
+  speechPolicy,
+  user,
+  voiceUsage,
+} from '../db/schema';
 import { DB } from '../tokens';
 import { SettingsStore } from './settings-store';
 
@@ -111,7 +120,7 @@ export class UsageService {
     return this.snapshot(async (tx) => {
       const report = await this.report(tx, period, timeZone, undefined);
       const where = report.where;
-      const [activity, people, [speech], [policy]] = await Promise.all([
+      const [activity, people, [speech], [policy], [voice]] = await Promise.all([
         tx
           .select({ kind: aiUsage.kind, ...totals })
           .from(aiUsage)
@@ -134,8 +143,22 @@ export class UsageService {
           })
           .from(speechJobs),
         tx.select({ enabled: speechPolicy.enabled, minutes: speechPolicy.minutes }).from(speechPolicy),
+        tx
+          .select({
+            dictationMs:
+              sql<number>`coalesce(sum(${voiceUsage.amount}) filter (where ${voiceUsage.kind} = 'dictation'), 0)`.mapWith(
+                Number,
+              ),
+            readAloudCharacters:
+              sql<number>`coalesce(sum(${voiceUsage.amount}) filter (where ${voiceUsage.kind} = 'read-aloud'), 0)`.mapWith(
+                Number,
+              ),
+          })
+          .from(voiceUsage)
+          .where(report.from ? gte(voiceUsage.createdAt, report.from) : undefined),
       ]);
       const limit = policy?.enabled ? policy.minutes : null;
+      const plugins = speech && (speech.ms > 0 || limit !== null) ? { ...speech, minutes: limit } : null;
       // Names and photos once per person, never inside the grouping.
       const ids = people.flatMap((row) => (row.userId ? [row.userId] : []));
       const found = ids.length
@@ -144,7 +167,8 @@ export class UsageService {
       const byId = new Map(found.map((row) => [row.id, row]));
       return {
         ...report.body,
-        speech: speech && (speech.ms > 0 || limit !== null) ? { ...speech, minutes: limit } : null,
+        voice:
+          voice && (voice.dictationMs > 0 || voice.readAloudCharacters > 0 || plugins) ? { ...voice, plugins } : null,
         activity: ordered(
           activity.map((row) => ({ ...pick(row), kind: row.kind as UsageKind })),
           (row) => row.kind,

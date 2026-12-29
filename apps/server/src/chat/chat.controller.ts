@@ -249,8 +249,9 @@ export class ChatController {
     @Body() body: unknown,
   ): Promise<ReplySpeech> {
     const { piece } = parseBody(ReplySpeechSchema, body);
-    const reply = await this.chat.replyText(userId(request), id, messageId);
-    const spoken = await this.ai.readAloud(messageId, reply.assistantId, speakable(reply.text), piece);
+    const person = userId(request);
+    const reply = await this.chat.replyText(person, id, messageId);
+    const spoken = await this.ai.readAloud(messageId, reply.assistantId, speakable(reply.text), piece, person);
     return { mimeType: spoken.mimeType, data: Buffer.from(spoken.audio).toString('base64'), pieces: spoken.pieces };
   }
 

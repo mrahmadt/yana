@@ -3989,13 +3989,6 @@ export default interface Resources {
         "gone": "Deleted connection",
         "own": "Your own model server"
       },
-      "speech": {
-        "limit": "{{minutes}} of {{limit}} min",
-        "minutes": "{{minutes}} min",
-        "month": "This month",
-        "price": "Your provider may charge for this audio. It is not part of the estimated cost.",
-        "title": "Voice transcription for plugins"
-      },
       "split": "{{api}} with API keys, {{plans}} with plans.",
       "tokenHeading": "Tokens",
       "tokenRule": "Input is what the model reads. Output includes reasoning. Cache reads and writes are already part of input, so they count only once.",
@@ -4008,6 +4001,18 @@ export default interface Resources {
         "assistants": "Assistants",
         "models": "Models",
         "people": "People"
+      },
+      "voice": {
+        "characters_one": "{{amount}} character",
+        "characters_other": "{{amount}} characters",
+        "dictation": "Dictation",
+        "limit": "{{minutes}} of {{limit}} min",
+        "minutes": "{{minutes}} min",
+        "month": "Plugin voice notes this month",
+        "plugins": "Plugin voice notes",
+        "price": "Your provider may charge for this. It is not part of the estimated cost.",
+        "readAloud": "Read aloud",
+        "title": "Voice"
       }
     },
     "vault": {

@@ -706,6 +706,18 @@ describe('chat', () => {
       expect(voiced[2]).toContain('Again.');
       expect((await admin.post(path, { piece: 0 })).status).toBe(200);
       expect(voiced).toHaveLength(3);
+      // Usage counts the characters of the three calls, not what was kept.
+      const counted = await yana.db.pool.query(
+        `select kind, provider, model, amount from voice_usage where kind = 'read-aloud' order by created_at`,
+      );
+      expect(counted.rows).toEqual(
+        voiced.map((text) => ({
+          kind: 'read-aloud',
+          provider: 'groq',
+          model: 'canopylabs/orpheus-v1-english',
+          amount: text.length,
+        })),
+      );
 
       // Without the voice that read it, the server reads nothing, and nothing kept is given instead.
       expect((await admin.request('DELETE', `/api/ai/connections/${groq.json.id}`)).status).toBeLessThan(300);
@@ -724,6 +736,7 @@ describe('chat', () => {
       if (!url.startsWith('https://api.groq.com/')) return real(input, init);
       if (url.includes('/models'))
         return Response.json({ data: [{ id: 'chat-test' }, { id: 'whisper-large-v3-turbo' }] });
+      if (fails) return new Response('{}', { status: 401 });
       sent = init?.body as FormData;
       return Response.json({ text: ' Buy milk. ' });
     }) as typeof fetch;
@@ -733,7 +746,16 @@ describe('chat', () => {
       judgeModel: null,
       readAloud: { kind: 'automatic' },
     };
-    const speak = (who: typeof admin) => who.upload('/api/dictation', 'speech.m4a', Buffer.from([1, 2, 3]));
+    // Only the header that says its length: 90 seconds.
+    const recording = Buffer.alloc(36);
+    recording.writeUInt32BE(36, 0);
+    recording.write('moov', 4);
+    recording.writeUInt32BE(28, 8);
+    recording.write('mvhd', 12);
+    recording.writeUInt32BE(1000, 28);
+    recording.writeUInt32BE(90_000, 32);
+    const speak = (who: typeof admin, audio = recording) => who.upload('/api/dictation', 'speech.m4a', audio);
+    let fails = false;
     try {
       // Without a model the phone does it itself.
       expect((await sara.get('/api/me')).json.dictation).toBeNull();
@@ -744,7 +766,19 @@ describe('chat', () => {
       expect((await sara.get('/api/me')).json.dictation).toBe('whisper-large-v3-turbo');
       expect((await speak(sara)).json).toEqual({ text: 'Buy milk.' });
       expect(sent?.get('model')).toBe('whisper-large-v3-turbo');
-      expect(sent?.get('file')).toMatchObject({ size: 3 });
+      expect(sent?.get('file')).toMatchObject({ size: recording.length });
+      // One whose length cannot be read gives its words too, and is not counted; nor is one that the provider refused.
+      expect((await speak(sara, Buffer.from([1, 2, 3]))).json).toEqual({ text: 'Buy milk.' });
+      fails = true;
+      expect((await speak(sara)).status).toBe(400);
+      fails = false;
+      const saraId = (await sara.get('/api/me')).json.user.id;
+      const counted = await yana.db.pool.query(
+        `select user_id, provider, model, amount from voice_usage where kind = 'dictation'`,
+      );
+      expect(counted.rows).toEqual([
+        { user_id: saraId, provider: 'groq', model: 'whisper-large-v3-turbo', amount: 90_000 },
+      ]);
       expect((await speak(yana.browser())).status).toBe(401);
       await admin.request('DELETE', `/api/ai/connections/${groq}`);
       expect((await sara.get('/api/me')).json.dictation).toBeNull();
@@ -847,7 +881,11 @@ describe('chat', () => {
       expect(list.json).toMatchObject({ mode: 'server', provider: 'groq', voice: hannah });
       expect(list.json.voices).toHaveLength(12);
       expect(list.json.voices).toContainEqual({ id: 'noura', name: 'Noura', description: 'Female' });
+      const samples = async () =>
+        (await yana.db.pool.query(`select 1 from voice_usage where kind = 'read-aloud'`)).rowCount;
+      const before = (await samples()) ?? 0;
       expect((await sara.post('/api/voices/sample', { voice: null })).status).toBe(200);
+      expect(await samples()).toBe(before + 1);
       expect(said.at(-1)).toEqual({ voice: 'hannah', model: 'canopylabs/orpheus-v1-english' });
       expect((await sara.post('/api/voices/sample', { voice: noura })).json.data).toBe(wav.toString('base64'));
       expect(said.at(-1)).toEqual({ voice: 'noura', model: 'canopylabs/orpheus-arabic-saudi' });
