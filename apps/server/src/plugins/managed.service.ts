@@ -1,4 +1,12 @@
-import type { ManagedInstallation, ManagedOverview } from '@app/contracts';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  type ManagedInstallation,
+  type ManagedOverview,
+  type ManagedPolicy,
+  managedPolicy,
+  type SkillInput,
+  sameManagedPolicy,
+} from '@app/contracts';
 import { say } from '@app/text';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { EventsClientExtension } from '@modelcontextprotocol/client/ext/events';
@@ -9,20 +17,54 @@ import { type ComputerClient, ComputerServiceError, computerClient } from '../co
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { managedRevocations, plugins, managedPlugins as table } from '../db/schema';
+import { ServiceUnavailableException } from '../errors';
 import { noteError } from '../quiet-errors';
 import { revokeEvents } from '../routines/plugin-events';
 import { CONFIG, DB } from '../tokens';
 import { PluginCatalogService } from './catalog';
-import { connectOver, HELD_CALL_MS, type Headers, type Held, ServerProblem } from './mcp';
+import { GitHubProblem } from './github';
+import { sameCredentialBinding } from './managed-binding';
+import { managedCompanion } from './managed-companion';
+import { materializeInstallation } from './managed-materialization';
+import {
+  type Access,
+  connectOver,
+  HELD_CALL_MS,
+  type Headers,
+  type Held,
+  readManagedTools,
+  ServerProblem,
+} from './mcp';
 
 type Installation = typeof table.$inferSelect;
 type Change =
   | { action: 'pause' | 'enable' }
   | { action: 'retry' }
   | { action: 'reset'; confirmDeleteData: boolean; revision: number }
-  | { action: 'upgrade'; image: string }
+  | { action: 'upgrade'; image: string; reviewed?: SkillInput[] }
   | { action: 'remove'; deleteData: boolean };
-const reset = { state: 'pending' as const, failures: 0, retryAt: null, revision: sql`${table.revision}+1` };
+const reset = {
+  state: 'pending' as const,
+  failures: 0,
+  retryAt: null,
+  revision: sql`${table.revision}+1`,
+  statusSupport: null,
+  statusCheckedAt: null,
+};
+const clearKey = {
+  credential: null,
+  credentialRejected: false,
+  credentialRevision: sql`${table.credentialRevision}+1`,
+};
+const linked: ManagedPolicy = { access: 'linked' };
+const discoveryMethods = new Set([
+  'server/discover',
+  'initialize',
+  'notifications/initialized',
+  'notifications/cancelled',
+  'ping',
+  'tools/list',
+]);
 const minute = 60_000;
 const authorizationPaths = new Set([
   '/.well-known/oauth-protected-resource/mcp',
@@ -35,21 +77,33 @@ const authorizationPaths = new Set([
   '/revoke',
 ]);
 
-export function managedView({
-  id,
-  plugin,
-  image,
-  desired,
-  state,
-  revision,
-  retryAt,
-}: Installation): ManagedInstallation {
-  return { id, plugin, image, desired, state, revision, retryAt: retryAt?.toISOString() ?? null };
+export function managedView(row: Installation): ManagedInstallation {
+  const { id, plugin, image, desired, state, revision, retryAt, credential, credentialRejected, credentialRevision } =
+    row;
+  const policy = servingPolicy(row) ?? row.policy;
+  return {
+    id,
+    plugin,
+    image,
+    desired,
+    state,
+    revision,
+    retryAt: retryAt?.toISOString() ?? null,
+    policy,
+    ...(policy.settings && {
+      credentialRevision,
+      keyState: !credential ? 'missing' : credentialRejected ? 'rejected' : 'saved',
+    }),
+  };
 }
 
 function nextPreviousImage(row: Installation, change: Change) {
   const replaced = row.state === 'starting' || row.state === 'running';
   if (change.action === 'pause' && replaced) return null;
+  // Only a confirmed installation may serve with the stored grants. A
+  // second upgrade cannot authorize a candidate still awaiting discovery.
+  if (change.action === 'upgrade' && row.policy.access === 'installation' && row.state !== 'running')
+    return row.previousImage;
   if (change.action === 'upgrade' && change.image !== row.image)
     return replaced ? row.image : (row.previousImage ?? row.image);
   return row.previousImage;
@@ -59,6 +113,21 @@ export function serving(row: Installation) {
   if (row.desired !== 'running') return null;
   if (row.state === 'running') return row.image;
   return row.state === 'pending' || row.state === 'failed' || row.state === 'blocked' ? row.previousImage : null;
+}
+
+export function servingPolicy(row: Installation) {
+  if (!serving(row)) return null;
+  return row.state === 'running'
+    ? row.policy
+    : (row.previousPolicy ?? (row.policy.access === 'linked' ? linked : null));
+}
+
+function compatible(row: Installation, image: string, policy: ManagedPolicy) {
+  return (
+    row.policy.access === policy.access &&
+    (image !== row.image || sameManagedPolicy(row.policy, policy)) &&
+    (image !== row.previousImage || sameManagedPolicy(row.previousPolicy ?? row.policy, policy))
+  );
 }
 
 @Injectable()
@@ -102,8 +171,31 @@ export class ManagedService implements OnApplicationShutdown {
     this.soon.unref();
   }
 
-  private approved(plugin: string, image: string) {
-    return this.configured && !this.catalog.managedBlocked(image) && this.catalog.managedPackage(plugin, image);
+  private approved(plugin: string, image: string, expected?: ManagedPolicy) {
+    if (!this.configured || this.catalog.managedBlocked(image)) return null;
+    const entry = this.catalog.managedPackage(plugin, image);
+    if (!entry || entry.hostServices?.required?.length) return null;
+    const policy = entry.access || entry.hostServices ? managedPolicy(entry) : linked;
+    return expected && !sameManagedPolicy(expected, policy) ? null : policy;
+  }
+
+  async preview(plugin: string, image: string) {
+    const policy = this.approved(plugin, image);
+    if (!policy) return null;
+    if (!policy.companion) return { policy, skills: [] };
+    const skills = await managedCompanion(policy.companion).catch((error) => {
+      if (!(error instanceof GitHubProblem)) throw error;
+      if (error.message === 'plugins.managedUnavailable')
+        throw new ServiceUnavailableException('plugins.managedUnavailable');
+      return null;
+    });
+    return skills && this.approved(plugin, image, policy) ? { policy, skills } : null;
+  }
+
+  private async stage(plugin: string, image: string, reviewed?: SkillInput[]) {
+    const preview = await this.preview(plugin, image);
+    if (!preview || !isDeepStrictEqual(preview.skills, reviewed ?? [])) return null;
+    return { policy: preview.policy, companionSkills: preview.policy.companion ? preview.skills : null };
   }
 
   private get configured() {
@@ -118,6 +210,7 @@ export class ManagedService implements OnApplicationShutdown {
       catalog: this.configured
         ? this.catalog.managedListings().map(({ managed, ...listing }) => ({
             ...listing,
+            policy: managedPolicy({ ...listing, managed }),
             version: managed.version,
             image: managed.packages[0].identifier,
           }))
@@ -134,11 +227,12 @@ export class ManagedService implements OnApplicationShutdown {
     return row ?? null;
   }
 
-  async install(owner: string, plugin: string, image: string) {
-    if (!this.approved(plugin, image)) return null;
+  async install(owner: string, plugin: string, image: string, reviewed?: SkillInput[]) {
+    const staged = await this.stage(plugin, image, reviewed);
+    if (!staged) return null;
     const [made] = await this.db
       .insert(table)
-      .values({ owner, userId: owner, plugin, image })
+      .values({ owner, userId: owner, plugin, image, ...staged })
       .onConflictDoNothing()
       .returning();
     if (made) {
@@ -149,12 +243,12 @@ export class ManagedService implements OnApplicationShutdown {
       .select()
       .from(table)
       .where(and(eq(table.userId, owner), eq(table.plugin, plugin)));
-    if (!existing || existing.desired === 'delete') return null;
+    if (!existing || existing.desired === 'delete' || !compatible(existing, image, staged.policy)) return null;
     if (existing.state !== 'retained')
       return existing.image === image && existing.desired !== 'retain' ? existing : null;
     const [row] = await this.db
       .update(table)
-      .set({ ...reset, desired: 'running', image, previousImage: null })
+      .set({ ...reset, desired: 'running', image, previousImage: null, previousPolicy: null, ...staged })
       .where(and(eq(table.id, existing.id), eq(table.userId, owner), eq(table.revision, existing.revision)))
       .returning();
     if (row) this.wake();
@@ -167,7 +261,7 @@ export class ManagedService implements OnApplicationShutdown {
     if (!old || old.desired === 'delete' || (old.desired === 'retain' && change.action !== 'remove')) return null;
     if (change.action === 'retry' || change.action === 'reset') {
       const client = this.client;
-      if (!client || old.state !== 'attention' || !this.approved(old.plugin, old.image)) return null;
+      if (!client || old.state !== 'attention' || !this.approved(old.plugin, old.image, old.policy)) return null;
       if (change.action === 'reset' && (change.confirmDeleteData !== true || change.revision !== old.revision))
         return null;
       // Never queue a destructive confirmation for replay. Serialize the owner's choice
@@ -175,7 +269,11 @@ export class ManagedService implements OnApplicationShutdown {
       const updated = await this.db.transaction(async (tx) => {
         const [claimed] = await tx
           .update(table)
-          .set({ ...reset, desired: 'running', previousImage: change.action === 'reset' ? null : old.previousImage })
+          .set({
+            ...reset,
+            desired: 'running',
+            ...(change.action === 'reset' && { previousImage: null, previousPolicy: null, ...clearKey }),
+          })
           .where(
             and(
               eq(table.id, id),
@@ -222,17 +320,28 @@ export class ManagedService implements OnApplicationShutdown {
           : change.action === 'enable'
             ? 'running'
             : old.desired;
+    const staged = change.action === 'upgrade' ? await this.stage(old.plugin, image, change.reviewed) : null;
+    if (change.action === 'upgrade' && (!staged || !compatible(old, image, staged.policy))) return null;
+    if (change.action === 'enable' && !this.approved(old.plugin, image, old.policy)) return null;
     if (desired === old.desired && image === old.image && old.state !== 'failed' && old.state !== 'blocked') return old;
-    if ((change.action === 'upgrade' || change.action === 'enable') && !this.approved(old.plugin, image)) return null;
+    const previousImage = nextPreviousImage(old, change);
+    // Restore can discard the old container pin. Keep its policy until we
+    // compare the staged guidance and credential recipient on activation.
+    const previousPolicy = image !== old.image ? (old.previousPolicy ?? old.policy) : old.previousPolicy;
     const [row] = await this.db
       .update(table)
       .set({
         ...reset,
         image,
         desired,
-        previousImage: nextPreviousImage(old, change),
+        previousImage,
+        previousPolicy,
+        ...staged,
+        ...(change.action === 'remove' && { ...clearKey, companionSkills: null }),
       })
-      .where(and(eq(table.id, id), eq(table.userId, owner), eq(table.revision, old.revision)))
+      .where(
+        and(eq(table.id, id), eq(table.userId, owner), eq(table.revision, old.revision), eq(table.state, old.state)),
+      )
       .returning();
     if (row) this.wake();
     return row ?? null;
@@ -240,20 +349,36 @@ export class ManagedService implements OnApplicationShutdown {
 
   // Account credentials travel inside the tunnel. Only the outer upgrade carries the manager secret.
   authorization(owner: string, id: string, revision?: number, db?: Pick<Db, 'select'>) {
-    return this.route(owner, id, true, revision, db);
+    return this.route(owner, id, 'authorization', revision, db);
   }
 
-  private async route(owner: string, id: string, authorization: boolean, expected?: number, db?: Pick<Db, 'select'>) {
+  installationRoute(owner: string, id: string) {
+    return this.route(owner, id, 'installation');
+  }
+
+  private async route(
+    owner: string,
+    id: string,
+    mode: 'authorization' | 'linked' | 'installation' | 'discovery',
+    expected?: number,
+    db?: Pick<Db, 'select'>,
+  ) {
+    const authorization = mode === 'authorization';
+    const discovery = mode === 'discovery';
+    const access = discovery || mode === 'installation' ? 'installation' : 'linked';
     const client = this.client;
     const row = await this.get(owner, id, db);
     const unavailable = () =>
       new ServerProblem('unreachable', row ? say('plugins.unreachable', { server: row.plugin }) : say('plugins.gone'));
-    const image = row && serving(row);
+    const image = row && (discovery ? row.image : serving(row));
     if (
       !client ||
       !row ||
+      row.owner !== owner ||
       !image ||
-      (expected !== undefined && (row.revision !== expected || row.state !== 'running')) ||
+      row.desired !== 'running' ||
+      (discovery ? row.policy : servingPolicy(row))?.access !== access ||
+      (expected !== undefined && (row.revision !== expected || (!discovery && row.state !== 'running'))) ||
       this.catalog.managedBlocked(image) ||
       this.config.COMPUTERS_NETWORK !== 'restricted'
     )
@@ -286,7 +411,10 @@ export class ManagedService implements OnApplicationShutdown {
       if (
         !this.configured ||
         current?.revision !== revision ||
-        serving(current) !== image ||
+        current.owner !== owner ||
+        current.desired !== 'running' ||
+        (discovery ? current.image : serving(current)) !== image ||
+        (discovery ? current.policy : servingPolicy(current))?.access !== access ||
         this.catalog.managedBlocked(image)
       )
         throw unavailable();
@@ -328,7 +456,7 @@ export class ManagedService implements OnApplicationShutdown {
     refused?: () => Promise<never>,
     events?: EventsClientExtension,
   ) {
-    const { endpoint, request } = await this.route(owner, id, false);
+    const { endpoint, request } = await this.route(owner, id, 'linked');
     const authenticated: typeof fetch = async (input, init) => {
       const response = await request(input, init);
       if (response.status === 401 && refused) {
@@ -341,6 +469,39 @@ export class ManagedService implements OnApplicationShutdown {
       async () => new StreamableHTTPClientTransport(endpoint, { fetch: authenticated, requestInit: { headers } }),
       { signal, held, events },
     );
+  }
+
+  discoveryAccess(owner: string, id: string): Access {
+    return {
+      headers: {},
+      managed: async (signal) => this.discoveryClient(await this.installationRoute(owner, id), signal),
+    };
+  }
+
+  private discoveryClient({ endpoint, request }: { endpoint: URL; request: typeof fetch }, outer?: AbortSignal) {
+    const timeout = AbortSignal.timeout(15000);
+    const signal = outer ? AbortSignal.any([timeout, outer]) : timeout;
+    const list: typeof fetch = async (input, init) => {
+      if (init?.method === 'POST' && typeof init.body === 'string') {
+        if (!discoveryMethods.has(JSON.parse(init.body)?.method))
+          throw new ServerProblem('unreachable', say('plugins.gone'));
+      } else if ((init?.method !== 'GET' && init?.method !== 'DELETE') || init.body != null)
+        throw new ServerProblem('unreachable', say('plugins.gone'));
+      return request(input, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal });
+    };
+    return connectOver(async () => new StreamableHTTPClientTransport(endpoint, { fetch: list }), { signal });
+  }
+
+  private async discover(row: Installation) {
+    const client = await this.discoveryClient(await this.route(row.owner, row.id, 'discovery', row.revision));
+    try {
+      if (!client.getServerCapabilities()) return null;
+      const read = await readManagedTools(client, row.plugin);
+      if (read.more || new Set(read.tools.map((tool) => tool.name)).size !== read.tools.length) return null;
+      return read;
+    } finally {
+      await client.close().catch(() => {});
+    }
   }
 
   tick() {
@@ -382,6 +543,18 @@ export class ManagedService implements OnApplicationShutdown {
     const { id, owner, plugin, image } = row;
     const call = client.managed;
     const desired = row.userId ? row.desired : 'delete';
+    const failed = async (blocked: boolean, replaced = false) => {
+      const delay = minute * Math.min(60, 2 ** row.failures);
+      await this.db
+        .update(table)
+        .set({
+          state: blocked ? 'blocked' : 'failed',
+          failures: row.failures + 1,
+          retryAt: blocked ? null : new Date(Date.now() + delay),
+          ...(replaced && { previousImage: null }),
+        })
+        .where(and(same, eq(table.state, row.state)));
+    };
     let state: Installation['state'];
     let previousImage = row.previousImage;
     try {
@@ -427,11 +600,17 @@ export class ManagedService implements OnApplicationShutdown {
             if (status.health === 'healthy' || (state === 'running' && row.state === 'running')) previousImage = null;
           }
         } else {
-          if (!this.approved(plugin, image)) throw new ComputerServiceError('image', 'unlisted');
+          if (!this.approved(plugin, image, row.policy)) throw new ComputerServiceError('image', 'unlisted');
           if (row.state === 'starting' || row.state === 'running') throw new ComputerServiceError('asleep', 'exited');
           if ((await this.get(owner, id))?.revision !== row.revision) return;
           try {
-            await call(id, { action: 'ensure', owner, plugin, image });
+            await call(id, {
+              action: 'ensure',
+              owner,
+              plugin,
+              image,
+              ...(!sameManagedPolicy(row.policy, linked) && { policy: row.policy }),
+            });
           } catch (error) {
             if (!row.previousImage || !(error instanceof ComputerServiceError) || error.code !== 'docker') throw error;
             const after = await call(id, { action: 'status', owner, plugin });
@@ -456,26 +635,51 @@ export class ManagedService implements OnApplicationShutdown {
       )
         return;
       const blocked = error instanceof ComputerServiceError && error.code === 'blocked' && desired === 'running';
-      const delay = minute * Math.min(60, 2 ** row.failures);
-      await this.db
-        .update(table)
-        .set({
-          state: blocked ? 'blocked' : 'failed',
-          failures: row.failures + 1,
-          retryAt: blocked ? null : new Date(Date.now() + delay),
-        })
-        .where(same);
-      return;
+      return failed(blocked);
     }
-    if (state !== row.state || previousImage !== row.previousImage)
-      await this.db
-        .update(table)
-        .set({
-          state,
-          retryAt: null,
-          failures: state === 'starting' ? row.failures : 0,
-          previousImage,
-        })
-        .where(same);
+    if (state === row.state && previousImage === row.previousImage) return;
+    const activate = state === 'running' && row.state !== 'running' && row.policy.access === 'installation';
+    const discovery = activate ? await this.discover(row).catch(() => null) : null;
+    // Once the manager reports the replacement, never route old permissions
+    // to it. Keep the previous policy for the comparison at the next retry.
+    if (activate && this.catalog.managedBlocked(image)) {
+      if ((await this.get(owner, id))?.revision !== row.revision) return;
+      try {
+        await call(id, { action: 'stop', owner, plugin });
+      } catch {
+        return failed(false, true);
+      }
+      return failed(true, true);
+    }
+    if (activate && !discovery) return failed(false, true);
+    const changed = activate && row.previousPolicy && !sameCredentialBinding(row.policy, row.previousPolicy);
+    await this.db
+      .transaction(async (tx) => {
+        const [claimed] = await tx
+          .update(table)
+          .set({
+            state,
+            retryAt: null,
+            failures: state === 'starting' ? row.failures : 0,
+            previousImage: activate ? null : previousImage,
+            ...((state === 'running' || state === 'retained') && { previousPolicy: null }),
+            ...(changed && clearKey),
+          })
+          .where(and(same, eq(table.state, row.state)))
+          .returning({ id: table.id });
+        if (!claimed) return;
+        if (discovery)
+          await materializeInstallation(tx, row, this.catalog.managedPackage(plugin, image)?.name ?? plugin, discovery);
+        if (state === 'retained') {
+          await revokeEvents(tx, owner, id);
+          await tx
+            .delete(plugins)
+            .where(and(eq(plugins.id, id), eq(plugins.userId, owner), eq(plugins.source, `managed:${id}`)));
+        }
+      })
+      .catch(async (error) => {
+        if (!activate) throw error;
+        await failed(false, true);
+      });
   }
 }
