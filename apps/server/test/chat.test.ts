@@ -3002,6 +3002,38 @@ describe('manual routine work', () => {
     }
   });
 
+  it('gives scheduled work its reports of the last 14 days, and the newest two whatever their age', async () => {
+    const { id, runs, history } = await scheduled(true);
+    const normal = ai.reply;
+    const names = ['Alpha', 'Bravo', 'Charlie', 'Delta'];
+    const run = async (text: string) => {
+      ai.reply = [text];
+      const { id: runId } = (await admin.post(runs)).json;
+      await vi.waitFor(async () => expect((await history())[0]).toMatchObject({ id: runId, status: 'complete' }), {
+        timeout: 8000,
+      });
+      const sent = JSON.stringify(ai.requests.at(-1)?.messages);
+      return names.filter((name) => sent.includes(`${name} news`));
+    };
+    // The oldest is this many days old, each later one a day less.
+    const age = (days: number) =>
+      yana.db.pool.query(
+        `update messages m set created_at = now() - make_interval(days => $2 - n.at::int, hours => -1)
+         from (select m.id, row_number() over (order by m.seq) - 1 as at from messages m join chats c on c.id = m.chat_id
+           where c.assistant_id = $1) n where n.id = m.id`,
+        [id, days],
+      );
+    try {
+      for (const name of names) await run(`${name} news`);
+      await age(15);
+      expect(await run('Quiet day')).toEqual(['Bravo', 'Charlie', 'Delta']);
+      await age(30);
+      expect(await run('Quiet day')).toEqual(['Delta']);
+    } finally {
+      ai.reply = normal;
+    }
+  });
+
   it('drops an earlier report before losing the current lookup on a small model for scheduled work', async () => {
     const { runs, wait, history } = await scheduled(true);
     const normal = ai.reply;
