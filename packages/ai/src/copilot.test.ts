@@ -168,6 +168,15 @@ describe('GitHub Copilot connection', () => {
     expect(calls[0]?.headers.get('x-initiator')).toBe('user');
     // Claude through Copilot caches only when asked, as at Anthropic.
     expect(JSON.parse(calls[0]?.body ?? '{}').cache_control).toEqual({ type: 'ephemeral' });
+    // A Claude model that ties its thinking to what came before is asked to leave out thinking whose start changed, as
+    // at Anthropic; an earlier model is sent nothing about it.
+    expect(JSON.parse(calls[0]?.body ?? '{}').thinking).toBeUndefined();
+    await testModel(fresh, 'claude-sonnet-5.6', { fetch });
+    expect(JSON.parse(calls.at(-1)?.body ?? '{}').thinking).toEqual({
+      type: 'adaptive',
+      block_binding: { prefix_mismatch_behavior: 'drop_block' },
+    });
+    expect(calls.at(-1)?.headers.get('anthropic-beta')).toContain('thinking-binding-controls-2026-08-01');
 
     // The person's new message after a reply that only called a tool is the person's, though Anthropic's package puts
     // the earlier tool result in the same message.
