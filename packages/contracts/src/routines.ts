@@ -96,8 +96,12 @@ export type PluginEventCheck = CheckedAccount & {
   tool?: never;
   parts?: never;
 };
-// Only installation tools have a release. Only key-dependent operations carry the key generation.
-export type PluginToolRelease = { image: string; credentialRevision?: number };
+// Pin credentials and scoped settings only for operations that consume them.
+export type PluginToolRelease = {
+  image: string;
+  credentialRevision?: number;
+  configuration?: { assistant: string; tool: string; version: string };
+};
 export type PluginListCheck = CheckedAccount & {
   tool: string;
   release?: PluginToolRelease;

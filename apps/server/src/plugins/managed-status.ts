@@ -41,7 +41,7 @@ const resources = {
 const unavailable = { result: 'unavailable' } as const;
 
 // Only small, complete JSON replies are used for monitoring. Bound the body before SDK parsing.
-function limited(request: typeof fetch): typeof fetch {
+export function limited(request: typeof fetch, limit = 65536): typeof fetch {
   return async (url, init) => {
     const response = await request(url, init);
     if (
@@ -60,7 +60,7 @@ function limited(request: typeof fetch): typeof fetch {
         const part = await reader.read();
         if (part.done) break;
         bytes += part.value.byteLength;
-        if (bytes > 65536) throw new Error('status');
+        if (bytes > limit) throw new Error('status');
         chunks.push(part.value);
       }
       return new Response(Buffer.concat(chunks), { headers: { 'content-type': 'application/json' } });

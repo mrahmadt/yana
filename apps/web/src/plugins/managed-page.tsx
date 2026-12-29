@@ -9,6 +9,7 @@ import { Dialog } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
+import { ManagedConfiguration } from './configuration';
 import { useManaged, usePlugins } from './data';
 import { type Action, type ManagedPreview, managedActions, managedStatus, sameCredentialBinding } from './managed';
 import { ManagedAccounts } from './managed-accounts';
@@ -223,6 +224,7 @@ export function ManagedPage() {
         </Notice>
       )}
       {row?.state === 'paused' && <p>{t('plugins.managed.paused')}</p>}
+      <ManagedConfiguration row={row} name={name} scope="installation" />
       {row && installation && row.desired !== 'retain' && row.desired !== 'delete' && (
         <ManagedKey
           key={`${row.id}:${row.revision}:${row.credentialRevision}`}

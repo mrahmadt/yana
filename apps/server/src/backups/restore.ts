@@ -227,6 +227,11 @@ export async function load(config: Config, folder: string, key: string): Promise
     );
     const paused = await onDatabase(config, loaded, async (client) => {
       const columns = await managedColumns(client);
+      if ((await client.query("select to_regclass('public.speech_policy') as policy")).rows[0]?.policy) {
+        await client.query(`delete from speech_grants; update speech_policy set enabled=false;
+          update speech_jobs set state='uncertain' where state='dispatching';
+          update speech_jobs set state='cancelled' where state='ready'`);
+      }
       if (columns.size) {
         // Orphans are deletion requests, not installations. Discard those requests only
         // in the staged database. No restored operation may touch a live plugin volume.

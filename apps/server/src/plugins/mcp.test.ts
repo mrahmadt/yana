@@ -20,6 +20,49 @@ import {
 } from './mcp';
 import { type ChoiceAccount, chooseServerTools, FIND_TOOL, serverRunTools, USE_TOOL } from './server-tools';
 
+it('pins only the chosen account settings in direct and searched approvals', () => {
+  const release = { image: 'pin', configuration: { assistant: 'assistant', tool: 'read', version: 'work' } };
+  const accounts = [
+    { id: 'work', label: 'Work', rule: 'ask' as const, release },
+    {
+      id: 'home',
+      label: 'Home',
+      rule: 'ask' as const,
+      release: { ...release, configuration: { ...release.configuration, version: 'home' } },
+    },
+  ];
+  for (const count of [1, 25]) {
+    const choices = chooseServerTools(
+      Array.from({ length: count }, (_, i) => ({
+        id: `id${i}`,
+        pluginId: 'demo',
+        plugin: 'Demo',
+        slug: 'demo',
+        name: i ? `read${i}` : 'read',
+        hash: 'h',
+        readOnly: true,
+        several: true,
+        accounts,
+      })),
+    );
+    const { tools } = serverRunTools({
+      choices,
+      definitions: new Map(choices.map((c) => [c.toolId, { description: 'Reads', schema: { type: 'object' } }])),
+      account: async () => null,
+      noted: async () => {},
+      allowLoopback: false,
+      maxChars: () => 10000,
+      used: () => {},
+    });
+    const args = { account: 'Work' };
+    const ask =
+      count === 1
+        ? tools.demo__read?.approval?.(args)
+        : tools[USE_TOOL]?.approval?.({ name: 'demo__read', arguments: args });
+    expect(ask?.pluginRelease).toEqual(release);
+  }
+});
+
 describe('server tools', () => {
   it('skips tools/list for a managed event source without tool support', async () => {
     const calls: string[] = [];

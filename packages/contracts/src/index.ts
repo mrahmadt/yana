@@ -698,9 +698,21 @@ export * from './analytics';
 export * from './approvals';
 export * from './backups';
 export * from './chat';
+export {
+  type ConfigurationField,
+  type ConfigurationFields,
+  ConfigurationSaveSchema,
+  type ConfigurationScope,
+  type ConfigurationValue,
+  type ConfigurationValues,
+  type ConfigurationView,
+  type Localized,
+  validConfiguration,
+} from './configuration';
 export * from './corner-cards';
 export * from './debug-report';
 export * from './files';
+export * from './host-services';
 export * from './languages';
 export * from './models';
 export * from './payments';

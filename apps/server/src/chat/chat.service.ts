@@ -4054,7 +4054,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             join ${pluginAccounts} a on a.plugin_id = p.id
             join ${assistantPluginAccounts} g on g.account_id = a.id and g.assistant_id = ${assistantId}
           where t.id = ${toolId} and a.id = ${found.pluginAccountId} and not (g.restrictions ? t.id::text)
-            and a.installation_only = ${!!found.pluginRelease}
+            and (${!!found.pluginRelease?.configuration} or a.installation_only = ${!!found.pluginRelease})
           on conflict (tool_id, account_id) do update set rule = 'allow' where plugin_tool_rules.rule <> 'block'
           returning tool_id`);
         if (!saved.rows.length) throw new ConflictException('plugins.accessChanged');

@@ -35,6 +35,7 @@ import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, SegmentedChoice } from '../components/ui';
 import { i18n } from '../i18n';
 import { LANGUAGE_NAMES, LANGUAGES } from '../i18n/languages';
+import { SpeechAdmin } from '../plugins/host-services';
 import { AiStep } from '../setup/step-ai';
 import { TwoStepStep } from '../setup/step-basics';
 import { MemoryStep } from '../setup/step-memory';
@@ -1225,6 +1226,7 @@ export function StepPage({ step }: { step: 'ai' | 'memory' | 'search' | 'remote'
   return (
     <SettingsPage group="server" groupName={t('settings.groups.server')} title={t(`settings.pages.server.${step}`)}>
       <Step inSettings justSaved={saved.saved} onNext={saved.show} />
+      {step === 'ai' && <SpeechAdmin />}
     </SettingsPage>
   );
 }

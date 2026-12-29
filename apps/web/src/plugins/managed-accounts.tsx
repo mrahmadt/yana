@@ -3,6 +3,7 @@ import {
   type ManagedHandoff,
   type ManagedInstallation,
   type PluginView,
+  SPEECH_SERVICE,
   type SpaceView,
 } from '@app/contracts';
 import { useCallback, useEffect, useState } from 'react';
@@ -11,6 +12,7 @@ import { api, errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { usePlugins } from './data';
+import { AccountSpeech } from './host-services';
 import { Assistants, ServerAbout } from './plugin-page';
 
 type Account = { id: string; label: string };
@@ -51,7 +53,7 @@ export function ManagedAccounts({
     if (!plugin?.installation || (running && plugin.installation.image !== row.image)) return null;
     return (
       <>
-        <Assistants plugin={plugin} spaceId={space.id} spaceName={space.name} />
+        <Assistants plugin={plugin} spaceId={space.id} spaceName={space.name} row={row} />
         <ServerAbout plugin={plugin} pair={running ? undefined : null} />
       </>
     );
@@ -60,13 +62,18 @@ export function ManagedAccounts({
     <>
       {plugin ? (
         <>
+          {row.policy?.hostServices?.optional?.includes(SPEECH_SERVICE) &&
+            plugin.server?.accounts.map((a) => (
+              <AccountSpeech key={`${release}:${a.id}`} installation={row.id} account={a.id} label={a.label} />
+            ))}
           <ServerAbout
             key={release}
+            row={row}
             plugin={plugin}
             monitor={linked && supported === release}
             pair={running ? (account) => setTarget(account ?? null) : null}
           />
-          <Assistants plugin={plugin} spaceId={space.id} spaceName={space.name} />
+          <Assistants plugin={plugin} spaceId={space.id} spaceName={space.name} row={row} />
         </>
       ) : (
         running && (

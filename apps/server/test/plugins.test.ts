@@ -749,6 +749,7 @@ describe('views of server tools', () => {
 
     // Asks first: nothing runs before the answer.
     expect((await call('move', { pressed: true })).json).toEqual({ ask: { onlyViews: true } });
+    expect((await call('move', { allow: 'once', configurationVersion: 'previous' })).status).toBe(409);
     expect(boards.calls).toEqual([]);
     expect((await call('move', { allow: 'once' })).json.result).toMatchObject({
       content: [{ type: 'text', text: 'Tasks of two' }],
@@ -1034,6 +1035,8 @@ describe('accounts of a server', () => {
     try {
       await client.query('begin');
       await client.query('drop table assistant_plugin_accounts');
+      // Migration 0126 also references the index that 0110 recreates.
+      await client.query('alter table plugin_configuration drop constraint configuration_account_fk');
       await client.query('drop index plugin_accounts_plugin_id_idx');
       await client.query(
         readFileSync(new URL('../drizzle/0110_assistant_plugin_accounts.sql', import.meta.url), 'utf8'),
@@ -2823,25 +2826,25 @@ describe('a routine that starts when a plugin has something new', () => {
       [id],
     );
     const service = yana.app.get(PluginsService);
+    const burst = Promise.withResolvers<number | null>();
     const stream = vi
       .spyOn(service, 'streamFor')
       .mockImplementation(async (_user, _assistant, _plugin, _account, _source, cursor, commit) => {
         for (let n = 1; n <= 26; n++) {
-          if (!(await commit({ cursor: String(n), events: [{ ...arrival, eventId: String(n) }] }))) break;
+          if (!(await commit({ cursor: String(n), events: [{ ...arrival, eventId: String(n) }] }))) {
+            burst.resolve(n);
+            return cursor;
+          }
         }
+        burst.resolve(null);
         return cursor;
       });
     try {
       await yana.app.get(PageWatches).sweep();
-      await vi.waitFor(
-        async () => {
-          const { rows } = await pool.query(`select watch_text from routines where id=$1 and next_check_at>now()`, [
-            id,
-          ]);
-          expect(JSON.parse(rows[0].watch_text).cursor).toBe('25');
-        },
-        { timeout: 5000 },
-      );
+      // Wait for the stream to stop before inspecting the committed checkpoint.
+      expect(await burst.promise).toBe(26);
+      const { rows } = await pool.query(`select watch_text from routines where id=$1 and next_check_at>now()`, [id]);
+      expect(JSON.parse(rows[0].watch_text).cursor).toBe('25');
       expect(
         (await pool.query('select id from routine_events where routine_id=$1 and not claimed', [id])).rows,
       ).toHaveLength(25);

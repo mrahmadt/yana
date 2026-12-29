@@ -136,7 +136,11 @@ export async function writeBackup(
       await add(DATABASE_PART, (path) =>
         sealCommand(
           path,
-          config.PG_DUMP ?? ['pg_dump', '--format=custom', '--no-owner', '--no-privileges', `--dbname=${url}`],
+          [
+            ...(config.PG_DUMP ?? ['pg_dump', '--format=custom', '--no-owner', '--no-privileges', `--dbname=${url}`]),
+            '--exclude-table-data=public.speech_grants',
+            '--exclude-table-data=public.speech_outbox',
+          ],
           { key, signal, env: { PGPASSWORD: password } },
         ),
       );

@@ -752,10 +752,13 @@ export class PluginsController {
         'view',
       ));
     if (!tool || !server) throw new NotFoundException('plugins.viewNoTool');
+    if (input.allow && input.configurationVersion !== server.configurationVersion)
+      throw new ConflictException('plugins.managedChanged');
     const allowed = tool.rule === 'allow';
     if (!input.allow && !(allowed && (tool.readOnly || input.pressed)))
       return {
         ask: {
+          ...(server.configurationVersion && { configurationVersion: server.configurationVersion }),
           ...(tool.account && { account: tool.account }),
           ...(allowed && { again: true as const }),
           ...(tool.onceOnly && { onceOnly: true as const }),
@@ -763,8 +766,19 @@ export class PluginsController {
         },
       };
     if (input.allow === 'always' && tool.onceOnly) throw new ForbiddenException('plugins.toolBlocked');
-    if (input.allow === 'always')
-      await this.plugins.setRule(userOf(request), tool.pluginId, tool.toolId, tool.accountId, 'allow');
+    if (input.allow === 'always') {
+      const saved = await this.plugins.setRule(
+        userOf(request),
+        tool.pluginId,
+        tool.toolId,
+        tool.accountId,
+        'allow',
+        server.configurationVersion && tool.assistantId
+          ? { assistant: tool.assistantId, version: server.configurationVersion }
+          : undefined,
+      );
+      if (!saved) throw new ConflictException('plugins.accessChanged');
+    }
     const who = tool.account ? `${tool.plugin} (${tool.account})` : tool.plugin;
     let client: Client | undefined;
     try {

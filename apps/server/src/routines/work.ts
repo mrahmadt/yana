@@ -516,7 +516,7 @@ export class RoutineWork {
       if (
         !choice ||
         !offered ||
-        !isDeepStrictEqual(choice.release, subscription.release) ||
+        !isDeepStrictEqual(offered.release ?? choice.release, subscription.release) ||
         !(await this.plugins.accountFor(
           task.userId,
           task.assistantId,

@@ -109,7 +109,7 @@ export class PluginChecks {
       account: choice.several ? account.label : null,
       tool,
       hash,
-      ...(choice.release && { release: choice.release }),
+      ...((account.release ?? choice.release) && { release: account.release ?? choice.release }),
       input: rest,
     };
   }
@@ -186,7 +186,9 @@ export class PluginChecks {
     const offered = choice?.accounts?.find(
       (account) => account.id === accountId && !account.onceOnly && account.rule !== 'block',
     );
-    return choice && offered ? { choice, offered } : null;
+    return choice && offered
+      ? { choice: offered.release ? { ...choice, release: offered.release } : choice, offered }
+      : null;
   }
 
   // The items that the tool gives now. `known`: an earlier check read a list from it.

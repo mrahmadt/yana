@@ -6,6 +6,7 @@ import {
   PLUGINS_MAX,
   type PluginAccountGrants,
   type PluginProgram,
+  type PluginToolRelease,
   type PluginView,
   type QuestionAnswer,
   type ToolRule,
@@ -37,6 +38,8 @@ import { revokeEvents } from '../routines/plugin-events';
 import type { SecretBox } from '../secret-box';
 import { CONFIG, DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
+import { configurationFor } from './configuration';
+import { configuredAccess } from './configured-access';
 import { type CommitEvents, type EventSource, pollEvents, readEvents, streamEvents } from './events';
 import { ManagedService, serving, servingPolicy } from './managed.service';
 import { installationAccess, saveManagedKey } from './managed-credentials';
@@ -448,7 +451,8 @@ export class PluginsService {
         if (image && !this.catalog.managedBlocked(image)) active.set(row.id, row);
       }
     }
-    const tools = found.flatMap(({ address, ...tool }) => {
+    type OfferedTool = Omit<(typeof found)[number], 'address'> & { release?: PluginToolRelease };
+    const tools = found.flatMap<OfferedTool>(({ address, ...tool }) => {
       if (this.catalog.blockedReason({ server: address })) return [];
       const row = active.get(tool.pluginId);
       if (!row) return address.startsWith('managed:') ? [] : [tool];
@@ -485,8 +489,9 @@ export class PluginsService {
           tools.map((tool) => tool.id),
         ),
       );
-    return tools.flatMap((tool) => {
-      const usable = accounts
+    const available = [];
+    for (const tool of tools) {
+      const targets = accounts
         .filter((account) => account.pluginId === tool.pluginId)
         .map((account) => ({
           id: account.id,
@@ -497,11 +502,36 @@ export class PluginsService {
           ),
         }))
         .filter((account) => account.rule !== 'block');
+      const row = active.get(tool.pluginId);
+      const policy = row && servingPolicy(row);
+      const configured = Object.values(policy?.configuration ?? {}).some((field) => field.tools.includes(tool.name));
+      const usable: ChoiceAccount[] = [];
+      for (const account of targets) {
+        if (!configured || !row) {
+          usable.push(account);
+          continue;
+        }
+        const image = attached(row).image;
+        const state = await configurationFor(db, {
+          installation: tool.pluginId,
+          account: account.id,
+          assistant: assistantId,
+          tool: tool.name,
+          image,
+        });
+        if (!state) continue;
+        const release = {
+          ...tool.release,
+          image,
+          configuration: { assistant: assistantId, tool: tool.name, version: state.version },
+        };
+        usable.push({ ...account, release });
+      }
       // Name a labeled account even when it is the only one this assistant may use.
-      return usable.length > 0
-        ? [{ ...tool, accounts: usable, several: usable.some((account) => !!account.label) }]
-        : [];
-    });
+      if (usable.length)
+        available.push({ ...tool, accounts: usable, several: usable.some((account) => !!account.label) });
+    }
+    return available;
   }
 
   // The saved description and schema of server tools, by id.
@@ -628,12 +658,48 @@ export class PluginsService {
     pluginId: string,
     accountId: string | null,
     choice?: Pick<ServerChoice, 'toolId' | 'tool' | 'hash' | 'readOnly' | 'release'>,
-    offered?: Pick<ChoiceAccount, 'rule' | 'onceOnly'>,
+    offered?: Pick<ChoiceAccount, 'rule' | 'onceOnly' | 'release'>,
     caller: 'assistant' | 'view' = 'assistant',
   ): Promise<Reached | null> {
     const grant = () => this.currentGrant(userId, assistantId, pluginId, accountId, caller, choice, offered);
     const row = await grant();
     if (!row) return null;
+    const expected = offered?.release ?? choice?.release;
+    let configurationVersion: string | undefined;
+    let prepare = (access: Access) => access;
+    if (choice && row.address.startsWith('managed:')) {
+      const install = await this.managed.get(userId, pluginId);
+      const image = install && serving(install);
+      if (!image || !install || this.catalog.managedBlocked(image)) return null;
+      const fields = servingPolicy(install)?.configuration;
+      const configured = Object.values(fields ?? {}).some((field) => field.tools.includes(choice.tool));
+      if (configured) {
+        if (!accountId) return null;
+        const read = async () => {
+          if (!(await grant()) || this.catalog.managedBlocked(image)) return null;
+          return configurationFor(this.db, {
+            installation: pluginId,
+            account: accountId,
+            assistant: assistantId,
+            tool: choice.tool,
+            image,
+          });
+        };
+        const state = await read();
+        const pin = expected?.configuration;
+        if (
+          !state ||
+          (caller !== 'view' &&
+            (expected?.image !== image ||
+              pin?.assistant !== assistantId ||
+              pin.tool !== choice.tool ||
+              pin.version !== state.version))
+        )
+          return null;
+        prepare = (access) => configuredAccess(access, choice.tool, state.version, read);
+        configurationVersion = `${image}:${state.version}`;
+      } else if (expected?.configuration) return null;
+    }
     if (row.installationOnly) {
       if (!accountId || row.address !== `managed:${pluginId}` || row.signIn || row.headers || row.program) return null;
       if (choice && caller === 'assistant' && !choice.release) return null;
@@ -644,12 +710,17 @@ export class PluginsService {
         owner: userId,
         id: pluginId,
         tool: choice?.tool,
-        expected: choice?.release,
+        expected,
         authorized: async () => (await grant())?.installationOnly === true,
       });
-      return access ? { address: row.address, access } : null;
+      return access ? { address: row.address, access: prepare(access), configurationVersion } : null;
     }
-    return { address: row.address, access: await this.accessOf(row), program: row.program };
+    return {
+      address: row.address,
+      access: prepare(await this.accessOf(row)),
+      program: row.program,
+      configurationVersion,
+    };
   }
 
   private async currentGrant(
@@ -1256,7 +1327,14 @@ export class PluginsService {
   }
 
   // Sets what a call of one of the person's server tools does on one of its accounts. False when either is not theirs.
-  async setRule(userId: string, pluginId: string, toolId: string, accountId: string, rule: ToolRule): Promise<boolean> {
+  async setRule(
+    userId: string,
+    pluginId: string,
+    toolId: string,
+    accountId: string,
+    rule: ToolRule,
+    view?: { assistant: string; version: string },
+  ): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       const [release] = await tx
         .select()
@@ -1264,12 +1342,25 @@ export class PluginsService {
         .where(and(eq(managedPlugins.id, pluginId), eq(managedPlugins.owner, userId)))
         .for('update');
       const [both] = await tx
-        .select({ id: pluginTools.id })
+        .select({ id: pluginTools.id, name: pluginTools.name })
         .from(pluginTools)
         .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
         .innerJoin(pluginAccounts, and(eq(pluginAccounts.pluginId, plugins.id), eq(pluginAccounts.id, accountId)))
         .where(and(eq(pluginTools.id, toolId), eq(plugins.id, pluginId), eq(plugins.userId, userId)));
       if (!both) return false;
+      if (view) {
+        const image = release && serving(release);
+        if (!image || this.catalog.managedBlocked(image)) throw new ConflictException('plugins.managedChanged');
+        const state = await configurationFor(tx, {
+          installation: pluginId,
+          account: accountId,
+          assistant: view.assistant,
+          tool: both.name,
+          image,
+        });
+        if (!state || `${image}:${state.version}` !== view.version)
+          throw new ConflictException('plugins.managedChanged');
+      }
       if (release?.policy.access === 'installation' && rule !== 'block') {
         const image = serving(release);
         if (!image || this.catalog.managedBlocked(image)) {

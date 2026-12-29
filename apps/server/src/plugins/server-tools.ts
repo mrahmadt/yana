@@ -35,7 +35,7 @@ import { answerFor, questionOf, type ServerAsks, typedIn } from './questions';
 import { fitsView, readView, type ViewPage } from './views';
 
 // An account a reply may use a tool on, with the tool's rule there when the reply began.
-export type ChoiceAccount = { id: string; label: string; rule: ToolRule; onceOnly?: true };
+export type ChoiceAccount = { id: string; label: string; rule: ToolRule; onceOnly?: true; release?: PluginToolRelease };
 
 // A server tool as a reply offers it, saved with the reply's choices so that a recovered reply offers the same tools
 // and asks for the same calls: the accounts it may use and its rules on them are the ones when the reply began.
@@ -61,7 +61,12 @@ export type ServerChoice = {
 export type NotedAccount = { id: string | null; badKey?: boolean };
 
 // Where a call goes: a server's address and what proves who calls, or a program.
-export type Reached = { address: string; access: Access; program?: PluginProgram | null };
+export type Reached = {
+  address: string;
+  access: Access;
+  program?: PluginProgram | null;
+  configurationVersion?: string;
+};
 
 // What a call's view shows, to keep with the reply.
 export type KeptView = {
@@ -172,7 +177,7 @@ export function serverRunTools(options: {
     pluginId: string,
     accountId: string | null,
     choice: ServerChoice,
-    offered: Pick<ChoiceAccount, 'rule' | 'onceOnly'>,
+    offered: Pick<ChoiceAccount, 'rule' | 'onceOnly' | 'release'>,
   ) => Promise<Reached | null>;
   // Starts a program and connects to it. Its account's headers are its variables.
   program?: (server: Reached, name: string, options: { signal: AbortSignal; held?: Held }) => Promise<Client>;
@@ -214,7 +219,7 @@ export function serverRunTools(options: {
     // A definition accepted since the reply began is not the one it offered: the tool counts as gone.
     const saved = options.definitions.get(choice.toolId);
     const definition = saved && (!saved.hash || saved.hash === choice.hash) ? saved : undefined;
-    const accounts: (ChoiceAccount | { id: null; label: string; rule: ToolRule; onceOnly?: never })[] =
+    const accounts: (ChoiceAccount | { id: null; label: string; rule: ToolRule; onceOnly?: never; release?: never })[] =
       choice.accounts ?? [{ id: null, label: '', rule: choice.rule ?? 'ask' }];
     const several = accounts.length > 1 || choice.several === true;
     const key = accountArgument(definition?.schema);
@@ -264,7 +269,7 @@ export function serverRunTools(options: {
           detail: shownInput(args),
           whole: `Use the tool ${label}${several ? ` (${account.label})` : ''} with ${JSON.stringify(args)}`,
           pluginToolId: choice.toolId,
-          ...(choice.release && { pluginRelease: choice.release }),
+          ...((account.release ?? choice.release) && { pluginRelease: account.release ?? choice.release }),
           ...(account.onceOnly && { onceOnly: true as const }),
           ...(account.id && { pluginAccountId: account.id }),
           ...(allowed && { again: true as const }),
