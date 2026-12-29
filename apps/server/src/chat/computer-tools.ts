@@ -13,7 +13,7 @@ import {
   type RunResult,
 } from '../computers/client';
 import type { ComputersService, WorkState } from '../computers/computers.service';
-import type { JobRow } from '../computers/jobs';
+import type { JobEnd, JobRow } from '../computers/jobs';
 import { NotFoundException } from '../errors';
 import { type FilesService, NameTaken, type Received } from '../files/files.service';
 import { describeSecret } from '../files/secrets';
@@ -70,12 +70,15 @@ const keyLine = (key: string) =>
 
 // What the model reads about its computer; `screen`: it has the screen tools.
 // In a routine's run no one is there: what needs the person is left, and said in the report.
-export const computerRunGuide = (restricted: boolean, screen = false) =>
+// `waits`: a long command is waited for; not in a run that began before that.
+export const computerRunGuide = (restricted: boolean, screen = false, waits = false) =>
   [
     ...COMPUTER_GUIDE.replace(ASK_FIRST, '.')
       .split('\n')
       .filter((line) => !CHAT_ONLY.some((start) => line.startsWith(start))),
-    '- A command ends after 2 minutes, or after timeoutSeconds, up to 600. Nothing goes on after this run.',
+    waits
+      ? '- A command may take as long as it needs, up to 24 hours: you get its result when it ends, and nothing else happens in this run meanwhile. Do not use & or nohup for work whose result you need. For a command that may hang or does not end by itself, as a server, set a limit, as in timeout 300 <command>. Nothing goes on after this run.'
+      : '- A command ends after 2 minutes, or after timeoutSeconds, up to 600. Nothing goes on after this run.',
     screen
       ? SCREEN_GUIDE.slice(0, SCREEN_GUIDE.indexOf(' When a step needs the person'))
       : `- You cannot see its screen. ${NO_LOOK}`,
@@ -177,6 +180,9 @@ export type JobTools = {
   // False when it had ended already.
   stop: (job: JobRow) => Promise<boolean>;
 };
+// In a routine's run, which is one piece of work: the run waits for the end of the job, also across a restart. Null: no
+// end came.
+export type RunJobs = Pick<JobTools, 'started'> & { wait: (id: string, startedAt: Date) => Promise<JobEnd | null> };
 // How long a command started in the background is waited for.
 const BACKGROUND_WAIT = 3;
 const jobsInput = z.object({
@@ -284,7 +290,7 @@ export function computerTools(options: {
   // The vault's variables for a command, read as it starts; their values are hidden in the reply from then on.
   env?: () => Promise<Record<string, string>>;
   // Commands that go on in the background; absent, a command is ended at its time limit.
-  jobs?: JobTools;
+  jobs?: JobTools | RunJobs;
   // The screen tools, for a model that sees pictures in a tool's result: keeps a picture with the reply, by its id.
   screen?: { save: (png: Buffer, width: number, height: number) => Promise<string> };
 }): Record<string, RunTool> {
@@ -308,18 +314,22 @@ export function computerTools(options: {
       .describe('Whether it goes on in the background at once, for long work: you get a new turn when it ends.'),
   });
   // Without jobs a command ends at its limit, and there is nothing to put in the background.
-  const offeredInput = options.jobs
-    ? input
-    : input.omit({ background: true }).extend({
-        timeoutSeconds: input.shape.timeoutSeconds.describe(
-          'When the command is ended, in seconds: 120 if not given, 600 at most.',
-        ),
-      });
+  const runJobs = options.jobs && 'wait' in options.jobs ? options.jobs : undefined;
+  const chatJobs = options.jobs && 'list' in options.jobs ? options.jobs : undefined;
+  const offeredInput = runJobs
+    ? input.pick({ command: true })
+    : chatJobs
+      ? input
+      : input.omit({ background: true }).extend({
+          timeoutSeconds: input.shape.timeoutSeconds.describe(
+            'When the command is ended, in seconds: 120 if not given, 600 at most.',
+          ),
+        });
   const lineOf = (command: string) => short(options.hide(command));
 
   async function runOne(value: unknown, context: Parameters<RunTool['run']>[1]): Promise<ToolOutcome> {
     const { signal, callId, show } = context;
-    const { command, background, timeoutSeconds: asked = 120 } = input.parse(value);
+    const { command, background, timeoutSeconds: asked = 120 } = offeredInput.parse(value) as z.infer<typeof input>;
     // A background command that fails at once says so in the same call.
     const timeoutSeconds = background && options.jobs ? BACKGROUND_WAIT : asked;
     const runId = randomUUID();
@@ -436,6 +446,50 @@ export function computerTools(options: {
         output: clean(output.slice(-SHOWN)),
         ...(ended !== 'done' && { ended }),
       },
+    };
+  }
+
+  // A command that a routine's run waits for: what it gave, once it has ended.
+  async function jobEnd(jobs: RunJobs, outcome: ToolOutcome): Promise<ToolOutcome> {
+    const { computer } = outcome;
+    if (!computer?.job) return outcome;
+    const { job, command } = computer;
+    const line = short(command);
+    const { job: _, state, output: early, ...rest } = outcome.output as Record<string, unknown>;
+    const end = await jobs.wait(job.id, new Date(job.startedAt));
+    if (!end || end.ended === 'lost')
+      return {
+        output: {
+          ...rest,
+          output: early,
+          error: end
+            ? 'Your computer was stopped, restarted or rebuilt before the command was done, so it is lost. The output is from its start.'
+            : 'How the command ended is unknown. The output is from its start. Check what it did before running it again.',
+        },
+        status: 'failed',
+        summary: `\`${line}\`: result unknown`,
+        computer: { command, exitCode: null, output: computer.output, ended: end ? 'lost' : 'unknown' },
+      };
+    const output = options.hide(clean(end.output));
+    const text = cutOutput(output, Math.min(MAX_OUTPUT, Math.max(1_000, options.maxChars())));
+    options.used(text);
+    const ended = end.status === 'stopped' ? 'stopped' : end.ended;
+    return {
+      output: {
+        ...rest,
+        exitCode: end.exitCode,
+        output: text,
+        ...(ended === 'timedout' && { ended: 'Ended after 24 hours; the end of its output is above.' }),
+        ...(ended === 'toolarge' && { ended: 'Ended for printing more than 50 MB; send long output to a file.' }),
+        ...(ended === 'stopped' && { ended: 'Stopped before it was done.' }),
+      },
+      status: 'done',
+      ...(ended
+        ? { summary: `\`${line}\` ${ended === 'stopped' ? 'stopped' : 'ended'}` }
+        : end.exitCode === 0
+          ? toolLine('toolLines.ran', { command: line })
+          : toolLine('toolLines.commandFailed', { command: line, code: end.exitCode ?? '?' })),
+      computer: { command, exitCode: end.exitCode, output: clean(output.slice(-SHOWN)), ...(ended && { ended }) },
     };
   }
 
@@ -1955,7 +2009,7 @@ export function computerTools(options: {
         run: (value: unknown, context: Parameters<RunTool['run']>[1]) => inQueue(() => bringOne(value, context)),
       },
     }),
-    ...(options.jobs && { computer_jobs: jobsTool(options.jobs, { hide: options.hide, lineOf, fitted }) }),
+    ...(chatJobs && { computer_jobs: jobsTool(chatJobs, { hide: options.hide, lineOf, fitted }) }),
     computer_search: {
       description:
         'Searches files on your computer: by content (pattern), by name (name), or both, under a folder (your home if not given).',
@@ -1997,6 +2051,7 @@ export function computerTools(options: {
       },
       // Commands and file calls made together run one after another, so that each starts where the last ended.
       run: (value, context) => inQueue(() => runOne(value, context)),
+      ...(runJobs && { follow: (outcome: ToolOutcome) => jobEnd(runJobs, outcome) }),
     },
   };
 }

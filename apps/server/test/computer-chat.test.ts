@@ -987,12 +987,74 @@ describe('a routine with the computer', () => {
     expect(offered()).not.toEqual(expect.arrayContaining(['computer_needs_you']));
     expect(told()).toContain('A routine does not pay');
     expect(fake.runs.at(-1)).toMatchObject({ command: 'echo hi' });
-    expect(fake.runs.at(-1)).not.toHaveProperty('job');
+    expect(fake.runs.at(-1)).toMatchObject({ job: true, timeoutSeconds: 120 });
+    expect(offered()).not.toContain('computer_jobs');
     const system = ai.requests.at(-1)?.messages[0]?.content ?? '';
     expect(system).toContain('No one is at the computer now');
     expect(system).not.toContain('computer_needs_you');
     expect(system).not.toContain('background job');
     expect(system).not.toContain('ask the person first');
+  });
+
+  const waiting = (chat: Awaited<ReturnType<typeof newChat>>) =>
+    vi.waitFor(
+      async () => {
+        const { rows } = await yana.db.pool.query(
+          "select id from computer_jobs where assistant_id = $1 and status = 'running'",
+          [chat.assistantId],
+        );
+        if (!rows[0]) throw new Error('No job yet');
+        return rows[0].id as string;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const long = { calls: [{ name: 'computer_run', args: { command: 'long build' } }] };
+
+  it('waits for a long command, also across a restart, and reports its result once', async () => {
+    const chat = await newChat('Salma');
+    const { start, ended } = await routine(chat.assistantId);
+    ai.script.push(long, { text: 'The build is ready.' });
+    await start();
+    const id = await waiting(chat);
+    const asked = ai.requests.length;
+    await yana.restart();
+    fake.jobs.set(id, { state: 'done', code: 0, output: 'built in 40 minutes' });
+    await yana.app.get(ComputerJobs).check();
+    expect(await ended()).toMatchObject({ status: 'complete' });
+    expect(ai.requests.length).toBe(asked + 1);
+    expect(JSON.parse(told())).toMatchObject({ exitCode: 0, output: 'built in 40 minutes' });
+    expect(fake.runs.filter((run) => run.runId === id)).toHaveLength(1);
+    const { messages } = (await owner.get(`/api/assistants/${chat.assistantId}/chat`)).json;
+    expect(messages.map((message: ChatMessage) => message.text)).toEqual(['The build is ready.']);
+  });
+
+  it('ends the job when the run is stopped or fails, and says when it was lost', async () => {
+    const chat = await newChat('Salma');
+    const { item, id, start, ended } = await routine(chat.assistantId);
+    ai.script.push(long);
+    await start();
+    const stopped = await waiting(chat);
+    const [run] = (await owner.get(`${item}/runs`)).json;
+    expect((await owner.post(`${item}/runs/${run.id}/stop`)).status).toBeLessThan(300);
+    expect(fake.jobs.get(stopped)?.state).toBe('stopped');
+    await yana.app.get(ComputerJobs).check();
+
+    ai.script.push(long, { text: 'The build was lost.' });
+    await start();
+    fake.jobs.delete(await waiting(chat));
+    await yana.app.get(ComputerJobs).check();
+    expect(await ended()).toMatchObject({ status: 'complete' });
+    expect(told()).toContain('so it is lost');
+    expect(await last(chat)).toMatchObject({ text: 'The build was lost.' });
+
+    ai.script.push(long);
+    await start();
+    const left = await waiting(chat);
+    await yana.db.pool.query("update routine_runs set status = 'failed' where routine_id = $1 and status = 'running'", [
+      id,
+    ]);
+    await yana.app.get(ComputerJobs).stopLeft();
+    expect(fake.jobs.get(left)?.state).toBe('stopped');
   });
 
   it('sees and uses the screen with a model that sees pictures, of which only the newest go', async () => {

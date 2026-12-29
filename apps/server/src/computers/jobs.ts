@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import { and, desc, eq, lt, ne } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import type { Db } from '../db';
-import { computerJobs } from '../db/schema';
+import { computerJobs, routineRuns } from '../db/schema';
 import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { ComputerServiceError, type JobAnswer } from './client';
@@ -48,7 +48,11 @@ export class ComputerJobs implements OnApplicationBootstrap, OnModuleDestroy {
     await this.checking;
   }
 
-  async started(job: Pick<JobRow, 'id' | 'userId' | 'assistantId' | 'replyId' | 'callId' | 'command' | 'createdAt'>) {
+  async started(
+    job: Pick<JobRow, 'id' | 'userId' | 'assistantId' | 'replyId' | 'callId' | 'command' | 'createdAt'> & {
+      runId?: string;
+    },
+  ) {
     await this.db.insert(computerJobs).values(job);
   }
 
@@ -76,6 +80,28 @@ export class ComputerJobs implements OnApplicationBootstrap, OnModuleDestroy {
     await this.computers.jobs(job.assistantId, 'stop', [job.id]).catch((error) => {
       if (!asleep(error)) throw error;
     });
+  }
+
+  // Ends the jobs of routines' runs that have ended or were stopped: nobody waits for them. The next look
+  // finds them stopped. Never throws.
+  async stopLeft(): Promise<void> {
+    if (!this.computers.on) return;
+    try {
+      const left = await this.db
+        .select({ job: computerJobs })
+        .from(computerJobs)
+        .leftJoin(routineRuns, eq(routineRuns.id, computerJobs.runId))
+        .where(
+          and(
+            eq(computerJobs.status, 'running'),
+            isNotNull(computerJobs.runId),
+            or(isNull(routineRuns.id), ne(routineRuns.status, 'running')),
+          ),
+        );
+      for (const { job } of left) await this.stop(job);
+    } catch (error) {
+      this.logger.warn(`Could not stop the job of a routine: ${noteError('computers', error)}`);
+    }
   }
 
   // One look at every running job. A look asked for during another one waits for it. Never throws.
