@@ -13,6 +13,8 @@ import {
   type Place,
   type PlaceEventResult,
   PlaceEventSchema,
+  type QuickNotes,
+  QuickNotesSchema,
   type SignInAnswered,
   SignInAnswerSchema,
   type SignInAsk,
@@ -104,6 +106,26 @@ export class PhoneController {
     return { on: input.on };
   }
 
+  @Get('quick-notes')
+  @UseGuards(SignedInGuard)
+  quickNotes(@Req() request: AuthedRequest): Promise<QuickNotes> {
+    return this.phones.quickNotes(request.user?.id ?? '');
+  }
+
+  @Put('quick-notes')
+  @UseGuards(SignedInGuard)
+  async setQuickNotes(@Req() request: AuthedRequest, @Body() body: unknown): Promise<QuickNotes> {
+    const userId = request.user?.id ?? '';
+    await this.phones.setQuickNotes(userId, parseBody(QuickNotesSchema, body).to);
+    return this.phones.quickNotes(userId);
+  }
+
+  @Get('targets')
+  @UseGuards(PhoneGuard)
+  targets(@Req() request: PhoneRequest): Promise<QuickNotes> {
+    return this.phones.quickNotes(request.phone?.userId ?? '');
+  }
+
   // A sign-in that waits for the person's yes on this phone.
   @Get('sign-in')
   @UseGuards(PhoneGuard)
@@ -170,11 +192,11 @@ export class PhoneController {
   @HttpCode(200)
   @UseGuards(PhoneGuard)
   async capture(@Req() request: PhoneRequest, @Body() body: unknown): Promise<PhoneCaptured> {
-    const { text, assistantId: asked, id, at } = parseBody(PhoneCaptureSchema, body);
+    const { text, id, at, ...asked } = parseBody(PhoneCaptureSchema, body);
     const userId = request.phone?.userId ?? '';
     const { assistantId, name } = await this.phones.captureTarget(userId, asked);
     const { chatId } = await this.chat.open(userId, assistantId);
-    if (id && (await this.phones.captured(chatId, id))) return { name };
+    if (id && (await this.phones.captured(userId, id))) return { name };
     // A phone's clock can be ahead.
     const spokenAt = new Date(Math.min(Date.now(), at ? Date.parse(at) : Date.now()));
     await this.chat.send(userId, chatId, text, [], undefined, { id, spokenAt });

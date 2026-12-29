@@ -2002,6 +2002,11 @@
         "own": "Same as this device",
         "ownNamed": "Same as this device ({{language}})"
       },
+      "notes": {
+        "to": "Quick notes go to",
+        "text": "For the notes you speak with Tell Yana on your iPhone. A widget or button can have its own assistant.",
+        "first": "First space’s main assistant ({{name}})"
+      },
       "approveTitle": "Approve sign-ins",
       "approveText": "When you sign in to Yana on a computer, approve it on this device instead of entering a code. The code still works.",
       "approveNeeds": "Turn on two-step sign-in first. This device then takes the place of the code.",
@@ -4444,6 +4449,10 @@
     "capture": {
       "tell": "Tell Yana",
       "tellText": "Speak a note to your main assistant without opening Yana.",
+      "tellName": "Tell {{name}}",
+      "to": "Send to",
+      "account": "As chosen in Yana’s settings",
+      "space": "The space’s main assistant",
       "cancel": "Cancel",
       "send": "Send",
       "listening": "Listening",
