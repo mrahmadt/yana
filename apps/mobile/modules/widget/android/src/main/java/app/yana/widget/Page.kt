@@ -2,14 +2,11 @@ package app.yana.widget
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
@@ -22,18 +19,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import org.json.JSONObject
 
-private const val REGULAR = 400
-private const val MEDIUM = 500
-private const val SEMIBOLD = 600
-private const val EXTRABOLD = 800
 // The margin inside, also in plugins/widget/android/layout.xml, as is a row's and a kite's place.
 private const val PAD = 16f
 private const val ROWS_PAD = 10f
 private const val ROW = 40f
 private const val KITE = 34f
 private const val KITE_GAP = 5f
+private const val MIC = 64f
 
 // One widget at one size, in Yana's language. Sizes are in dp.
 class Page(
@@ -45,8 +38,8 @@ class Page(
   private val height: Float,
 ) {
   private val density = context.resources.displayMetrics.density
-  private val language = saved?.language ?: context.resources.configuration.locales[0].language.takeIf { it in words(context) } ?: "en"
-  private val texts = words(context).getValue(language)
+  private val language = Look.language(context, saved)
+  private val texts = Look.words(context).getValue(language)
   private val signedOut = saved == null || news?.status == 401
   private val waiting = news?.waiting ?: 0
   private val locked = saved?.lock == true
@@ -66,6 +59,7 @@ class Page(
   // For a screen reader, as the picture has no text.
   val spoken: String
     get() {
+      if (design == Design.TELL) return word("capture_tell")
       val (title, text) = notice() ?: return listOfNotNull(
         counted("waiting", waiting),
         when {
@@ -109,6 +103,7 @@ class Page(
       else PAD * density
     canvas.drawRoundRect(
       0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), radius, radius, paint(color("canvas")))
+    if (design == Design.TELL) return bitmap.also { tell() }
     val notice = notice()
     val foot = if (stale && news != null) word("updated", "time" to time(news.at)) else null
     val first = newest
@@ -125,6 +120,24 @@ class Page(
       else -> message(first, PAD, if (medium) KITE else 28f, if (medium) 16f else 14f, foot ?: counted("waiting", waiting))
     }
     return bitmap
+  }
+
+  // The whole widget is one button (Widgets.kt).
+  private fun tell() {
+    val round = minOf(MIC, height - 2 * PAD - 28)
+    // The kite leaves first when the widget is narrow.
+    if (width >= 2 * PAD + MIC + 44) yana(PAD, PAD, 36f)
+    val place = place(width - PAD - round, PAD, round, round)
+    canvas.drawOval(place, paint(color("action")))
+    context.getDrawable(R.drawable.yana_mic)!!.mutate().apply {
+      setTint(color("onAction"))
+      val edge = place.width() * 0.28f
+      setBounds(
+        (place.left + edge).toInt(), (place.top + edge).toInt(), (place.right - edge).toInt(), (place.bottom - edge).toInt())
+      draw(canvas)
+    }
+    val title = text(word("capture_tell"), 16f, SEMIBOLD, "ink", width - 2 * PAD, 1)
+    put(title, PAD, height - PAD - title.dp)
   }
 
   private fun notice(title: String, text: String) {
@@ -215,7 +228,7 @@ class Page(
   }
 
   private fun yana(start: Float, top: Float, size: Float) {
-    val kite = context.assets.open("yana-widget/kite-${if (dark) "dark" else "light"}.png").use(BitmapFactory::decodeStream)
+    val kite = Look.kite(context, dark)
     val scale = size / maxOf(kite.width, kite.height)
     canvas.drawBitmap(kite, null, place(start, top, kite.width * scale, kite.height * scale), smooth)
   }
@@ -247,14 +260,9 @@ class Page(
     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     paint.color = color(ink)
     paint.textSize = size * density
-    if (arabic && !figure) {
-      val name = mapOf(SEMIBOLD to "SemiBold", MEDIUM to "Medium")[weight] ?: "Regular"
-      paint.typeface = face(context, "IBMPlexSansArabic-$name.ttf")
-    } else {
-      paint.typeface = face(context, if (figure) "Gabarito-VF.ttf" else "RethinkSans-VF.ttf")
-      // These fonts hold all their weights in one file.
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) paint.fontVariationSettings = "'wght' $weight"
-    }
+    val (face, variation) = Look.face(context, weight, arabic && !figure, figure)
+    paint.typeface = face
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) paint.fontVariationSettings = variation
     val most = px(room).coerceAtLeast(1)
     // As wide as a single line is, so that it can be put at either side.
     val wide = if (lines == 1) minOf(most, Math.ceil(paint.measureText(text).toDouble()).toInt() + 1) else most
@@ -271,7 +279,7 @@ class Page(
 
   private fun paint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
-  private fun color(name: String) = Color.parseColor(colors(context).getJSONObject(if (dark) "dark" else "light").getString(name))
+  private fun color(name: String) = Look.color(context, dark, name)
 
   private fun word(key: String, vararg values: Pair<String, String>) =
     values.fold(texts.getString(key)) { text, (name, value) -> text.replace("{{$name}}", value) }
@@ -304,20 +312,6 @@ class Page(
 
   private companion object {
     val smooth = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    val faces = mutableMapOf<String, Typeface>()
-    var file: JSONObject? = null
-
-    fun face(context: Context, name: String) =
-      faces.getOrPut(name) { Typeface.createFromAsset(context.assets, "yana-widget/$name") }
-
-    // Written by plugins/widget.ts: the texts of each language, and the colors of packages/design.
-    private fun read(context: Context): JSONObject =
-      file ?: JSONObject(context.assets.open("yana-widget/widget.json").use { String(it.readBytes()) }).also { file = it }
-
-    fun colors(context: Context): JSONObject = read(context).getJSONObject("colors")
-
-    fun words(context: Context): Map<String, JSONObject> =
-      read(context).getJSONObject("words").let { all -> all.keys().asSequence().associateWith(all::getJSONObject) }
 
     // By its first letter.
     fun isArabic(text: String) = text.firstOrNull(Char::isLetter)?.let { it.code in 0x600..0x6FF } ?: false

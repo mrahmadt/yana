@@ -39,8 +39,7 @@ export function PhonePage() {
       {phone ? (
         <>
           <VoiceTypingChoice phone={phone} />
-          {/* Android has no "Tell Yana". */}
-          {phone.platform === 'ios' && <QuickNotesChoice />}
+          <QuickNotesChoice />
           <AiPermissionChoice me={me} />
           <ApproveSignIns phone={phone} />
           <AppLock phone={phone} />

@@ -13,7 +13,10 @@ import org.json.JSONObject
 
 // The phone's sign-in at its server, the language and Yana's lock. The app keeps the sign-in with expo-secure-store,
 // which only its JavaScript can read; this copy is encrypted in the same way, with a key that stays in Android's keystore.
-data class Saved(val server: String, val secret: String, val language: String, val lock: Boolean) {
+// `person`: whose phone it is; an older server does not say.
+data class Saved(
+  val server: String, val secret: String, val language: String, val lock: Boolean, val person: String?,
+) {
   companion object {
     private const val KEY = "yana.widget"
     private const val CIPHER = "AES/GCM/NoPadding"
@@ -27,7 +30,8 @@ data class Saved(val server: String, val secret: String, val language: String, v
       cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV))
       val saved = JSONObject(String(cipher.doFinal(bytes, IV, bytes.size - IV)))
       Saved(
-        saved.getString("server"), saved.getString("secret"), saved.getString("language"), saved.getBoolean("lock"))
+        saved.getString("server"), saved.getString("secret"), saved.getString("language"), saved.getBoolean("lock"),
+        saved.optString("person").ifEmpty { null })
     }.getOrNull()
 
     fun write(context: Context, saved: String?) {

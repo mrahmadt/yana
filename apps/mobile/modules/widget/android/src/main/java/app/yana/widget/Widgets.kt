@@ -18,14 +18,17 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 // Yana's widgets, as on the iPhone (plugins/widget/YanaWidget.swift): what is newest in the chats that wait for the
-// person, from their own server. Drawn as pictures, since Android gives a widget's own text no font of the app.
-enum class Design { NEWEST, LIST, COUNT }
+// person, from their own server; and "Tell Yana", a button that listens (TellActivity.kt). Drawn as pictures, since
+// Android gives a widget's own text no font of the app.
+enum class Design { NEWEST, LIST, COUNT, TELL }
 
 class NewestWidget : YanaWidget()
 
 class ListWidget : YanaWidget()
 
 class CountWidget : YanaWidget()
+
+class TellWidget : YanaWidget()
 
 abstract class YanaWidget : AppWidgetProvider() {
   // Placed, and every half hour (plugins/widget/android/provider.xml).
@@ -52,13 +55,14 @@ abstract class YanaWidget : AppWidgetProvider() {
 }
 
 object Widgets {
-  // The three kinds are updated together: one question is enough.
+  // The kinds are updated together: one question is enough.
   private const val FRESH_MS = 10_000
   private val kinds =
     mapOf(
       Design.NEWEST to NewestWidget::class.java,
       Design.LIST to ListWidget::class.java,
       Design.COUNT to CountWidget::class.java,
+      Design.TELL to TellWidget::class.java,
     )
 
   // `changed`: something is new, however short ago they asked.
@@ -68,7 +72,7 @@ object Widgets {
     // Also when no widget is left: nothing of an account stays after signing out.
     if (saved == null) News.forget(context)
     if (placed(context).values.all { it.isEmpty() }) return
-    if (saved != null) {
+    if (saved != null && placed(context).any { (design, ids) -> design != Design.TELL && ids.isNotEmpty() }) {
       val last = News.kept(context, saved.server)
       val fresh = last?.status == 200 && System.currentTimeMillis() - last.at in 0 until FRESH_MS
       if (changed || !fresh) News.ask(context, saved)
@@ -103,7 +107,7 @@ object Widgets {
       if (!sizes.isNullOrEmpty()) return RemoteViews(sizes.associateWith { at(it.width, it.height) })
     }
     fun side(key: String, other: Float) = options.getInt(key).takeIf { it > 0 }?.toFloat() ?: other
-    val wide = if (design == Design.COUNT) 160f else 320f
+    val wide = if (design == Design.COUNT || design == Design.TELL) 160f else 320f
     return RemoteViews(
       at(side(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, wide), side(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160f)),
       at(side(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wide), side(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160f)),
@@ -127,7 +131,8 @@ object Widgets {
     // The picture has its own background and corners.
     views.setInt(id("root"), "setBackgroundResource", 0)
     views.setContentDescription(id("root"), page.spoken)
-    views.setOnClickPendingIntent(id("root"), open(context, page.newest))
+    val tell = PendingIntent.getActivity(context, 0, TellActivity.intent(context), PendingIntent.FLAG_IMMUTABLE)
+    views.setOnClickPendingIntent(id("root"), if (design == Design.TELL) tell else open(context, page.newest))
     views.setInt(id("root"), "setLayoutDirection", if (page.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR)
     // Over the picture: where each chat of it is tapped.
     for ((group, parts) in mapOf("rows" to page.rows, "kites" to page.kites)) {

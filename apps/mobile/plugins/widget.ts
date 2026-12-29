@@ -17,7 +17,7 @@ const fonts = [
   'IBMPlexSansArabic-SemiBold.ttf',
 ];
 const COLORS = { canvas: 'canvas', ink: 'ink', muted: 'ink-muted', line: 'separator' } as const;
-// Those of the buttons, which only the iPhone's have.
+// Those of the buttons.
 const BUTTONS = { action: 'action', onAction: 'on-action', tonal: 'tonal' } as const;
 // In light mode a widget is white, like a card.
 const light = { ...clarity.colors.light, canvas: clarity.colors.light.panel };
@@ -73,11 +73,31 @@ const withIphone: ConfigPlugin<{ words: Words; apns: string }> = (config, { word
   });
 
 // Android's list of widgets shows one entry for each, which the person makes larger or smaller. `cells`: its first size.
+// `word`: its name in the texts, and with `Text` what it does.
 const KINDS = [
-  { id: 'newest', receiver: 'NewestWidget', cells: 4, width: 250 },
-  { id: 'list', receiver: 'ListWidget', cells: 4, width: 250 },
-  { id: 'count', receiver: 'CountWidget', cells: 2, width: 110 },
+  { id: 'newest', word: 'newest', receiver: 'NewestWidget', cells: 4, width: 250 },
+  { id: 'list', word: 'list', receiver: 'ListWidget', cells: 4, width: 250 },
+  { id: 'count', word: 'count', receiver: 'CountWidget', cells: 2, width: 110 },
+  { id: 'tell', word: 'capture_tell', receiver: 'TellWidget', cells: 2, width: 110 },
 ];
+// Of the sheet that listens (TellActivity.kt).
+const SHEET_COLORS = {
+  panel: 'panel',
+  border: 'control-border',
+  pressed: 'selection',
+  actionPressed: 'action-pressed',
+} as const;
+const SHEET_SIZES = {
+  title: clarity.text['section-title'].fontSize,
+  body: clarity.text.body.fontSize,
+  label: clarity.text.label.fontSize,
+  gap: clarity.space[3],
+  gapWide: clarity.space[4],
+  corner: clarity.radius.dialog,
+  button: clarity.radius.control,
+  height: clarity.control['native-height'],
+  width: clarity.width.auth,
+};
 const escaped = (text: string) =>
   text
     .replace(/&/g, '&amp;')
@@ -99,10 +119,15 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
       const colors = Object.fromEntries(
         (['light', 'dark'] as const).map((look) => [
           look,
-          Object.fromEntries(Object.entries(COLORS).map(([name, token]) => [name, looks[look][token]])),
+          Object.fromEntries(
+            Object.entries({ ...COLORS, ...BUTTONS, ...SHEET_COLORS }).map(([name, token]) => [
+              name,
+              looks[look][token],
+            ]),
+          ),
         ]),
       );
-      write('assets/yana-widget', 'widget.json', JSON.stringify({ colors, words }));
+      write('assets/yana-widget', 'widget.json', JSON.stringify({ colors, sizes: SHEET_SIZES, words }));
       for (const font of fonts) cpSync(join(projectRoot, FONTS, font), join(main, 'assets/yana-widget', font));
       for (const look of ['light', 'dark'])
         cpSync(join(projectRoot, `${LOGO}-color-${look}.png`), join(main, `assets/yana-widget/kite-${look}.png`));
@@ -122,9 +147,9 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
       // Android's list of widgets is in the phone's language.
       for (const [language, texts] of Object.entries(words)) {
         const folder = language === 'en' ? 'res/values' : `res/values-${language}`;
-        const lines = KINDS.flatMap(({ id }) => [
-          `  <string name="yana_widget_${id}">${escaped(texts[id] ?? '')}</string>`,
-          `  <string name="yana_widget_${id}_text">${escaped(texts[`${id}Text`] ?? '')}</string>`,
+        const lines = KINDS.flatMap(({ id, word }) => [
+          `  <string name="yana_widget_${id}">${escaped(texts[word] ?? '')}</string>`,
+          `  <string name="yana_widget_${id}_text">${escaped(texts[`${word}Text`] ?? '')}</string>`,
         ]);
         write(folder, 'yana_widget.xml', resources(lines.join('\n')));
         const pictures = language === 'en' ? 'res/drawable-nodpi' : `res/drawable-${language}-nodpi`;
@@ -156,8 +181,43 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
         { $: { 'android:name': 'android.appwidget.provider', 'android:resource': `@xml/yana_widget_${id}` } },
       ],
     }));
-    const others = (app.receiver ?? []).filter(({ $ }) => !$['android:name'].startsWith('app.yana.widget.'));
-    app.receiver = [...others, ...receivers];
+    const others = <T extends { $: { 'android:name': string } }>(all: T[] = []) =>
+      all.filter(({ $ }) => !$['android:name'].startsWith('app.yana.widget.'));
+    app.receiver = [...others(app.receiver), ...receivers];
+    // "Tell Yana": the sheet that listens, and its button in the Quick Settings.
+    app.activity = [
+      ...others(app.activity),
+      {
+        $: {
+          'android:name': 'app.yana.widget.TellActivity',
+          'android:exported': 'false',
+          'android:label': '@string/yana_widget_tell',
+          'android:theme': '@style/YanaTell',
+          'android:showWhenLocked': 'true',
+          'android:launchMode': 'singleInstance',
+          'android:taskAffinity': '',
+          'android:excludeFromRecents': 'true',
+          // Turning the phone does not start it again.
+          'android:configChanges':
+            'orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode',
+        },
+      },
+    ];
+    // Apart, as Expo's types know no label of a service.
+    const tile = {
+      'android:name': 'app.yana.widget.TellTile',
+      'android:exported': 'true' as const,
+      'android:label': '@string/yana_widget_tell',
+      'android:icon': '@drawable/yana_mic',
+      'android:permission': 'android.permission.BIND_QUICK_SETTINGS_TILE',
+    };
+    app.service = [
+      ...others(app.service),
+      {
+        $: tile,
+        'intent-filter': [{ action: [{ $: { 'android:name': 'android.service.quicksettings.action.QS_TILE' } }] }],
+      },
+    ];
     return mod;
   });
 };
