@@ -5,10 +5,14 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="https://yana-assistants.com"><strong>yana-assistants.com</strong></a>
+</p>
+
 Yana gives you a team of AI assistants on your own server. Each one can have a computer of its own, remembers what
 matters and keeps working while you are away. You use them in a browser, on your phone or on your Mac.
 
-[Website](https://yana-assistants.com) · [Install](#install) · [Install guide](docs/install.md) ·
+[Install](#install) · [Install guide](docs/install.md) ·
 [Report a problem](https://github.com/mrahmadt/yana/issues/new/choose) · [Security](SECURITY.md)
 
 <p align="center">

@@ -1,0 +1,30 @@
+name: Suggest a feature
+description: Tell us what you want to do with Yana and where you get stuck
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. If someone has already asked for this, add your example there.
+        Issues are public. Use fictional examples and leave out private chats, credentials and personal details.
+        For a security problem, follow [the private reporting instructions](https://github.com/mrahmadt/yana/blob/main/SECURITY.md).
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe a specific task and what makes it difficult today.
+      placeholder: I have a weekly routine that I want to pause while I am on holiday. I have to remember to turn it back on.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would you like Yana to do?
+      placeholder: Let me choose a date for the routine to start again.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What else would help us understand?
+      description: Mention the app or device you use, any workaround you have tried, or who else needs this.
