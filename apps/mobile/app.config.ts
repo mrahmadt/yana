@@ -198,7 +198,7 @@ const config: ExpoConfig = {
       'expo-splash-screen',
       {
         image: `${LOGO}/yana-kite-color-light.png`,
-        imageWidth: 120,
+        imageWidth: 84,
         backgroundColor: clarity.colors.light.canvas,
         dark: { image: `${LOGO}/yana-kite-color-dark.png`, backgroundColor: clarity.colors.dark.canvas },
       },

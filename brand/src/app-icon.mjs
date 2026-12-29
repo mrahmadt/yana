@@ -1,9 +1,8 @@
-// The app icon: the master kite without its tail on deep sky, simplified at small sizes.
+// The app icon: the master kite on deep sky, simplified at small sizes.
 import { masterKite } from './kite.mjs';
 import { CORE } from './palette.mjs';
 import { fmt, svgDocument } from './svg.mjs';
 
-// The icon never has the tail: it is too thin to see at the size of a home screen, and without it the kite is larger.
 export const detailFor = (size) => (size <= 16 ? 'micro' : 'full');
 
 const CANVAS = 1024;
