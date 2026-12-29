@@ -2134,6 +2134,7 @@ export default interface Resources {
       "paused": "{{date}} · {{time}} · Paused",
       "pickDays": "Choose at least one day.",
       "plugin": {
+        "approve": "Approve and save",
         "asks": "What Yana checks",
         "asksHint": "To check something else, ask {{name}} in chat.",
         "check": {
@@ -2142,6 +2143,8 @@ export default interface Resources {
           "same": "Last check: {{at}} · nothing new"
         },
         "computerHint": "Turn this on only if you trust everyone whose words can reach this plugin, such as anyone who can email you. {{name}} can then run commands, sign in with your saved logins and use sites it is signed in to when something new comes. Its Computer must be on too.",
+        "event": "Event and filters",
+        "eventHint": "This routine can receive matching event details. Tool permissions stay unchanged.",
         "every": "{{every}}, Yana checks the plugin",
         "failureName": "Couldn’t check the plugin: {{name}}",
         "failureTitle": "Couldn’t check a plugin",
@@ -2153,6 +2156,7 @@ export default interface Resources {
         },
         "found_one": "{{count}} item there now. Only later ones start the task.",
         "found_other": "{{count}} items there now. Only later ones start the task.",
+        "gap": "Some events couldn’t be recovered. Last reported: {{at}}.",
         "goesOn": "Yana keeps checking it.",
         "ignored_one": "{{count}} new item didn’t match the filter and was ignored. Last {{at}}.",
         "ignored_other": "{{count}} new items didn’t match the filter and were ignored. Last {{at}}.",

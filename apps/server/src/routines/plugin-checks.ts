@@ -1,13 +1,16 @@
-import type { PluginCheck } from '@app/contracts';
+import type { PluginEventCheck, PluginListCheck } from '@app/contracts';
 import { untranslated } from '@app/text';
 import { type Client, isInputRequiredResult, ProtocolError } from '@modelcontextprotocol/client';
+import { EventsError } from '@modelcontextprotocol/client/ext/events';
 import { Inject, Injectable } from '@nestjs/common';
+import { z } from 'zod';
 import { hiddenIn } from '../chat/tools';
 import type { Config } from '../config';
 import { BadRequestException } from '../errors';
 import { looksLikeSecret } from '../memory/secret-like';
 import { AccountNotices } from '../plugins/account-notices';
-import { connect, MCP_TIMEOUT_MS, problemOf } from '../plugins/mcp';
+import { eventHash, ReplayUnavailable } from '../plugins/events';
+import { connect, INPUT_MAX, MCP_TIMEOUT_MS, problemOf, ServerProblem } from '../plugins/mcp';
 import { PluginsService } from '../plugins/plugins.service';
 import { endedOf, programProblem } from '../plugins/program';
 import { ProgramsService } from '../plugins/programs.service';
@@ -28,6 +31,49 @@ export class PluginChecks {
     @Inject(ProgramsService) private readonly programs: ProgramsService,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
+
+  async events(owner: Owner, accountId?: string, signal?: AbortSignal) {
+    const accounts = await this.plugins.eventAccounts(owner.userId, owner.assistantId, accountId);
+    if (!accountId) return { accounts };
+    const account = accounts[0];
+    if (!account) throw new BadRequestException(untranslated('Choose an assigned plugin account.'));
+    const events = await this.plugins.eventsFor(owner.userId, owner.assistantId, account.pluginId, accountId, signal);
+    return { accounts, events: events ?? [] };
+  }
+
+  async event(
+    owner: Owner,
+    accountId: string,
+    name: string,
+    input: Record<string, unknown>,
+    every: number,
+    signal: AbortSignal,
+  ): Promise<PluginEventCheck> {
+    const { accounts, events } = await this.events(owner, accountId, signal);
+    const account = accounts[0];
+    const matches = events?.filter((e) => e.name === name);
+    const event = matches?.[0];
+    if (!account || !event || matches?.length !== 1 || !event.delivery.includes('poll'))
+      throw new BadRequestException(untranslated('Choose a plugin event that supports periodic checks.'));
+    if (Buffer.byteLength(JSON.stringify(input)) > INPUT_MAX)
+      throw new BadRequestException(untranslated('The event filters are too long.'));
+    if (looksLikeSecret(JSON.stringify(input).replace(/["{},]+/g, ' ')))
+      throw new BadRequestException(untranslated('Keep passwords and codes out of the arguments.'));
+    try {
+      z.fromJSONSchema(event.inputSchema as never).parse(input);
+    } catch {
+      throw new BadRequestException(untranslated('Check the filters against the event input schema.'));
+    }
+    return {
+      ...account,
+      account: account.account || null,
+      delivery: 'poll',
+      event: name,
+      hash: eventHash(event),
+      input,
+      every,
+    };
+  }
 
   // The check that the assistant names: `choice` is that tool of its reply, the one that its approval was about.
   async resolve(choice: ServerChoice | undefined, name: string, input: Record<string, unknown>) {
@@ -63,8 +109,45 @@ export class PluginChecks {
     };
   }
 
+  async poll(owner: Owner, check: PluginEventCheck, cursor: string | null, signal?: AbortSignal) {
+    const { pluginId, accountId, event: name, hash, input } = check;
+    const gone = () => new CheckProblem('tool_gone', untranslated('The approved plugin event is unavailable.'));
+    try {
+      const page = await this.plugins.pollFor(
+        owner.userId,
+        owner.assistantId,
+        pluginId,
+        accountId,
+        { name, hash, input },
+        cursor,
+        signal,
+      );
+      if (!page) throw gone();
+      const secrets = await this.plugins.serverSecrets(owner.assistantId);
+      return {
+        ...page,
+        events: page.events.map((e) => ({ ...e, data: hiddenIn(e.data, (text) => hidden(text, secrets)) })),
+      };
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof ReplayUnavailable) throw error;
+      if (
+        error instanceof EventsError &&
+        ['invalidParams', 'notFound', 'forbidden', 'unsupported'].includes(error.kind)
+      )
+        throw gone();
+      if (error instanceof ServerProblem && (error.kind === 'signIn' || error.kind === 'refused')) {
+        const told = await this.accountNotices
+          .noted(owner, pluginId, error.message, undefined, { id: accountId, badKey: error.badKey })
+          .catch(() => false);
+        throw new CheckProblem('tool_sign_in', untranslated('Sign in to the plugin again.'), told);
+      }
+      throw error;
+    }
+  }
+
   // The items that the tool gives now. `known`: an earlier check read a list from it.
-  async items(owner: Owner, check: Omit<PluginCheck, 'every'>, known: boolean, signal?: AbortSignal) {
+  async items(owner: Owner, check: Omit<PluginListCheck, 'every'>, known: boolean, signal?: AbortSignal) {
     const { userId, assistantId } = owner;
     const { pluginId, accountId, tool, plugin } = check;
     // As the person accepted it, still only reading, and not blocked since.

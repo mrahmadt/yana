@@ -51,6 +51,31 @@ const daily = {
 } as WorkPlan['schedule'];
 
 describe('a proposed routine', () => {
+  it('asks separately for the exact event, account and filters', () => {
+    const html = card({
+      check: {
+        plugin: 'Pages',
+        account: 'Work',
+        pluginId: 'p',
+        accountId: 'a',
+        event: 'page.created',
+        delivery: 'poll',
+        hash: 'h',
+        input: { folder: 'Requests' },
+        every: 30,
+      },
+    });
+    for (const text of [
+      'Pages (Work)',
+      'page.created',
+      'folder: Requests',
+      'Every 30 minutes',
+      'Tool permissions stay unchanged',
+      'Approve and save',
+    ])
+      expect(html).toContain(text);
+    expect(card({ schedule: daily })).not.toContain('Approve and save');
+  });
   it('looks like its row: the time, how often, and when it comes next', () => {
     const html = card({ schedule: daily });
     expect(html).toMatch(/routine-time"[^>]*>7:00\sAM/);

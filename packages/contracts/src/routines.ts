@@ -79,22 +79,28 @@ export const PageWatchSchema = z.strictObject({
   every: everyMinutes.default(PAGE_CHECK.usual),
 });
 export type PageWatch = z.output<typeof PageWatchSchema>;
-// A task that starts when a tool of a plugin gives something new: the tool as the person accepted it (`hash`), its
-// arguments, and the minutes between two checks. Made in chat only. `account`: its label, when the plugin has several.
-export type PluginCheck = {
+// A task that checks a plugin: the approved list tool or event definition (`hash`),
+// its arguments and the minutes between checks. Made in chat only.
+type CheckedAccount = {
   pluginId: string;
   plugin: string;
   accountId: string;
   account: string | null;
-  tool: string;
   hash: string;
   input: Record<string, unknown>;
   every: number;
+};
+export type PluginEventCheck = CheckedAccount & { delivery: 'poll'; event: string; tool?: never; parts?: never };
+export type PluginListCheck = CheckedAccount & {
+  tool: string;
+  delivery?: never;
+  event?: never;
   // The tool gives a part of its answer for each item, as the trial in the chat showed.
   parts?: boolean;
 };
+export type PluginCheck = PluginListCheck | PluginEventCheck;
 // What the last check found: the first look only records how things are. `says`: whether a page had the words.
-export type PageCheck = { at: string; found: 'first' | 'same' | 'changed' | 'failed'; says: boolean };
+export type PageCheck = { at: string; found: 'first' | 'same' | 'changed' | 'failed'; says: boolean; gapAt?: string };
 const name = z
   .string()
   .trim()
@@ -145,7 +151,7 @@ export const WorkInputSchema = z
   .refine((work) => !work.watch || (!work.webhook && !work.schedule), problem('validation.pageOrOther'));
 export const RoutineInputSchema = z.discriminatedUnion('kind', [ReminderInputSchema, WorkInputSchema]);
 export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });
-export const RoutineDecisionSchema = z.strictObject({ decision: z.enum(['save', 'dismiss']) });
+export const RoutineDecisionSchema = z.strictObject({ decision: z.enum(['save', 'approveEvent', 'dismiss']) });
 
 export type RoutineInput = z.input<typeof RoutineInputSchema>;
 export type WorkDraft = z.output<typeof WorkInputSchema>;
