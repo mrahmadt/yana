@@ -3020,11 +3020,11 @@
     },
     "loadFailed": "No se pudo cargar el uso",
     "speech": {
-      "title": "Transcripción de voz para complementos",
+      "title": "Transcripción de voz para plugins",
       "month": "Este mes",
       "minutes": "{{minutes}} min",
       "limit": "{{minutes}} de {{limit}} min",
-      "price": "Es posible que tu proveedor cobre por este audio. El costo no se incluye en la estimación anterior."
+      "price": "Es posible que tu proveedor cobre por este audio. No se incluye en el costo estimado."
     }
   },
   "vault": {
@@ -3753,13 +3753,13 @@
   "plugins": {
     "speech": {
       "title": "Transcripción de voz",
-      "admin": "Transcripción para complementos",
+      "admin": "Transcripción de voz para plugins",
       "chats": "Chats seleccionados: {{total}}",
-      "budget": "Límite mensual de todo el servidor: {{minutes}} minutos.",
+      "budget": "Límite mensual de todo el servidor, en minutos: {{minutes}}.",
       "model": "Usa tu modelo de dictado: {{model}} en {{destination}}.",
       "minutes": "Límite mensual de audio (minutos)",
       "limits": "El límite se aplica a todo el servidor y se restablece el primer día de cada mes a las 00:00 UTC. Si desactivas la transcripción o eliges otro modelo de dictado, cada persona tendrá que volver a permitirla.",
-      "usage": "Este mes: {{used}} de {{minutes}} minutos.",
+      "usage": "Minutos usados en este servidor este mes: {{used}} de {{minutes}}.",
       "enable": "Activar la transcripción",
       "disable": "Desactivar la transcripción",
       "off": "Desactivada",
@@ -3776,7 +3776,7 @@
       "once": "Transcribir una vez",
       "allow": "Permitir la transcripción",
       "note": "{{name}} · {{time}} · {{seconds}} s",
-      "pending": "La transcripción está desactivada. Yana espera la confirmación del complemento.",
+      "pending": "La transcripción está desactivada. Yana espera la confirmación del plugin.",
       "failed": "Notas de voz con error: {{total}}."
     },
     "configuration": {

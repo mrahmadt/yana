@@ -1,8 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { AiError } from '@app/ai';
 import { SPEECH_SERVICE } from '@app/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { managedPlugins, pluginAccounts, plugins, speechGrants, speechJobs, speechOutbox } from '../src/db/schema';
+import {
+  aiConnections,
+  managedPlugins,
+  pluginAccounts,
+  plugins,
+  speechGrants,
+  speechJobs,
+  speechOutbox,
+} from '../src/db/schema';
 import { ServiceClient } from '../src/plugins/service-client';
 import { SpeechProvider, SpeechService } from '../src/plugins/service-grants';
 import { createSetupLink } from '../src/setup/links';
@@ -33,6 +42,46 @@ it('starts off and needs the admin to choose a dictation model', async () => {
   expect((await owner.get(settings)).status).toBe(403);
   expect((await admin.put(settings, { enabled: true, minutes: 60, version: null })).status).toBe(409);
   expect((await owner.get(`/api/plugins/managed/${randomUUID()}/accounts/${randomUUID()}/speech`)).status).toBe(404);
+});
+
+it('sends a recording only through the model that was allowed', async () => {
+  const { db } = yana.db;
+  const model = { id: 'whisper', name: 'Whisper', contextWindow: null, efforts: [] };
+  const [row] = await db
+    .insert(aiConnections)
+    .values({
+      provider: 'openai-compatible',
+      label: 'Office',
+      baseUrl: 'http://speech.invalid:9000/v1',
+      credential: yana.app.get(SpeechService).box.sealJson({
+        provider: 'openai-compatible',
+        baseUrl: 'http://speech.invalid:9000/v1',
+      }),
+      models: [],
+      transcriptionModels: [model],
+    })
+    .returning();
+  const dictation = { kind: 'model', model: { connectionId: row?.id, model: model.id } };
+  await yana.db.pool.query('update server_settings set ai_defaults = $1', [JSON.stringify({ dictation })]);
+  const provider = yana.app.get(SpeechProvider);
+  const send = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ text: 'Hello.' }));
+  try {
+    const allowed = await provider.model();
+    if (!allowed) throw new Error('No speech model');
+    expect(allowed).toEqual({ id: `${row?.id}:whisper`, name: 'Whisper', destination: 'speech.invalid:9000' });
+    const to = () => send.mock.calls.filter(([url]) => String(url).startsWith('http://speech.invalid')).length;
+    const signal = AbortSignal.timeout(5000);
+    await expect(
+      provider.transcribe({ ...allowed, id: `${row?.id}:other` }, Buffer.from('x'), signal),
+    ).rejects.toThrow();
+    expect(to()).toBe(0);
+    expect(await provider.transcribe(allowed, Buffer.from('x'), signal)).toBe('Hello.');
+    expect(to()).toBe(1);
+  } finally {
+    send.mockRestore();
+    await db.delete(aiConnections);
+    await yana.db.pool.query("update server_settings set ai_defaults = '{}'");
+  }
 });
 
 it('uses a fresh baseline, scopes a worker, reserves once and retries only the saved result', async () => {
@@ -173,9 +222,13 @@ it('uses a fresh baseline, scopes a worker, reserves once and retries only the s
   expect((await owner.get(path)).json.mode).toBe('off');
   await service.sweep();
   expect(await db.select().from(speechGrants).where(eq(speechGrants.account, account))).toHaveLength(0);
-  await admin.put(settings, { ...input, enabled: false, version: state.version });
-  const off = (await admin.get(settings)).json;
+  // Turning it off ends what the person allows again meanwhile, also after it is back on.
+  expect((await owner.put(path, consent)).status).toBe(200);
+  const off = (await admin.put(settings, { ...input, enabled: false, version: state.version })).json;
   expect(off.version).not.toBe(state.version);
+  expect((await owner.get(path)).json.mode).toBe('off');
+  await service.sweep();
+  expect(await db.select().from(speechGrants)).toHaveLength(0);
   const updated = (await admin.put(settings, { ...input, version: off.version, minutes: 60 })).json;
   const manual = async (id: string) => {
     pending.mockResolvedValue({ jobs: [{ ...job, id, sourceId: id }], hasMore: false });
@@ -191,6 +244,21 @@ it('uses a fresh baseline, scopes a worker, reserves once and retries only the s
     await service.sweep();
     expect((await owner.get(path)).json.mode).toBe('off');
   };
+  // A refused key takes no minutes, stops further calls for a while and then the same note is tried again.
+  const before = (await admin.get(settings)).json;
+  const calls = transcribe.mock.calls.length;
+  transcribe.mockRejectedValueOnce(new AiError('auth', 'Refused.'));
+  pending.mockResolvedValue({ jobs: [{ ...job, id: 'later', sourceId: 'later' }], hasMore: false });
+  const note = { mode: 'manual', sourceId: 'later', revision: '1', durationMs: 60000 };
+  await owner.put(path, { ...consent, version: updated.version, selection: note });
+  await service.sweep();
+  await service.sweep();
+  expect(transcribe).toHaveBeenCalledTimes(calls + 1);
+  expect((await admin.get(settings)).json).toMatchObject({ usedMs: before.usedMs, uncertain: before.uncertain });
+  service.pausedUntil = 0;
+  await service.sweep();
+  expect(transcribe).toHaveBeenCalledTimes(calls + 2);
+  expect((await admin.get(settings)).json.usedMs).toBe(before.usedMs + 60000);
   audio.mockResolvedValueOnce('unavailable');
   await manual('gone');
   expect(finish).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 'unavailable');

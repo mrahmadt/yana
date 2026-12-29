@@ -61,6 +61,8 @@ export const month = () => new Date().toISOString().slice(0, 7);
 export class SpeechService implements OnApplicationShutdown {
   private active?: Promise<void>;
   private readonly abort = new AbortController();
+  // After the provider refused: until then no recording is sent.
+  pausedUntil = 0;
   private readonly running = new Map<string, AbortController>();
   private readonly timer = setInterval(() => void this.sweep().catch(() => {}), 60000).unref();
   constructor(
@@ -153,7 +155,9 @@ export class SpeechService implements OnApplicationShutdown {
       generation: grant?.generation ?? null,
       model: p?.model ?? null,
       minutes: p?.minutes ?? 0,
-      ...(await usage(this.db, month(), t.account)),
+      // The limit is the server's, so are the minutes; the failures are the person's own.
+      usedMs: (await usage(this.db, month())).usedMs,
+      uncertain: (await usage(this.db, month(), t.account)).uncertain,
     };
   }
   async choices(t: Target, input: { kind: 'rooms' | 'notes'; cursor?: string }) {

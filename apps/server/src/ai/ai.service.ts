@@ -724,6 +724,7 @@ export class AiService implements OnApplicationBootstrap {
         ...(only && { signal: only.signal }),
       });
     } catch (error) {
+      if (only) throw error;
       throw new BadRequestException(aiErrorSaid(error));
     }
   }

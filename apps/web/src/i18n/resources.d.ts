@@ -1816,11 +1816,11 @@ export default interface Resources {
       "skillCount_one": "{{count}} skill",
       "skillCount_other": "{{count}} skills",
       "speech": {
-        "admin": "Transcription for plugins",
+        "admin": "Voice transcription for plugins",
         "all": "All new voice notes",
         "allow": "Allow transcription",
         "automatic": "Yana checks every minute. Earlier messages and known disappearing messages are skipped.",
-        "budget": "Monthly limit across the server: {{minutes}} minutes.",
+        "budget": "Monthly limit across the server, in minutes: {{minutes}}.",
         "chats": "Selected chats: {{total}}",
         "choose": "Choose chats",
         "destination": "Audio goes to {{model}} at {{destination}}. Anyone with access to the message can read the saved text. It stays until the source expires or is removed. Audio already sent cannot be recalled.",
@@ -1841,7 +1841,7 @@ export default interface Resources {
         "pending": "Transcription is off. Yana is waiting for the plugin to confirm.",
         "selected": "New notes in selected chats",
         "title": "Voice transcription",
-        "usage": "This month: {{used}} of {{minutes}} minutes."
+        "usage": "Minutes used on this server this month: {{used}} of {{minutes}}."
       },
       "suggested": {
         "add": "Add",
@@ -3993,7 +3993,7 @@ export default interface Resources {
         "limit": "{{minutes}} of {{limit}} min",
         "minutes": "{{minutes}} min",
         "month": "This month",
-        "price": "Your provider may charge for this audio. The cost is not included in the estimate above.",
+        "price": "Your provider may charge for this audio. It is not part of the estimated cost.",
         "title": "Voice transcription for plugins"
       },
       "split": "{{api}} with API keys, {{plans}} with plans.",
