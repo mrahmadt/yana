@@ -473,8 +473,10 @@ const HeadersSchema = z.tuple([
     isSecret: z.literal(true),
   }),
 ]);
+const warningVersion = z.int().positive();
 const PolicySchema = z.strictObject({
   access: z.enum(['linked', 'installation']),
+  pairingWarning: z.strictObject({ version: warningVersion, message: LocalizedSchema }).optional(),
   companion: CompanionSchema.optional(),
   settings: SettingsSchema.optional(),
   configuration: ConfigurationFieldsSchema.optional(),
@@ -483,7 +485,8 @@ const PolicySchema = z.strictObject({
 });
 export type ManagedPolicy = z.output<typeof PolicySchema>;
 
-function validPolicy({ access, companion, settings, configuration, headers }: ManagedPolicy) {
+function validPolicy({ access, companion, settings, configuration, headers, pairingWarning }: ManagedPolicy) {
+  if (access === 'installation' && pairingWarning) return false;
   if (access !== 'installation' && (companion || settings || headers)) return false;
   for (const [id, field] of Object.entries(configuration ?? {})) {
     if (access === 'installation' && field.scope === 'account') return false;
@@ -510,6 +513,7 @@ const RegistryPackageSchema = z.strictObject({
 const ManagedListingSchema = z.strictObject({
   ...ListingSchema.shape,
   access: PolicySchema.shape.access.optional(),
+  pairingWarning: PolicySchema.shape.pairingWarning,
   companion: PolicySchema.shape.companion,
   settings: PolicySchema.shape.settings,
   configuration: PolicySchema.shape.configuration,
@@ -531,6 +535,7 @@ const ManagedListingSchema = z.strictObject({
 export type ManagedPlugin = z.output<typeof ManagedListingSchema>;
 export function managedPolicy({
   access = 'linked',
+  pairingWarning,
   companion,
   settings,
   configuration,
@@ -540,6 +545,7 @@ export function managedPolicy({
   const { headers } = managed.packages[0].transport;
   return {
     access,
+    ...(pairingWarning && { pairingWarning }),
     ...(companion && { companion }),
     ...(settings && { settings }),
     ...(configuration && { configuration }),
@@ -583,8 +589,8 @@ export const ManagedChangeSchema = z.discriminatedUnion('action', [
 ]);
 export type ManagedChange = z.output<typeof ManagedChangeSchema>;
 export const ManagedPairSchema = z.union([
-  z.strictObject({ revision, label: AccountLabelSchema }),
-  z.strictObject({ revision, accountId: z.uuid() }),
+  z.strictObject({ revision, label: AccountLabelSchema, acceptedWarning: warningVersion.optional() }),
+  z.strictObject({ revision, accountId: z.uuid(), acceptedWarning: warningVersion.optional() }),
 ]);
 export type ManagedPair = z.output<typeof ManagedPairSchema>;
 export type ManagedHandoff = { id: string; expiresAt: number };

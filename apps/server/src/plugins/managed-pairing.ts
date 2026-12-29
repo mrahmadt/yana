@@ -86,6 +86,7 @@ type Flow = Awaited<ReturnType<typeof begin>> & {
   owner: string;
   installation: string;
   input: ManagedPair;
+  warningAcceptance?: { version: number; at: number };
   name: string;
   open: boolean;
   busy: boolean;
@@ -120,7 +121,11 @@ export class ManagedPairing {
       }
   }
   async start(owner: string, installation: string, input: ManagedPair): Promise<ManagedHandoff> {
-    if (!(await this.managed.get(owner, installation))) throw new NotFoundException('plugins.gone');
+    const row = await this.managed.get(owner, installation);
+    if (!row) throw new NotFoundException('plugins.gone');
+    const warning = row.policy.pairingWarning;
+    if (row.revision !== input.revision || warning?.version !== input.acceptedWarning) throw changed();
+    const warningAcceptance = warning && { version: warning.version, at: Date.now() };
     const route = await this.managed.authorization(owner, installation, input.revision).catch(() => {
       throw changed();
     });
@@ -150,7 +155,7 @@ export class ManagedPairing {
     );
     for (const [key, p] of this.pending) if (p.installation === installation) this.pending.delete(key);
     const id = randomUUID();
-    this.pending.set(id, { ...started, owner, installation, name, input, open: false, busy: false });
+    this.pending.set(id, { ...started, owner, installation, name, input, warningAcceptance, open: false, busy: false });
     setTimeout(
       () => {
         if (!this.pending.get(id)?.completing) this.pending.delete(id);
@@ -247,6 +252,7 @@ export class ManagedPairing {
           });
           return {
             managed: { owner, id: p.installation },
+            warningAcceptance: p.warningAcceptance,
             client: p.client,
             tokens,
             discovery: p.discovery,

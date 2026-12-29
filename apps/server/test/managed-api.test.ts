@@ -62,6 +62,7 @@ beforeAll(async () => {
         {
           id: 'pages',
           ...(preferences && {
+            pairingWarning: { version: 2, message: fieldText },
             configuration: {
               folder: {
                 scope: 'account',
@@ -523,9 +524,14 @@ it('pairs through the private listener, keeps credentials private and rejects st
     await service.tick();
     let { revision } = (await owner.get(api)).json.installations[0];
     const start = `${api}/${id}/pair`;
+    const before = Date.now();
+    const discoveries = lookups;
+    expect((await owner.post(start, { revision, label: 'Work' })).status).toBe(409);
+    expect((await owner.post(start, { revision, label: 'Work', acceptedWarning: 1 })).status).toBe(409);
+    expect(lookups).toBe(discoveries);
     const pair = async (input: object) => {
       ready = false;
-      const made = await owner.post(start, { revision, ...input });
+      const made = await owner.post(start, { revision, acceptedWarning: 2, ...input });
       expect(made.status, made.json.message).toBe(201);
       expect(made.json.expiresAt - Date.now()).toBeGreaterThan(60000);
       expect(JSON.stringify(made.json)).not.toContain('private-');
@@ -582,16 +588,24 @@ it('pairs through the private listener, keeps credentials private and rejects st
     expect((await owner.post(`/api/plugins/${id}/accounts`, { label: 'Bypass' })).status).toBe(409);
     const second = await pair({ label: 'Home' });
     expect((await owner.post(second, {})).json).toEqual({ state: 'connected' });
-    const again = await pair({ accountId: plugin.server.accounts[0].id });
     const userId = (await owner.get('/api/me')).json.user.id;
+    const accountId = plugin.server.accounts[0].id;
+    const acceptance = async () => (await plugins.managedCredential(userId, id, accountId))?.warningAcceptance;
+    expect(await acceptance()).toMatchObject({ version: 2, at: expect.any(Number) });
+    expect((await acceptance())?.at).toBeGreaterThanOrEqual(before);
+    expect((await owner.post(start, { revision, accountId })).status).toBe(409);
+    const reconnect = Date.now();
+    const again = await pair({ accountId });
     const previous = await plugins.accountFor(userId, assistant, id, plugin.server.accounts[0].id);
     rejectToken = true;
     if (!previous) throw new Error('Missing account');
     await expect(connectMcp(previous.address, previous.access)).rejects.toThrow();
     rejectToken = false;
     expect(refreshes).toBe(1);
+    expect((await acceptance())?.version).toBe(2);
     refuseRevocation = 'private-token-rotated';
     expect((await owner.post(again, {})).json).toEqual({ state: 'connected' });
+    expect((await acceptance())?.at).toBeGreaterThanOrEqual(reconnect);
     expect(seq).toBe(2);
     expect(revoked).not.toContain('private-token-rotated');
     const workPath = `/api/plugins/${id}/accounts/${plugin.server.accounts[0].id}`;
@@ -710,7 +724,7 @@ it('pairs through the private listener, keeps credentials private and rejects st
     const cancelled = await pair({ label: 'Other' });
     expect((await owner.request('DELETE', cancelled)).status).toBe(204);
     expect((await owner.post(cancelled, {})).status).toBe(404);
-    const broken = (await owner.post(start, { revision, label: 'No display' })).json;
+    const broken = (await owner.post(start, { revision, acceptedWarning: 2, label: 'No display' })).json;
     const failed = `${api}/pair/${broken.id}`;
     // A redirect instead of a private display cannot be used as an account approval.
     expect((await owner.get(failed)).status).toBe(404);
