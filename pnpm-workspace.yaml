@@ -12,6 +12,10 @@ allowBuilds:
 overrides:
   # domutils 3 is slow on deeply nested pages (GHSA-qx47-vpjg-465w). Remove when linkedom takes htmlparser2 11 or later.
   "htmlparser2@10.1.0>domutils": 4.1.2
+  # Desktop build and update tools still select semver 7.7.x (GHSA-rfgr-cjwv-66j6).
+  "semver@>=7.0.0 <7.8.6": 7.8.6
+  # GHSA-g3hv-75wg-m249 affects 7-10; GHSA-c859-jr93-m5j4 and GHSA-3924-r96c-gp9w extend through 11.0.9.
+  "minimatch@>=7.0.0 <11.0.10": 11.0.13
 patchedDependencies:
   expo-quick-actions@6.0.2: patches/expo-quick-actions@6.0.2.patch
   react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
