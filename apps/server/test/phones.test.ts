@@ -621,6 +621,42 @@ describe('a captured note', () => {
     send.mockRestore();
   });
 
+  it('goes to whom its button names, else to whom the person chose for all, while they are there', async () => {
+    const phone = await register(owner);
+    const send = sending();
+    const work = (await owner.post('/api/spaces', { name: 'Office', assistantName: 'Dana' })).json;
+    const made = (name: string) =>
+      owner.post(`/api/spaces/${work.id}/assistants`, {
+        name,
+        personality: 'calm',
+        kite: null,
+        instructions: '',
+        about: '',
+      });
+    const tariq = (await made('Tariq')).json.id;
+    const to = async (body: object = {}) => (await capture(phone, { text: 'Hello', ...body })).json.name;
+    const choose = (id: string | null) => owner.put('/api/phone/quick-notes', { to: id });
+    expect(await to()).toBe('Nora');
+    expect(await to({ spaceId: work.id })).toBe('Dana');
+    expect((await choose(tariq)).json).toMatchObject({ to: tariq });
+    expect(await to()).toBe('Tariq');
+    expect(await to({ spaceId: work.id })).toBe('Dana');
+    expect(await to({ assistantId: assistant })).toBe('Nora');
+    const { json } = await yana.browser().get('/api/phone/targets', phone);
+    expect(json.spaces[0]).toMatchObject({
+      id: space,
+      assistants: [{ name: 'Nora' }, ...json.spaces[0].assistants.slice(1)],
+    });
+    expect(json.spaces.at(-1)).toMatchObject({ name: 'Office', assistants: [{ name: 'Dana' }, { name: 'Tariq' }] });
+    // Another person's.
+    expect((await other.put('/api/phone/quick-notes', { to: tariq })).status).toBe(404);
+    // Deleted: the button's falls back to the person's choice, and that to the first space's.
+    await yana.db.db.delete(assistants).where(eq(assistants.id, tariq));
+    expect(await to({ assistantId: tariq })).toBe('Nora');
+    expect((await owner.get('/api/phone/quick-notes')).json.to).toBeNull();
+    send.mockRestore();
+  });
+
   it('that waited on the phone arrives once, with the time it was spoken', async () => {
     const phone = await register(owner);
     const note = crypto.randomUUID();
