@@ -76,6 +76,7 @@ export async function askingRuns(db: Pick<Db, 'select'>, runIds: string[]): Prom
 @Injectable()
 export class RoutineAsks {
   private readonly logger = new Logger('Routine asks');
+  private closing = false;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -83,6 +84,10 @@ export class RoutineAsks {
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
+
+  onModuleDestroy() {
+    this.closing = true;
+  }
 
   // The checks before the calls of one run, made again in the same order when it is recovered.
   gate(run: AskingRun) {
@@ -127,7 +132,11 @@ export class RoutineAsks {
       cards.set(call.id, opened.messageId);
       await this.tell(run.task.userId, opened.messageId);
       run.waits?.();
-      const answer = await waitApproval(opened.id, opened.expiresAt);
+      const answer = await waitApproval(opened.id, opened.expiresAt).catch((error) => {
+        // The server stops: the run goes on from here after the start, so nothing more happens in this one.
+        if (this.closing) return new Promise<never>(() => {});
+        throw error;
+      });
       // None by the deadline: it expires, unless someone answered at the last moment.
       if (!answer)
         await this.db
