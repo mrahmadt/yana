@@ -56,12 +56,12 @@ export class ComputerJobs implements OnApplicationBootstrap, OnModuleDestroy {
     await this.db.insert(computerJobs).values(job);
   }
 
-  // The assistant's jobs that run, and those that ended in the last day; the newest first.
+  // The assistant's jobs that run, and those that ended in the last day; the newest first. Not those of a routine's run.
   list(assistantId: string): Promise<JobRow[]> {
     return this.db
       .select()
       .from(computerJobs)
-      .where(eq(computerJobs.assistantId, assistantId))
+      .where(and(eq(computerJobs.assistantId, assistantId), isNull(computerJobs.runId)))
       .orderBy(desc(computerJobs.createdAt))
       .limit(50);
   }

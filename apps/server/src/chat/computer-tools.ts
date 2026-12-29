@@ -297,6 +297,7 @@ export function computerTools(options: {
   const holder = { id: options.workflowId, name: options.name ?? 'the chat' };
   let cwd = HOME;
   let queue: Promise<unknown> = Promise.resolve();
+  let jobDone = () => {};
   const input = z.object({
     command: z.string().min(1).describe('The bash command to run.'),
     timeoutSeconds: z
@@ -2050,8 +2051,18 @@ export function computerTools(options: {
         if (typeof folder === 'string' && !folder.includes('[hidden]')) cwd = folder;
       },
       // Commands and file calls made together run one after another, so that each starts where the last ended.
-      run: (value, context) => inQueue(() => runOne(value, context)),
-      ...(runJobs && { follow: (outcome: ToolOutcome) => jobEnd(runJobs, outcome) }),
+      run: (value, context) => {
+        const turn = inQueue(() => runOne(value, context));
+        // In a routine's run the calls after a long command wait for its end too.
+        if (runJobs)
+          queue = turn
+            .then((outcome) => outcome.computer?.job && new Promise<void>((done) => (jobDone = done)))
+            .catch(() => {});
+        return turn;
+      },
+      ...(runJobs && {
+        follow: (outcome: ToolOutcome) => jobEnd(runJobs, outcome).finally(() => outcome.computer?.job && jobDone()),
+      }),
     },
   };
 }

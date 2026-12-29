@@ -1028,6 +1028,22 @@ describe('a routine with the computer', () => {
     expect(messages.map((message: ChatMessage) => message.text)).toEqual(['The build is ready.']);
   });
 
+  it('starts the next command of the same step only after the long one, and keeps the job out of the chat', async () => {
+    const chat = await newChat('Salma');
+    const { start, ended } = await routine(chat.assistantId);
+    const next = { name: 'computer_run', args: { command: 'echo next' } };
+    ai.script.push({ calls: [...long.calls, next] }, { text: 'Both are done.' });
+    await start();
+    const id = await waiting(chat);
+    expect(await yana.app.get(ComputerJobs).list(chat.assistantId)).toEqual([]);
+    await new Promise((done) => setTimeout(done, 500));
+    expect(fake.runs.at(-1)).toMatchObject({ command: 'long build' });
+    fake.jobs.set(id, { state: 'done', code: 0, output: 'built' });
+    await yana.app.get(ComputerJobs).check();
+    expect(await ended()).toMatchObject({ status: 'complete' });
+    expect(fake.runs.at(-1)).toMatchObject({ command: 'echo next' });
+  });
+
   it('ends the job when the run is stopped or fails, and says when it was lost', async () => {
     const chat = await newChat('Salma');
     const { item, id, start, ended } = await routine(chat.assistantId);
