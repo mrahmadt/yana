@@ -3018,7 +3018,14 @@
         "month": "Este mes"
       }
     },
-    "loadFailed": "No se pudo cargar el uso"
+    "loadFailed": "No se pudo cargar el uso",
+    "speech": {
+      "title": "Transcripción de voz para complementos",
+      "month": "Este mes",
+      "minutes": "{{minutes}} min",
+      "limit": "{{minutes}} de {{limit}} min",
+      "price": "Tu proveedor cobra por este audio. El costo no se incluye en la estimación anterior."
+    }
   },
   "vault": {
     "title": "Caja fuerte",
@@ -3748,12 +3755,11 @@
       "title": "Transcripción de voz",
       "admin": "Transcripción para complementos",
       "chats": "Chats seleccionados: {{total}}",
-      "budget": "Límites mensuales de todo el servidor: {{minutes}} minutos y {{cost}}.",
-      "model": "Modelo de voz",
+      "budget": "Límite mensual de todo el servidor: {{minutes}} minutos.",
+      "model": "Usa tu modelo de dictado: {{model}} en {{destination}}.",
       "minutes": "Límite mensual de audio (minutos)",
-      "money": "Límite mensual de gasto (USD)",
-      "limits": "Los límites se aplican a todo el servidor y se restablecen el primer día de cada mes a las 00:00 UTC. Cambiar estos ajustes anula los permisos actuales.",
-      "usage": "Este mes: {{minutes}} minutos · Reserva: {{cost}} · Cargos sin confirmar: {{uncertain}}",
+      "limits": "El límite se aplica a todo el servidor y se restablece el primer día de cada mes a las 00:00 UTC. Si desactivas la transcripción o eliges otro modelo de dictado, cada persona tendrá que volver a permitirla.",
+      "usage": "Este mes: {{used}} de {{minutes}} minutos.",
       "enable": "Activar la transcripción",
       "disable": "Desactivar la transcripción",
       "off": "Desactivada",
@@ -3770,8 +3776,8 @@
       "once": "Transcribir una vez",
       "allow": "Permitir la transcripción",
       "note": "{{name}} · {{time}} · {{seconds}} s",
-      "maximum": "Cargo máximo: {{cost}}",
-      "pending": "La transcripción está desactivada. Yana espera la confirmación del complemento."
+      "pending": "La transcripción está desactivada. Yana espera la confirmación del complemento.",
+      "failed": "Notas de voz con error: {{total}}."
     },
     "configuration": {
       "heading": "Configuración para todos",

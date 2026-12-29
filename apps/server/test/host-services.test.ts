@@ -28,12 +28,10 @@ beforeAll(async () => {
 }, 180000);
 afterAll(async () => await yana?.close());
 
-it('starts off and cannot send audio to an arbitrary or paid destination', async () => {
-  expect((await admin.get(settings)).json).toMatchObject({ enabled: false, models: [], usedMs: 0 });
+it('starts off and needs the admin to choose a dictation model', async () => {
+  expect((await admin.get(settings)).json).toMatchObject({ enabled: false, model: null, usedMs: 0 });
   expect((await owner.get(settings)).status).toBe(403);
-  expect(
-    (await admin.put(settings, { enabled: true, model: 'unknown', minutes: 60, microUsd: 1, version: null })).status,
-  ).toBe(409);
+  expect((await admin.put(settings, { enabled: true, minutes: 60, version: null })).status).toBe(409);
   expect((await owner.get(`/api/plugins/managed/${randomUUID()}/accounts/${randomUUID()}/speech`)).status).toBe(404);
 });
 
@@ -65,8 +63,8 @@ it('uses a fresh baseline, scopes a worker, reserves once and retries only the s
   const service = yana.app.get(SpeechService),
     provider = yana.app.get(SpeechProvider),
     peer = yana.app.get(ServiceClient);
-  const model = { id: 'local', name: 'Office speech', destination: 'local test', microUsdPerMinute: 50 };
-  vi.spyOn(provider, 'models').mockReturnValue([model]);
+  const model = { id: 'local', name: 'Office speech', destination: 'local test' };
+  const chosen = vi.spyOn(provider, 'model').mockResolvedValue(model);
   const transcribe = vi.spyOn(provider, 'transcribe').mockResolvedValue('private transcript');
   vi.spyOn(peer, 'supports').mockResolvedValue(true);
   const issue = vi.spyOn(peer, 'issue').mockResolvedValue({
@@ -85,7 +83,7 @@ it('uses a fresh baseline, scopes a worker, reserves once and retries only the s
   const audio = vi.spyOn(peer, 'audio').mockResolvedValue(Buffer.from('synthetic'));
   expect((await admin.get(path)).status).toBe(404);
   expect((await owner.get(path)).json.available).toBe(false);
-  const input = { enabled: true, model: model.id, minutes: 1, microUsd: 50, version: null };
+  const input = { enabled: true, minutes: 1, version: null };
   expect((await admin.put(settings, input)).status).toBe(200);
   const state = (await owner.get(path)).json;
   const consent = {
@@ -136,7 +134,7 @@ it('uses a fresh baseline, scopes a worker, reserves once and retries only the s
   await service.sweep();
   expect(finish).toHaveBeenCalledTimes(2);
   expect(await db.select().from(speechOutbox)).toHaveLength(0);
-  expect(await db.select().from(speechJobs)).toMatchObject([{ state: 'done', microUsd: 50 }]);
+  expect(await db.select().from(speechJobs)).toMatchObject([{ state: 'done', durationMs: 60000 }]);
   pending.mockResolvedValue({ jobs: [{ ...job, id: '2', sourceId: '2' }], hasMore: true });
   await service.sweep();
   await service.sweep();
@@ -146,6 +144,28 @@ it('uses a fresh baseline, scopes a worker, reserves once and retries only the s
   const current = (await owner.get(path)).json;
   expect(current.usedMs).toBe(60000);
   expect(JSON.stringify(current)).not.toContain('private-token');
+  // The limit is reached, which the Usage page shows. A new limit and a plugin update keep what the person allowed.
+  expect((await admin.get('/api/settings/usage?period=today')).json.speech).toEqual({
+    ms: 60000,
+    monthMs: 60000,
+    minutes: 1,
+  });
+  const raised = (await admin.put(settings, { ...input, version: state.version, minutes: 2 })).json;
+  expect(raised).toMatchObject({ version: state.version, minutes: 2 });
+  await db
+    .update(managedPlugins)
+    .set({ image: image.replace('aaaa', 'bbbb') })
+    .where(eq(managedPlugins.id, installation));
+  await service.sweep();
+  expect(transcribe).toHaveBeenCalledTimes(2);
+  expect((await owner.get(path)).json).toMatchObject({ mode: 'selected', generation: current.generation });
+  // Another model stops it at once: the person allowed the audio to go to the first one only.
+  chosen.mockResolvedValue({ ...model, id: 'other', destination: 'elsewhere' });
+  pending.mockResolvedValue({ jobs: [{ ...job, id: '3', sourceId: '3' }], hasMore: false });
+  expect((await owner.get(path)).json.available).toBe(false);
+  await service.sweep();
+  expect(transcribe).toHaveBeenCalledTimes(2);
+  chosen.mockResolvedValue(model);
   revoke.mockRejectedValueOnce(new Error('offline'));
   expect(
     (await owner.put(path, { ...consent, generation: current.generation, selection: { mode: 'off' } })).status,
@@ -153,7 +173,10 @@ it('uses a fresh baseline, scopes a worker, reserves once and retries only the s
   expect((await owner.get(path)).json.mode).toBe('off');
   await service.sweep();
   expect(await db.select().from(speechGrants).where(eq(speechGrants.account, account))).toHaveLength(0);
-  const updated = (await admin.put(settings, { ...input, version: state.version, minutes: 6, microUsd: 300 })).json;
+  await admin.put(settings, { ...input, enabled: false, version: state.version });
+  const off = (await admin.get(settings)).json;
+  expect(off.version).not.toBe(state.version);
+  const updated = (await admin.put(settings, { ...input, version: off.version, minutes: 60 })).json;
   const manual = async (id: string) => {
     pending.mockResolvedValue({ jobs: [{ ...job, id, sourceId: id }], hasMore: false });
     expect(

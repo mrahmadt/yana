@@ -107,17 +107,17 @@ beforeAll(async () => {
     values ('former','orphan','target',now()+interval '1 day')`);
   await query(`insert into managed_revocations (installation, credential, retry_at)
     select id,'sealed',now()+interval '1 day' from managed_plugins where plugin in ('active','orphan')`);
-  await query(`insert into speech_policy (version,enabled,minutes,micro_usd) values(gen_random_uuid(),true,60,0)`);
-  await query(`insert into speech_jobs(key,account,generation,owner,installation,model,month,duration_ms,micro_usd,state)
-    select 'held',gen_random_uuid(),gen_random_uuid(),owner,id,'local','2026-12',1000,0,'dispatching' from managed_plugins where plugin='active'`);
+  await query(`insert into speech_policy (version,enabled,minutes) values(gen_random_uuid(),true,60)`);
+  await query(`insert into speech_jobs(key,account,generation,owner,installation,model,month,duration_ms,state)
+    select 'held',gen_random_uuid(),gen_random_uuid(),owner,id,'local','2026-12',1000,'dispatching' from managed_plugins where plugin='active'`);
   await query(
     `insert into plugins(id,user_id,kind,name,slug) select installation,owner,'server','Voice','voice' from speech_jobs`,
   );
   await query(
     `insert into plugin_accounts(id,plugin_id,sign_in) select account,installation,'sealed' from speech_jobs`,
   );
-  await query(`insert into speech_grants(account,owner,installation,image,version,generation,selection,since,credential)
-    select account,owner,installation,'target',version,generation,'{"mode":"all"}',now(),'worker' from speech_jobs cross join speech_policy`);
+  await query(`insert into speech_grants(account,owner,installation,version,generation,selection,since,credential)
+    select account,owner,installation,version,generation,'{"mode":"all"}',now(),'worker' from speech_jobs cross join speech_policy`);
   await query(`insert into speech_outbox(key,account,sealed) select key,account,'result' from speech_jobs`);
   key = ((await admin.post('/api/settings/backups/key')).json as RecoveryKey).key;
   await admin.post('/api/settings/backups/on');

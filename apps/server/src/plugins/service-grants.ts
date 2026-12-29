@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import {
   SPEECH_SERVICE,
   type SpeechAccount,
@@ -10,6 +9,7 @@ import {
 } from '@app/contracts';
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
+import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import {
   speechGrants as grants,
@@ -30,28 +30,30 @@ export type Policy = typeof policy.$inferSelect;
 const changed = () => new ConflictException('plugins.managedChanged');
 const unavailable = () => new ConflictException('plugins.managedUnavailable');
 
-// The deployment has no authorized speech destination yet. Tests inject a
-// simulated provider here; never fall back to a dictation or chat connection.
+// The admin's dictation model. Tests replace it.
 @Injectable()
 export class SpeechProvider {
-  models(): SpeechModel[] {
-    return [];
+  constructor(@Inject(AiService) private readonly ai: AiService) {}
+  model(): Promise<SpeechModel | null> {
+    return this.ai.speechModel();
   }
-  async transcribe(_model: SpeechModel, _bytes: Buffer, _signal: AbortSignal): Promise<string> {
-    throw unavailable();
+  // Refuses when the admin chose another model meanwhile: the person allowed this one.
+  transcribe(model: SpeechModel, bytes: Buffer, signal: AbortSignal): Promise<string> {
+    return this.ai.dictate(new Uint8Array(bytes), { id: model.id, signal });
   }
 }
+const same = (a?: SpeechModel | null, b?: SpeechModel | null) =>
+  !!a && !!b && a.id === b.id && a.destination === b.destination;
 
 export async function usage(db: Pick<Db, 'select'>, month: string, account?: string) {
   const [totals] = await db
     .select({
       usedMs: sql<number>`coalesce(sum(${jobs.durationMs}),0)`.mapWith(Number),
-      reservedMicroUsd: sql<number>`coalesce(sum(${jobs.microUsd}),0)`.mapWith(Number),
       uncertain: sql<number>`count(*) filter(where ${jobs.state}='uncertain')`.mapWith(Number),
     })
     .from(jobs)
     .where(and(eq(jobs.month, month), account ? eq(jobs.account, account) : undefined));
-  return totals ?? { usedMs: 0, reservedMicroUsd: 0, uncertain: 0 };
+  return totals ?? { usedMs: 0, uncertain: 0 };
 }
 export const month = () => new Date().toISOString().slice(0, 7);
 
@@ -76,25 +78,26 @@ export class SpeechService implements OnApplicationShutdown {
   async config() {
     return (await this.db.select().from(policy).where(eq(policy.id, 1)))[0];
   }
-  enabled(p?: Policy) {
-    return !!p?.enabled && !!p.model && this.provider.models().some((m) => isDeepStrictEqual(m, p.model));
+  async enabled(p?: Policy) {
+    return !!p?.enabled && same(p.model, await this.provider.model());
   }
   async overview(): Promise<SpeechOverview> {
     const p = await this.config();
     return {
       version: p?.version ?? null,
-      enabled: this.enabled(p),
-      model: p?.model?.id ?? null,
-      models: this.provider.models(),
+      enabled: await this.enabled(p),
+      model: await this.provider.model(),
       minutes: p?.minutes ?? 60,
-      microUsd: p?.microUsd ?? 0,
       ...(await usage(this.db, month())),
     };
   }
   async configure(input: SpeechSettings) {
-    const model = this.provider.models().find((m) => m.id === input.model) ?? null;
+    const model = await this.provider.model();
     if (input.enabled && !model) throw changed();
-    const values = { ...input, model, version: randomUUID() };
+    // What people allowed holds for a new limit. Turning it off, or another destination, asks them again.
+    const old = await this.config();
+    const kept = input.enabled && !!old?.enabled && old.version === input.version && same(old.model, model);
+    const values = { ...input, model, version: kept ? old.version : randomUUID() };
     await this.db.transaction(async (tx) => {
       const [saved] = input.version
         ? await tx
@@ -104,9 +107,11 @@ export class SpeechService implements OnApplicationShutdown {
             .returning()
         : await tx.insert(policy).values(values).onConflictDoNothing().returning();
       if (!saved) throw changed();
+      if (kept) return;
       await tx.update(grants).set({ revoking: true });
       await tx.delete(speechOutbox);
     });
+    if (kept) return this.overview();
     for (const [version, controller] of this.running) if (version.startsWith(`${input.version}:`)) controller.abort();
     return this.overview();
   }
@@ -136,19 +141,18 @@ export class SpeechService implements OnApplicationShutdown {
     const p = await this.config();
     const [grant] = await this.db.select().from(grants).where(eq(grants.account, t.account));
     const available =
-      allowed && this.enabled(p) && !grant?.revoking && (await this.peer.supports(t, row.revision).catch(() => false));
+      allowed &&
+      (await this.enabled(p)) &&
+      !grant?.revoking &&
+      (await this.peer.supports(t, row.revision).catch(() => false));
     return {
       available,
-      mode:
-        grant && !grant.revoking && grant.version === p?.version && grant.image === row.image
-          ? grant.selection.mode
-          : 'off',
+      mode: grant && !grant.revoking && grant.version === p?.version ? grant.selection.mode : 'off',
       version: p?.version ?? null,
       revision: row.revision,
       generation: grant?.generation ?? null,
       model: p?.model ?? null,
       minutes: p?.minutes ?? 0,
-      microUsd: p?.microUsd ?? 0,
       ...(await usage(this.db, month(), t.account)),
     };
   }
@@ -172,7 +176,7 @@ export class SpeechService implements OnApplicationShutdown {
     const p = await this.config();
     if (
       !p ||
-      !this.enabled(p) ||
+      !(await this.enabled(p)) ||
       input.version !== p.version ||
       !(await this.peer.supports(t, row.revision).catch(() => false))
     )
@@ -185,7 +189,6 @@ export class SpeechService implements OnApplicationShutdown {
       .insert(grants)
       .values({
         ...t,
-        image: row.image,
         version: p.version,
         generation,
         since,
@@ -251,8 +254,7 @@ export class SpeechService implements OnApplicationShutdown {
     if (this.abort.signal.aborted) return false;
     const { row, allowed } = await this.source(g);
     const p = await this.config();
-    if (!allowed || row.revision !== revision || row.image !== g.image || !this.enabled(p) || p?.version !== g.version)
-      return false;
+    if (!allowed || row.revision !== revision || !(await this.enabled(p)) || p?.version !== g.version) return false;
     const [current] = await this.db
       .select({ id: grants.account })
       .from(grants)
@@ -272,7 +274,7 @@ export class SpeechService implements OnApplicationShutdown {
       try {
         const { row } = await this.source(g);
         const p = await this.config();
-        if (g.revoking || !p || p.version !== g.version || row.image !== g.image) {
+        if (g.revoking || !p || p.version !== g.version) {
           await this.stop(g);
           continue;
         }

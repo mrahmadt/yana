@@ -13,7 +13,7 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gte, inArray, lt, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { aiConnections, aiUsage, assistants, type spaces, user } from '../db/schema';
+import { aiConnections, aiUsage, assistants, type spaces, speechJobs, speechPolicy, user } from '../db/schema';
 import { DB } from '../tokens';
 import { SettingsStore } from './settings-store';
 
@@ -111,7 +111,7 @@ export class UsageService {
     return this.snapshot(async (tx) => {
       const report = await this.report(tx, period, timeZone, undefined);
       const where = report.where;
-      const [activity, people] = await Promise.all([
+      const [activity, people, [speech], [policy]] = await Promise.all([
         tx
           .select({ kind: aiUsage.kind, ...totals })
           .from(aiUsage)
@@ -122,7 +122,20 @@ export class UsageService {
           .from(aiUsage)
           .where(where)
           .groupBy(aiUsage.userId),
+        tx
+          .select({
+            ms: sql<number>`coalesce(sum(${speechJobs.durationMs}) filter (where ${report.from ? gte(speechJobs.started, report.from) : sql`true`}), 0)`.mapWith(
+              Number,
+            ),
+            monthMs:
+              sql<number>`coalesce(sum(${speechJobs.durationMs}) filter (where ${speechJobs.month} = to_char(now() at time zone 'UTC', 'YYYY-MM')), 0)`.mapWith(
+                Number,
+              ),
+          })
+          .from(speechJobs),
+        tx.select({ enabled: speechPolicy.enabled, minutes: speechPolicy.minutes }).from(speechPolicy),
       ]);
+      const limit = policy?.enabled ? policy.minutes : null;
       // Names and photos once per person, never inside the grouping.
       const ids = people.flatMap((row) => (row.userId ? [row.userId] : []));
       const found = ids.length
@@ -131,6 +144,7 @@ export class UsageService {
       const byId = new Map(found.map((row) => [row.id, row]));
       return {
         ...report.body,
+        speech: speech && (speech.ms > 0 || limit !== null) ? { ...speech, minutes: limit } : null,
         activity: ordered(
           activity.map((row) => ({ ...pick(row), kind: row.kind as UsageKind })),
           (row) => row.kind,
@@ -258,6 +272,7 @@ export class UsageService {
     const series = await this.series(db, where, timeZone, period === 'today' ? null : (from ?? firstCall), to);
     return {
       where,
+      from,
       body: {
         period,
         timeZone,

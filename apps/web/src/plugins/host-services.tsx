@@ -1,4 +1,11 @@
-import type { SpeechAccount, SpeechOverview, SpeechPage, SpeechSelection, SpeechUsage } from '@app/contracts';
+import type {
+  SpeechAccount,
+  SpeechModel,
+  SpeechOverview,
+  SpeechPage,
+  SpeechSelection,
+  SpeechUsage,
+} from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,17 +14,15 @@ import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { formatDate, formatNumber, isolate } from '../i18n/format';
 
-const money = (micro: number) =>
-  formatNumber(micro / 1e6, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
-function Usage({ data }: { data: SpeechUsage }) {
+function Usage({ data }: { data: SpeechUsage & { minutes: number } }) {
   const { t } = useTranslation();
   return (
     <p className="supporting">
       {t('plugins.speech.usage', {
-        minutes: formatNumber(data.usedMs / 60000),
-        cost: money(data.reservedMicroUsd),
-        uncertain: formatNumber(data.uncertain),
+        used: formatNumber(data.usedMs / 60000, { maximumFractionDigits: 1 }),
+        minutes: formatNumber(data.minutes),
       })}
+      {data.uncertain > 0 && ` ${t('plugins.speech.failed', { total: formatNumber(data.uncertain) })}`}
     </p>
   );
 }
@@ -25,25 +30,30 @@ const settings = '/api/ai/plugin-speech';
 export function SpeechAdmin() {
   const query = useQuery({ queryKey: [settings], queryFn: () => api<SpeechOverview>('GET', settings) });
   const data = query.data;
-  if (!data || (!data.enabled && !data.models.length)) return null;
-  return <AdminForm key={data.version} data={data} refresh={() => query.refetch()} />;
+  if (!data?.model) return null;
+  return <AdminForm key={data.version} data={data} model={data.model} refresh={() => query.refetch()} />;
 }
-function AdminForm({ data, refresh }: { data: SpeechOverview; refresh: () => Promise<unknown> }) {
+function AdminForm({
+  data,
+  model,
+  refresh,
+}: {
+  data: SpeechOverview;
+  model: SpeechModel;
+  refresh: () => Promise<unknown>;
+}) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [id, setId] = useState(data.model ?? data.models[0]?.id);
-  const model = data.models.find((m) => m.id === id);
   const submit = async (form: HTMLFormElement, enabled: boolean) => {
     const fields = new FormData(form);
     setBusy(true);
+    setError('');
     try {
       await api('PUT', settings, {
         version: data.version,
         enabled,
-        model: id ?? null,
         minutes: enabled ? Number(fields.get('minutes')) : data.minutes,
-        microUsd: enabled ? Math.round(Number(fields.get('money')) * 1e6) : data.microUsd,
       });
       await refresh();
     } catch (e) {
@@ -61,17 +71,7 @@ function AdminForm({ data, refresh }: { data: SpeechOverview; refresh: () => Pro
       }}
     >
       <h2>{t('plugins.speech.admin')}</h2>
-      <Field label={t('plugins.speech.model')} hint={model?.destination}>
-        {(props) => (
-          <select {...props} className="input" value={id} onChange={(e) => setId(e.target.value)}>
-            {data.models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
+      <p>{t('plugins.speech.model', { model: isolate(model.name), destination: isolate(model.destination) })}</p>
       <Field label={t('plugins.speech.minutes')}>
         {(props) => (
           <input
@@ -83,21 +83,6 @@ function AdminForm({ data, refresh }: { data: SpeechOverview; refresh: () => Pro
             min={1}
             max={1000000}
             defaultValue={data.minutes}
-          />
-        )}
-      </Field>
-      <Field label={t('plugins.speech.money')}>
-        {(props) => (
-          <input
-            {...props}
-            className="input"
-            name="money"
-            type="number"
-            required
-            min={0}
-            max={1000000}
-            step="0.000001"
-            defaultValue={data.microUsd / 1e6}
           />
         )}
       </Field>
@@ -115,7 +100,7 @@ function AdminForm({ data, refresh }: { data: SpeechOverview; refresh: () => Pro
             {t('plugins.speech.disable')}
           </Button>
         )}
-        <Button variant="primary" type="submit" busy={busy} disabled={!model}>
+        <Button variant="primary" type="submit" busy={busy}>
           {t(data.enabled ? 'common.save' : 'plugins.speech.enable')}
         </Button>
       </div>
@@ -303,20 +288,9 @@ function Consent({
         )}
         {(mode === 'all' || mode === 'selected') && <p>{t('plugins.speech.automatic')}</p>}
         {mode !== 'off' && (
-          <p className="supporting">
-            {t('plugins.speech.budget', { minutes: formatNumber(data.minutes), cost: money(data.microUsd) })}
-          </p>
+          <p className="supporting">{t('plugins.speech.budget', { minutes: formatNumber(data.minutes) })}</p>
         )}
-        {note && model && (
-          <>
-            <strong>{describe(note)}</strong>
-            <p>
-              {t('plugins.speech.maximum', {
-                cost: money(Math.ceil((note.durationMs ?? 0) / 60000) * model.microUsdPerMinute),
-              })}
-            </p>
-          </>
-        )}
+        {note && <strong>{describe(note)}</strong>}
         {model && (
           <p className="supporting">
             {t('plugins.speech.destination', { model: isolate(model.name), destination: isolate(model.destination) })}

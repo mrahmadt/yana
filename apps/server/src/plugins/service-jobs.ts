@@ -14,8 +14,8 @@ function eligible(g: Grant, job: SpeechJob) {
   );
 }
 
-// A unique source revision and the policy row lock serialize reservations
-// across processes. A crash after dispatch may have spent the full amount.
+// A unique source revision and the policy row lock serialize the minutes
+// across processes. A crash after dispatch may have used them.
 export async function processSpeech(
   host: SpeechService,
   g: Grant,
@@ -55,11 +55,9 @@ export async function processSpeech(
     }
   } else {
     const model = p.model;
-    const microUsd = Math.ceil(job.durationMs / 60000) * model.microUsdPerMinute;
-    if (!Number.isSafeInteger(microUsd) || microUsd < 0) return;
     const room = async (reader: Pick<typeof db, 'select'>, period: string) => {
-      const used = await usage(reader, period);
-      return used.usedMs + job.durationMs <= p.minutes * 60000 && used.reservedMicroUsd + microUsd <= p.microUsd;
+      const { usedMs } = await usage(reader, period);
+      return usedMs + job.durationMs <= p.minutes * 60000;
     };
     if (!(await room(db, month())) || !(await valid())) return;
     // Hold only the installation lock during conversion. Other installations
@@ -88,7 +86,6 @@ export async function processSpeech(
           model: model.id,
           month: period,
           durationMs: job.durationMs,
-          microUsd,
           state: 'dispatching',
         })
         .onConflictDoNothing()

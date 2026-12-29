@@ -1820,20 +1820,19 @@ export default interface Resources {
         "all": "All new voice notes",
         "allow": "Allow transcription",
         "automatic": "Yana checks every minute. Earlier messages and known disappearing messages are skipped.",
-        "budget": "Monthly limits across the server: {{minutes}} minutes and {{cost}}.",
+        "budget": "Monthly limit across the server: {{minutes}} minutes.",
         "chats": "Selected chats: {{total}}",
         "choose": "Choose chats",
         "destination": "Audio goes to {{model}} at {{destination}}. Anyone with access to the message can read the saved text. It stays until the source expires or is removed. Audio already sent cannot be recalled.",
         "disable": "Turn off transcription",
         "empty": "No eligible items.",
         "enable": "Enable transcription",
-        "limits": "Limits apply across the server and reset on the first day of each month at 00:00 UTC. Changing these settings ends existing permissions.",
+        "failed": "Failed voice notes: {{total}}.",
+        "limits": "The limit applies across the server and resets on the first day of each month at 00:00 UTC. If you turn transcription off or choose another dictation model, people must allow it again.",
         "manual": "Only when I ask",
-        "maximum": "Maximum charge: {{cost}}",
         "metadata": "Choosing an item lets Yana read chat names and IDs, and the times and lengths of voice notes.",
         "minutes": "Monthly audio limit (minutes)",
-        "model": "Speech model",
-        "money": "Monthly spending limit (USD)",
+        "model": "Uses your dictation model: {{model}} at {{destination}}.",
         "more": "Show more",
         "note": "{{name}} · {{time}} · {{seconds}} s",
         "notes": "Choose a voice note",
@@ -1842,7 +1841,7 @@ export default interface Resources {
         "pending": "Transcription is off. Yana is waiting for the plugin to confirm.",
         "selected": "New notes in selected chats",
         "title": "Voice transcription",
-        "usage": "This month: {{minutes}} minutes · {{cost}} reserved · Uncertain charges: {{uncertain}}"
+        "usage": "This month: {{used}} of {{minutes}} minutes."
       },
       "suggested": {
         "add": "Add",
@@ -3989,6 +3988,13 @@ export default interface Resources {
         "chatgpt": "ChatGPT · OpenAI API rates",
         "gone": "Deleted connection",
         "own": "Your own model server"
+      },
+      "speech": {
+        "limit": "{{minutes}} of {{limit}} min",
+        "minutes": "{{minutes}} min",
+        "month": "This month",
+        "price": "Your provider charges for this audio. The cost is not included in the estimate above.",
+        "title": "Voice transcription for plugins"
       },
       "split": "{{api}} with API keys, {{plans}} with plans.",
       "tokenHeading": "Tokens",
