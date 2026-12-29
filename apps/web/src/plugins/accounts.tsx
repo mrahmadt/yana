@@ -1,13 +1,13 @@
-import { ACCOUNT_LABEL_MAX, type PluginView } from '@app/contracts';
-import { CircleAlert, KeyRound, LogIn, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ACCOUNT_LABEL_MAX, type ManagedAccountStatus, type PluginView } from '@app/contracts';
+import { Activity, CircleAlert, KeyRound, LogIn, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { errorText } from '../api';
+import { api, errorText } from '../api';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
-import { commaList } from '../i18n/format';
+import { commaList, formatDate, formatNumber } from '../i18n/format';
 import { isOf, useCatalog } from './catalog';
-import { usePluginActions } from './data';
+import { usePluginActions, usePlugins } from './data';
 import { accountNeeds } from './parts';
 import { envOf, ProgramVariables, type Variable } from './program-variables';
 import { AppGuide, keyFor } from './server-dialog';
@@ -26,6 +26,23 @@ export function Accounts({ plugin, pair }: { plugin: PluginView; pair?: PairAcco
   const [removing, setRemoving] = useState<Account | null>(null);
   const [rekeying, setRekeying] = useState<Account | null>(null);
   const [again, setAgain] = useState<Account | null>(null);
+  const { refetch } = usePlugins();
+  const [check, setCheck] = useState<{ id: string; status?: ManagedAccountStatus; time?: Date; busy?: boolean }>();
+  const checked = accounts.find((a) => a.id === check?.id);
+  const inspect = async (id: string) => {
+    const pending = { ...(check?.id === id ? check : {}), id, busy: true };
+    setCheck(pending);
+    const status = await api<ManagedAccountStatus>(
+      'POST',
+      `/api/plugins/managed/${plugin.id}/accounts/${id}/status`,
+      {},
+    ).catch(() => ({ result: 'unavailable' }) as const);
+    const time = new Date();
+    // A refused OAuth refresh can mark this account as needing sign-in.
+    if (status.result === 'unavailable') await refetch();
+    setCheck((current) => (current === pending ? { id, status, time } : current));
+  };
+  const status = check?.status;
   return (
     <section className="stack">
       <h2>{t('plugins.accounts.title')}</h2>
@@ -67,6 +84,15 @@ export function Accounts({ plugin, pair }: { plugin: PluginView; pair?: PairAcco
             <RowMenu
               label={t('plugins.accounts.more', { name: account.label || t('plugins.accounts.unlabelled') })}
               items={[
+                ...(pair && !account.needsSignIn
+                  ? [
+                      {
+                        label: t('plugins.managed.monitor.check'),
+                        icon: <Activity size={16} aria-hidden="true" />,
+                        onSelect: () => void inspect(account.id),
+                      },
+                    ]
+                  : []),
                 {
                   label: t('plugins.accounts.rename'),
                   icon: <Pencil size={16} aria-hidden="true" />,
@@ -129,6 +155,73 @@ export function Accounts({ plugin, pair }: { plugin: PluginView; pair?: PairAcco
             {t('plugins.access.choose')}
           </Button>
         </div>
+      )}
+      {pair && checked && check && (
+        <Dialog open title={checked.label} onClose={() => setCheck(undefined)}>
+          <div className="stack">
+            <div role="status" className="tight">
+              {checked.needsSignIn ? (
+                <p>{t('plugins.managed.monitor.hint')}</p>
+              ) : !status ? (
+                <p>{t('common.loading')}</p>
+              ) : status.result === 'ok' && check.time ? (
+                <>
+                  <p className="supporting">
+                    {t('plugins.managed.monitor.checked', { time: formatDate(check.time, { timeStyle: 'short' }) })}
+                  </p>
+                  <ul className="list">
+                    <li>
+                      {t('plugins.managed.monitor.plugin')}
+                      <strong>
+                        {t(status.ready ? 'plugins.managed.monitor.ready' : 'plugins.managed.monitor.notReady')}
+                      </strong>
+                    </li>
+                    <li>
+                      {t('plugins.managed.monitor.account')}
+                      <strong className="monitor-state" data-state={status.state}>
+                        {t(`plugins.managed.monitor.${status.state}`)}
+                      </strong>
+                    </li>
+                    <li>
+                      {t('plugins.managed.monitor.pending')}
+                      <strong>{formatNumber(status.pending)}</strong>
+                    </li>
+                  </ul>
+                  {status.state === 'reconnect' && <p className="supporting">{t('plugins.managed.monitor.hint')}</p>}
+                </>
+              ) : (
+                <p>
+                  {t(
+                    status.result === 'unsupported'
+                      ? 'plugins.managed.monitor.unsupported'
+                      : 'plugins.managed.monitor.unavailable',
+                  )}
+                </p>
+              )}
+            </div>
+            <div className="row monitor-actions">
+              <Button onClick={() => setCheck(undefined)}>{t('common.close')}</Button>
+              {checked.needsSignIn || (status?.result === 'ok' && status.state === 'reconnect') ? (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setCheck(undefined);
+                    pair(checked);
+                  }}
+                >
+                  {t('plugins.managed.monitor.action')}
+                </Button>
+              ) : (
+                status &&
+                status.result !== 'unsupported' && (
+                  <Button busy={!!check.busy} onClick={() => void inspect(checked.id)}>
+                    {t('plugins.managed.monitor.again')}
+                  </Button>
+                )
+              )}
+            </div>
+          </div>
+        </Dialog>
       )}
       {adding && <AccountDialog plugin={plugin} onClose={() => setAdding(false)} />}
       {renaming && <AccountDialog plugin={plugin} account={renaming} onClose={() => setRenaming(null)} />}

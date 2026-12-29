@@ -3669,6 +3669,24 @@
   },
   "plugins": {
     "managed": {
+      "monitor": {
+        "check": "Check status",
+        "again": "Check again",
+        "checked": "Checked at {{time}}",
+        "plugin": "Plugin",
+        "ready": "Ready",
+        "notReady": "Not ready",
+        "account": "Account",
+        "pending": "Pending tasks",
+        "connected": "Connected",
+        "disconnected": "Temporarily offline",
+        "unknown": "Unknown",
+        "reconnect": "Sign-in required",
+        "action": "Reconnect",
+        "hint": "Reconnect this account to keep using it.",
+        "unsupported": "This plugin doesn’t report account status.",
+        "unavailable": "Yana couldn’t check this account. Try again later."
+      },
       "install": "Install",
       "connect": "Connect account",
       "first": "Connect your first account",

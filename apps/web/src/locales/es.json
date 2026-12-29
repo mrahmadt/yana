@@ -3744,6 +3744,24 @@
   },
   "plugins": {
     "managed": {
+      "monitor": {
+        "check": "Comprobar estado",
+        "again": "Volver a comprobar",
+        "checked": "Última comprobación: {{time}}",
+        "plugin": "Plugin",
+        "ready": "Listo",
+        "notReady": "No está listo",
+        "account": "Cuenta",
+        "pending": "Tareas pendientes",
+        "connected": "Conectada",
+        "disconnected": "Sin conexión temporalmente",
+        "unknown": "Desconocida",
+        "reconnect": "Requiere iniciar sesión",
+        "action": "Volver a conectar",
+        "hint": "Vuelve a conectar esta cuenta para seguir usándola.",
+        "unsupported": "Este plugin no informa del estado de la cuenta.",
+        "unavailable": "No se pudo comprobar el estado. Inténtalo más tarde."
+      },
       "install": "Instalar",
       "connect": "Conectar cuenta",
       "first": "Conecta tu primera cuenta",
