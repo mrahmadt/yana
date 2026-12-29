@@ -229,6 +229,7 @@ import {
   routineInGroup,
   saidInGroup,
   skillsGuide,
+  spokenNote,
   stampOf,
   webReferences,
 } from './instructions';
@@ -924,14 +925,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // instead (`reply` is null): it joins that reply's task at its next step boundary, or is answered when it ends.
   // In a group's chat the message says who answers (`turns`); `replyTo`: the reply it answers, sent with Reply.
   // Files there are the group's: they are fitted for every member, so that each can read what goes with the message.
-  // `unseen`: sent without the chat in view, so it answers no request for approval that waits there.
+  // `note`: spoken to the phone without the chat in view, so it answers no request for approval that waits there. `id`:
+  // the message's own.
   async send(
     userId: string,
     chatId: string,
     text: string,
     fileIds: string[] = [],
     replyTo?: string,
-    unseen = false,
+    note?: { id?: string; spokenAt: Date },
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
     const saved = await this.saved(userId, chatId);
     if (replyTo && !saved.groupId)
@@ -985,7 +987,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         if (writing) {
           // A request of that reply that waits counts as Deny: the reply goes on, and takes on this message. Only its
           // own workflow's, in this transaction, so that a later reply's request is never answered by this message.
-          if (!unseen)
+          if (!note)
             await this.closeIn(
               client,
               and(eq(approvals.messageId, writing.id), eq(approvals.workflowId, writing.workflowId ?? '')),
@@ -1007,6 +1009,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               chatId: chat.id,
               role: 'user',
               text,
+              ...note,
               delivery: 'waiting',
               ...(turns &&
                 joining && {
@@ -1038,6 +1041,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               chatId: chat.id,
               role: 'user',
               text,
+              ...note,
               ...(turns && { speakers: turns.speakers, quote: turns.quote, chosen: turns.chosen || null }),
             },
             {
@@ -5076,7 +5080,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return {
         ...row,
         tools: row.tools.map((call) => ({ ...call, summary: outcome(call) })),
-        text: withMemory(row, (file !== undefined ? withFile(file, row.text) : row.text) + direct),
+        text: withMemory(
+          row,
+          (row.spokenAt ? `${spokenNote(row.spokenAt, zone)}\n` : '') +
+            (file !== undefined ? withFile(file, row.text) : row.text) +
+            direct,
+        ),
         ...(reads && { results: reads }),
         ...(images && { images }),
         ...(readImages && { resultImages: readImages }),

@@ -13,6 +13,7 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { ComputersService } from '../computers/computers.service';
+import type { Config } from '../config';
 import type { Db } from '../db';
 import {
   assistantPlugins,
@@ -32,9 +33,11 @@ import {
   writerId,
 } from '../db/schema';
 import { ConflictException, ForbiddenException } from '../errors';
+import { revokeEvents } from '../routines/plugin-events';
 import type { SecretBox } from '../secret-box';
-import { DB, SECRET_BOX } from '../tokens';
+import { CONFIG, DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
+import { type EventSource, pollEvents, readEvents } from './events';
 import { serving } from './managed.service';
 import { ManagedRevocations } from './managed-revocations';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
@@ -76,6 +79,7 @@ const ACCOUNTS_MAX = 20;
 export class PluginsService {
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
     @Inject(SECRET_BOX) private readonly box: SecretBox,
     @Inject(SignInService) private readonly signIns: SignInService,
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
@@ -591,6 +595,52 @@ export class PluginsService {
     return { address: row.address, access: await this.accessOf(row), program: row.program };
   }
 
+  async eventAccounts(userId: string, assistantId: string, accountId?: string) {
+    return this.db
+      .select({
+        pluginId: plugins.id,
+        plugin: plugins.name,
+        accountId: grants.accountId,
+        account: pluginAccounts.label,
+      })
+      .from(grants)
+      .innerJoin(plugins, eq(plugins.id, grants.pluginId))
+      .innerJoin(pluginServers, eq(pluginServers.pluginId, plugins.id))
+      .innerJoin(pluginAccounts, eq(pluginAccounts.id, grants.accountId))
+      .where(
+        and(
+          eq(plugins.userId, userId),
+          eq(grants.assistantId, assistantId),
+          isNull(pluginServers.program),
+          accountId ? eq(grants.accountId, accountId) : undefined,
+        ),
+      )
+      .orderBy(asc(plugins.name), asc(pluginAccounts.label));
+  }
+
+  // Event types can differ between accounts. Never discover with another account's token.
+  async eventsFor(userId: string, assistantId: string, pluginId: string, accountId: string, signal?: AbortSignal) {
+    const account = await this.accountFor(userId, assistantId, pluginId, accountId);
+    if (!account) return null;
+    if (account.program) return [];
+    return readEvents(account.address, account.access, signal, this.config.WEB_ALLOW_LOOPBACK === true);
+  }
+
+  async pollFor(
+    userId: string,
+    assistantId: string,
+    pluginId: string,
+    accountId: string,
+    source: EventSource,
+    cursor: string | null,
+    signal?: AbortSignal,
+  ) {
+    if (!accountId) return null;
+    const account = await this.accountFor(userId, assistantId, pluginId, accountId);
+    if (!account || account.program) return null;
+    return pollEvents(account.address, account.access, source, cursor, signal, this.config.WEB_ALLOW_LOOPBACK === true);
+  }
+
   // How a connection to an account proves who it is: its key, or its sign-in (refreshed when due).
   private async accessOf(row: { id: string; headers: string | null; signIn: boolean }): Promise<Access> {
     if (row.signIn) return (await this.signIns.accountAccess(row.id)) ?? { headers: {} };
@@ -892,6 +942,7 @@ export class PluginsService {
         await this.revocations.disconnect(tx, userId, pluginId, accountId, managed);
       }
       if (accounts.length === 1 && !managed) return { error: 'last' as const };
+      await revokeEvents(tx, userId, pluginId, { accountId });
       await tx.delete(pluginAccounts).where(eq(pluginAccounts.id, accountId));
       await tx
         .delete(assistantPlugins)
@@ -1142,11 +1193,17 @@ export class PluginsService {
   }
 
   async remove(userId: string, id: string): Promise<boolean> {
-    const removed = await this.db
-      .delete(plugins)
-      .where(and(eq(plugins.id, id), eq(plugins.userId, userId), ne(plugins.source, `managed:${id}`)))
-      .returning({ id: plugins.id });
-    return removed.length > 0;
+    return this.db.transaction(async (tx) => {
+      const [found] = await tx
+        .select({ id: plugins.id })
+        .from(plugins)
+        .where(and(eq(plugins.id, id), eq(plugins.userId, userId), ne(plugins.source, `managed:${id}`)))
+        .for('update');
+      if (!found) return false;
+      await revokeEvents(tx, userId, id);
+      await tx.delete(plugins).where(eq(plugins.id, id));
+      return true;
+    });
   }
 
   // Gives a plugin to an assistant of the same person, or takes it away. Under the assistant's row lock, so that two
@@ -1171,6 +1228,7 @@ export class PluginsService {
         .for('update');
       if (!assistant || !plugin) return null;
       if (!selection) {
+        if (plugin.kind === 'server') await revokeEvents(tx, userId, pluginId, { assistantId });
         await tx
           .delete(assistantPlugins)
           .where(and(eq(assistantPlugins.assistantId, assistantId), eq(assistantPlugins.pluginId, pluginId)));
@@ -1201,6 +1259,7 @@ export class PluginsService {
         if (selected.some(([, rules]) => Object.keys(rules).some((id) => !tools.some((t) => t.id === id))))
           throw new ConflictException('plugins.checkAccess');
         await tx.insert(assistantPlugins).values({ assistantId, pluginId }).onConflictDoNothing();
+        await revokeEvents(tx, userId, pluginId, { assistantId, keep: Object.keys(accounts) });
         await tx.delete(grants).where(and(eq(grants.assistantId, assistantId), eq(grants.pluginId, pluginId)));
         await tx
           .insert(grants)

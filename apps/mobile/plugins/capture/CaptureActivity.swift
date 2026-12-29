@@ -5,7 +5,7 @@ import ActivityKit
 @available(iOS 18.0, *)
 struct CaptureAttributes: ActivityAttributes {
   // By the names of its words, after `capture_`; `signIn` has the widget's own.
-  enum Phase: String, Codable { case listening, sending, sent, unsent, nothing, allow, failed, signIn }
+  enum Phase: String, Codable { case listening, sending, sent, waiting, unsent, nothing, allow, failed, signIn }
 
   struct ContentState: Codable, Hashable {
     var phase: Phase

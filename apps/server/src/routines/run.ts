@@ -11,7 +11,7 @@ import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { RoutineAsks } from './asks';
 import { dueInstant } from './clock';
-import { deliver, trimHistory } from './delivery';
+import { deliver, dropWaiting, trimHistory } from './delivery';
 import { LONGEST_WAIT, OUTAGE, recordFailure, waitAfter } from './failure';
 import { RoutineHooks } from './hooks';
 import { mine, missing, type RoutineOwner, RoutinesService } from './routines.service';
@@ -176,6 +176,7 @@ export class ManualRuns implements OnModuleDestroy {
           .where(attemptOf(runId, attempt))
           .returning({ id: routineRuns.id });
         if (!won) return;
+        if (result.end && task.pluginCheck?.delivery) await dropWaiting(tx, task.id);
         if (result.end || task.failures)
           await tx
             .update(routines)
@@ -206,7 +207,7 @@ export class ManualRuns implements OnModuleDestroy {
       });
       await this.asks.close(runId);
       if (event) this.events.publish(task.userId, event);
-      if (task.webhook) await this.startNext(task.id);
+      if (task.webhook || task.pluginCheck?.delivery) await this.startNext(task.id);
     } catch (error) {
       if (this.closing) return new Promise<never>(() => {});
       if (controller.signal.aborted) return;
@@ -295,6 +296,22 @@ export class ManualRuns implements OnModuleDestroy {
       .select({ id: routineRuns.id, retryAt: routineRuns.retryAt, attempts: routineRuns.attempts })
       .from(routineRuns)
       .where(eq(routineRuns.status, 'running'));
+    // Revocation can stop a run in another transaction while it waits for
+    // approval. Abort live work and retire its approval just as Stop does.
+    const activeIds = new Set(pending.map((run) => run.id));
+    for (const [workflowId, call] of this.live) {
+      if (activeIds.has(call.runId) || call.controller.signal.aborted) continue;
+      const [stopped] = await this.db
+        .select({ id: routineRuns.id })
+        .from(routineRuns)
+        .where(and(eq(routineRuns.id, call.runId), eq(routineRuns.status, 'stopped')));
+      if (!stopped) continue;
+      call.controller.abort();
+      await DBOS.cancelWorkflow(workflowId).catch((error) =>
+        this.logger.warn(`Could not cancel routine: ${noteError('routines', error)}`),
+      );
+      await this.asks.close(call.runId);
+    }
     for (const { id, retryAt, attempts } of pending) {
       if (retryAt) {
         if (retryAt.getTime() <= Date.now()) await this.retry(id);

@@ -13,7 +13,8 @@ export type PhoneInput = z.output<typeof PhoneInputSchema>;
 // null when none is left on the phone.
 export const PhoneWidgetsSchema = z.strictObject({ relayToken: z.string().min(1).max(4096).nullable() });
 // The secret with which the app speaks for itself when its page is closed (`Authorization: Bearer`).
-export type PhoneRegistered = { secret: string };
+// `person`: whose phone it is, so that nothing kept on it reaches another account.
+export type PhoneRegistered = { secret: string; person: string };
 
 // GET /api/phone/news/:id: what a push is about, by the message it names. `path`: where it is in Yana. `name`: null
 // when the assistant is deleted. `text`: the start of a finished reply, a reminder or a routine's result, or a
@@ -26,6 +27,8 @@ export type PhoneNews = {
   path: string;
   answers?: 'reply' | 'snooze' | 'approval';
   approval?: string;
+  // It answers a note spoken to the phone, and needs nothing: without a sound.
+  quiet?: true;
 };
 
 // GET /api/phone/glance, for a widget of the phone: how many chats wait for the person, as on Yana's icon, and what is
@@ -39,10 +42,13 @@ export type PhoneGlance = {
 // (POST /api/phone/news/:id/snooze) is a `SnoozeSchema`.
 export const PhoneReplySchema = z.strictObject({ text: z.string().trim().min(1).max(MESSAGE_MAX) });
 // POST /api/phone/capture: a note the person spoke to the phone while the app stayed closed. It becomes a message to that
-// assistant, or to the main one of the person's first space.
+// assistant, or to the main one of the person's first space. `id`: the note's own, so that one sent twice arrives once.
+// `at`: when it was spoken, as it can wait on the phone for a connection.
 export const PhoneCaptureSchema = z.strictObject({
   text: z.string().trim().min(1).max(MESSAGE_MAX),
   assistantId: z.uuid().optional(),
+  id: z.uuid().optional(),
+  at: z.iso.datetime().optional(),
 });
 // Who got it.
 export type PhoneCaptured = { name: string };

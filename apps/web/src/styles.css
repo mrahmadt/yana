@@ -8586,9 +8586,12 @@ a.file-card:hover {
 }
 
 /* Dark in both looks, as a screen that is off. */
-.screen-stage {
+.screen-panel {
   --stage: var(--color-ink);
   --on-stage: var(--color-panel);
+}
+
+.screen-stage {
   position: relative;
   overflow: hidden;
   border-radius: var(--radius-control);
@@ -8597,13 +8600,13 @@ a.file-card:hover {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .screen-stage {
+  :root:not([data-theme="light"]) .screen-panel {
     --stage: var(--color-canvas);
     --on-stage: var(--color-ink);
   }
 }
 
-:root[data-theme="dark"] .screen-stage {
+:root[data-theme="dark"] .screen-panel {
   --stage: var(--color-canvas);
   --on-stage: var(--color-ink);
 }
@@ -8614,7 +8617,17 @@ a.file-card:hover {
   inline-size: 100%;
   max-block-size: calc(100dvh - 18rem);
   aspect-ratio: 1280 / 800;
-  overflow: hidden;
+  position: relative;
+}
+
+/* Two fingers make it larger than the view (chat/screen-zoom.ts). */
+.screen-picture {
+  position: absolute;
+  inset-block-start: 50%;
+  left: 50%;
+  inline-size: 100%;
+  block-size: 100%;
+  transform: translate(-50%, -50%);
 }
 
 .screen-message {
@@ -8653,6 +8666,73 @@ a.file-card:hover {
   display: flex;
   flex: none;
   gap: var(--space-8);
+}
+
+/* A finger has no keys: only there is the button that brings up the phone's keyboard. */
+.screen-keyboard-open {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .screen-keyboard-open {
+    display: inline-flex;
+  }
+}
+
+.screen-keyboard {
+  position: relative;
+}
+
+/* Without its keys it takes no room, also not the gap after the screen. */
+.screen-keyboard:not(:has(> .screen-keys)) {
+  position: absolute;
+}
+
+/* There for the phone's keyboard and not seen. An iPhone enlarges the page for a field with smaller letters. */
+.screen-typing {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: var(--text-body-size);
+  resize: none;
+  pointer-events: none;
+}
+
+.screen-keys {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.screen-keys > .button {
+  flex: 1;
+  min-inline-size: 0;
+  padding-inline: 0;
+}
+
+.screen-keys > [aria-pressed="true"] {
+  --fill: var(--color-selection);
+  --border: var(--color-ink);
+}
+
+/* While a phone's keyboard is up, the room is for the screen and the keys over the keyboard. */
+.screen-panel[data-typing] > .screen-bar,
+.screen-dialog:has(.screen-panel[data-typing]) .tabs {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  .screen-dialog:has(.screen-panel[data-typing]) {
+    margin-block-start: var(--space-24);
+  }
+
+  .screen-panel[data-typing] .screen-view {
+    max-block-size: max(12rem, calc(100dvh - max(var(--keyboard, 0px), var(--covered, 0px)) - 13rem));
+  }
 }
 
 .screen-clipboard {
@@ -8763,6 +8843,10 @@ a.file-card:hover {
   .screen-actions > .button {
     flex: 1;
   }
+
+  .screen-panel[data-typing] > .screen-stage {
+    flex: none;
+  }
 }
 
 @media (max-height: 45rem) {
@@ -8792,6 +8876,31 @@ a.file-card:hover {
 @media (max-height: 45rem) and (max-width: 47.99rem) {
   .screen-bar {
     --edge: var(--space-12);
+  }
+}
+
+@media (max-width: 47.99rem) and (pointer: coarse) {
+  .screen-actions:has(> .screen-keyboard-open) {
+    flex-wrap: wrap;
+  }
+
+  /* Each as wide as its word needs, in every language. */
+  .screen-actions:has(> .screen-keyboard-open) > * {
+    flex: 1 1 auto;
+  }
+
+  .screen-actions:has(> .screen-keyboard-open) .button {
+    inline-size: 100%;
+    padding-inline: var(--space-8);
+    white-space: nowrap;
+  }
+
+  .screen-actions:has(> .screen-keyboard-open) > .button:not(.primary) {
+    inline-size: auto;
+  }
+
+  .screen-actions:has(> .screen-keyboard-open) > .primary {
+    flex-basis: 100%;
   }
 }
 
@@ -9954,5 +10063,145 @@ fieldset:disabled .row-card-row {
     right: var(--edge-right);
     inline-size: calc(100% - var(--edge-right));
     max-inline-size: calc(100% - var(--edge-right));
+  }
+}
+
+/* The computer fills the window, with a few buttons as icons: under it, or beside it where the window is wide. */
+:root .screen-dialog.screen-full[open] {
+  position: fixed;
+  inset: 0;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: 100dvh;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  animation: none;
+  transition: none;
+}
+
+.screen-full :is(.sheet-grip, .dialog-header, .tabs) {
+  display: none;
+}
+
+.screen-full .screen-panel {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template:
+    "note" auto
+    "stage" minmax(0, 1fr)
+    "keys" auto
+    "bar" auto / minmax(0, 1fr);
+  gap: 0;
+  padding-block: var(--edge-top) max(var(--edge-bottom), var(--keyboard, 0px), var(--covered, 0px));
+  background: var(--stage);
+  color: var(--on-stage);
+}
+
+.screen-full .screen-panel > .field-error {
+  grid-area: note;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  color: var(--on-stage);
+}
+
+.screen-full .screen-panel > .screen-stage {
+  grid-area: stage;
+  container-type: size;
+  min-block-size: 0;
+  border-radius: 0;
+  touch-action: none;
+}
+
+/* As large as fits, at 1280 by 800. */
+.screen-full .screen-stage > .screen-view {
+  position: absolute;
+  inset-block-start: 50%;
+  left: 50%;
+  inline-size: var(--fit, min(100cqi, 160cqb));
+  max-block-size: none;
+  transform: translate(-50%, -50%);
+}
+
+.screen-full .screen-panel > .screen-keyboard {
+  grid-area: keys;
+}
+
+.screen-full .screen-keys {
+  padding: var(--space-4);
+}
+
+.screen-full .screen-bar {
+  position: static;
+  grid-area: bar;
+  display: block;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  background: none;
+}
+
+.screen-tools {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.screen-tools > .primary {
+  margin-inline-start: auto;
+}
+
+.screen-tools .button {
+  inline-size: var(--control-touch-target);
+  min-block-size: var(--control-touch-target);
+  padding: 0;
+}
+
+.screen-full :is(.screen-tools, .screen-keys) .button.tonal:not(:disabled) {
+  --fill: color-mix(in srgb, var(--on-stage) 15%, var(--stage));
+  --ink: var(--on-stage);
+  --border: transparent;
+}
+
+.screen-full .screen-keys > .button[aria-pressed="true"] {
+  --border: var(--on-stage);
+}
+
+.screen-full :is(.screen-tools, .screen-keys) .button:focus-visible {
+  outline-color: var(--on-stage);
+}
+
+@media (orientation: portrait) {
+  .screen-tools .menu {
+    inset-inline: 0 auto;
+  }
+}
+
+@media (orientation: landscape) {
+  .screen-full .screen-panel {
+    grid-template:
+      "note note" auto
+      "stage bar" minmax(0, 1fr)
+      "keys keys" auto / minmax(0, 1fr) auto;
+  }
+
+  .screen-full .screen-bar {
+    padding: var(--space-12) var(--space-12);
+  }
+
+  .screen-tools {
+    flex-direction: column;
+    block-size: 100%;
+  }
+
+  .screen-tools .menu {
+    inset-inline: auto 0;
+  }
+
+  .screen-tools > .primary {
+    margin-block-start: auto;
+    margin-inline-start: 0;
   }
 }

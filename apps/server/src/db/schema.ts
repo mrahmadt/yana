@@ -546,8 +546,8 @@ export const routineRuns = pgTable(
   ],
 );
 
-// A request to a routine's address. It keeps its body only while its run may still read it, and the whole row for a
-// day, so that a delivery sent again in that time runs once.
+// Incoming routine work. Keep bodies only while the run may need them.
+// Webhook receipts last a day; a plugin event ID can replay across longer outages.
 export const routineEvents = pgTable(
   'routine_events',
   {
@@ -705,6 +705,8 @@ export const messages = pgTable(
     // block: decided, nothing new. Null: not decided (a message from before, or no reply with Advanced memory yet).
     // Never shown, searched or summarized.
     memory: jsonb('memory').$type<StoredRecall>(),
+    // A message of the person that they spoke to the phone as a quick note while the app stayed closed: when.
+    spokenAt: timestamp('spoken_at', { withTimezone: true }),
     // A reply: the model that writes it (`connectionId:model`), and when it ended. The quiet time of the follow-up
     // rule of attached files counts from the end of the previous reply.
     model: text('model'),

@@ -66,6 +66,7 @@ final class NotificationService: UNNotificationServiceExtension {
     content?.body = news.text.isEmpty ? words("\(key)_text") : news.text
     // Its buttons, which the app made (src/answers.ts). A server from before them sends none.
     if let answers = news.answers { content?.categoryIdentifier = answers }
+    if news.quiet == true { content?.sound = nil }
     // Read by the app when the notification is tapped (src/push.ts).
     var body = content?.userInfo["body"] as? [String: Any] ?? [:]
     body["path"] = news.path
@@ -130,6 +131,7 @@ private struct News: Decodable {
   let path: String
   let answers: String?
   let approval: String?
+  let quiet: Bool?
 }
 
 // What the app saved with expo-secure-store in the keychain group that both share.

@@ -1,6 +1,7 @@
 import type { ManagedInstallation, ManagedOverview } from '@app/contracts';
 import { say } from '@app/text';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import type { EventsClientExtension } from '@modelcontextprotocol/client/ext/events';
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { and, eq, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { Agent, fetch as undiciFetch } from 'undici';
@@ -9,6 +10,7 @@ import type { Config } from '../config';
 import type { Db } from '../db';
 import { managedRevocations, plugins, managedPlugins as table } from '../db/schema';
 import { noteError } from '../quiet-errors';
+import { revokeEvents } from '../routines/plugin-events';
 import { CONFIG, DB } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { connectOver, HELD_CALL_MS, type Headers, type Held, ServerProblem } from './mcp';
@@ -191,6 +193,7 @@ export class ManagedService implements OnApplicationShutdown {
           deleteData: change.action === 'reset',
         });
         if (change.action === 'reset') {
+          await revokeEvents(tx, owner, id);
           await tx.delete(managedRevocations).where(eq(managedRevocations.installation, id));
           await tx
             .delete(plugins)
@@ -323,6 +326,7 @@ export class ManagedService implements OnApplicationShutdown {
     signal?: AbortSignal,
     held?: Held,
     refused?: () => Promise<never>,
+    events?: EventsClientExtension,
   ) {
     const { endpoint, request } = await this.route(owner, id, false);
     const authenticated: typeof fetch = async (input, init) => {
@@ -335,7 +339,7 @@ export class ManagedService implements OnApplicationShutdown {
     };
     return connectOver(
       async () => new StreamableHTTPClientTransport(endpoint, { fetch: authenticated, requestInit: { headers } }),
-      { signal, held },
+      { signal, held, events },
     );
   }
 
@@ -386,6 +390,7 @@ export class ManagedService implements OnApplicationShutdown {
         if (desired === 'delete') {
           await this.db.transaction(async (tx) => {
             const [removed] = await tx.delete(table).where(same).returning({ id: table.id });
+            if (removed) await revokeEvents(tx, owner, id);
             if (removed)
               await tx
                 .delete(plugins)

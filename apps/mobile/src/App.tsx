@@ -11,12 +11,14 @@ import { offerActions, startAction } from './icon-actions';
 import { LanguageContext, shownLanguage, tellExtension, useTexts } from './language';
 import { LockScreen, useLock } from './lock-screen';
 import { type Theme, ThemeContext } from './look';
+import { leaveNotes } from './notes';
 import { forgetPhone } from './phone';
 import { forgetPlaces } from './places';
 import { nameChannel } from './push';
 import { ServerScreen } from './server-screen';
 import { readSaved, type Saved, save } from './settings';
 import { SignInScreen, useSignInAsk } from './sign-in-screen';
+import { allowTurning } from './turn';
 import { startWidget, tellWidgets } from './widget';
 
 // The app shows the server's own web screens. Its own screens are only for choosing the server.
@@ -24,6 +26,9 @@ void SplashScreen.preventAutoHideAsync();
 SplashScreen.setOptions({ fade: true, duration: 200 });
 // A page that takes longer than this shows by itself that it is loading; one of an older server never says it is there.
 const SHOWN_MS = 3_000;
+
+// Beside a page in full screen: `--stage` in apps/web/src/styles.css.
+const DARK = { light: clarity.colors.light.ink, dark: clarity.colors.dark.canvas };
 
 type Shown = 'server' | 'enter' | 'unreachable';
 
@@ -84,6 +89,7 @@ function Shell({
   const [fills, setFills] = useState(false);
   const [beside, setBeside] = useState(false);
   const [lightClock, setLightClock] = useState(false);
+  const [full, setFull] = useState(false);
   const [ask, endAsk] = useSignInAsk();
   const { locked, covered, open: unlocked } = useLock(saved.lock);
   const { server } = saved;
@@ -106,6 +112,12 @@ function Shell({
     if (shown !== 'server' || ask || locked) void SplashScreen.hideAsync();
   }, [shown, ask, locked]);
 
+  // The page's full screen. The app's own screens are upright.
+  const wide = full && shown === 'server' && !ask && !locked;
+  useEffect(() => {
+    void allowTurning(wide);
+  }, [wide]);
+
   const edges = {
     paddingTop: insets.top,
     paddingLeft: insets.left,
@@ -118,16 +130,26 @@ function Shell({
   const onPage = shown === 'server' && fills && !ask && !locked && !covered;
 
   // An iPhone Duo keeps its clock in a strip on the right: the page has it for its buttons.
-  const right = Platform.OS === 'ios' ? insets.right : 0;
+  // An iPhone on its side has its camera there, or an empty strip: the page stays beside them.
+  const right = Platform.OS === 'ios' && !wide ? insets.right : 0;
   const whole = shown === 'server' &&
     fills && { paddingTop: 0, paddingBottom: 0, ...(beside && right && { paddingRight: 0 }) };
 
   return (
     // The app's own direction, as the phone may be in another language. The page in the web view has its own.
     <View
-      style={{ flex: 1, backgroundColor: canvas, direction: language === 'ar' ? 'rtl' : 'ltr', ...edges, ...whole }}
+      style={{
+        flex: 1,
+        backgroundColor: wide ? DARK[theme] : canvas,
+        direction: language === 'ar' ? 'rtl' : 'ltr',
+        ...edges,
+        ...whole,
+      }}
     >
-      <StatusBar barStyle={theme === 'dark' || (lightClock && onPage) ? 'light-content' : 'dark-content'} />
+      <StatusBar
+        hidden={wide}
+        barStyle={theme === 'dark' || (lightClock && onPage) ? 'light-content' : 'dark-content'}
+      />
       {/* Android's screen reader stays out of what the lock covers; the iPhone's knows it from the cover itself. */}
       <View style={{ flex: 1 }} importantForAccessibility={locked || covered ? 'no-hide-descendants' : 'auto'}>
         {shown === 'server' && server ? (
@@ -158,6 +180,7 @@ function Shell({
                 if (theme !== saved.theme) onSave({ theme });
               }}
               onLightClock={setLightClock}
+              onFull={setFull}
               lock={saved.lock}
               onLock={(lock) => onSave({ lock })}
               locked={locked}
@@ -178,8 +201,9 @@ function Shell({
         ) : (
           <ConnectScreen
             current={server}
-            onConnect={(next, page) => {
+            onConnect={async (next, page) => {
               if (next !== server) {
+                if (!(await leaveNotes())) return;
                 void forgetPhone();
                 void forgetPlaces().catch(() => {});
                 void offerActions([]);
@@ -191,6 +215,7 @@ function Shell({
               setMakesRoom(false);
               setFills(false);
               setBeside(false);
+              setFull(false);
               setOpen(page);
               setShown('server');
             }}

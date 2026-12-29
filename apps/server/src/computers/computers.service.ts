@@ -1,5 +1,6 @@
 import type { Readable } from 'node:stream';
-import { COMPUTER_PROBLEMS, type ComputerFiles, type ComputerView } from '@app/contracts';
+import { COMPUTER_PROBLEMS, type ComputerApp, type ComputerFiles, type ComputerView } from '@app/contracts';
+import { untranslated } from '@app/text';
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -27,6 +28,7 @@ import {
   user,
   writerId,
 } from '../db/schema';
+import { ConflictException } from '../errors';
 import { diskName } from '../files/text';
 import { noteError } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
@@ -553,6 +555,12 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
 
   screen(assistantId: string) {
     return this.need().screen(assistantId);
+  }
+
+  // Only while the person has control: otherwise the window would come over the assistant's work.
+  async openApp(assistantId: string, app: ComputerApp) {
+    if (!this.controlled.has(assistantId)) throw new ConflictException(untranslated('Take control first'));
+    await this.need().openApp(assistantId, app);
   }
 
   // The assistant's screen tools: its actions on the screen, then a picture of it. After the person used the screen,

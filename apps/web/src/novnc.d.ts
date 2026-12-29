@@ -5,7 +5,10 @@ declare module '@novnc/novnc' {
     viewOnly: boolean;
     scaleViewport: boolean;
     background: string;
+    focusOnClick: boolean;
     disconnect(): void;
+    focus(): void;
+    sendKey(keysym: number, code: string | null, down?: boolean): void;
     clipboardPasteFrom(text: string): void;
   }
 }

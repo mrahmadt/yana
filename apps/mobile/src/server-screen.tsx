@@ -25,6 +25,7 @@ import { offerActions, onAction } from './icon-actions';
 import { textsNow } from './language';
 import { useLook } from './look';
 import { readDownload, readFile, readIconActions, readMessage } from './messages';
+import { leaveNotes } from './notes';
 import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
@@ -48,6 +49,7 @@ export function ServerScreen({
   onChangeServer,
   onTheme,
   onLightClock,
+  onFull,
   lock,
   onLock,
   locked,
@@ -70,6 +72,7 @@ export function ServerScreen({
   onTheme: (theme: 'light' | 'dark' | null) => void;
   // The page's dark header is under the clock.
   onLightClock: (on: boolean) => void;
+  onFull: (full: boolean) => void;
   lock: boolean;
   onLock: (on: boolean) => void;
   // The lock stands over the page now.
@@ -286,8 +289,8 @@ export function ServerScreen({
       case 'register':
         return { platform: Platform.OS, relayToken: await pushToken(server) };
       case 'registered': {
-        const { secret } = args as { secret: string };
-        await savePhone({ server, secret });
+        const { secret, person } = args as { secret: string; person?: string };
+        await savePhone({ server, secret, person });
         void followPlaces().catch(() => {});
         return null;
       }
@@ -332,9 +335,12 @@ export function ServerScreen({
       case 'started':
         setBackSwipe(true);
         onLightClock(false);
+        onFull(false);
         return dictation.cancel();
       case 'light-clock':
         return onLightClock(args === true);
+      case 'full-screen':
+        return onFull(args === true);
       case 'icon-actions':
         return offerActions(readIconActions(args));
       case 'direct':
@@ -353,6 +359,8 @@ export function ServerScreen({
         return recentPhoto(args);
       case 'settings':
         return Linking.openSettings();
+      case 'leave':
+        return leaveNotes();
       case 'change-server':
         return onChangeServer();
       default:

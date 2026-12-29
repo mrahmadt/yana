@@ -1,18 +1,44 @@
-import type { ComputerView } from '@app/contracts';
+import type { ComputerApp, ComputerView } from '@app/contracts';
 import RFB from '@novnc/novnc';
-import { Clipboard, Monitor, MonitorOff } from 'lucide-react';
+import {
+  Check,
+  Clipboard,
+  FileText,
+  Folder,
+  Globe,
+  Keyboard,
+  LayoutGrid,
+  Loader2,
+  Maximize,
+  Minimize,
+  Monitor,
+  MonitorOff,
+  MousePointer2,
+  SquareTerminal,
+  Undo2,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { api, errorText } from '../api';
-import { Dialog } from '../components/overlay';
+import { Dialog, MenuButton } from '../components/overlay';
 import { Tabs } from '../components/tabs';
 import { Button } from '../components/ui';
+import { usePhone } from '../phone/bridge';
 import { answerAndReload } from './approval-card';
 import { ComputerFilesView } from './computer-files';
 import type { ComputerTab, ScreenFor } from './needs-you-card';
+import { ScreenKeyboard, type ScreenKeyboardHandle } from './screen-keyboard';
+import { press } from './screen-typing';
+import { zoomable } from './screen-zoom';
 
 type Mode = 'watch' | 'control';
+const APPS = [
+  ['browser', 'screen.browser', Globe],
+  ['files', 'screen.fileManager', Folder],
+  ['editor', 'screen.editor', FileText],
+  ['terminal', 'screen.terminal', SquareTerminal],
+] as const;
 type Status = 'connecting' | 'connected' | 'lost' | 'failed';
 
 // An assistant's screen, live: watching by default; Take control lets the person use the mouse and keyboard, and the
@@ -40,6 +66,18 @@ export function ScreenPanel({
   const attempt = useRef(0);
   const clipboardBox = useRef<HTMLDivElement>(null);
   const copiedBox = useRef<HTMLTextAreaElement>(null);
+  const keyboard = useRef<ScreenKeyboardHandle>(null);
+  const zoom = useRef<ReturnType<typeof zoomable>>(null);
+  const stageBox = useCallback((box: HTMLDivElement | null) => {
+    if (!box) return;
+    zoom.current = zoomable(box);
+    return () => {
+      zoom.current?.stop();
+      zoom.current = null;
+    };
+  }, []);
+  // A phone's keyboard is up for the computer.
+  const [typing, setTyping] = useState(false);
   const [view, setView] = useState<ComputerTab>(firstView);
   const [looked, setLooked] = useState(firstView === 'screen');
   const [mode, setMode] = useState<Mode>('watch');
@@ -81,7 +119,13 @@ export function ScreenPanel({
         view.scaleViewport = true;
         view.viewOnly = next === 'watch';
         view.background = 'transparent';
-        view.addEventListener('connect', () => setStatus('connected'));
+        view.addEventListener('connect', () => {
+          // The first key after the assistant's own typing changes the keyboard of the computer, and a letter that this
+          // keyboard lacks, as an Arabic one, is lost then. So that key is Shift, which types nothing.
+          const { keysym, code } = press('ShiftLeft');
+          view.sendKey(keysym, code);
+          setStatus('connected');
+        });
         view.addEventListener('disconnect', () => {
           // A view that this page closed on purpose says nothing. Control ends with the view: the server has handed back.
           if (rfb.current === view) {
@@ -103,12 +147,44 @@ export function ScreenPanel({
     [assistant.id, disconnect],
   );
 
+  // Full screen: only the computer and a few buttons. The page fills its window, a browser that can also gives it the
+  // whole screen, and the phone app lets it turn on its side; a phone's older app keeps it upright.
+  const phone = usePhone();
+  const panel = useRef<HTMLDivElement>(null);
+  const larger = useRef<HTMLButtonElement>(null);
+  const smaller = useRef<HTMLButtonElement>(null);
+  const [full, setFull] = useState(false);
+  const fill = () => {
+    setClipboard(false);
+    setFull(true);
+    if (!phone) panel.current?.requestFullscreen?.().catch(() => {});
+  };
+  useEffect(() => {
+    if (!full) return;
+    // The button that was pressed is gone.
+    if (rfb.current && !rfb.current.viewOnly) rfb.current.focus();
+    else smaller.current?.focus();
+    phone?.call('full-screen', true).catch(() => {});
+    const changed = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    document.addEventListener('fullscreenchange', changed);
+    return () => {
+      document.removeEventListener('fullscreenchange', changed);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      phone?.call('full-screen', false).catch(() => {});
+      if (rfb.current && !rfb.current.viewOnly) rfb.current.focus();
+      else larger.current?.focus();
+    };
+  }, [full, phone]);
+
   useEffect(() => {
     if (!open || !looked) return;
     void connect(needsYou ? 'control' : 'watch');
     return () => {
       disconnect();
       setClipboard(false);
+      setFull(false);
     };
   }, [open, looked, connect, disconnect, needsYou]);
 
@@ -132,10 +208,31 @@ export function ScreenPanel({
   };
 
   const control = mode === 'control' && status !== 'lost' && status !== 'failed';
+  const [opening, setOpening] = useState(false);
+  const [appProblem, setAppProblem] = useState(false);
+  const openApp = async (app: ComputerApp) => {
+    setOpening(true);
+    setAppProblem(false);
+    await api('POST', `/api/assistants/${assistant.id}/computer/app`, { app }).catch(() => setAppProblem(true));
+    setOpening(false);
+  };
+
+  // The keyboard goes with the control, and a field that goes away does not say that it lost the focus.
+  useEffect(() => {
+    if (control) return;
+    setTyping(false);
+    setAppProblem(false);
+  }, [control]);
+  const mainLabel = t(control ? (needsYou ? 'chat.needsYou.done' : 'screen.handBack') : 'screen.takeControl');
+  const MainIcon = control ? (needsYou ? Check : Undo2) : MousePointer2;
+  // In full screen the buttons are icons, to leave the room to the computer.
+  const named = (label: string) => (full ? { 'aria-label': label, title: label } : {});
   const stage = (
     <>
-      <div className="screen-stage">
-        <div ref={screen} className="screen-view" data-mode={mode} />
+      <div ref={stageBox} className="screen-stage" onPointerDownCapture={() => keyboard.current?.forget()}>
+        <div className="screen-view">
+          <div ref={screen} className="screen-picture" data-mode={mode} />
+        </div>
         {status !== 'connected' && (
           <div className="screen-message" role={status === 'failed' ? 'alert' : 'status'}>
             {status === 'connecting' ? (
@@ -154,31 +251,117 @@ export function ScreenPanel({
           </div>
         )}
       </div>
+      {control && (
+        <ScreenKeyboard
+          ref={keyboard}
+          onOpen={(up) => {
+            if (up) zoom.current?.hold();
+            else zoom.current?.release();
+            setTyping(up);
+            // A tap on the screen leaves the keyboard up.
+            if (rfb.current) rfb.current.focusOnClick = !up;
+          }}
+          send={(key, down) => rfb.current?.sendKey(key.keysym, key.code, down)}
+        />
+      )}
       {finishProblem && (
         <p className="field-error" role="alert">
           {finishProblem}
         </p>
       )}
-      <div className="screen-bar">
-        <p className="supporting" dir="auto">
-          {needsYou
-            ? t('screen.needsYouText', { name: assistant.name, reason: needsYou.reason })
-            : t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}
+      {control && appProblem && (
+        <p className="field-error" role="alert">
+          {t('screen.appFailed')}
         </p>
-        <div className="screen-actions">
+      )}
+      <div className="screen-bar">
+        {!full && (
+          <p className="supporting" dir="auto">
+            {needsYou
+              ? t('screen.needsYouText', { name: assistant.name, reason: needsYou.reason })
+              : t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}
+          </p>
+        )}
+        <div className={full ? 'screen-tools' : 'screen-actions'}>
           {control && (
+            <Button
+              variant="tonal"
+              className="screen-keyboard-open"
+              {...named(t('screen.keyboard'))}
+              disabled={status !== 'connected'}
+              onClick={() => {
+                setClipboard(false);
+                keyboard.current?.open();
+              }}
+            >
+              <Keyboard size={18} aria-hidden="true" />
+              {!full && t('screen.keyboard')}
+            </Button>
+          )}
+          {control && (
+            <MenuButton
+              label={t('screen.apps')}
+              title={full ? t('screen.apps') : undefined}
+              disabled={status !== 'connected' || opening}
+              className="button tonal"
+              placement={full ? 'auto' : 'up'}
+              trigger={
+                <>
+                  {opening ? (
+                    <Loader2 className="spinner" size={18} aria-hidden="true" />
+                  ) : (
+                    <LayoutGrid size={18} aria-hidden="true" />
+                  )}
+                  {!full && t('screen.apps')}
+                </>
+              }
+            >
+              {(close) =>
+                APPS.map(([app, label, Icon]) => (
+                  <button
+                    key={app}
+                    type="button"
+                    role="menuitem"
+                    className="menu-item"
+                    onClick={() => {
+                      close();
+                      // What the person types next is for the app.
+                      rfb.current?.focus();
+                      void openApp(app);
+                    }}
+                  >
+                    <Icon size={18} aria-hidden="true" />
+                    {t(label)}
+                  </button>
+                ))
+              }
+            </MenuButton>
+          )}
+          {control && !full && (
             <Button variant="tonal" aria-pressed={clipboard} onClick={() => setClipboard(!clipboard)}>
               <Clipboard size={18} aria-hidden="true" />
               {t('screen.clipboard')}
             </Button>
           )}
+          {full && (
+            <button
+              ref={smaller}
+              type="button"
+              className="button tonal"
+              {...named(t('screen.exitFullScreen'))}
+              onClick={() => setFull(false)}
+            >
+              <Minimize size={20} aria-hidden="true" />
+            </button>
+          )}
           <Button
             variant="primary"
+            {...named(mainLabel)}
             disabled={status === 'connecting'}
             busy={finishing}
             onClick={() => void (control && needsYou ? finish() : connect(control ? 'watch' : 'control'))}
           >
-            {t(control ? (needsYou ? 'chat.needsYou.done' : 'screen.handBack') : 'screen.takeControl')}
+            {full ? !finishing && <MainIcon size={20} aria-hidden="true" /> : mainLabel}
           </Button>
         </div>
       </div>
@@ -235,7 +418,7 @@ export function ScreenPanel({
   return (
     <Dialog
       open={open}
-      className="screen-dialog"
+      className={`screen-dialog ${full ? 'screen-full' : ''}`}
       title={
         <span className="screen-title">
           <span>{t('screen.title', { name: assistant.name })}</span>
@@ -247,6 +430,21 @@ export function ScreenPanel({
         </span>
       }
       onClose={onClose}
+      onBack={full ? () => setFull(false) : undefined}
+      actions={
+        view === 'screen' && (
+          <button
+            ref={larger}
+            type="button"
+            className="icon-button"
+            aria-label={t('screen.fullScreen')}
+            title={t('screen.fullScreen')}
+            onClick={fill}
+          >
+            <Maximize size={18} aria-hidden="true" />
+          </button>
+        )
+      }
     >
       <Tabs
         label={t('screen.views')}
@@ -259,7 +457,13 @@ export function ScreenPanel({
           setView(next);
           if (next === 'screen') setLooked(true);
         }}
-        keep={{ screen: <div className="stack screen-panel">{stage}</div> }}
+        keep={{
+          screen: (
+            <div ref={panel} className="stack screen-panel" data-typing={typing || undefined}>
+              {stage}
+            </div>
+          ),
+        }}
       >
         <div className="computer-files">
           <ComputerFilesView assistant={assistant} />

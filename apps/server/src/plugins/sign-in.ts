@@ -425,7 +425,7 @@ export class SignInService {
       const { owner, id } = first.managed;
       return {
         headers: {},
-        managed: async (signal, held) => {
+        managed: async (signal, held, events) => {
           const now = await this.current(accountId);
           if (!now || now.dead || now.managed?.id !== id || now.managed.owner !== owner) throw new SignInNeeded();
           return this.managed.connect(
@@ -440,6 +440,7 @@ export class SignInService {
               if (!current || current.dead) throw new SignInNeeded();
               throw new Error('The sign-in service could not renew the sign-in');
             },
+            events,
           );
         },
       };
