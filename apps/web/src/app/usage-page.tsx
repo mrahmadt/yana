@@ -94,9 +94,12 @@ function Usage({ scope }: { scope: Scope }) {
           onRetry={() => void report.refetch()}
         />
       ) : data.total.calls === 0 ? (
-        <Notice>
-          <p>{t('usage.empty')}</p>
-        </Notice>
+        <>
+          <Notice>
+            <p>{t('usage.empty')}</p>
+          </Notice>
+          <Speech data={data} />
+        </>
       ) : (
         <>
           <Summary data={data} />
@@ -108,6 +111,7 @@ function Usage({ scope }: { scope: Scope }) {
           >
             <Breakdown data={data} view={view} />
           </Tabs>
+          <Speech data={data} />
           <Disclosure label={t('usage.calculation')}>
             <Calculation data={data} />
           </Disclosure>
@@ -191,6 +195,30 @@ function Summary({ data }: { data: Report }) {
           {t('usage.unpriced', { count: total.unpriced, amount: formatNumber(total.unpriced) })}
         </p>
       )}
+    </section>
+  );
+}
+
+// The voice notes that plugins had turned into text: their minutes, as their price is not known.
+function Speech({ data }: { data: Report }) {
+  const { t } = useTranslation();
+  const speech = 'speech' in data ? data.speech : null;
+  if (!speech) return null;
+  const minutes = (ms: number) => formatNumber(ms / 60_000, { maximumFractionDigits: 1 });
+  return (
+    <section className="card stack-8">
+      <h2 className="usage-heading">{t('usage.speech.title')}</h2>
+      <dl className="usage-lines">
+        <Line label={t(`usage.periods.${data.period}`)}>
+          {t('usage.speech.minutes', { minutes: minutes(speech.ms) })}
+        </Line>
+        <Line label={t('usage.speech.month')}>
+          {speech.minutes === null
+            ? t('usage.speech.minutes', { minutes: minutes(speech.monthMs) })
+            : t('usage.speech.limit', { minutes: minutes(speech.monthMs), limit: formatNumber(speech.minutes) })}
+        </Line>
+      </dl>
+      <p className="supporting">{t('usage.speech.price')}</p>
     </section>
   );
 }

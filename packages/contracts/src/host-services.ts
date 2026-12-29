@@ -5,14 +5,13 @@ const id = z.string().min(1).max(512);
 export const SpeechSettingsSchema = z.strictObject({
   version: z.uuid().nullable(),
   enabled: z.boolean(),
-  model: id.nullable(),
   minutes: z.int().min(1).max(1000000),
-  microUsd: z.int().min(0).max(1000000000000),
 });
 export type SpeechSettings = z.infer<typeof SpeechSettingsSchema>;
-export type SpeechModel = { id: string; name: string; destination: string; microUsdPerMinute: number };
-export type SpeechUsage = { usedMs: number; reservedMicroUsd: number; uncertain: number };
-export type SpeechOverview = SpeechSettings & SpeechUsage & { models: SpeechModel[] };
+// The admin's dictation model, and who gets the audio. Null: the phones' own.
+export type SpeechModel = { id: string; name: string; destination: string };
+export type SpeechUsage = { usedMs: number; uncertain: number };
+export type SpeechOverview = SpeechSettings & SpeechUsage & { model: SpeechModel | null };
 export const SpeechChoicesSchema = z.strictObject({ kind: z.enum(['notes', 'rooms']), cursor: id.optional() });
 export const SpeechPageSchema = z.strictObject({
   items: z
@@ -49,5 +48,4 @@ export type SpeechAccount = SpeechUsage &
     available: boolean;
     model: SpeechModel | null;
     minutes: number;
-    microUsd: number;
   };

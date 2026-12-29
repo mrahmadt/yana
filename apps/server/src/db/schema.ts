@@ -1717,7 +1717,6 @@ export const speechPolicy = pgTable('speech_policy', {
   enabled: boolean('enabled').notNull(),
   model: jsonb('model').$type<SpeechModel>(),
   minutes: integer('minutes').notNull(),
-  microUsd: bigint('micro_usd', { mode: 'number' }).notNull(),
 });
 
 // This table and the result outbox are excluded from database backups.
@@ -1729,7 +1728,6 @@ export const speechGrants = pgTable('speech_grants', {
   installation: uuid('installation')
     .notNull()
     .references(() => managedPlugins.id, { onDelete: 'cascade' }),
-  image: text('image').notNull(),
   version: uuid('version').notNull(),
   generation: uuid('generation').notNull(),
   selection: jsonb('selection').$type<SpeechSelection>().notNull(),
@@ -1749,7 +1747,6 @@ export const speechJobs = pgTable(
     model: text('model').notNull(),
     month: text('month').notNull(),
     durationMs: integer('duration_ms').notNull(),
-    microUsd: bigint('micro_usd', { mode: 'number' }).notNull(),
     state: text('state', { enum: ['dispatching', 'ready', 'done', 'uncertain', 'cancelled'] }).notNull(),
     started: timestamp('started', { withTimezone: true }).notNull().defaultNow(),
   },

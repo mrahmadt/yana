@@ -2961,7 +2961,14 @@
         "month": "This month"
       }
     },
-    "loadFailed": "Couldn’t load usage"
+    "loadFailed": "Couldn’t load usage",
+    "speech": {
+      "title": "Voice transcription for plugins",
+      "month": "This month",
+      "minutes": "{{minutes}} min",
+      "limit": "{{minutes}} of {{limit}} min",
+      "price": "Your provider may charge for this audio. It is not part of the estimated cost."
+    }
   },
   "vault": {
     "title": "Vault",
@@ -3671,14 +3678,13 @@
   "plugins": {
     "speech": {
       "title": "Voice transcription",
-      "admin": "Transcription for plugins",
+      "admin": "Voice transcription for plugins",
       "chats": "Selected chats: {{total}}",
-      "budget": "Monthly limits across the server: {{minutes}} minutes and {{cost}}.",
-      "model": "Speech model",
+      "budget": "Monthly limit across the server, in minutes: {{minutes}}.",
+      "model": "Uses your dictation model: {{model}} at {{destination}}.",
       "minutes": "Monthly audio limit (minutes)",
-      "money": "Monthly spending limit (USD)",
-      "limits": "Limits apply across the server and reset on the first day of each month at 00:00 UTC. Changing these settings ends existing permissions.",
-      "usage": "This month: {{minutes}} minutes · {{cost}} reserved · Uncertain charges: {{uncertain}}",
+      "limits": "The limit applies across the server and resets on the first day of each month at 00:00 UTC. If you turn transcription off or choose another dictation model, people must allow it again.",
+      "usage": "Minutes used on this server this month: {{used}} of {{minutes}}.",
       "enable": "Enable transcription",
       "disable": "Turn off transcription",
       "off": "Off",
@@ -3695,8 +3701,8 @@
       "once": "Transcribe once",
       "allow": "Allow transcription",
       "note": "{{name}} · {{time}} · {{seconds}} s",
-      "maximum": "Maximum charge: {{cost}}",
-      "pending": "Transcription is off. Yana is waiting for the plugin to confirm."
+      "pending": "Transcription is off. Yana is waiting for the plugin to confirm.",
+      "failed": "Failed voice notes: {{total}}."
     },
     "configuration": {
       "heading": "Settings for everyone",

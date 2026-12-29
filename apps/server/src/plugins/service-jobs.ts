@@ -1,8 +1,13 @@
 import { createHash } from 'node:crypto';
+import { AiError } from '@app/ai';
 import { and, eq, sql } from 'drizzle-orm';
 import { speechJobs as jobs, speechOutbox as outbox, speechGrants, speechPolicy } from '../db/schema';
 import type { ServiceAccess, SpeechJob } from './service-client';
 import { type Grant, month, type Policy, type SpeechService, usage } from './service-grants';
+
+// The provider answered that it did not take the recording: a wrong key, no credit, too many requests, no such model.
+const REFUSALS: readonly string[] = ['auth', 'rate_limited', 'not_found'];
+const PAUSE_MS = 10 * 60_000;
 
 function eligible(g: Grant, job: SpeechJob) {
   const s = g.selection;
@@ -14,8 +19,8 @@ function eligible(g: Grant, job: SpeechJob) {
   );
 }
 
-// A unique source revision and the policy row lock serialize reservations
-// across processes. A crash after dispatch may have spent the full amount.
+// A unique source revision and the policy row lock serialize the minutes
+// across processes. A crash after dispatch may have used them.
 export async function processSpeech(
   host: SpeechService,
   g: Grant,
@@ -54,14 +59,13 @@ export async function processSpeech(
       return terminal('uncertain');
     }
   } else {
+    if (Date.now() < host.pausedUntil) return;
     const model = p.model;
-    const microUsd = Math.ceil(job.durationMs / 60000) * model.microUsdPerMinute;
-    if (!Number.isSafeInteger(microUsd) || microUsd < 0) return;
-    const room = async (reader: Pick<typeof db, 'select'>, period: string) => {
-      const used = await usage(reader, period);
-      return used.usedMs + job.durationMs <= p.minutes * 60000 && used.reservedMicroUsd + microUsd <= p.microUsd;
+    const room = async (reader: Pick<typeof db, 'select'>, period: string, minutes: number) => {
+      const { usedMs } = await usage(reader, period);
+      return usedMs + job.durationMs <= minutes * 60000;
     };
-    if (!(await room(db, month())) || !(await valid())) return;
+    if (!(await room(db, month(), p.minutes)) || !(await valid())) return;
     // Hold only the installation lock during conversion. Other installations
     // can convert concurrently. A dead process releases its claim automatically.
     const claim = await db.transaction(async (tx) => {
@@ -76,7 +80,7 @@ export async function processSpeech(
       const [policy] = await tx.select().from(speechPolicy).where(eq(speechPolicy.id, 1)).for('update');
       if (!policy?.enabled || policy.version !== p.version) return;
       const period = month();
-      if (!(await room(tx, period))) return;
+      if (!(await room(tx, period, policy.minutes))) return;
       const [saved] = await tx
         .insert(jobs)
         .values({
@@ -88,7 +92,6 @@ export async function processSpeech(
           model: model.id,
           month: period,
           durationMs: job.durationMs,
-          microUsd,
           state: 'dispatching',
         })
         .onConflictDoNothing()
@@ -135,7 +138,13 @@ export async function processSpeech(
           .returning();
         if (active && saved) await tx.insert(outbox).values({ key, account, sealed: host.box.sealJson({ text, job }) });
       });
-    } catch {
+    } catch (error) {
+      // Nothing was transcribed, so it takes no minutes. All voice notes wait a little and are then tried again.
+      if (error instanceof AiError && REFUSALS.includes(error.code)) {
+        host.pausedUntil = Date.now() + PAUSE_MS;
+        await db.delete(jobs).where(and(eq(jobs.key, key), eq(jobs.state, 'dispatching')));
+        return;
+      }
       await db
         .update(jobs)
         .set({ state: 'uncertain' })

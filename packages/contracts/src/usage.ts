@@ -78,7 +78,14 @@ type UsageReport = {
   earlierEstimates: boolean;
 };
 
-export type ServerUsage = UsageReport & { activity: UsageKindRow[]; people: UsagePersonRow[] };
+// Voice notes that plugins had turned into text, in the period and in this month, with the month's limit in minutes
+// (null: off). Their price is not known.
+export type UsageSpeech = { ms: number; monthMs: number; minutes: number | null };
+export type ServerUsage = UsageReport & {
+  activity: UsageKindRow[];
+  people: UsagePersonRow[];
+  speech: UsageSpeech | null;
+};
 export type SpaceUsage = UsageReport & { assistants: UsageAssistantRow[] };
 
 // Input plus output: what a total of tokens means on the Usage pages (cache and reasoning are inside them).

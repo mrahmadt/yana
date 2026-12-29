@@ -56,6 +56,7 @@ import {
   type ModelRef,
   type ModelTestResult,
   type ReadAloudView,
+  type SpeechModel,
   speechPieces,
   type Voice,
   type VoiceChoice,
@@ -78,6 +79,8 @@ type Row = typeof aiConnections.$inferSelect;
 
 // The company behind a product whose name is not the company's.
 const COMPANIES: Record<string, string> = { chatgpt: 'OpenAI', 'github-copilot': 'GitHub' };
+const companyOf = (provider: string) =>
+  COMPANIES[provider] ?? PROVIDERS.find((item) => item.id === provider)?.label ?? provider;
 const isThisMachine = (host: string) => /(^|\.)localhost$|^127\.|^\[::1\]$/.test(host);
 
 // What a model call is for, and whose, as its usage row records it.
@@ -668,13 +671,13 @@ export class AiService implements OnApplicationBootstrap {
   }
 
   // The model that turns speech into text: the admin's choice while its connection offers it. Null: the phone's own.
-  private async dictationModel(): Promise<{ ref: ModelRef; name: string } | null> {
+  private async dictationModel(): Promise<{ ref: ModelRef; name: string; connection: Connection } | null> {
     const choice = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).dictation;
     if (choice?.kind !== 'model') return null;
     const { connectionId, model: id } = choice.model;
     const connection = (await this.list()).find((item) => item.id === connectionId);
     const model = connection?.transcriptionModels.find((item) => item.id === id);
-    return model ? { ref: choice.model, name: model.name } : null;
+    return connection && model ? { ref: choice.model, name: model.name, connection } : null;
   }
 
   // The outside companies that get what people write on this server: every connection's that is on, as Automatic can use any of
@@ -685,8 +688,7 @@ export class AiService implements OnApplicationBootstrap {
       .from(aiConnections)
       .where(eq(aiConnections.enabled, true));
     const names = rows.flatMap(({ provider, baseUrl }) => {
-      if (provider !== 'openai-compatible')
-        return [COMPANIES[provider] ?? PROVIDERS.find((item) => item.id === provider)?.label ?? provider];
+      if (provider !== 'openai-compatible') return [companyOf(provider)];
       const host = URL.parse(baseUrl ?? '')?.hostname ?? '';
       return !host || isLocalSite(baseUrl ?? '') || isThisMachine(host) ? [] : [host];
     });
@@ -698,14 +700,31 @@ export class AiService implements OnApplicationBootstrap {
     return (await this.dictationModel())?.name ?? null;
   }
 
-  // The words of a person's recording (M4A), through that model.
-  async dictate(audio: Uint8Array<ArrayBuffer>): Promise<string> {
+  // The same model for the voice notes of plugins: `destination` is the company or the server that gets the audio.
+  async speechModel(): Promise<SpeechModel | null> {
     const model = await this.dictationModel();
-    if (!model) throw new BadRequestException('ai.noDictation');
+    if (!model) return null;
+    const { provider, baseUrl, label } = model.connection;
+    return {
+      id: `${model.ref.connectionId}:${model.ref.model}`,
+      name: model.name,
+      destination: provider === 'openai-compatible' ? (URL.parse(baseUrl ?? '')?.host ?? label) : companyOf(provider),
+    };
+  }
+
+  // The words of a person's recording (M4A), through that model; only through `only`, when it is given.
+  async dictate(audio: Uint8Array<ArrayBuffer>, only?: { id: string; signal: AbortSignal }): Promise<string> {
+    const model = await this.dictationModel();
+    if (!model || (only && only.id !== `${model.ref.connectionId}:${model.ref.model}`))
+      throw new BadRequestException('ai.noDictation');
     const { credential, save } = await this.credential(model.ref.connectionId);
     try {
-      return await transcribe(credential(), model.ref.model, audio, { onCredentialChange: save });
+      return await transcribe(credential(), model.ref.model, audio, {
+        onCredentialChange: save,
+        ...(only && { signal: only.signal }),
+      });
     } catch (error) {
+      if (only) throw error;
       throw new BadRequestException(aiErrorSaid(error));
     }
   }
