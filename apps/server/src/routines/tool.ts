@@ -90,7 +90,8 @@ export const ROUTINE_GUIDE = [
 // With it, where the reply has files and a model large enough for a task to read them.
 export const FILES_ROUTINE_GUIDE =
   '- A task can also find and read the files in Files, not change them. For work on what the person keeps there (school dates, a contract), propose a task that finds and reads it at each run, and says so when it is not there. Do not look in Files first: after files_find or file_read you cannot propose in the same reply. Do not ask for the file. One with webhook, page or tool reads Files only when the person turns on “Can read Files” on the Routines page, which you cannot do: say so when it needs them.';
-// With it, in the assistant's own chat while its Suggestions are on: it may ask, in words, whether to come back by itself.
+// With it, while its Suggestions are on, in the assistant's own chat and for the last member that a group's message is
+// given to: it may ask, in words, whether to come back by itself.
 export const ROUTINE_OFFER_GUIDE = [
   '- One exception: end the reply with one short question that offers to come back by yourself, at these three moments and no other (a date in a plan or a text is not one):',
   '  - Right after work that the person will clearly want again at a known rhythm (they named it, or asked for the same before in this chat): whether you should do it by yourself at that rhythm.',
