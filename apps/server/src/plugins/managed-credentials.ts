@@ -5,7 +5,7 @@ import type { Db } from '../db';
 import { managedPlugins as table } from '../db/schema';
 import type { SecretBox } from '../secret-box';
 import { type ManagedService, serving, servingPolicy } from './managed.service';
-import { sameCredentialBinding } from './managed-binding';
+import { clearKeyPermissions, sameCredentialBinding } from './managed-binding';
 import { type Access, connectOver, ServerProblem } from './mcp';
 
 function generation(owner: string, id: string, revision: number, credentialRevision: number) {
@@ -46,6 +46,9 @@ export async function saveManagedKey(
     ) {
       return false;
     }
+    // A new key may represent a different identity. Preserve blocks and
+    // permissions for tools that do not use the key.
+    await clearKeyPermissions(tx, id, Object.values((previousPolicy ?? policy).settings ?? {})[0]?.tools ?? []);
     await tx
       .update(table)
       .set({

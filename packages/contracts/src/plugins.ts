@@ -594,6 +594,7 @@ export type ManagedInstallation = {
   id: string;
   policy?: ManagedPolicy;
   credentialRevision?: number;
+  canSaveKey?: boolean;
   keyState?: 'missing' | 'saved' | 'rejected';
   plugin: string;
   image: string;
@@ -604,7 +605,7 @@ export type ManagedInstallation = {
 };
 export type ManagedOverview = {
   configured: boolean;
-  catalog: (Omit<ManagedPlugin, 'managed'> & { image: string; version: string })[];
+  catalog: (Omit<ManagedPlugin, 'managed'> & { image: string; version: string; policy?: ManagedPolicy })[];
   installations: ManagedInstallation[];
 };
 

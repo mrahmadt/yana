@@ -177,7 +177,20 @@ it('uses the approved policy for ensure, hides keys and discovers tools without 
     vi.mocked(service.client.managedStream).mockImplementation(async () =>
       connect((http.address() as AddressInfo).port, '127.0.0.1'),
     );
+    expect(
+      managedView({
+        ...row,
+        desired: 'paused',
+        state: 'paused',
+        previousPolicy: row.policy,
+        policy: { access: 'installation' },
+      }),
+    ).toMatchObject({
+      policy: row.policy,
+      canSaveKey: false,
+    });
     expect(managedView(row)).toMatchObject({
+      canSaveKey: true,
       keyState: 'missing',
       credentialRevision: 0,
       policy: { access: 'installation' },
@@ -383,28 +396,24 @@ it('carries scheduled reads across an unchanged release without reviving stale a
     ['old key', 'known', 1],
     ['old definition', 'changed', 2],
   ] as const)
-    await db
-      .insert(routines)
-      .values({
-        userId: 'alice',
-        assistantId,
-        name,
-        message: 'Check',
-        kind: 'work',
-        timeZone: 'UTC',
-        dueAt: new Date(),
-        pluginCheck: {
-          pluginId: row.id,
-          plugin: 'Reports',
-          accountId: target.id,
-          account: null,
-          hash,
-          tool: 'report',
-          every: 15,
-          input: {},
-          release: { image, credentialRevision },
-        },
-      });
+    await db.insert(routines).values({
+      userId: 'alice',
+      assistantId,
+      name,
+      message: 'Check',
+      kind: 'work',
+      pluginCheck: {
+        pluginId: row.id,
+        plugin: 'Reports',
+        accountId: target.id,
+        account: null,
+        hash,
+        tool: 'report',
+        every: 15,
+        input: {},
+        release: { image, credentialRevision },
+      },
+    });
   await db.transaction((tx) =>
     materializeInstallation(
       tx,

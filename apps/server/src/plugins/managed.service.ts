@@ -23,7 +23,7 @@ import { revokeEvents } from '../routines/plugin-events';
 import { CONFIG, DB } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { GitHubProblem } from './github';
-import { sameCredentialBinding } from './managed-binding';
+import { clearKeyPermissions, sameCredentialBinding } from './managed-binding';
 import { managedCompanion } from './managed-companion';
 import { materializeInstallation } from './managed-materialization';
 import {
@@ -80,7 +80,7 @@ const authorizationPaths = new Set([
 export function managedView(row: Installation): ManagedInstallation {
   const { id, plugin, image, desired, state, revision, retryAt, credential, credentialRejected, credentialRevision } =
     row;
-  const policy = servingPolicy(row) ?? row.policy;
+  const policy = servingPolicy(row) ?? row.previousPolicy ?? row.policy;
   return {
     id,
     plugin,
@@ -92,6 +92,7 @@ export function managedView(row: Installation): ManagedInstallation {
     policy,
     ...(policy.settings && {
       credentialRevision,
+      canSaveKey: (desired === 'running' || desired === 'paused') && sameCredentialBinding(policy, row.policy),
       keyState: !credential ? 'missing' : credentialRejected ? 'rejected' : 'saved',
     }),
   };
@@ -668,6 +669,14 @@ export class ManagedService implements OnApplicationShutdown {
           .where(and(same, eq(table.state, row.state)))
           .returning({ id: table.id });
         if (!claimed) return;
+        if (changed)
+          await clearKeyPermissions(
+            tx,
+            row.id,
+            [...Object.values(row.previousPolicy?.settings ?? {}), ...Object.values(row.policy.settings ?? {})].flatMap(
+              (binding) => binding.tools,
+            ),
+          );
         if (discovery)
           await materializeInstallation(tx, row, this.catalog.managedPackage(plugin, image)?.name ?? plugin, discovery);
         if (state === 'retained') {

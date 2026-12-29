@@ -1257,18 +1257,37 @@ export class PluginsService {
 
   // Sets what a call of one of the person's server tools does on one of its accounts. False when either is not theirs.
   async setRule(userId: string, pluginId: string, toolId: string, accountId: string, rule: ToolRule): Promise<boolean> {
-    const [both] = await this.db
-      .select({ id: pluginTools.id })
-      .from(pluginTools)
-      .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
-      .innerJoin(pluginAccounts, and(eq(pluginAccounts.pluginId, plugins.id), eq(pluginAccounts.id, accountId)))
-      .where(and(eq(pluginTools.id, toolId), eq(plugins.id, pluginId), eq(plugins.userId, userId)));
-    if (!both) return false;
-    await this.db
-      .insert(pluginToolRules)
-      .values({ toolId, accountId, rule })
-      .onConflictDoUpdate({ target: [pluginToolRules.toolId, pluginToolRules.accountId], set: { rule } });
-    return true;
+    return this.db.transaction(async (tx) => {
+      const [release] = await tx
+        .select()
+        .from(managedPlugins)
+        .where(and(eq(managedPlugins.id, pluginId), eq(managedPlugins.owner, userId)))
+        .for('update');
+      const [both] = await tx
+        .select({ id: pluginTools.id })
+        .from(pluginTools)
+        .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
+        .innerJoin(pluginAccounts, and(eq(pluginAccounts.pluginId, plugins.id), eq(pluginAccounts.id, accountId)))
+        .where(and(eq(pluginTools.id, toolId), eq(plugins.id, pluginId), eq(plugins.userId, userId)));
+      if (!both) return false;
+      if (release?.policy.access === 'installation' && rule !== 'block') {
+        const image = serving(release);
+        if (!image || this.catalog.managedBlocked(image)) {
+          const [saved] = await tx
+            .select()
+            .from(pluginToolRules)
+            .where(and(eq(pluginToolRules.toolId, toolId), eq(pluginToolRules.accountId, accountId)));
+          const prior = saved?.rule ?? 'ask';
+          if (prior !== rule && (rule === 'allow' || prior === 'block'))
+            throw new ConflictException('plugins.managedChanged');
+        }
+      }
+      await tx
+        .insert(pluginToolRules)
+        .values({ toolId, accountId, rule })
+        .onConflictDoUpdate({ target: [pluginToolRules.toolId, pluginToolRules.accountId], set: { rule } });
+      return true;
+    });
   }
 
   // The last error a call to a server met, or null once a call worked again.

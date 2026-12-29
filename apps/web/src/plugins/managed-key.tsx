@@ -63,7 +63,8 @@ export function ManagedKey({
           {state === 'rejected' && <Notice tone="warning">{t('plugins.managed.rejected')}</Notice>}
           <div className="row">
             {state !== 'rejected' && <span role="status">{t(`plugins.managed.${state}`)}</span>}
-            {(edit.row.state === 'running' || edit.row.state === 'paused' || edit.replacing) && (
+            {(edit.row.canSaveKey ??
+              (edit.row.state === 'running' || edit.row.state === 'paused' || edit.replacing)) && (
               <Button disabled={busy} onClick={() => setMode('enter')}>
                 {action}
               </Button>

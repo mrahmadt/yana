@@ -14,6 +14,8 @@ import {
   pluginAccounts,
   pluginServers,
   pluginSkills,
+  pluginToolRules,
+  pluginTools,
 } from '../src/db/schema';
 import { PluginCatalogService } from '../src/plugins/catalog';
 import { eventHash } from '../src/plugins/events';
@@ -186,6 +188,22 @@ it('requires an explicit installation target and limits companion skills to each
   expect((await give(['packing'])).status).toBe(204);
   await db.update(managedPlugins).set({ desired: 'paused' }).where(eq(managedPlugins.id, id));
   expect((await app.one(user, id))?.installation?.available).toBe(false);
+  const [tool] = await db
+    .insert(pluginTools)
+    .values({
+      pluginId: id,
+      name: 'read',
+      description: 'Read',
+      schema: {},
+      hash: 'known',
+      readOnly: true,
+      callers: 'assistant',
+    })
+    .returning();
+  if (!tool) throw Error('missing tool');
+  expect(await app.setRule(user, id, tool.id, target.id, 'block')).toBe(true);
+  await expect(app.setRule(user, id, tool.id, target.id, 'ask')).rejects.toThrow();
+  await expect(app.setRule(user, id, tool.id, target.id, 'allow')).rejects.toThrow();
   expect((await give([])).status).toBe(204);
   expect((await give(['packing'])).status).toBe(409);
   expect(await app.requiredSkills(user, assistant, id)).toBeNull();
@@ -229,7 +247,33 @@ it('keeps installation credentials out of owner views and rejects stale, foreign
   expect(stored?.credential).not.toContain(input.value);
   expect(JSON.stringify(overview)).not.toContain(input.value);
   expect(JSON.stringify(overview)).not.toContain(stored?.credential);
+  const db = yana.db.db;
+  await db
+    .insert(installed)
+    .values({ id: row.id, userId: user, name: 'Pages', kind: 'server', slug: 'pages', source: `managed:${row.id}` });
+  const [target] = await db.insert(pluginAccounts).values({ pluginId: row.id, installationOnly: true }).returning();
+  if (!target) throw Error('missing target');
+  const tools = await db
+    .insert(pluginTools)
+    .values(
+      ['read', 'public'].map((name) => ({
+        pluginId: row.id,
+        name,
+        description: name,
+        schema: {},
+        hash: name,
+        readOnly: true,
+        callers: 'assistant' as const,
+      })),
+    )
+    .returning();
+  for (const tool of tools)
+    await db.insert(pluginToolRules).values({ accountId: target.id, toolId: tool.id, rule: 'allow' });
   expect((await owner.put(path, { ...input, value: null, credentialRevision: 1 })).status).toBe(204);
+  expect(await db.select().from(pluginToolRules).where(eq(pluginToolRules.accountId, target.id))).toMatchObject([
+    { toolId: tools.find((t) => t.name === 'public')?.id, rule: 'allow' },
+  ]);
+  await db.delete(installed).where(eq(installed.id, row.id));
   expect((await service.get(user, row.id))?.credential).toBeNull();
   await yana.db.db
     .update(managedPlugins)

@@ -1,4 +1,4 @@
-import type { ManagedChange, ManagedInstallation, ManagedOverview, ManagedPolicy } from '@app/contracts';
+import type { ManagedChange, ManagedInstallation } from '@app/contracts';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -50,8 +50,7 @@ export function ManagedPage() {
       <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
     </Link>
   );
-  const entry: (ManagedOverview['catalog'][number] & { policy?: ManagedPolicy }) | undefined =
-    overview.data?.catalog.find((item) => item.id === pluginId);
+  const entry = overview.data?.catalog.find((item) => item.id === pluginId);
   if (!pluginId || (!entry && !row))
     return (
       <div className="page stack">
