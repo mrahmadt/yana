@@ -394,6 +394,8 @@ export const computerJobs = pgTable(
     // The reply that started it, and the call's line in it.
     replyId: uuid('reply_id').notNull(),
     callId: text('call_id').notNull(),
+    // The routine's run that waits for its end, instead of a reply; `replyId` is then the run too.
+    runId: uuid('run_id'),
     // With the space's vault values taken out.
     command: text('command').notNull(),
     status: text('status', { enum: ['running', 'done', 'failed', 'stopped'] })

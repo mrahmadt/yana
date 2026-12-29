@@ -1,0 +1,1 @@
+ALTER TABLE "computer_jobs" ADD COLUMN "run_id" uuid;

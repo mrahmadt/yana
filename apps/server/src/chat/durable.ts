@@ -2,6 +2,7 @@ import { DBOS, DBOSClient, Error as DBOSErrors } from '@dbos-inc/dbos-sdk';
 import { durableCalls, durableTools } from '@dbos-inc/vercel-ai';
 import { type LanguageModel, wrapLanguageModel } from 'ai';
 import type pg from 'pg';
+import type { JobEnd } from '../computers/jobs';
 import type { RequiredSkills } from './required-skills';
 
 // Replies run as DBOS workflows: each model call and each tool call is saved as a step as it ends, so that after a
@@ -142,6 +143,15 @@ export const isMissingWorkflow = (error: unknown) => error instanceof DBOSErrors
 // lost, as while the connection for them is made again, is found within two seconds rather than DBOS's ten.
 export const waitApproval = (approvalId: string, deadline: number) =>
   DBOS.recv<{ answered: true }>(approvalTopic(approvalId), { deadlineEpochMS: deadline, pollingIntervalMs: 2_000 });
+
+// The end of a background job that a routine's run waits for, sent and received as the answer to an approval is.
+const jobTopic = (id: string) => `job:${id}`;
+export async function wakeJob(tx: pg.ClientBase, workflowId: string, jobId: string, end: JobEnd): Promise<void> {
+  if (!client) throw new Error('Routines are not ready');
+  await client.sendInTransaction(tx, workflowId, end, jobTopic(jobId));
+}
+export const waitJob = (jobId: string, deadline: number) =>
+  DBOS.recv<JobEnd>(jobTopic(jobId), { deadlineEpochMS: deadline, pollingIntervalMs: 2_000 });
 
 // Ends a workflow that has not started yet or is running, as when the person stops a queued reply.
 export async function cancelReply(workflowId: string): Promise<void> {

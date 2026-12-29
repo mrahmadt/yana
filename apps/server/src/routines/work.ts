@@ -8,7 +8,7 @@ import { AiService } from '../ai/ai.service';
 import { IMAGES_IN_VIEW, keptPicture, photoResult, pictureType, SCREENS_IN_VIEW } from '../chat/attachments';
 import { computerTools, REPEATS_BY_RESULT } from '../chat/computer-tools';
 import { cutOutput } from '../chat/cut-output';
-import { patched, savedOnce, withSkillContext } from '../chat/durable';
+import { patched, savedOnce, waitJob, withSkillContext } from '../chat/durable';
 import { type FileBytes, loadFile, notCarried, partOf } from '../chat/file-content';
 import { fileTools, fileWriteTool } from '../chat/file-tools';
 import { imageTool } from '../chat/image-tool';
@@ -31,6 +31,7 @@ import { addSource, modelTools, type ToolOutcome, toolFailed, toolsTextOf } from
 import { AllowedAddresses, addressesIn } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
 import { ComputersService } from '../computers/computers.service';
+import { ComputerJobs } from '../computers/jobs';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import {
@@ -72,6 +73,8 @@ import { githubEvent, githubShort } from './signatures';
 
 type Task = typeof routines.$inferSelect;
 type Owner = Pick<Task, 'assistantId' | 'userId' | 'groupId'>;
+// A job is ended after 24 hours by its computer; its end is found a little later.
+const JOB_WAIT_MS = 24 * 3_600_000 + 15 * 60_000;
 const QUIET = 'NO_REPORT';
 // The tools whose file goes with the report.
 const GIVES = ['generate_image', 'file_from_computer', 'file_write'];
@@ -144,7 +147,13 @@ export class RoutineWork {
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(ComputersService) private readonly computers: ComputersService,
     @Inject(VaultPaymentsService) private readonly payments: VaultPaymentsService,
+    @Inject(ComputerJobs) private readonly jobs: ComputerJobs,
   ) {}
+
+  private closing = false;
+  onModuleDestroy() {
+    this.closing = true;
+  }
 
   // The tools of the assistant's plugins, as a reply offers them. A server cannot ask the person questions here, and no
   // view is kept.
@@ -258,6 +267,7 @@ export class RoutineWork {
     manual: boolean,
     // Whether a search engine is set up: without one the run has no web_search.
     search: boolean,
+    waits: boolean,
   ) {
     if (looksLikeSecret(`${task.name ?? ''} ${task.message}`)) throw new WorkFailure('sensitive');
     const owner = await this.ownerOf(task);
@@ -335,6 +345,7 @@ export class RoutineWork {
         noFiles,
         suggestPlugins: web && suggestPlugins,
         computerRestricted: this.computers.restricted,
+        computerWaits: waits,
         ...(openWork && { openWork: { canChange: false, items: openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         memory: !memory
@@ -485,12 +496,13 @@ export class RoutineWork {
     // A run that began before routines could ask goes on as it began.
     const asks = await patched('routine-asks');
     const goesOn = await patched('go-on');
+    const waits = await patched('routine-jobs');
     // Only the choice goes in the checkpoint. Secrets and provider objects are loaded on this server.
     const settings = await this.settings.searchSettings();
     let own: Record<string, unknown> | null = null;
     const input = await savedOnce('task', async () => {
       try {
-        const prepared = await this.input(task, runId, now, zone, signal, dueAt, asks, manual, !!settings);
+        const prepared = await this.input(task, runId, now, zone, signal, dueAt, asks, manual, !!settings, waits);
         if (settings?.useModelSearch)
           own = await this.ai.ownSearchFor(prepared.ref, prepared.effort.callsPerTurn).catch(() => null);
         return { ...prepared, engine: !!settings, nativeSearch: own !== null };
@@ -612,6 +624,26 @@ export class RoutineWork {
           workflowId,
           name: `the routine “${hide(task.name || input.assistantName)}”`,
           alone: true,
+          ...(waits && {
+            jobs: {
+              started: (job) =>
+                this.jobs.started({
+                  ...job,
+                  userId: task.userId,
+                  assistantId: task.assistantId,
+                  replyId: runId,
+                  runId,
+                }),
+              wait: (id, startedAt) => {
+                this.computers.lend(task.assistantId, workflowId);
+                return waitJob(id, startedAt.getTime() + JOB_WAIT_MS).catch((error) => {
+                  // The server stops: the run waits again after the start, so nothing more happens in this one.
+                  if (this.closing) return new Promise<never>(() => {});
+                  throw error;
+                });
+              },
+            },
+          }),
           logins: await this.vault.logins({
             userId: task.userId,
             spaceId: input.spaceId,

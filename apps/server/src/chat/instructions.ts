@@ -415,6 +415,8 @@ export function instructionsFor(input: {
   computerOffer?: boolean | 'used';
   // Its computer is kept off the server's private network.
   computerRestricted?: boolean;
+  // A routine's run waits for a long command.
+  computerWaits?: boolean;
   routines?: boolean;
   // Whether the reply may ask whether work is to come again by itself.
   offerRoutines?: boolean;
@@ -542,7 +544,7 @@ export function instructionsFor(input: {
     !input.computer
       ? ''
       : input.work
-        ? computerRunGuide(Boolean(input.computerRestricted), input.computer === 'screen')
+        ? computerRunGuide(Boolean(input.computerRestricted), input.computer === 'screen', input.computerWaits)
         : computerGuide(input.computer === 'screen', input.vault, input.computerRestricted),
     input.routines ? (input.group ? `${ROUTINE_GUIDE}\n${GROUP_ROUTINE_GUIDE}` : ROUTINE_GUIDE) : '',
     // `writeFiles` stands for the window that a task needs to read files.

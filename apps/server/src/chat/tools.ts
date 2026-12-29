@@ -134,6 +134,9 @@ export type RunTool = {
     input: unknown,
     context: { signal: AbortSignal; callId?: string; step?: number; show?: (summary: string) => void },
   ): Promise<ToolOutcome>;
+  // Given what the call gave, outside its saved step (also when recovered work replays it): it may wait, as for the end
+  // of a long command, and gives the call's result.
+  follow?(outcome: ToolOutcome): Promise<ToolOutcome>;
   // Goes on with a call that ended with `asks`, by each question's key.
   resume?(
     input: unknown,
@@ -254,7 +257,14 @@ export function modelTools(
       },
       async follow(input, result, { id: callId }) {
         let outcome = result as ToolOutcome;
-        if (!outcome?.asks) return result;
+        if (tool.follow) {
+          outcome = await tool.follow(outcome);
+          if (outcome !== result) {
+            if (hide) outcome = { ...outcome, output: hiddenIn(outcome.output, hide) };
+            options.outcomes?.set(callId, { ...outcome, name });
+          }
+        }
+        if (!outcome?.asks) return outcome;
         for (let round = 0; outcome.asks && options.ask && round < QUESTION_ROUNDS_MAX; round++)
           outcome = await options.ask(name, tool, input, outcome.asks, callId);
         if (outcome.asks)
