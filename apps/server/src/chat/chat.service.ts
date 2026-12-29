@@ -4961,8 +4961,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         computerOffer: withTools && run.choices?.noComputer === 'off' && (usedComputer ? 'used' : true),
         computerRestricted: this.computers.restricted,
         routines: withTools && Boolean(run.choices?.reminderAt),
-        // With the plugins it may suggest, with Suggestions on; the guide leaves it out of a group.
-        offerRoutines: Boolean(run.choices?.suggestPlugins),
+        // With the plugins it may suggest, with Suggestions on. In a group, only the last member that the message was
+        // given to, so that a message brings one such question at most.
+        offerRoutines:
+          Boolean(run.choices?.suggestPlugins) && (!group || Boolean(turn?.named && turn.waiting.length === 0)),
         places: withTools && Boolean(run.choices?.places),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         suggestPlugins: Boolean(run.choices?.suggestPlugins) && withTools,

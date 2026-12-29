@@ -2300,6 +2300,28 @@ describe('what a group’s members suggest', () => {
     expect(saved?.assistants).toEqual([travel]);
   });
 
+  it('is to come back by itself, which only the last member that a message is given to may offer', async () => {
+    const OFFER = 'One exception: end the reply with one short question';
+    const offers = (who: string) => requestsOf(who).at(-1)?.messages[0]?.content.includes(OFFER);
+    await answered('@Travel hello', team.chatId);
+    expect(offers(TRAVEL)).toBe(true);
+    expect(requestsOf(TRAVEL).at(-1)?.messages[0]?.content).toContain('In this group chat, offer it only for');
+
+    // Of two, the one that answers last.
+    await answered('@Travel @Money hello', team.chatId);
+    expect([offers(TRAVEL), offers(MONEY)]).toEqual([false, true]);
+
+    // Not a member that another one asked: the one that asked had the offer.
+    script(TRAVEL, { text: 'Money knows.', asks: [{ assistant: 'Money', question: 'Does it fit?' }] }, { text: '' });
+    await answered('@Travel does it fit?', team.chatId);
+    expect([offers(TRAVEL), offers(MONEY)]).toEqual([true, false]);
+
+    await owner.patch(`/api/assistants/${travel}`, { suggestions: false });
+    await answered('@Travel hello', team.chatId);
+    expect(offers(TRAVEL)).toBe(false);
+    await owner.patch(`/api/assistants/${travel}`, { suggestions: true });
+  });
+
   it('is no plugin with Suggestions off', async () => {
     await owner.patch(`/api/assistants/${travel}`, { suggestions: false });
     await answered('@Travel hello', team.chatId);
