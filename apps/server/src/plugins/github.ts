@@ -196,7 +196,7 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
       !entry.path.split('/').includes('..'),
   );
   const inside = entries.map((entry) => ({ ...entry, path: entry.path.slice(prefix.length) }));
-  const raw = async (path: string) => {
+  const download = async (path: string) => {
     const response = await http(
       `https://raw.githubusercontent.com/${owner}/${repo}/${sha}/${`${prefix}${path}`.split('/').map(encodeURIComponent).join('/')}`,
       { headers: { 'user-agent': 'Yana' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT) },
@@ -206,9 +206,48 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
     // Listed, but not there without the key: a private repository, of which nothing is said.
     if (response.status === 404) throw new GitHubProblem(NOT_FOUND);
     if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status} for ${path}.`);
-    return new Uint8Array(await response.arrayBuffer());
+    return response;
   };
-  return { sha, folder, branch, inside, raw };
+  const raw = async (path: string) => new Uint8Array(await (await download(path)).arrayBuffer());
+  return { sha, folder, branch, inside, raw, tree, prefix, download };
+}
+
+// A managed package must account for entries the ordinary preview skips, including links and submodules.
+export async function pinnedGitHub(pin: { address: string; commit: string; folder: string }) {
+  const address = gitHubAddress(pin.address);
+  if (!address || address.ref.length || !COMMIT.test(pin.commit)) throw new GitHubProblem('plugins.managedChanged');
+  const { tree, prefix, download } = await openGitHub(address, pin, fetch);
+  const ancestors = new Set<string>();
+  for (const entry of tree) {
+    if (!prefix.startsWith(`${entry.path}/`)) continue;
+    if (entry.type !== 'tree' || entry.mode !== '040000' || ancestors.has(entry.path))
+      throw new GitHubProblem('plugins.managedChanged');
+    ancestors.add(entry.path);
+  }
+  return {
+    entries: tree
+      .filter((entry) => entry.path.startsWith(prefix))
+      .map((entry) => ({
+        ...entry,
+        path: entry.path.slice(prefix.length),
+      })),
+    async text(path: string, size: number) {
+      const reader = (await download(path)).body?.getReader();
+      if (!reader) return null;
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return offset === size ? asText(bytes) : null;
+        if (offset + value.length > size) {
+          await reader.cancel();
+          return null;
+        }
+        bytes.set(value, offset);
+        offset += value.length;
+      }
+    },
+  };
 }
 
 // What an address holds: the plugins its repository lists, to pick one, or else the plugin there. `at`: only the plugin.
