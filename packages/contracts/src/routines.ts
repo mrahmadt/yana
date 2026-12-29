@@ -90,7 +90,12 @@ type CheckedAccount = {
   input: Record<string, unknown>;
   every: number;
 };
-export type PluginEventCheck = CheckedAccount & { delivery: 'poll'; event: string; tool?: never; parts?: never };
+export type PluginEventCheck = CheckedAccount & {
+  delivery: 'poll' | 'push';
+  event: string;
+  tool?: never;
+  parts?: never;
+};
 export type PluginListCheck = CheckedAccount & {
   tool: string;
   delivery?: never;

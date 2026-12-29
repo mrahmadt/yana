@@ -94,7 +94,7 @@ export async function assigned(
 
 // Called under the routine lock in the transaction that creates the durable run.
 export async function admitPage(tx: Tx, row: Row, page: EventPage, at: Date, next: Date) {
-  const { revision } = position(row.watchText);
+  const { revision, cursor } = position(row.watchText);
   const accepted = page.events.filter((e) => matchesFilter(row.hookFilter, JSON.stringify(e.data), false, null));
   const ignored = page.events.length - accepted.length;
   const inserted = accepted.length
@@ -115,6 +115,8 @@ export async function admitPage(tx: Tx, row: Row, page: EventPage, at: Date, nex
         .returning({ id: routineEvents.id })
     : [];
   const gapAt = page.truncated ? at.toISOString() : row.watchState?.gapAt;
+  const repeated =
+    page.events.length && !inserted.length && cursor === page.cursor && row.pluginCheck?.delivery === 'push';
   const after = Math.min(86_400_000, page.nextPollMs ?? 0);
   await tx
     .update(routines)
@@ -126,8 +128,8 @@ export async function admitPage(tx: Tx, row: Row, page: EventPage, at: Date, nex
         at: at.toISOString(),
         found: inserted.length ? 'changed' : 'same',
         says: false,
-        failures: 0,
-        failingSince: null,
+        failures: repeated ? (row.watchState?.failures ?? 0) : 0,
+        failingSince: repeated ? (row.watchState?.failingSince ?? null) : null,
         gapAt,
       },
     })

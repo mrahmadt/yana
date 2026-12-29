@@ -477,7 +477,7 @@ export class RoutinesService {
             eq(assistants.routinesPaused, true),
             eq(routines.enabled, true),
             eq(routines.done, false),
-            sql`${routines.pluginCheck}->>'delivery' = 'poll'`,
+            sql`${routines.pluginCheck}->>'delivery' is not null`,
           ),
         );
       // Bound simultaneous connections as in the ordinary watch sweep.
@@ -519,7 +519,14 @@ export class RoutinesService {
             await forgetReceipts(tx, row.id);
             await tx
               .update(routines)
-              .set({ occurrenceId: randomUUID(), ...beginEvents(baseline.cursor, row.pluginCheck.every, clock.now) })
+              .set({
+                occurrenceId: randomUUID(),
+                ...beginEvents(
+                  baseline.cursor,
+                  row.pluginCheck.delivery === 'push' ? 0 : row.pluginCheck.every,
+                  clock.now,
+                ),
+              })
               .where(eq(routines.id, row.id));
           } else
             await tx
@@ -760,7 +767,10 @@ export class RoutinesService {
     if (subscription?.delivery && (values.watchText === null || (values.enabled && !row?.enabled))) {
       if (!baseline || !sameCheck(subscription, baseline.check) || !(await assigned(tx, owner, subscription)))
         throw stale();
-      Object.assign(values, beginEvents(baseline.cursor, subscription.every, clock.now));
+      Object.assign(
+        values,
+        beginEvents(baseline.cursor, subscription.delivery === 'push' ? 0 : subscription.every, clock.now),
+      );
     }
     if (row?.pluginCheck?.delivery && values.enabled === false) await dropWaiting(tx, row.id);
     if (row?.pluginCheck?.delivery && values.watchText !== undefined) await forgetReceipts(tx, row.id);
@@ -1052,6 +1062,11 @@ export class RoutinesService {
   // The check of a plugin that a command makes, tried once; or the task's own with another interval.
   private async checkOf(call: ChatWrite, before: PluginCheck | null, input: RoutineCommand) {
     const other = input.date || input.time || input.minutes || input.repeat || input.webhook || input.page;
+    if (
+      (input.delivery === 'push' && input.checkEvery) ||
+      (!input.pluginEvent && (input.delivery || (before?.delivery === 'push' && input.checkEvery)))
+    )
+      throw new BadRequestException(untranslated('Choose an event and one delivery mode.'));
     if (input.pluginEvent || input.accountId) {
       if (other || input.tool || !input.accountId || !input.pluginEvent)
         throw new BadRequestException(untranslated('Choose one event and one assigned account.'));
@@ -1062,6 +1077,7 @@ export class RoutinesService {
         input.input ?? {},
         input.checkEvery ?? PAGE_CHECK.usual,
         call.signal,
+        input.delivery,
       );
     }
     if (!input.tool) return before && input.checkEvery && !other ? { ...before, every: input.checkEvery } : undefined;

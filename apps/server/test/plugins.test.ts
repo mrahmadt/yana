@@ -2501,7 +2501,13 @@ describe('a routine that starts when a plugin has something new', () => {
         events.registerEvent('mail.arrived', {
           inputSchema: z.object({ folder: z.string() }),
           payloadSchema: z.object({ subject: z.string() }),
-          check: baseline,
+          check: (_ctx, args, cursor) =>
+            args.folder === 'live'
+              ? {
+                  cursor: cursor === null ? 'start' : 'end',
+                  events: cursor === 'start' ? [{ eventId: 'fresh', data: { subject: 'Live bill' } }] : [],
+                }
+              : baseline(),
         });
         const server = new McpServer({ name: 'Mail', version: '1.0.0' }, { extensions: [events] });
         server.registerTool(
@@ -2626,6 +2632,46 @@ describe('a routine that starts when a plugin has something new', () => {
     return { ...made, item: `${path}/${id}`, row, check, runs, settled };
   };
 
+  it('opens an approved immediate stream from its baseline and admits a live event', async () => {
+    const { chat, plugin, path } = await setup();
+    const accountId = plugin.server?.accounts[0]?.id;
+    ai.script.push({
+      calls: [
+        {
+          name: 'routine',
+          args: {
+            action: 'propose',
+            name: 'Live',
+            message: 'Report bills.',
+            accountId,
+            pluginEvent: 'mail.arrived',
+            delivery: 'push',
+            input: { folder: 'live' },
+          },
+        },
+      ],
+    });
+    const reply = await chat.send('Tell me immediately about incoming bills.');
+    const { tools } = await chat.ended(reply);
+    const proposal = tools?.find((t) => t.proposal)?.proposal;
+    expect(proposal?.after.check).toMatchObject({ delivery: 'push', accountId });
+    const decision = `${path}/proposals/${reply}/${proposal?.id}`;
+    expect((await admin.post(decision, { decision: 'save' })).status).toBe(409);
+    ai.script.push({ text: 'Received.' });
+    expect((await admin.post(decision, { decision: 'approveEvent' })).status).toBe(204);
+    const routine = (await admin.get(path)).json.routines[0];
+    const pages = yana.app.get(PageWatches);
+    await pages.sweep();
+    await vi.waitFor(() => expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('Live bill'), {
+      timeout: 15000,
+    });
+    await admin.patch(`${path}/${routine.id}`, { enabled: false });
+    await pages.sweep();
+    expect(
+      (await yana.db.pool.query('select id from routine_events where routine_id=$1', [routine.id])).rows,
+    ).toHaveLength(1);
+  });
+
   it('requires explicit event approval and establishes a baseline only on approval', async () => {
     const { chat, plugin, path } = await setup();
     const accountId = plugin.server?.accounts[0]?.id;
@@ -2695,6 +2741,115 @@ describe('a routine that starts when a plugin has something new', () => {
     };
     return { ...fixture, id, arrival: item };
   };
+
+  it('reopens from the committed stream position after rollback and rejects late work on revocation', async () => {
+    const { id, arrival, assistantId, plugin, settled, runs } = await subscribed();
+    const { pool } = yana.db;
+    const service = yana.app.get(PluginsService);
+    const pages = yana.app.get(PageWatches);
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const stopped = Promise.withResolvers<boolean>();
+    const positions: (string | null)[] = [];
+    const stream = vi
+      .spyOn(service, 'streamFor')
+      .mockImplementation(async (_user, _assistant, _plugin, _account, _source, cursor, commit, signal) => {
+        positions.push(cursor);
+        if (!(await commit({ events: [arrival], cursor: '1' }))) return cursor;
+        await commit({ events: [arrival], cursor: '2' });
+        started.resolve();
+        await release.promise;
+        stopped.resolve(
+          !!signal?.aborted && !(await commit({ events: [{ ...arrival, eventId: 'late' }], cursor: '3' })),
+        );
+        return '2';
+      });
+    try {
+      await pool.query(
+        `update routines set plugin_check=plugin_check || '{"delivery":"push"}',next_check_at=now() where id=$1`,
+        [id],
+      );
+      await pool.query(
+        `alter table routine_runs add constraint reject_stream_test check (routine_id <> '${id}') not valid`,
+      );
+      try {
+        await pages.sweep();
+        await vi.waitFor(
+          async () => {
+            const { rows } = await pool.query('select watch_text from routines where id=$1 and next_check_at>now()', [
+              id,
+            ]);
+            expect(JSON.parse(rows[0].watch_text).cursor).toBe('0');
+          },
+          { timeout: 5000 },
+        );
+        expect((await pool.query('select id from routine_events where routine_id=$1', [id])).rows).toEqual([]);
+      } finally {
+        await pool.query('alter table routine_runs drop constraint reject_stream_test');
+      }
+      ai.script.push({ text: 'Arrived.' });
+      const user = (await pool.query('update routines set next_check_at=now() where id=$1 returning user_id', [id]))
+        .rows[0].user_id;
+      await pages.sweep();
+      await started.promise;
+      await settled(1);
+      expect(positions).toEqual(['0', '0']);
+      expect(
+        JSON.parse((await pool.query('select watch_text from routines where id=$1', [id])).rows[0].watch_text).cursor,
+      ).toBe('2');
+      await service.assign(user, plugin.id, assistantId, false);
+      await pages.sweep();
+      release.resolve();
+      expect(await stopped.promise).toBe(true);
+      expect(await runs()).toHaveLength(1);
+    } finally {
+      release.resolve();
+      stream.mockRestore();
+    }
+  });
+
+  it('fills one waiting batch during a burst and stops before advancing past its limit', async () => {
+    const { id, arrival, assistantId, plugin } = await subscribed();
+    const { pool } = yana.db;
+    const {
+      rows: [{ user_id: user }],
+    } = await pool.query(
+      `update routines set plugin_check=plugin_check || '{"delivery":"push"}',next_check_at=now() where id=$1 returning user_id`,
+      [id],
+    );
+    await pool.query(
+      `insert into routine_runs (id,routine_id,due_at,fired_at,time_zone,status)
+      values(gen_random_uuid(),$1,now(),now(),'UTC','running')`,
+      [id],
+    );
+    const service = yana.app.get(PluginsService);
+    const stream = vi
+      .spyOn(service, 'streamFor')
+      .mockImplementation(async (_user, _assistant, _plugin, _account, _source, cursor, commit) => {
+        for (let n = 1; n <= 26; n++) {
+          if (!(await commit({ cursor: String(n), events: [{ ...arrival, eventId: String(n) }] }))) break;
+        }
+        return cursor;
+      });
+    try {
+      await yana.app.get(PageWatches).sweep();
+      await vi.waitFor(
+        async () => {
+          const { rows } = await pool.query(`select watch_text from routines where id=$1 and next_check_at>now()`, [
+            id,
+          ]);
+          expect(JSON.parse(rows[0].watch_text).cursor).toBe('25');
+        },
+        { timeout: 5000 },
+      );
+      expect(
+        (await pool.query('select id from routine_events where routine_id=$1 and not claimed', [id])).rows,
+      ).toHaveLength(25);
+    } finally {
+      stream.mockRestore();
+      await service.assign(user, plugin.id, assistantId, false);
+    }
+  });
 
   it('disables the subscription and cancels queued work when an assignment is removed', async () => {
     const { id, assistantId, plugin, row } = await subscribed();

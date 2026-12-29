@@ -345,6 +345,7 @@
     "plugin": {
       "starts": "When {{plugin}} has something new",
       "event": "Event and filters",
+      "immediate": "As events arrive",
       "eventHint": "This routine can receive matching event details. Tool permissions stay unchanged.",
       "approve": "Approve and save",
       "gap": "Some events couldn’t be recovered. Last reported: {{at}}.",

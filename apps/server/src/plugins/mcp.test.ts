@@ -4,7 +4,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { eventHash, pollEvents, readEvents } from './events';
+import { eventHash, pollEvents, readEvents, streamEvents } from './events';
 import {
   connect,
   guardedFetch,
@@ -20,6 +20,102 @@ import {
 import { type ChoiceAccount, chooseServerTools, FIND_TOOL, serverRunTools, USE_TOOL } from './server-tools';
 
 describe('server tools', () => {
+  it('starts at the active cursor and commits push events in order before idle checkpoints', async () => {
+    const event = {
+      name: 'reading',
+      inputSchema: { type: 'object' },
+      payloadSchema: { type: 'object' },
+      delivery: ['push', 'poll'],
+    };
+    const calls: unknown[] = [];
+    const http = createServer(async (req, res) => {
+      if (req.method !== 'POST') return void res.writeHead(405).end();
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const { method, id, params } = JSON.parse(Buffer.concat(chunks).toString());
+      if (method === 'events/stream') {
+        calls.push(params.cursor);
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const frame = (type: string, cursor: string | null, fields = {}) =>
+          res.write(
+            `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', method: `notifications/events/${type}`, params: { cursor, ...fields, _meta: { 'io.modelcontextprotocol/subscriptionId': id } } })}\n\n`,
+          );
+        frame('active', params.cursor === 'lost' ? null : (params.cursor ?? 'A'), {
+          heartbeatMs: 30000,
+          truncated: params.cursor === 'old',
+        });
+        if (params.cursor === 'quiet') res.end();
+        if (params.cursor === 'old') {
+          for (const cursor of ['B', 'C'])
+            frame('event', cursor, {
+              name: event.name,
+              eventId: cursor,
+              data: { value: 1 },
+              timestamp: new Date().toISOString(),
+            });
+          frame('heartbeat', 'D');
+        }
+        return;
+      }
+      const result =
+        method === 'server/discover'
+          ? {
+              supportedVersions: ['2026-07-28'],
+              capabilities: { extensions: { 'io.modelcontextprotocol/events': {} } },
+              ttlMs: 0,
+              cacheScope: 'private',
+            }
+          : { events: [event] };
+      res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          id,
+          jsonrpc: '2.0',
+          result: {
+            ...result,
+            resultType: 'complete',
+            _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'fixture', version: '1' } },
+          },
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const address = `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`;
+    const source = { name: event.name, hash: eventHash(event), input: {} };
+    const saved: unknown[] = [];
+    const run = (cursor: string | null) =>
+      streamEvents(
+        address,
+        { headers: {} },
+        source,
+        cursor,
+        async (page) => {
+          saved.push([page.cursor, page.events.map((e) => e.eventId), !!page.truncated]);
+          return page.cursor !== 'D';
+        },
+        undefined,
+        true,
+      );
+    try {
+      expect(await run(null)).toBe('A');
+      expect(saved).toEqual([]);
+      await run('old');
+      expect(saved).toEqual([
+        ['old', [], true],
+        ['B', ['B'], false],
+        ['C', ['C'], false],
+        ['D', [], false],
+      ]);
+      await expect(run('lost')).rejects.toThrow();
+      expect(await run('quiet')).toBe('quiet');
+      expect(saved.at(-1)).toEqual(['quiet', [], false]);
+      source.hash = 'changed';
+      expect(await run('D')).toBeNull();
+      expect(calls).toEqual([null, 'old', 'lost', 'quiet']);
+    } finally {
+      http.closeAllConnections();
+      http.close();
+    }
+  }, 15000);
   it('bounds discovery and polls one approved page without automatically draining the backlog', async () => {
     const descriptor = {
       name: 'changed',
