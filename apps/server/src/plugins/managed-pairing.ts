@@ -11,7 +11,7 @@ import { ConflictException, NotFoundException } from '../errors';
 import { PluginCatalogService } from './catalog';
 import { ManagedService } from './managed.service';
 import { ManagedRevocations, submit } from './managed-revocations';
-import { readTools } from './mcp';
+import { readManagedTools } from './mcp';
 import { PluginsService } from './plugins.service';
 import type { SignedIn } from './sign-in';
 
@@ -249,7 +249,7 @@ export class ManagedPairing {
         const client = await this.managed.connect(owner, p.installation, {
           authorization: `Bearer ${tokens.access_token}`,
         });
-        const tools = await readTools(client, p.name).finally(() => client.close());
+        const tools = await readManagedTools(client, p.name).finally(() => client.close());
         const saved = await this.plugins.pairAccount(
           owner,
           p.installation,

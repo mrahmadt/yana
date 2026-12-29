@@ -10,6 +10,7 @@ import {
   guardedFetch,
   offeredName,
   problemOf,
+  readServer,
   resultOf,
   serverAddress,
   slugFor,
@@ -20,6 +21,26 @@ import {
 import { type ChoiceAccount, chooseServerTools, FIND_TOOL, serverRunTools, USE_TOOL } from './server-tools';
 
 describe('server tools', () => {
+  it('skips tools/list for a managed event source without tool support', async () => {
+    const calls: string[] = [];
+    const client = {
+      getServerCapabilities: () => ({}),
+      getServerVersion: () => ({ name: 'Events' }),
+      listTools: async () => {
+        calls.push('tools/list');
+        return { tools: [] };
+      },
+      close: async () => {
+        calls.push('close');
+      },
+    };
+    const result = await readServer('managed:events', {
+      headers: {},
+      managed: async () => client as unknown as Awaited<ReturnType<typeof connect>>,
+    });
+    expect(result).toEqual({ name: 'Events', tools: [], more: false });
+    expect(calls).toEqual(['close']);
+  });
   it('starts at the active cursor and commits push events in order before idle checkpoints', async () => {
     const event = {
       name: 'reading',
