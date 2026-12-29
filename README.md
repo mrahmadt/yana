@@ -16,9 +16,9 @@ matters and keeps working while you are away. You use them in a browser, on your
 [Report a problem](https://github.com/mrahmadt/yana/issues/new/choose) · [Security](SECURITY.md)
 
 <p align="center">
-  <img src="docs/pictures/chat.png" alt="A chat with the assistant Nora, who plans a party and sets a reminder." width="23%">
+  <img src="docs/pictures/chat.png" alt="A chat with the assistant Felix, who plans a party and sets a reminder." width="23%">
   &nbsp;
-  <img src="docs/pictures/computer.png" alt="Nora’s computer on a phone. The person has control and types a message for a cake with the phone’s keyboard." width="23%">
+  <img src="docs/pictures/computer.png" alt="Felix’s computer on a phone. The person has control and types a message for a cake with the phone’s keyboard." width="23%">
   &nbsp;
   <img src="docs/pictures/approval.png" alt="The assistant Theo shows an email and asks before it sends it. The buttons are Allow once and Deny." width="23%">
   &nbsp;
