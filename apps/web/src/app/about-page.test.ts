@@ -1,5 +1,6 @@
 import type { AboutView } from '@app/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import i18next from 'i18next';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
@@ -8,7 +9,7 @@ import { startI18n } from '../i18n';
 import { About } from './about-page';
 import { SERVER_PAGES } from './settings-nav';
 
-beforeAll(() => startI18n(['en']));
+beforeAll(() => startI18n(['en', 'ar']));
 
 const about: AboutView = {
   name: 'Family server',
@@ -70,6 +71,14 @@ it('shows the links to GitHub, and hides them where the repository is not public
   // Right under the version, above This server.
   expect(shown.indexOf('Star on GitHub')).toBeGreaterThan(shown.indexOf('Yana 1.0.0'));
   expect(shown.indexOf('Star on GitHub')).toBeLessThan(shown.indexOf('Family server'));
-  for (const html of [hidden, shown])
-    for (const words of ['Documentation', 'License']) expect(html).not.toContain(words);
+  expect(shown).toContain('href="https://github.com/mrahmadt/yana/blob/main/LICENSE"');
+  expect(hidden).not.toContain('Apache License');
+});
+
+it('leads to the documentation in the language of the person', async () => {
+  expect(page()).toContain('href="https://docs.yana-assistants.com/"');
+  await i18next.changeLanguage('ar');
+  const arabic = page();
+  await i18next.changeLanguage('en');
+  expect(arabic).toContain('href="https://docs.yana-assistants.com/ar/"');
 });

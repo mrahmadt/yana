@@ -1,6 +1,17 @@
-import { type AboutView, REPOSITORY_PUBLIC, REPOSITORY_URL, WEBSITE_URL } from '@app/contracts';
+import { type AboutView, DOCS_URL, LICENSE_NAME, REPOSITORY_PUBLIC, REPOSITORY_URL, WEBSITE_URL } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Bug, CheckCircle2, ChevronRight, FileText, Globe, ShieldCheck, Sparkles } from 'lucide-react';
+import {
+  ArrowUpRight,
+  BookOpen,
+  Bug,
+  CheckCircle2,
+  ChevronRight,
+  FileText,
+  Globe,
+  Scale,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -14,6 +25,9 @@ import { ShareYana } from '../components/share-yana';
 import { commaList, formatDate } from '../i18n/format';
 import { cornerCard } from './corner-card';
 import { SettingsPage } from './settings-pages';
+
+// The documentation in the person's language; English is at the root.
+const DOCS_PATHS: Record<string, string> = { ar: '/ar/', es: '/es/' };
 
 const day = (iso: string) => formatDate(iso, { dateStyle: 'long' });
 
@@ -52,7 +66,7 @@ export function About({
   about: AboutView;
   repositoryPublic?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const client = useQueryClient();
   return (
     <>
@@ -141,6 +155,12 @@ export function About({
             </>
           )}
           <OutRow
+            icon={<BookOpen size={18} aria-hidden="true" />}
+            title={t('about.docs')}
+            text={DOCS_URL.replace('https://', '')}
+            href={DOCS_URL + (DOCS_PATHS[i18n.language] ?? '/')}
+          />
+          <OutRow
             icon={<Globe size={18} aria-hidden="true" />}
             title={t('about.website')}
             text={WEBSITE_URL.replace('https://', '')}
@@ -163,6 +183,14 @@ export function About({
             text={t('about.forCloud')}
             href={`${WEBSITE_URL}/privacy`}
           />
+          {repositoryPublic && (
+            <OutRow
+              icon={<Scale size={18} aria-hidden="true" />}
+              title={t('about.license')}
+              text={LICENSE_NAME}
+              href={`${REPOSITORY_URL}/blob/main/LICENSE`}
+            />
+          )}
         </ul>
       </section>
     </>
