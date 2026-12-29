@@ -37,7 +37,7 @@ import { revokeEvents } from '../routines/plugin-events';
 import type { SecretBox } from '../secret-box';
 import { CONFIG, DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
-import { type EventSource, pollEvents, readEvents } from './events';
+import { type CommitEvents, type EventSource, pollEvents, readEvents, streamEvents } from './events';
 import { serving } from './managed.service';
 import { ManagedRevocations } from './managed-revocations';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
@@ -624,6 +624,30 @@ export class PluginsService {
     if (!account) return null;
     if (account.program) return [];
     return readEvents(account.address, account.access, signal, this.config.WEB_ALLOW_LOOPBACK === true);
+  }
+
+  async streamFor(
+    userId: string,
+    assistantId: string,
+    pluginId: string,
+    accountId: string,
+    source: EventSource,
+    cursor: string | null,
+    commit: CommitEvents,
+    signal?: AbortSignal,
+  ) {
+    if (!accountId) return null;
+    const account = await this.accountFor(userId, assistantId, pluginId, accountId);
+    if (!account || account.program) return null;
+    return streamEvents(
+      account.address,
+      account.access,
+      source,
+      cursor,
+      commit,
+      signal,
+      this.config.WEB_ALLOW_LOOPBACK === true,
+    );
   }
 
   async pollFor(

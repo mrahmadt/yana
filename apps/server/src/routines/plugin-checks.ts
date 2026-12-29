@@ -9,7 +9,7 @@ import type { Config } from '../config';
 import { BadRequestException } from '../errors';
 import { looksLikeSecret } from '../memory/secret-like';
 import { AccountNotices } from '../plugins/account-notices';
-import { eventHash, ReplayUnavailable } from '../plugins/events';
+import { type CommitEvents, eventHash, ReplayUnavailable } from '../plugins/events';
 import { connect, INPUT_MAX, MCP_TIMEOUT_MS, problemOf, ServerProblem } from '../plugins/mcp';
 import { PluginsService } from '../plugins/plugins.service';
 import { endedOf, programProblem } from '../plugins/program';
@@ -48,13 +48,14 @@ export class PluginChecks {
     input: Record<string, unknown>,
     every: number,
     signal: AbortSignal,
+    delivery: PluginEventCheck['delivery'] = 'poll',
   ): Promise<PluginEventCheck> {
     const { accounts, events } = await this.events(owner, accountId, signal);
     const account = accounts[0];
     const matches = events?.filter((e) => e.name === name);
     const event = matches?.[0];
-    if (!account || !event || matches?.length !== 1 || !event.delivery.includes('poll'))
-      throw new BadRequestException(untranslated('Choose a plugin event that supports periodic checks.'));
+    if (!account || !event || matches?.length !== 1 || !event.delivery.includes(delivery))
+      throw new BadRequestException(untranslated('Choose a delivery mode offered for this event.'));
     if (Buffer.byteLength(JSON.stringify(input)) > INPUT_MAX)
       throw new BadRequestException(untranslated('The event filters are too long.'));
     if (looksLikeSecret(JSON.stringify(input).replace(/["{},]+/g, ' ')))
@@ -67,7 +68,7 @@ export class PluginChecks {
     return {
       ...account,
       account: account.account || null,
-      delivery: 'poll',
+      delivery,
       event: name,
       hash: eventHash(event),
       input,
@@ -109,10 +110,39 @@ export class PluginChecks {
     };
   }
 
-  async poll(owner: Owner, check: PluginEventCheck, cursor: string | null, signal?: AbortSignal) {
+  private async cleanPage(owner: Owner, page: Parameters<CommitEvents>[0]) {
+    const secrets = page.events.length ? await this.plugins.serverSecrets(owner.assistantId) : [];
+    return {
+      ...page,
+      events: page.events.map((e) => ({ ...e, data: hiddenIn(e.data, (text) => hidden(text, secrets)) })),
+    };
+  }
+
+  async poll(
+    owner: Owner,
+    check: PluginEventCheck,
+    cursor: string | null,
+    signal?: AbortSignal,
+    commit?: (page: Awaited<ReturnType<PluginChecks['cleanPage']>>) => Promise<boolean>,
+  ) {
     const { pluginId, accountId, event: name, hash, input } = check;
     const gone = () => new CheckProblem('tool_gone', untranslated('The approved plugin event is unavailable.'));
     try {
+      if (check.delivery === 'push') {
+        if (cursor !== null && !commit) throw gone();
+        const saved = await this.plugins.streamFor(
+          owner.userId,
+          owner.assistantId,
+          pluginId,
+          accountId,
+          { name, hash, input },
+          cursor,
+          async (page) => (commit ? commit(await this.cleanPage(owner, page)) : false),
+          signal,
+        );
+        if (saved === null) throw gone();
+        return { cursor: saved, events: [], hasMore: false, truncated: false, nextPollMs: undefined };
+      }
       const page = await this.plugins.pollFor(
         owner.userId,
         owner.assistantId,
@@ -123,11 +153,7 @@ export class PluginChecks {
         signal,
       );
       if (!page) throw gone();
-      const secrets = await this.plugins.serverSecrets(owner.assistantId);
-      return {
-        ...page,
-        events: page.events.map((e) => ({ ...e, data: hiddenIn(e.data, (text) => hidden(text, secrets)) })),
-      };
+      return await this.cleanPage(owner, page);
     } catch (error) {
       signal?.throwIfAborted();
       if (error instanceof ReplayUnavailable) throw error;
