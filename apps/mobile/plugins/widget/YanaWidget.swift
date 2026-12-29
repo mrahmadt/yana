@@ -519,6 +519,7 @@ private struct OnLockScreen: View {
 // MARK: - A note that the person speaks while Yana is closed (plugins/capture)
 
 // iOS runs the intents of the buttons in the app, never here.
+@available(iOS 18.0, *)
 @MainActor
 enum CaptureSession {
   static func toggle(to: CaptureTarget?) async throws {}
@@ -531,9 +532,16 @@ enum CaptureSession {
   }
 }
 
-// What the person changes when they edit the widget or the control.
+// What the person changes when they edit the widget, and the control.
 @available(iOS 18.0, *)
-struct TellConfiguration: WidgetConfigurationIntent, ControlConfigurationIntent {
+struct TellConfiguration: WidgetConfigurationIntent {
+  static let title = LocalizedStringResource("capture_tell", table: "YanaWidgetWords")
+
+  @Parameter(title: LocalizedStringResource("capture_to", table: "YanaWidgetWords")) var to: CaptureTarget?
+}
+
+@available(iOS 18.0, *)
+struct TellControlConfiguration: ControlConfigurationIntent {
   static let title = LocalizedStringResource("capture_tell", table: "YanaWidgetWords")
 
   @Parameter(title: LocalizedStringResource("capture_to", table: "YanaWidgetWords")) var to: CaptureTarget?
@@ -567,7 +575,7 @@ struct TellWidget: Widget {
 @available(iOS 18.0, *)
 struct TellControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
-    AppIntentControlConfiguration(kind: "tell-control", intent: TellConfiguration.self) { chosen in
+    AppIntentControlConfiguration(kind: "tell-control", intent: TellControlConfiguration.self) { chosen in
       ControlWidgetButton(action: TellYanaIntent(to: chosen.to)) {
         let (title, space) = (chosen.to ?? .account).lines
         Label {
@@ -616,7 +624,7 @@ private struct Tell: View {
         }
         Spacer(minLength: 0)
         Text(title).font(face(16, .semibold)).lineLimit(space == nil ? 2 : 1)
-        if let space { Text(space).font(face(14, .regular)).lineLimit(1).foregroundStyle(Clarity.muted(scheme)) }
+        if let space { Text(space).font(face(14)).lineLimit(1).foregroundStyle(Clarity.muted(scheme)) }
       }
       .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
     }
