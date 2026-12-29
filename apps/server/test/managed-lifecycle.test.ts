@@ -17,11 +17,13 @@ import {
   pluginSkills,
   plugins,
   pluginTools,
+  routines,
   spaces,
   user,
 } from '../src/db/schema';
 import type { PluginCatalogService } from '../src/plugins/catalog';
 import { ManagedService, managedView, servingPolicy } from '../src/plugins/managed.service';
+import { materializeInstallation } from '../src/plugins/managed-materialization';
 import { readServer } from '../src/plugins/mcp';
 import { startDatabase } from './database';
 
@@ -339,6 +341,83 @@ it('keeps grants, skill identities and the key when only the reviewed pin change
   expect(await service.get('alice', row.id)).toMatchObject({ state: 'running', credential: 'sealed' });
   expect(await store.db.select().from(assistantPlugins)).toHaveLength(1);
   expect(await store.db.select().from(pluginSkills)).toEqual(original);
+});
+
+it('carries scheduled reads across an unchanged release without reviving stale approvals', async () => {
+  const db = store.db;
+  const policy = managedPolicy(entry);
+  const [row] = await db
+    .insert(managedPlugins)
+    .values({
+      owner: 'alice',
+      userId: 'alice',
+      plugin: 'reports',
+      image,
+      policy,
+      credential: 'sealed',
+      credentialRevision: 2,
+    })
+    .returning();
+  if (!row) throw Error('missing installation');
+  const discovery = {
+    name: 'Reports',
+    tools: [
+      {
+        name: 'report',
+        description: 'Report',
+        schema: {},
+        hash: 'known',
+        readOnly: true,
+        callers: 'assistant' as const,
+        view: null,
+      },
+    ],
+  };
+  await db.transaction((tx) => materializeInstallation(tx, row, 'Reports', discovery));
+  const [target] = await db.select().from(pluginAccounts);
+  if (!target) throw Error('missing target');
+  await db.insert(assistantPlugins).values({ assistantId, pluginId: row.id });
+  await db.insert(assistantPluginAccounts).values({ assistantId, pluginId: row.id, accountId: target.id });
+  for (const [name, hash, credentialRevision] of [
+    ['current', 'known', 2],
+    ['old key', 'known', 1],
+    ['old definition', 'changed', 2],
+  ] as const)
+    await db
+      .insert(routines)
+      .values({
+        userId: 'alice',
+        assistantId,
+        name,
+        message: 'Check',
+        kind: 'work',
+        timeZone: 'UTC',
+        dueAt: new Date(),
+        pluginCheck: {
+          pluginId: row.id,
+          plugin: 'Reports',
+          accountId: target.id,
+          account: null,
+          hash,
+          tool: 'report',
+          every: 15,
+          input: {},
+          release: { image, credentialRevision },
+        },
+      });
+  await db.transaction((tx) =>
+    materializeInstallation(
+      tx,
+      { ...row, image: next, previousImage: image, previousPolicy: policy },
+      'Reports',
+      discovery,
+    ),
+  );
+  const checks = await db.select().from(routines);
+  for (const check of checks) {
+    expect(check.pluginCheck).toMatchObject({ release: { image: check.name === 'current' ? next : image } });
+  }
+  await db.delete(routines);
 });
 
 it('stops a release blocked during discovery before marking it blocked', async () => {

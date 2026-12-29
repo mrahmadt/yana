@@ -12,8 +12,10 @@ import {
   plugins,
   pluginToolRules,
   pluginTools,
+  routines,
 } from '../db/schema';
 import { revokeEvents } from '../routines/plugin-events';
+import { sameCredentialBinding } from './managed-binding';
 import { type ServerTool, slugFor } from './mcp';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -129,5 +131,34 @@ export async function materializeInstallation(
     if (added.length) await tx.insert(pluginSkills).values(added.map((skill) => ({ ...skill, pluginId: id })));
   }
   await syncTools(tx, id, discovery.tools);
+  // Only recurring reads with unchanged consent follow an upgrade. Never
+  // rewrite a pending approval or a routine pinned to an older identity.
+  if (row.previousImage && previousPolicy && sameCredentialBinding(previousPolicy, policy)) {
+    const checks = await tx
+      .select({ id: routines.id, check: routines.pluginCheck })
+      .from(routines)
+      .innerJoin(
+        grants,
+        and(
+          eq(grants.assistantId, routines.assistantId),
+          eq(grants.pluginId, id),
+          sql`${grants.accountId}::text = ${routines.pluginCheck}->>'accountId'`,
+        ),
+      )
+      .where(and(eq(routines.userId, owner), sql`${routines.pluginCheck}->>'pluginId' = ${id}`))
+      .for('update', { of: routines });
+    const keyed = Object.values(policy.settings ?? {})[0]?.tools;
+    for (const { id: routineId, check } of checks) {
+      if (!check || check.delivery || check.release?.image !== row.previousImage) continue;
+      const tool = discovery.tools.find((t) => t.name === check.tool);
+      if (!tool?.readOnly || tool.callers === 'views' || tool.hash !== check.hash) continue;
+      if (check.release.credentialRevision !== (keyed?.includes(tool.name) ? row.credentialRevision : undefined))
+        continue;
+      await tx
+        .update(routines)
+        .set({ pluginCheck: { ...check, release: { ...check.release, image: row.image } } })
+        .where(eq(routines.id, routineId));
+    }
+  }
   await tx.update(pluginServers).set({ serverName: discovery.name }).where(eq(pluginServers.pluginId, id));
 }
