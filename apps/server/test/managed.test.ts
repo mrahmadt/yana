@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { Computers } from '../../computers/src/computers';
@@ -13,6 +13,7 @@ import { createDb, migrateDb } from '../src/db';
 import { managedPlugins, user } from '../src/db/schema';
 import type { PluginCatalogService } from '../src/plugins/catalog';
 import { ManagedService } from '../src/plugins/managed.service';
+import { startDatabase } from './database';
 
 let container: StartedPostgreSqlContainer;
 let db: ReturnType<typeof createDb>;
@@ -35,7 +36,7 @@ function manager() {
   return service;
 }
 beforeAll(async () => {
-  container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18-trixie').start();
+  container = await startDatabase();
   db = createDb(container.getConnectionUri());
   await migrateDb(db.db);
 });

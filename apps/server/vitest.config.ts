@@ -9,6 +9,7 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
     testTimeout: 30_000,
-    hookTimeout: 120_000,
+    // A busy machine has taken more than two minutes to start the database and the server.
+    hookTimeout: 300_000,
   },
 });
