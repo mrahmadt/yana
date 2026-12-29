@@ -76,6 +76,20 @@ describe('reviewed release policy', () => {
   });
   const release = { ...managed, access: 'installation', companion, settings, managed: transport([header]) };
   const read = (entry: unknown) => parseCatalog({ format: 1, plugins: [server, entry] })?.managed;
+  it('pins translated pairing warnings only for linked accounts', () => {
+    const message = { en: 'Risk', es: 'Riesgo', ar: 'خطر' };
+    const pairingWarning = { version: 2, message };
+    const entry = { ...managed, pairingWarning };
+    const parsed = read(entry)?.[0];
+    expect(parsed && managedPolicy(parsed)).toEqual({ access: 'linked', pairingWarning });
+    expect(read({ ...entry, access: 'installation' })).toEqual([]);
+    for (const bad of [
+      { version: 0, message },
+      { version: 2, message: { en: 'Risk' } },
+    ]) {
+      expect(read({ ...entry, pairingWarning: bad })).toEqual([]);
+    }
+  });
 
   const field = {
     scope: 'account' as const,

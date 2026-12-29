@@ -1513,6 +1513,7 @@ export default interface Resources {
       },
       "loadFailed": "Couldn’t load your plugins",
       "managed": {
+        "acceptWarning": "I understand and accept these risks.",
         "addKey": "Add key",
         "addedSkill": "{{name}}: new skill ({{role}})",
         "afterInstall": "Add your key after installation to use these tools.",

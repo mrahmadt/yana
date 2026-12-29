@@ -3869,6 +3869,7 @@
       "private": "Las cuentas nuevas son privadas. Después de conectarlas, elige qué asistentes pueden usarlas.",
       "reconnect": "Volver a conectar {{label}}",
       "continue": "Continuar a {{name}}",
+      "acceptWarning": "Entiendo y acepto estos riesgos.",
       "waiting": "Sigue las instrucciones para completar la conexión. No compartas este código.",
       "expired": "El enlace ha caducado. Vuelve a empezar para obtener otro.",
       "restart": "Volver a empezar",

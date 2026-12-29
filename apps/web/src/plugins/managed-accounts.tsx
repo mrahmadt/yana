@@ -88,7 +88,9 @@ export function ManagedAccounts({
           </section>
         )
       )}
-      {running && target !== undefined && <PairDialog row={row} name={name} account={target} close={close} />}
+      {running && target !== undefined && (
+        <PairDialog key={release} row={row} name={name} account={target} close={close} />
+      )}
     </>
   );
 }
@@ -104,9 +106,13 @@ function PairDialog({
   account: Account | null;
   close: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { refetch } = usePlugins();
+  const warning = row.policy?.pairingWarning;
+  const lang = i18n.language === 'ar' || i18n.language === 'es' ? i18n.language : 'en';
+  const [accepted, setAccepted] = useState(false);
   const [label, setLabel] = useState(account?.label ?? '');
+  const ready = !!label.trim() && (!warning || accepted);
   const [handoff, setHandoff] = useState<ManagedHandoff>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -118,6 +124,7 @@ function PairDialog({
       setHandoff(
         await api<ManagedHandoff>('POST', `${path}/${row.id}/pair`, {
           revision: row.revision,
+          ...(warning && { acceptedWarning: warning.version }),
           ...(account ? { accountId: account.id } : { label: label.trim() }),
         }),
       );
@@ -168,7 +175,7 @@ function PairDialog({
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!busy && !url && label.trim()) void start();
+          if (!busy && !url && ready) void start();
         }}
       >
         {error && <Notice tone="error">{error}</Notice>}
@@ -196,9 +203,23 @@ function PairDialog({
             </Field>
           )
         )}
+        {!url && warning && (
+          <>
+            <p>{warning.message[lang]}</p>
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={accepted}
+                disabled={busy}
+                onChange={(event) => setAccepted(event.target.checked)}
+              />
+              {t('plugins.managed.acceptWarning')}
+            </label>
+          </>
+        )}
         <div className="row">
           {!url && (
-            <Button type="submit" variant="primary" busy={busy} disabled={!label.trim()}>
+            <Button type="submit" variant="primary" busy={busy} disabled={!ready}>
               {error ? t('plugins.managed.restart') : t('plugins.managed.continue', { name })}
             </Button>
           )}

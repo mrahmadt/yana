@@ -177,7 +177,8 @@ export class ManagedService implements OnApplicationShutdown {
     if (!this.configured || this.catalog.managedBlocked(image)) return null;
     const entry = this.catalog.managedPackage(plugin, image);
     if (!entry || entry.hostServices?.required?.length) return null;
-    const policy = entry.access || entry.hostServices || entry.configuration ? managedPolicy(entry) : linked;
+    const policy =
+      entry.access || entry.hostServices || entry.configuration || entry.pairingWarning ? managedPolicy(entry) : linked;
     return expected && !sameManagedPolicy(expected, policy) ? null : policy;
   }
 

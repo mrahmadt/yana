@@ -47,6 +47,7 @@ type Flow = {
 // An account the person signed in to: the client, its tokens and when the access token expires (ms), and the return
 // address it was registered with. `own`: the client is the person's own app, which they may use again.
 export type SignedIn = {
+  warningAcceptance?: { version: number; at: number };
   managed?: { owner: string; id: string };
   client: StoredOAuthClientInformation;
   own?: true;

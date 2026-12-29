@@ -3794,6 +3794,7 @@
       "private": "New accounts are private. Choose which assistants can use them after connecting.",
       "reconnect": "Reconnect {{label}}",
       "continue": "Continue to {{name}}",
+      "acceptWarning": "I understand and accept these risks.",
       "waiting": "Complete the connection using the instructions below. Keep this code private.",
       "expired": "The link expired. Start again to get a new one.",
       "restart": "Start again",
