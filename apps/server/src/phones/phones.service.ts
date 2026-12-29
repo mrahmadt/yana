@@ -14,6 +14,7 @@ import {
   type PhoneNews,
   type PhoneRegistered,
   preview,
+  type QuickNotes,
   type ReplyMark,
   type RoutineMessage,
   requestOf,
@@ -269,27 +270,73 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     return message;
   }
 
-  // Who gets a note that the person spoke to the phone: the assistant it names, or the main one of their first space.
-  async captureTarget(userId: string, assistantId?: string): Promise<{ assistantId: string; name: string }> {
+  // Who gets a note that the person spoke to the phone: whom its button names, while they are there; else whom the
+  // person chose for all; else the main assistant of their first space.
+  async captureTarget(
+    userId: string,
+    { assistantId, spaceId }: { assistantId?: string; spaceId?: string } = {},
+  ): Promise<{ assistantId: string; name: string }> {
+    const isMain = sql`(${assistants.id} is not distinct from ${spaces.mainAssistantId})`;
     const [found] = await this.db
       .select({ assistantId: assistants.id, name: assistants.name })
       .from(assistants)
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
-      .where(
-        and(
-          eq(assistants.userId, userId),
-          eq(assistants.id, assistantId === undefined ? spaces.mainAssistantId : assistantId),
-        ),
+      .innerJoin(user, eq(user.id, assistants.userId))
+      .where(eq(assistants.userId, userId))
+      .orderBy(
+        ...(assistantId ? [sql`(${assistants.id} = ${assistantId}) desc`] : []),
+        ...(spaceId ? [sql`(${spaces.id} = ${spaceId} and ${isMain}) desc`] : []),
+        sql`(${assistants.id} is not distinct from ${user.quickNotesTo}) desc`,
+        sql`${isMain} desc`,
+        asc(spaces.createdAt),
+        asc(spaces.id),
       )
-      .orderBy(asc(spaces.createdAt), asc(spaces.id))
       .limit(1);
     if (!found) throw new NotFoundException('assistants.gone');
     return found;
   }
 
-  // Whether the note is in the chat already: its sender may not have heard the answer.
-  async captured(chatId: string, id: string): Promise<boolean> {
-    return (await this.db.$count(messages, and(eq(messages.id, id), eq(messages.chatId, chatId)))) > 0;
+  async quickNotes(userId: string): Promise<QuickNotes> {
+    const rows = await this.db
+      .select({
+        space: { id: spaces.id, name: spaces.name },
+        assistant: { id: assistants.id, name: assistants.name },
+        to: user.quickNotesTo,
+      })
+      .from(assistants)
+      .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
+      .innerJoin(user, eq(user.id, assistants.userId))
+      .where(eq(assistants.userId, userId))
+      .orderBy(
+        asc(spaces.createdAt),
+        asc(spaces.id),
+        sql`(${assistants.id} is not distinct from ${spaces.mainAssistantId}) desc`,
+        asc(assistants.name),
+        asc(assistants.id),
+      );
+    const found = new Map<string, QuickNotes['spaces'][number]>();
+    for (const { space, assistant } of rows) {
+      const own = found.get(space.id) ?? { ...space, assistants: [] };
+      own.assistants.push(assistant);
+      found.set(space.id, own);
+    }
+    return { to: rows.find((row) => row.assistant.id === row.to)?.to ?? null, spaces: [...found.values()] };
+  }
+
+  async setQuickNotes(userId: string, to: string | null): Promise<void> {
+    if (to && !(await this.db.$count(assistants, and(eq(assistants.id, to), eq(assistants.userId, userId)))))
+      throw new NotFoundException('assistants.gone');
+    await this.db.update(user).set({ quickNotesTo: to }).where(eq(user.id, userId));
+  }
+
+  // Whether the note is in a chat of the person already: its sender may not have heard the answer.
+  async captured(userId: string, id: string): Promise<boolean> {
+    const found = await this.db
+      .select({ id: messages.id })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(and(eq(messages.id, id), eq(chats.userId, userId)));
+    return found.length > 0;
   }
 
   // Whether what the reply answers last is a note spoken to the phone.

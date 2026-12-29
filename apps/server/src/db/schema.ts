@@ -75,6 +75,9 @@ export const user = pgTable('user', {
   aboutYou: text('about_you').notNull().default(''),
   // The notifications the person turned off; everything else notifies.
   notificationsOff: jsonb('notifications_off').$type<NotificationKind[]>().notNull().default(sql`'[]'::jsonb`),
+  // The assistant that gets the notes the person speaks to a phone. Null, or one that is deleted: the main one of their
+  // first space.
+  quickNotesTo: uuid('quick_notes_to'),
   // When their assistants ask before they act.
   approvalMode: text('approval_mode', { enum: ['ask', 'auto', 'never'] })
     .notNull()

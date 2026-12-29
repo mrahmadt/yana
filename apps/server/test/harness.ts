@@ -3,11 +3,11 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { AiService } from '../src/ai/ai.service';
 import { createApp } from '../src/app';
 import type { Config } from '../src/config';
 import { createDb, migrateDb } from '../src/db';
+import { startDatabase } from './database';
 
 export const PUBLIC_URL = 'http://yana.test';
 
@@ -17,18 +17,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 // `options`: settings that a test changes, as the practice action or a short wait for approval.
 // `asksWindow`: Yana asks the test's own AI server for a loaded model's window, as it does in use.
 export async function startYana(options: Partial<Config> = {}, { asksWindow = false } = {}) {
-  const container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18-trixie')
-    // Each commit waits for the disk otherwise, for seconds on a busy machine, and this data is thrown away.
-    .withCommand(['postgres', '-c', 'fsync=off'])
-    // The usual check has 1 second. On a busy machine Docker cuts it off, and PostgreSQL, which takes what is left of it
-    // for a crash of its own, then ends every connection.
-    .withHealthCheck({
-      test: ['CMD', 'pg_isready', '--host', 'localhost', '--username', 'test', '--dbname', 'test'],
-      interval: 250,
-      timeout: 60_000,
-      retries: 1000,
-    })
-    .start();
+  const container = await startDatabase();
   const db = createDb(container.getConnectionUri());
   await migrateDb(db.db);
   const config: Config = {

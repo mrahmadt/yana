@@ -42,16 +42,26 @@ export type PhoneGlance = {
 // (POST /api/phone/news/:id/snooze) is a `SnoozeSchema`.
 export const PhoneReplySchema = z.strictObject({ text: z.string().trim().min(1).max(MESSAGE_MAX) });
 // POST /api/phone/capture: a note the person spoke to the phone while the app stayed closed. It becomes a message to that
-// assistant, or to the main one of the person's first space. `id`: the note's own, so that one sent twice arrives once.
+// assistant, or to the main one of that space; without either, or once it is deleted, to the one that `QuickNotes` says. `id`: the note's own, so that one sent twice arrives once.
 // `at`: when it was spoken, as it can wait on the phone for a connection.
 export const PhoneCaptureSchema = z.strictObject({
   text: z.string().trim().min(1).max(MESSAGE_MAX),
   assistantId: z.uuid().optional(),
+  spaceId: z.uuid().optional(),
   id: z.uuid().optional(),
   at: z.iso.datetime().optional(),
 });
 // Who got it.
 export type PhoneCaptured = { name: string };
+// GET and PUT /api/phone/quick-notes: who gets the notes that the person speaks to a phone. `to`: the assistant they
+// chose, or null: the main one of their first space. `spaces`: whom they can choose, the oldest space first and each
+// space's main assistant first. The phone's buttons, which can have an assistant of their own, read it from
+// GET /api/phone/targets.
+export type QuickNotes = {
+  to: string | null;
+  spaces: { id: string; name: string; assistants: { id: string; name: string }[] }[];
+};
+export const QuickNotesSchema = z.strictObject({ to: z.uuid().nullable() });
 // POST /api/phone/news/:id/approval.
 export const PhoneApprovalSchema = z.strictObject({ approval: z.uuid(), decision: z.enum(['allow', 'deny']) });
 

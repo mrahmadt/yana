@@ -13,14 +13,14 @@ export function NewSpaceDialog({ open, onClose }: { open: boolean; onClose: () =
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [name, setName] = useState('');
-  const [assistantName, setAssistantName] = useState('Nora');
+  const [assistantName, setAssistantName] = useState('Felix');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setName('');
-      setAssistantName('Nora');
+      setAssistantName('Felix');
       setError(null);
     }
   }, [open]);

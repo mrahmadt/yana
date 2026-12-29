@@ -6,7 +6,7 @@ import { type ConfigPlugin, IOSConfig, withDangerousMod, withInfoPlist, withXcod
 const FOLDER = 'plugins/capture';
 const swift = (names: string[]) => names.map((name) => `${FOLDER}/${name}.swift`);
 // The widget extension has these too (plugins/widget.ts).
-export const CAPTURE_SHARED = swift(['CaptureActivity', 'CaptureIntent']);
+export const CAPTURE_SHARED = swift(['CaptureActivity', 'CaptureIntent', 'CaptureTarget']);
 const sources = [...CAPTURE_SHARED, ...swift(['CaptureSession', 'CaptureShortcuts'])];
 const { addBuildSourceFileToGroup, addResourceFileToGroup, ensureGroupRecursively, getProjectName } =
   IOSConfig.XcodeUtils;

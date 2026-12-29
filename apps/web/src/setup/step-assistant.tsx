@@ -21,7 +21,7 @@ import { StepFooter, type StepProps } from './footer';
 
 // The suggested names are names, not text.
 const SUGGESTED_NAMES: Record<Personality, string> = {
-  warm: 'Nora',
+  warm: 'Felix',
   calm: 'Adam',
   playful: 'Lina',
   direct: 'Omar',

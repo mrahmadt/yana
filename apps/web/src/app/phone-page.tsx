@@ -4,6 +4,7 @@ import {
   type PhoneApprovalsInput,
   type PhoneLink,
   type PhoneLinkState,
+  type QuickNotes,
   type SignInState,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -38,13 +39,18 @@ export function PhonePage() {
       {phone ? (
         <>
           <VoiceTypingChoice phone={phone} />
+          {/* Android has no "Tell Yana". */}
+          {phone.platform === 'ios' && <QuickNotesChoice />}
           <AiPermissionChoice me={me} />
           <ApproveSignIns phone={phone} />
           <AppLock phone={phone} />
           <ThisPhone phone={phone} />
         </>
       ) : (
-        <ConnectPhone />
+        <>
+          <ConnectPhone />
+          <QuickNotesChoice />
+        </>
       )}
     </SettingsPage>
   );
@@ -214,6 +220,61 @@ function VoiceTypingChoice({ phone }: { phone: PhoneBridge }) {
           </Field>
         )}
       </div>
+    </section>
+  );
+}
+
+// Who gets the notes that the person speaks to a phone without opening Yana. Applies at once, to all their phones.
+function QuickNotesChoice() {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ['quick-notes'],
+    queryFn: () => api<QuickNotes>('GET', '/api/phone/quick-notes'),
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const first = data?.spaces[0]?.assistants[0];
+  // With one assistant there is nothing to choose.
+  if (!data || !first || data.spaces.flatMap((space) => space.assistants).length < 2) return null;
+
+  const change = async (to: string | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      client.setQueryData(['quick-notes'], await api<QuickNotes>('PUT', '/api/phone/quick-notes', { to }));
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="stack">
+      <Field label={t('settings.phone.notes.to')} hint={t('settings.phone.notes.text')}>
+        {(props) => (
+          <select
+            {...props}
+            className="select"
+            value={data.to ?? ''}
+            disabled={busy}
+            onChange={(event) => void change(event.target.value || null)}
+          >
+            <option value="">{t('settings.phone.notes.first', { name: first.name })}</option>
+            {data.spaces.map((space) => (
+              <optgroup key={space.id} label={space.name}>
+                {space.assistants.map((assistant) => (
+                  <option key={assistant.id} value={assistant.id}>
+                    {assistant.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        )}
+      </Field>
+      {error && <Notice tone="error">{error}</Notice>}
     </section>
   );
 }

@@ -2040,6 +2040,11 @@
         "own": "El mismo que este dispositivo",
         "ownNamed": "El mismo que este dispositivo ({{language}})"
       },
+      "notes": {
+        "to": "Enviar las notas rápidas a",
+        "text": "Para las notas que dictas con «Dile a Yana» en tu iPhone. Cada widget o botón puede tener su propio asistente.",
+        "first": "{{name}} (asistente principal del primer espacio)"
+      },
       "approveTitle": "Aprobar inicios de sesión",
       "approveText": "Cuando inicies sesión en Yana en una computadora, apruébalo en este dispositivo en vez de ingresar un código. El código sigue funcionando.",
       "approveNeeds": "Primero activa la verificación en dos pasos. Después, este dispositivo sustituye al código.",
@@ -4533,7 +4538,11 @@
     },
     "capture": {
       "tell": "Dile a Yana",
-      "tellText": "Dicta una nota a tu asistente principal sin abrir Yana.",
+      "tellText": "Dicta una nota a un asistente sin abrir Yana.",
+      "tellName": "Dile a {{name}}",
+      "to": "Enviar a",
+      "account": "Lo elegido en la configuración de Yana",
+      "space": "Asistente principal del espacio",
       "cancel": "Cancelar",
       "send": "Enviar",
       "listening": "Escuchando",
@@ -4565,7 +4574,7 @@
       "locked": "Abre Yana para leer",
       "oldServer": "Actualiza tu servidor de Yana para usar widgets",
       "unreachable": "Tu servidor no responde",
-      "sampleNameOne": "Nora",
+      "sampleNameOne": "Félix",
       "sampleTextOne": "El precio de los auriculares bajó 50 $. ¿Los pido?",
       "sampleNameTwo": "Principal",
       "sampleTextTwo": "¿Puedo enviar la respuesta a Khalid?",

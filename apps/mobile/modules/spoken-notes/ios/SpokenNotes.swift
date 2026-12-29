@@ -24,6 +24,9 @@ public final class SpokenNotes: NSObject {
     // Whose it is: it goes to no other account.
     let server: String
     let person: String?
+    // Whom its button names; neither: whom the person chose for all.
+    var assistant: String?
+    var space: String?
     var tries = 0
   }
   // `PhoneCaptured` in packages/contracts.
@@ -52,9 +55,9 @@ public final class SpokenNotes: NSObject {
 
   // MARK: What the app asks for
 
-  public func send(_ text: String) async -> Outcome {
+  public func send(_ text: String, assistant: String?, space: String?) async -> Outcome {
     guard let phone = CaptureSend.phone else { return .refused }
-    let note = Note(id: UUID(), text: text, at: .now, server: phone.server, person: phone.person)
+    let note = Note(id: UUID(), text: text, at: .now, server: phone.server, person: phone.person, assistant: assistant, space: space)
     keep(note)
     let outcome = await post(note)
     // There is a connection: the ones before it too.
@@ -106,6 +109,8 @@ public final class SpokenNotes: NSObject {
 
   private func body(_ note: Note, _ phone: Phone) -> Data? {
     var said = ["text": note.text]
+    said["assistantId"] = note.assistant
+    said["spaceId"] = note.space
     // An older server refuses what it does not know.
     if phone.person != nil {
       said["id"] = note.id.uuidString.lowercased()

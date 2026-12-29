@@ -1059,6 +1059,7 @@ export default interface Resources {
         "tomorrow": "Snooze until tomorrow at 9:00"
       },
       "capture": {
+        "account": "As chosen in Yana’s settings",
         "allow": "Dictate once in Yana to allow the microphone",
         "cancel": "Cancel",
         "failed": "Yana can’t listen now",
@@ -1068,8 +1069,11 @@ export default interface Resources {
         "send": "Send",
         "sending": "Sending",
         "sent": "Sent to {{name}}",
+        "space": "The space’s main assistant",
         "tell": "Tell Yana",
-        "tellText": "Speak a note to your main assistant without opening Yana.",
+        "tellName": "Tell {{name}}",
+        "tellText": "Speak a note to an assistant without opening Yana.",
+        "to": "Send to",
         "unsent": "Not sent to Yana",
         "waiting": "Waiting to send"
       },
@@ -1174,7 +1178,7 @@ export default interface Resources {
         "newestText": "The newest message, and how many chats wait for you.",
         "oldServer": "Update your Yana server to use widgets",
         "quiet": "All quiet",
-        "sampleNameOne": "Nora",
+        "sampleNameOne": "Felix",
         "sampleNameThree": "Tutor",
         "sampleNameTwo": "Main",
         "sampleTextOne": "The headphones’ price dropped by $50. Shall I order them?",
@@ -2976,6 +2980,11 @@ export default interface Resources {
         "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
         "lock": "Lock Yana",
         "lockText": "Yana asks for Face ID, a fingerprint or the device’s passcode when you open it, and again after a minute away. Yana’s widgets then show no names or messages. Notifications stay as they are.",
+        "notes": {
+          "first": "{{name}} (first space’s main assistant)",
+          "text": "For the notes you speak with Tell Yana on your iPhone. A widget or button can have its own assistant.",
+          "to": "Quick notes go to"
+        },
         "privacy": "Privacy Policy",
         "qrLoading": "Making a QR code…",
         "qrTitle": "QR code to connect a phone",

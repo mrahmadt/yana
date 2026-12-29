@@ -3,11 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseModelCatalog } from '@app/ai';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { priceWaitingUsage } from '../src/ai/usage-history';
 import { createDb, migrateDb } from '../src/db';
+import { startDatabase } from './database';
 
 const MIGRATIONS = fileURLToPath(new URL('../drizzle', import.meta.url));
 const VENDOR = {
@@ -39,7 +40,7 @@ function before(): string {
 }
 
 beforeAll(async () => {
-  container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18-trixie').start();
+  container = await startDatabase();
   db = createDb(container.getConnectionUri());
   await migrate(db.db, { migrationsFolder: before() });
   for (const id of ['mia', 'omar'])

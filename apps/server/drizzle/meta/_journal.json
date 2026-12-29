@@ -855,6 +855,13 @@
       "when": 1798486499024,
       "tag": "0121_spoken_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1798511780707,
+      "tag": "0122_quick_notes",
+      "breakpoints": true
     }
   ]
 }
