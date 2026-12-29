@@ -2,19 +2,28 @@ import type { PluginSettingsInput, PluginSettingsView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
 import { SettingsPage, useSaved } from '../app/settings-pages';
+import type { ShellContext } from '../app/shell';
 import { Loading } from '../components/loading';
-import { LoadProblem } from '../components/page-state';
+import { Gone, LoadProblem } from '../components/page-state';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatNumber } from '../i18n/format';
 import { OutLink } from '../i18n/links';
+import { AdminConfiguration } from './configuration';
 
 const NEW_KEY = 'https://github.com/settings/personal-access-tokens/new';
 
 // The admin's settings for plugins: whether Browse shows the catalog, and a GitHub key for more reads an hour.
 export function PluginSettingsPage() {
+  const { me } = useOutletContext<ShellContext>();
+  const { t } = useTranslation();
+  return me.user.role === 'admin' ? <AdminPlugins /> : <Gone title={t('pageState.notFound')} />;
+}
+
+function AdminPlugins() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const saved = useQuery({
@@ -73,6 +82,7 @@ export function PluginSettingsPage() {
               </p>
             )}
           </div>
+          <AdminConfiguration />
           <form
             className="stack"
             onSubmit={(event) => {

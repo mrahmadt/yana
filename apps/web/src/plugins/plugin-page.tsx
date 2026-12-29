@@ -1,4 +1,10 @@
-import { type AssistantView, type PluginView, SERVER_TOOLS_PER_REPLY, type ServerCheck } from '@app/contracts';
+import {
+  type AssistantView,
+  type ManagedInstallation,
+  type PluginView,
+  SERVER_TOOLS_PER_REPLY,
+  type ServerCheck,
+} from '@app/contracts';
 import { ArrowLeft, Check, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -18,6 +24,7 @@ import { AccountAccess, needsAccountChoice } from './account-access';
 import { Accounts, type PairAccount } from './accounts';
 import { isSame, useCatalog } from './catalog';
 import { CatalogPage } from './catalog-page';
+import { ManagedConfiguration } from './configuration';
 import { useManaged, usePluginActions, usePlugins } from './data';
 import { PackageServers } from './package-servers';
 import { PackageUpdate } from './package-update';
@@ -200,7 +207,17 @@ function OwnPage({
 }
 
 // Which assistants of this space use the plugin. A switch that the server refuses says why under it.
-export function Assistants({ plugin, spaceId, spaceName }: { plugin: PluginView; spaceId: string; spaceName: string }) {
+export function Assistants({
+  plugin,
+  spaceId,
+  spaceName,
+  row,
+}: {
+  plugin: PluginView;
+  spaceId: string;
+  spaceName: string;
+  row?: ManagedInstallation;
+}) {
   const { t } = useTranslation();
   const assistants = useAssistants(spaceId);
   return (
@@ -219,7 +236,7 @@ export function Assistants({ plugin, spaceId, spaceName }: { plugin: PluginView;
       )}
       <div className="use-chips">
         {assistants.data?.map((assistant) => (
-          <UseChip key={`${plugin.id}:${assistant.id}`} plugin={plugin} assistant={assistant} />
+          <UseChip key={`${plugin.id}:${assistant.id}`} plugin={plugin} assistant={assistant} row={row} />
         ))}
       </div>
     </section>
@@ -280,7 +297,15 @@ function useAssign(plugin: PluginView, assistantId: string, name: string) {
 }
 
 // An assistant's face, pressed to let it use the plugin or not.
-function UseChip({ plugin, assistant }: { plugin: PluginView; assistant: AssistantView }) {
+function UseChip({
+  plugin,
+  assistant,
+  row,
+}: {
+  plugin: PluginView;
+  assistant: AssistantView;
+  row: ManagedInstallation | undefined;
+}) {
   const { t } = useTranslation();
   const use = useAssign(plugin, assistant.id, assistant.name);
   return (
@@ -305,6 +330,9 @@ function UseChip({ plugin, assistant }: { plugin: PluginView; assistant: Assista
         {use.on && <Check size={16} aria-hidden="true" />}
       </button>
       {use.access}
+      {use.on && !use.busy && (
+        <ManagedConfiguration row={row} scope="assistant" id={assistant.id} name={assistant.name} />
+      )}
       {use.failed && (
         <p className="field-error" role="alert">
           {use.failed}
@@ -317,12 +345,14 @@ function UseChip({ plugin, assistant }: { plugin: PluginView; assistant: Assista
 // One assistant's use of one plugin, saved when switched.
 export function UseSwitch({
   plugin,
+  row,
   assistantId,
   assistantName,
   label,
   description,
 }: {
   plugin: PluginView;
+  row?: ManagedInstallation | undefined;
   assistantId: string;
   assistantName: string;
   label: string;
@@ -341,6 +371,9 @@ export function UseSwitch({
         onChange={(on) => void use.change(on)}
       />
       {use.access}
+      {use.on && !use.busy && (
+        <ManagedConfiguration row={row} scope="assistant" id={assistantId} name={assistantName} />
+      )}
       {use.failed && (
         <p className="field-error" role="alert">
           {use.failed}
@@ -385,10 +418,12 @@ function GitHubAbout({ plugin }: { plugin: PluginView }) {
 // A server: its accounts, its tools with their rules, its changes and its address.
 export function ServerAbout({
   plugin,
+  row,
   pair,
   monitor = false,
 }: {
   plugin: PluginView;
+  row?: ManagedInstallation;
   pair?: PairAccount | null;
   monitor?: boolean;
 }) {
@@ -402,7 +437,7 @@ export function ServerAbout({
   const account = server.accounts.find((one) => one.id === chosen) ?? server.accounts[0];
   return (
     <>
-      {!plugin.installation && <Accounts plugin={plugin} pair={pair} monitor={monitor} />}
+      {!plugin.installation && <Accounts plugin={plugin} row={row} pair={pair} monitor={monitor} />}
       {(!plugin.installation || !!plugin.tools?.length) && (
         <section className="stack">
           <div className="tool-rules-head">

@@ -53,7 +53,7 @@ export function ManagedAccounts({
     if (!plugin?.installation || (running && plugin.installation.image !== row.image)) return null;
     return (
       <>
-        <Assistants plugin={plugin} spaceId={space.id} spaceName={space.name} />
+        <Assistants plugin={plugin} spaceId={space.id} spaceName={space.name} row={row} />
         <ServerAbout plugin={plugin} pair={running ? undefined : null} />
       </>
     );
@@ -68,11 +68,12 @@ export function ManagedAccounts({
             ))}
           <ServerAbout
             key={release}
+            row={row}
             plugin={plugin}
             monitor={linked && supported === release}
             pair={running ? (account) => setTarget(account ?? null) : null}
           />
-          <Assistants plugin={plugin} spaceId={space.id} spaceName={space.name} />
+          <Assistants plugin={plugin} spaceId={space.id} spaceName={space.name} row={row} />
         </>
       ) : (
         running && (

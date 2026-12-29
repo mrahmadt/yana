@@ -1445,6 +1445,35 @@ export default interface Resources {
         "read": "Read what these skills do before you give them to an assistant: their scripts can run on the assistant’s computer.",
         "untried": "Nobody has tried this sign-in with Yana yet, so it may not work."
       },
+      "configuration": {
+        "account": "Account settings for {{name}}",
+        "admin": "Server settings for {{name}}",
+        "assistant": "Plugin settings for {{name}}",
+        "button": {
+          "account": "Account settings",
+          "assistant": "Assistant settings",
+          "installation": "Your plugin settings"
+        },
+        "changed": "The plugin changed. Reload the page and try again.",
+        "choose": "Choose an option",
+        "default": "Default: {{value}}",
+        "heading": "Settings for everyone",
+        "hint": {
+          "account": "Only this account uses these settings. Don’t enter passwords or keys.",
+          "admin": "These settings apply to everyone who uses this version of the plugin. Don’t enter passwords or keys.",
+          "assistant": "These settings apply only to this assistant and don’t change its permissions. Don’t enter passwords or keys.",
+          "installation": "These settings apply to your copy of the plugin. Don’t enter passwords or keys."
+        },
+        "https": "Enter an HTTPS address without a username or password.",
+        "installation": "Your settings for {{name}}",
+        "invalid": "Check this value.",
+        "maximum": "Choose up to {{limit}}.",
+        "no": "No",
+        "range": "Enter a whole number from {{min}} to {{max}}.",
+        "required": "{{label}} (required)",
+        "tools": "Shared with these tools: {{tools}}.",
+        "yes": "Yes"
+      },
       "github": {
         "add": "Add",
         "address": "Address",

@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { SuggestionsSwitch, withAssistant } from '../app/assistant-settings';
 import { SettingsPage } from '../app/settings-pages';
 import { LoadProblem } from '../components/page-state';
-import { usePlugins } from './data';
+import { useManaged, usePlugins } from './data';
 import { accountNeeds, brokenAccount, PluginIcon, useHolds } from './parts';
 import { UseSwitch } from './plugin-page';
 
@@ -13,6 +13,7 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
   const { t } = useTranslation();
   const holds = useHolds();
   const plugins = usePlugins();
+  const managed = useManaged();
   const base = `/s/${assistant.spaceId}/plugins`;
   return (
     <SettingsPage
@@ -40,6 +41,7 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
                 <div className="grow">
                   <UseSwitch
                     plugin={plugin}
+                    row={managed.data?.installations.find((row) => row.id === plugin.id)}
                     assistantId={assistant.id}
                     assistantName={assistant.name}
                     label={plugin.name}

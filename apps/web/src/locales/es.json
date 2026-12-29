@@ -3773,6 +3773,35 @@
       "maximum": "Cargo máximo: {{cost}}",
       "pending": "La transcripción está desactivada. Yana espera la confirmación del complemento."
     },
+    "configuration": {
+      "heading": "Configuración para todos",
+      "admin": "Configuración de {{name}} en el servidor",
+      "installation": "Tu configuración de {{name}}",
+      "account": "Configuración de la cuenta {{name}}",
+      "assistant": "Configuración del plugin para {{name}}",
+      "button": {
+        "installation": "Tu configuración del plugin",
+        "account": "Configurar cuenta",
+        "assistant": "Configurar asistente"
+      },
+      "hint": {
+        "admin": "Esta configuración se aplica a quienes usen esta versión del plugin. No introduzcas contraseñas ni claves.",
+        "installation": "Esta configuración se aplica a tu copia del plugin. No introduzcas contraseñas ni claves.",
+        "account": "Esta configuración solo se aplica a esta cuenta. No introduzcas contraseñas ni claves.",
+        "assistant": "Esta configuración solo se aplica a este asistente y no cambia sus permisos. No introduzcas contraseñas ni claves."
+      },
+      "changed": "El plugin cambió. Vuelve a cargar la página e inténtalo de nuevo.",
+      "required": "{{label}} (obligatorio)",
+      "tools": "Se comparte con estas herramientas: {{tools}}.",
+      "maximum": "Elige hasta {{limit}}.",
+      "invalid": "Revisa este valor.",
+      "range": "Introduce un número entero entre {{min}} y {{max}}.",
+      "https": "Introduce una dirección HTTPS sin nombre de usuario ni contraseña.",
+      "yes": "Sí",
+      "no": "No",
+      "choose": "Elige una opción",
+      "default": "Predeterminado: {{value}}"
+    },
     "managed": {
       "noLogin": "No necesitas iniciar sesión. Tú eliges qué asistentes pueden usar este plugin.",
       "unavailable": "Esta versión necesita un servicio que Yana no admite.",

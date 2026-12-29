@@ -3698,6 +3698,35 @@
       "maximum": "Maximum charge: {{cost}}",
       "pending": "Transcription is off. Yana is waiting for the plugin to confirm."
     },
+    "configuration": {
+      "heading": "Settings for everyone",
+      "admin": "Server settings for {{name}}",
+      "installation": "Your settings for {{name}}",
+      "account": "Account settings for {{name}}",
+      "assistant": "Plugin settings for {{name}}",
+      "button": {
+        "installation": "Your plugin settings",
+        "account": "Account settings",
+        "assistant": "Assistant settings"
+      },
+      "hint": {
+        "admin": "These settings apply to everyone who uses this version of the plugin. Don’t enter passwords or keys.",
+        "installation": "These settings apply to your copy of the plugin. Don’t enter passwords or keys.",
+        "account": "Only this account uses these settings. Don’t enter passwords or keys.",
+        "assistant": "These settings apply only to this assistant and don’t change its permissions. Don’t enter passwords or keys."
+      },
+      "changed": "The plugin changed. Reload the page and try again.",
+      "required": "{{label}} (required)",
+      "tools": "Shared with these tools: {{tools}}.",
+      "maximum": "Choose up to {{limit}}.",
+      "invalid": "Check this value.",
+      "range": "Enter a whole number from {{min}} to {{max}}.",
+      "https": "Enter an HTTPS address without a username or password.",
+      "yes": "Yes",
+      "no": "No",
+      "choose": "Choose an option",
+      "default": "Default: {{value}}"
+    },
     "managed": {
       "noLogin": "No sign-in needed. You choose which assistants can use this plugin.",
       "unavailable": "This version needs a service that Yana doesn’t support.",

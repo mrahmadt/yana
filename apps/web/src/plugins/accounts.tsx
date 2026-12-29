@@ -1,4 +1,9 @@
-import { ACCOUNT_LABEL_MAX, type ManagedAccountStatus, type PluginView } from '@app/contracts';
+import {
+  ACCOUNT_LABEL_MAX,
+  type ManagedAccountStatus,
+  type ManagedInstallation,
+  type PluginView,
+} from '@app/contracts';
 import { Activity, CircleAlert, KeyRound, LogIn, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +12,7 @@ import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { commaList, formatDate, formatNumber } from '../i18n/format';
 import { isOf, useCatalog } from './catalog';
+import { ManagedConfiguration } from './configuration';
 import { usePluginActions, usePlugins } from './data';
 import { accountNeeds } from './parts';
 import { envOf, ProgramVariables, type Variable } from './program-variables';
@@ -20,10 +26,12 @@ type Account = NonNullable<PluginView['server']>['accounts'][number];
 export type PairAccount = (account?: Account) => void;
 export function Accounts({
   plugin,
+  row,
   pair,
   monitor = false,
 }: {
   plugin: PluginView;
+  row?: ManagedInstallation | undefined;
   pair?: PairAccount | null | undefined;
   monitor?: boolean;
 }) {
@@ -89,6 +97,12 @@ export function Accounts({
                 {t(account.signIn ? 'plugins.accounts.signInAgain' : 'plugins.accounts.changeKey')}
               </Button>
             )}
+            <ManagedConfiguration
+              row={row}
+              scope="account"
+              id={account.id}
+              name={account.label || t('plugins.accounts.unlabelled')}
+            />
             <RowMenu
               label={t('plugins.accounts.more', { name: account.label || t('plugins.accounts.unlabelled') })}
               items={[
