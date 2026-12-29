@@ -1,6 +1,26 @@
-import type { ManagedInstallation } from '@app/contracts';
-import { expect, it } from 'vitest';
-import { managedActions, managedStatus } from './managed';
+import type { ManagedInstallation, ManagedPolicy } from '@app/contracts';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeAll, expect, it } from 'vitest';
+import { startI18n } from '../i18n';
+import { managedActions, managedStatus, sameCredentialBinding } from './managed';
+import { ManagedAccounts } from './managed-accounts';
+import { ManagedKey } from './managed-key';
+
+beforeAll(() => startI18n(['en']));
+
+it('keeps the same key when operations reorder, but clears it for new operations or another field', () => {
+  const label = { en: 'Key', ar: 'مفتاح', es: 'Clave' };
+  const policy = (tools: string[], id = 'key'): ManagedPolicy => ({
+    access: 'installation',
+    settings: { [id]: { scope: 'installation', header: 'X-Library-Key', label, help: label, tools } },
+    headers: [{ name: 'X-Library-Key', description: 'Key', isSecret: true, isRequired: true, format: 'string' }],
+  });
+  const current = policy(['read', 'find']);
+  expect(sameCredentialBinding(current, policy(['find', 'read']))).toBe(true);
+  expect(sameCredentialBinding(current, policy(['find', 'write']))).toBe(false);
+  expect(sameCredentialBinding(current, policy(['read', 'find'], 'other'))).toBe(false);
+});
 
 const row: ManagedInstallation = {
   id: '1',
@@ -11,6 +31,41 @@ const row: ManagedInstallation = {
   state: 'running',
   retryAt: null,
 };
+it('never offers pairing while the installation target is loading', () => {
+  const render = (installation: ManagedInstallation) =>
+    renderToStaticMarkup(
+      createElement(ManagedAccounts, {
+        row: installation,
+        name: 'Notes',
+        running: true,
+        plugin: undefined,
+        space: { id: '1', name: 'Home', photo: null, timeZone: null, mainAssistantId: null },
+      }),
+    );
+  expect(render(row)).toContain('Connect account');
+  expect(render({ ...row, policy: { access: 'installation' } })).not.toContain('Connect account');
+});
+
+it('shows only the declared key recipient and bindings, with removal available while paused', () => {
+  const label = { en: 'Library key', ar: 'مفتاح المكتبة', es: 'Clave de la biblioteca' };
+  const html = renderToStaticMarkup(
+    createElement(ManagedKey, {
+      name: 'Library',
+      settings: { library: { scope: 'installation', header: 'X-Library-Key', tools: ['read'], label, help: label } },
+      edit: {
+        publisher: 'Example',
+        row: { ...row, state: 'paused', desired: 'paused', keyState: 'rejected', credentialRevision: 3 },
+        refresh: async () => {},
+      },
+    }),
+  );
+  expect(html).toContain('Library key');
+  expect(html).toContain('read');
+  expect(html).toContain('Replace key');
+  expect(html).toContain('Remove key');
+  expect(html).toContain('notice warning');
+  expect(html).not.toMatch(/X-Library-Key|<input/);
+});
 it('offers a replacement instead of retrying or resetting a withdrawn release', () => {
   const failed = { ...row, state: 'attention' as const };
   expect(managedActions(failed, 'new')).toEqual(['upgrade', 'remove']);

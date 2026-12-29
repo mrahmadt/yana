@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { AiError, type ImageRef, type PdfRef } from '@app/ai';
 import type { ChatMessage, ModelRef, Personality, PlaceEvent, RoutineFailure, ToolCall } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
@@ -7,11 +8,13 @@ import { AiService } from '../ai/ai.service';
 import { IMAGES_IN_VIEW, keptPicture, photoResult, pictureType, SCREENS_IN_VIEW } from '../chat/attachments';
 import { computerTools, REPEATS_BY_RESULT } from '../chat/computer-tools';
 import { cutOutput } from '../chat/cut-output';
-import { durableReply, patched, savedOnce } from '../chat/durable';
+import { patched, savedOnce, withSkillContext } from '../chat/durable';
 import { type FileBytes, loadFile, notCarried, partOf } from '../chat/file-content';
 import { fileTools, fileWriteTool } from '../chat/file-tools';
 import { imageTool } from '../chat/image-tool';
 import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
+import { changedKey } from '../chat/plugin-release';
+import { RequiredSkills, requiredOutput } from '../chat/required-skills';
 import {
   GO_ON,
   outputShare,
@@ -43,6 +46,7 @@ import {
   spaces,
   user,
 } from '../db/schema';
+import { BadRequestException } from '../errors';
 import { type FileOwner, FilesService } from '../files/files.service';
 import { memorySearch } from '../memory/advanced-tools';
 import { FactsService, factLine } from '../memory/facts';
@@ -67,6 +71,7 @@ import { checkStart } from './plugin-check';
 import { githubEvent, githubShort } from './signatures';
 
 type Task = typeof routines.$inferSelect;
+type Owner = Pick<Task, 'assistantId' | 'userId' | 'groupId'>;
 const QUIET = 'NO_REPORT';
 // The tools whose file goes with the report.
 const GIVES = ['generate_image', 'file_from_computer', 'file_write'];
@@ -144,11 +149,11 @@ export class RoutineWork {
   // The tools of the assistant's plugins, as a reply offers them. A server cannot ask the person questions here, and no
   // view is kept.
   private async serverTools(
-    { userId, assistantId, groupId }: Task,
+    { userId, assistantId, groupId }: Owner,
     choices: ServerChoice[],
-    room: { maxChars: () => number; used: (text: string) => void },
+    room: { maxChars: () => number; used: (text: string) => void; skills?: RequiredSkills },
   ) {
-    const secrets = choices.length ? await this.plugins.serverSecrets(assistantId) : [];
+    const secrets = choices.length && room.skills ? await this.plugins.serverSecrets(assistantId) : [];
     const hide = (text: string) => hidden(text, secrets);
     const { tools, close } = serverRunTools({
       choices,
@@ -168,11 +173,78 @@ export class RoutineWork {
   }
 
   // The plugins' tools that a run offers: none when their definitions would take more than a quarter of the room.
-  private async serverChoices(task: Task, room: number, multiplier: number): Promise<ServerChoice[]> {
+  private async serverChoices(task: Owner, room: number, multiplier: number) {
     const choices = chooseServerTools(await this.plugins.serverTools(task.assistantId));
-    if (!choices.length) return [];
+    if (!choices.length) return { choices, size: 0 };
     const { tools } = await this.serverTools(task, choices, { maxChars: () => 0, used: () => {} });
-    return rawTokens(toolsTextOf(tools)) * multiplier > room / 4 ? [] : choices;
+    const size = rawTokens(toolsTextOf(tools));
+    return size * multiplier > room / 4 ? { choices: [], size: 0 } : { choices, size };
+  }
+
+  private async ownerOf(task: Owner) {
+    const [owner] = await this.db
+      .select({
+        assistant: assistants,
+        space: spaces.name,
+        spaceAboutYou: spaces.aboutYou,
+        name: user.name,
+        aboutYou: user.aboutYou,
+      })
+      .from(assistants)
+      .innerJoin(spaces, and(eq(spaces.id, assistants.spaceId), eq(spaces.userId, task.userId)))
+      .innerJoin(user, eq(user.id, assistants.userId))
+      .where(and(eq(assistants.id, task.assistantId), eq(assistants.userId, task.userId)));
+    if (!owner) throw new Error('Assistant missing');
+    return { ...owner, person: owner.name.trim().split(/\s+/)[0] || 'the person' };
+  }
+
+  // A plugin trigger declares a dependency. Count the same base instructions, plugin
+  // definitions and result as a run. Events, memory and other tools vary at run time.
+  async checkCapacity(
+    task: Owner,
+    check: NonNullable<Task['pluginCheck']>,
+    model: ModelRef | null,
+    message: string,
+    clock: { timeZone: string; now: Date },
+  ) {
+    const skills = await this.plugins.requiredSkills(task.userId, task.assistantId, check.pluginId);
+    if (!skills) throw new BadRequestException('routines.requiredSkillsUnavailable');
+    if (!skills.length) return;
+    const ref = model ?? (await this.ai.assistantModels(task.assistantId)).reply;
+    if (!ref) throw new BadRequestException('routines.requiredSkillsModel');
+    const { window, maxOutput } = await this.ai.windowOf(ref);
+    const room = roomOf(window, maxOutput);
+    const multiplier = await this.ai.multiplierOn(ref);
+    const { assistant, person, space, aboutYou, spaceAboutYou } = await this.ownerOf(task);
+    const system = instructionsFor({
+      assistant: {
+        name: assistant.name,
+        personality: assistant.personality as Personality | null,
+        instructions: assistant.instructions,
+      },
+      person,
+      space,
+      aboutYou,
+      spaceAboutYou,
+      now: clock.now,
+      zone: clock.timeZone,
+      work: true,
+      asks: true,
+      web: true,
+      vault: true,
+      suggestPlugins: assistant.suggestions,
+    });
+    const content = [stampOf(clock.now, clock.timeZone), message, checkStart(check, [])].join('\n\n');
+    const { choices, size } = await this.serverChoices(task, room, multiplier);
+    const estimate = rawTokens(system) + rawMessage(content) + size;
+    if (
+      window < OPEN_WORK_MIN_WINDOW ||
+      (!check.delivery &&
+        !choices.some((choice) => choice.pluginId === check.pluginId && choice.tool === check.tool)) ||
+      Buffer.byteLength(JSON.stringify(requiredOutput(skills))) >
+        pagesOf(room, estimate, startOf(room, estimate, multiplier))
+    )
+      throw new BadRequestException('routines.requiredSkillsRoom');
   }
 
   private async input(
@@ -188,21 +260,9 @@ export class RoutineWork {
     search: boolean,
   ) {
     if (looksLikeSecret(`${task.name ?? ''} ${task.message}`)) throw new WorkFailure('sensitive');
-    const [owner] = await this.db
-      .select({
-        assistant: assistants,
-        space: spaces.name,
-        spaceAboutYou: spaces.aboutYou,
-        name: user.name,
-        aboutYou: user.aboutYou,
-      })
-      .from(assistants)
-      .innerJoin(spaces, and(eq(spaces.id, assistants.spaceId), eq(spaces.userId, task.userId)))
-      .innerJoin(user, eq(user.id, assistants.userId))
-      .where(and(eq(assistants.id, task.assistantId), eq(assistants.userId, task.userId)));
-    if (!owner) throw new Error('Assistant missing');
+    const owner = await this.ownerOf(task);
     const { assistant, space, spaceAboutYou, aboutYou } = owner;
-    const person = owner.name.trim().split(/\s+/)[0] || 'the person';
+    const person = owner.person;
     // The task's own model for the whole run, or the assistant's. A chosen model that is gone fails the run: it never
     // moves to another model, which could be another provider at another price.
     const own = task.model as ModelRef | null;
@@ -381,7 +441,7 @@ export class RoutineWork {
       suggestPlugins,
       vaultAllows: vault ? await this.vault.allows(assistant.id) : [],
       outside: deliveries.length > 0,
-      servers: asks && vault ? await this.serverChoices(task, roomOf(window, maxOutput), multiplier) : [],
+      servers: asks && vault ? (await this.serverChoices(task, roomOf(window, maxOutput), multiplier)).choices : [],
       spaceId: assistant.spaceId,
       assistantName: assistant.name,
       content,
@@ -441,6 +501,33 @@ export class RoutineWork {
     });
     signal.throwIfAborted();
     if ('failure' in input && input.failure) throw new WorkFailure(input.failure);
+    // A queued run must not pick up a new identity between its list read and its
+    // saved tool selection. Recheck the saved choice too on recovery.
+    if (subscription && !subscription.delivery && subscription.release) {
+      const choice = input.servers.find(
+        (each) =>
+          each.pluginId === subscription.pluginId &&
+          each.tool === subscription.tool &&
+          each.hash === subscription.hash &&
+          each.readOnly,
+      );
+      const offered = choice?.accounts?.find((each) => each.id === subscription.accountId && !each.onceOnly);
+      if (offered && changedKey(subscription.release, choice?.release)) throw new WorkFailure('tool_identity');
+      if (
+        !choice ||
+        !offered ||
+        !isDeepStrictEqual(choice.release, subscription.release) ||
+        !(await this.plugins.accountFor(
+          task.userId,
+          task.assistantId,
+          subscription.pluginId,
+          subscription.accountId,
+          choice,
+          offered,
+        ))
+      )
+        throw new WorkFailure('tool_gone');
+    }
     const { ref, system, systemWithoutTools, room, effort, maxOutputTokens } = input;
     const run = { routineId: task.id, routineRunId: runId };
     if (input.nativeSearch && !own) own = await this.ai.ownSearchFor(ref, effort.callsPerTurn, true).catch(() => null);
@@ -454,19 +541,21 @@ export class RoutineWork {
     };
     let pageRoom = 0;
     const vaultHide = await this.vault.hider(input.spaceId);
-    const servers = await this.serverTools(task, input.servers ?? [], {
-      maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
-      used: (text) => {
-        pageRoom = Math.max(0, pageRoom - rawTokens(text) * 4);
-      },
-    });
-    const hide = (text: string) => servers.hide(vaultHide(text));
     const fits = {
       maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
       used: (text: string) => {
         pageRoom = Math.max(0, pageRoom - rawTokens(text) * 4);
       },
     };
+    const hide = (text: string): string => servers.hide(vaultHide(text));
+    const skills = new RequiredSkills({
+      load: (id) => this.plugins.requiredSkills(task.userId, task.assistantId, id),
+      room: () => pageRoom,
+      used: fits.used,
+      hide,
+      save: savedOnce,
+    });
+    const servers = await this.serverTools(task, input.servers ?? [], { ...fits, skills });
     const assistantName = `${input.assistantName} (routine)`;
     // What it makes goes where its report goes.
     const group = await groupToTell(this.db, task);
@@ -664,7 +753,7 @@ export class RoutineWork {
         messages: [...reports, { role: 'user', content: input.content, keep: true }],
         tools,
         callIds: [],
-        durable: durableReply,
+        durable: withSkillContext(skills),
         maxRetries: 0,
         protectProgress: true,
         maxOutputTokens,

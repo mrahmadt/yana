@@ -38,7 +38,8 @@ import type { SecretBox } from '../secret-box';
 import { CONFIG, DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { type CommitEvents, type EventSource, pollEvents, readEvents, streamEvents } from './events';
-import { serving } from './managed.service';
+import { ManagedService, serving, servingPolicy } from './managed.service';
+import { installationAccess, saveManagedKey } from './managed-credentials';
 import { ManagedRevocations } from './managed-revocations';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
 import { secretsIn } from './programs.service';
@@ -49,6 +50,29 @@ import type { ViewPage } from './views';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Reader = Db | Tx;
+
+// Keep the owner looking at the attached release even while it is paused.
+function attached(
+  row: Pick<typeof managedPlugins.$inferSelect, 'state' | 'image' | 'previousImage' | 'policy' | 'previousPolicy'>,
+) {
+  return row.state === 'running'
+    ? { image: row.image, policy: row.policy }
+    : {
+        image: row.previousImage ?? row.image,
+        policy: row.previousPolicy ?? row.policy,
+      };
+}
+
+// Companion roles belong to the release whose skills are attached. During an
+// upgrade the new roles cannot take effect before the replacement is ready.
+const enabledSkill = sql`(${plugins.kind} <> 'server' or exists (
+  select 1 from managed_plugins m where m.id = ${plugins.id} and m.owner = ${plugins.userId}
+  and ((case when m.state='running' then m.policy else coalesce(m.previous_policy,m.policy) end)->'companion'->'skills'->>${pluginSkills.name} = 'required'
+    or jsonb_exists(${assistantPlugins.managedSkills},${pluginSkills.name}))
+))`;
+const skillImage = sql<string | null>`(select case when m.state='running' then m.image
+  when m.state in ('pending','failed','blocked') then m.previous_image end
+  from managed_plugins m where m.id=${plugins.id} and m.desired='running')`;
 
 function permission(owner: ToolRule | null | undefined, restriction?: 'ask' | 'block') {
   const rule: ToolRule = owner === 'block' ? 'block' : (restriction ?? owner ?? 'ask');
@@ -85,7 +109,12 @@ export class PluginsService {
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
     @Inject(ComputersService) private readonly computers: ComputersService,
     @Inject(ManagedRevocations) private readonly revocations: ManagedRevocations,
+    @Inject(ManagedService) private readonly managed: ManagedService,
   ) {}
+
+  saveManagedKey(owner: string, id: string, revision: number, credentialRevision: number, value: string | null) {
+    return saveManagedKey(this.db, this.box, owner, id, revision, credentialRevision, value);
+  }
 
   // Why the catalog blocks a plugin of a person: a package by its place on GitHub, a server by its address.
   private blocked(row: { kind: string; source: string }, server?: string | null): string | undefined {
@@ -138,6 +167,7 @@ export class PluginsService {
     const accounts = await db
       .select({
         id: pluginAccounts.id,
+        installationOnly: pluginAccounts.installationOnly,
         pluginId: pluginAccounts.pluginId,
         label: pluginAccounts.label,
         headers: pluginAccounts.headers,
@@ -147,6 +177,31 @@ export class PluginsService {
       .from(pluginAccounts)
       .where(inArray(pluginAccounts.pluginId, ids))
       .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id));
+    const targets = accounts.filter((a) => a.installationOnly);
+    const installations = targets.length
+      ? await db
+          .select({
+            id: managedPlugins.id,
+            state: managedPlugins.state,
+            desired: managedPlugins.desired,
+            hasKey: sql<boolean>`${managedPlugins.credential} is not null`,
+            rejected: managedPlugins.credentialRejected,
+            image: managedPlugins.image,
+            previousImage: managedPlugins.previousImage,
+            policy: managedPlugins.policy,
+            previousPolicy: managedPlugins.previousPolicy,
+          })
+          .from(managedPlugins)
+          .where(
+            and(
+              eq(managedPlugins.owner, userId),
+              inArray(
+                managedPlugins.id,
+                targets.map((t) => t.pluginId),
+              ),
+            ),
+          )
+      : [];
     const rules = tools.length
       ? await db
           .select()
@@ -160,6 +215,14 @@ export class PluginsService {
       : [];
     return rows.map((row) => {
       const server = servers.find((each) => each.pluginId === row.id);
+      const target = targets.find((t) => t.pluginId === row.id);
+      const release = installations.find((m) => m.id === row.id);
+      const image = release && serving(release);
+      const keyState: 'missing' | 'saved' | 'rejected' = !release?.hasKey
+        ? 'missing'
+        : release.rejected
+          ? 'rejected'
+          : 'saved';
       const blocked = this.blocked(row, server?.address);
       const icon = this.catalog.iconOf({
         ...(row.kind === 'github' && { source: row.source }),
@@ -167,6 +230,18 @@ export class PluginsService {
       });
       return {
         ...this.view(row, skills, uses),
+        ...(target &&
+          release && {
+            installation: {
+              target: target.id,
+              ...attached(release),
+              available: !!image && !this.catalog.managedBlocked(image),
+              ...(attached(release).policy.settings && { keyState }),
+              selections: Object.fromEntries(
+                uses.filter((use) => use.pluginId === row.id).map((use) => [use.assistantId, use.managedSkills]),
+              ),
+            },
+          }),
         ...(blocked && { blocked }),
         ...(icon && { icon }),
         ...(server && {
@@ -186,7 +261,7 @@ export class PluginsService {
             address: server.address,
             ...(server.address === `managed:${row.id}` && { managed: true }),
             accounts: accounts
-              .filter((account) => account.pluginId === row.id)
+              .filter((account) => account.pluginId === row.id && !account.installationOnly)
               .map(({ id, label, headers, signIn, needsSignIn }) => ({
                 id,
                 label,
@@ -365,17 +440,30 @@ export class PluginsService {
       )
       .orderBy(asc(plugins.slug), asc(pluginTools.name));
     const managedIds = found.filter((tool) => tool.address.startsWith('managed:')).map((tool) => tool.pluginId);
-    const active = new Set<string>();
+    const active = new Map<string, typeof managedPlugins.$inferSelect>();
     if (managedIds.length) {
       const rows = await db.select().from(managedPlugins).where(inArray(managedPlugins.id, managedIds));
       for (const row of rows) {
         const image = serving(row);
-        if (image && !this.catalog.managedBlocked(image)) active.add(row.id);
+        if (image && !this.catalog.managedBlocked(image)) active.set(row.id, row);
       }
     }
-    const tools = found
-      .filter((tool) => !tool.address.startsWith('managed:') || active.has(tool.pluginId))
-      .flatMap(({ address, ...tool }) => (this.catalog.blockedReason({ server: address }) ? [] : [tool]));
+    const tools = found.flatMap(({ address, ...tool }) => {
+      if (this.catalog.blockedReason({ server: address })) return [];
+      const row = active.get(tool.pluginId);
+      if (!row) return address.startsWith('managed:') ? [] : [tool];
+      const policy = servingPolicy(row);
+      if (!policy) return [];
+      if (policy.access === 'linked') return [tool];
+      const keyed = Object.values(policy.settings ?? {})[0]?.tools.includes(tool.name);
+      if (keyed && (!row.credential || row.credentialRejected)) return [];
+      return [
+        {
+          ...tool,
+          release: { image: attached(row).image, ...(keyed && { credentialRevision: row.credentialRevision }) },
+        },
+      ];
+    });
     if (tools.length === 0) return [];
     const accounts = await db
       .select({
@@ -500,6 +588,8 @@ export class PluginsService {
         plugin: plugins.name,
         toolId: pluginTools.id,
         callers: pluginTools.callers,
+        hash: pluginTools.hash,
+        tool: pluginTools.name,
         readOnly: pluginTools.readOnly,
         accountId: pluginAccounts.id,
         account: pluginAccounts.label,
@@ -537,12 +627,44 @@ export class PluginsService {
     assistantId: string,
     pluginId: string,
     accountId: string | null,
-    choice?: ServerChoice,
+    choice?: Pick<ServerChoice, 'toolId' | 'tool' | 'hash' | 'readOnly' | 'release'>,
     offered?: Pick<ChoiceAccount, 'rule' | 'onceOnly'>,
+    caller: 'assistant' | 'view' = 'assistant',
   ): Promise<Reached | null> {
+    const grant = () => this.currentGrant(userId, assistantId, pluginId, accountId, caller, choice, offered);
+    const row = await grant();
+    if (!row) return null;
+    if (row.installationOnly) {
+      if (!accountId || row.address !== `managed:${pluginId}` || row.signIn || row.headers || row.program) return null;
+      if (choice && caller === 'assistant' && !choice.release) return null;
+      const access = await installationAccess({
+        db: this.db,
+        box: this.box,
+        managed: this.managed,
+        owner: userId,
+        id: pluginId,
+        tool: choice?.tool,
+        expected: choice?.release,
+        authorized: async () => (await grant())?.installationOnly === true,
+      });
+      return access ? { address: row.address, access } : null;
+    }
+    return { address: row.address, access: await this.accessOf(row), program: row.program };
+  }
+
+  private async currentGrant(
+    userId: string,
+    assistantId: string,
+    pluginId: string,
+    accountId: string | null,
+    caller: 'assistant' | 'view',
+    choice?: Pick<ServerChoice, 'toolId' | 'tool' | 'hash' | 'readOnly'>,
+    offered?: Pick<ChoiceAccount, 'rule' | 'onceOnly'>,
+  ) {
     const [row] = await this.db
       .select({
         id: pluginAccounts.id,
+        installationOnly: pluginAccounts.installationOnly,
         restrictions: grants.restrictions,
         rule: pluginToolRules.rule,
         address: pluginServers.address,
@@ -568,14 +690,18 @@ export class PluginsService {
           choice
             ? and(
                 eq(pluginTools.hash, choice.hash),
+                eq(pluginTools.name, choice.tool),
                 eq(pluginTools.readOnly, !!choice.readOnly),
-                ne(pluginTools.callers, 'views'),
+                ne(pluginTools.callers, caller === 'view' ? 'assistant' : 'views'),
               )
             : undefined,
           or(isNull(pluginServers.program), this.computers.on ? eq(assistants.computer, true) : sql`false`),
           accountId
             ? eq(pluginAccounts.id, accountId)
-            : sql`(select count(*) from plugin_accounts where plugin_id = ${pluginId}) = 1`,
+            : and(
+                eq(pluginAccounts.installationOnly, false),
+                sql`(select count(*) from plugin_accounts where plugin_id = ${pluginId}) = 1`,
+              ),
           eq(plugins.id, pluginId),
           eq(plugins.userId, userId),
         ),
@@ -592,7 +718,7 @@ export class PluginsService {
       )
         return null;
     }
-    return { address: row.address, access: await this.accessOf(row), program: row.program };
+    return row;
   }
 
   async eventAccounts(userId: string, assistantId: string, accountId?: string) {
@@ -679,14 +805,34 @@ export class PluginsService {
   // model.
   async serverSecrets(assistantId: string): Promise<string[]> {
     const rows = await this.db
-      .select({ headers: pluginAccounts.headers, signIn: pluginAccounts.signIn, program: pluginServers.program })
+      .select({
+        headers: pluginAccounts.headers,
+        signIn: pluginAccounts.signIn,
+        program: pluginServers.program,
+        credential: managedPlugins.credential,
+      })
       .from(pluginAccounts)
       .innerJoin(pluginServers, eq(pluginServers.pluginId, pluginAccounts.pluginId))
       .innerJoin(grants, eq(grants.accountId, pluginAccounts.id))
       .innerJoin(plugins, eq(plugins.id, grants.pluginId))
       .innerJoin(assistants, and(eq(assistants.id, grants.assistantId), eq(assistants.userId, plugins.userId)))
+      .leftJoin(
+        managedPlugins,
+        and(
+          eq(managedPlugins.id, plugins.id),
+          eq(managedPlugins.owner, plugins.userId),
+          eq(pluginAccounts.installationOnly, true),
+        ),
+      )
       .where(eq(grants.assistantId, assistantId));
     return rows.flatMap((row) => {
+      if (row.credential) {
+        try {
+          return [this.box.open(row.credential)];
+        } catch {
+          return [];
+        }
+      }
       if (row.signIn)
         try {
           const { tokens, client } = this.box.openJson<SignedIn>(row.signIn);
@@ -722,7 +868,13 @@ export class PluginsService {
       .from(pluginServers)
       .innerJoin(plugins, eq(plugins.id, pluginServers.pluginId))
       .innerJoin(pluginAccounts, eq(pluginAccounts.pluginId, pluginServers.pluginId))
-      .where(and(eq(pluginServers.pluginId, pluginId), eq(plugins.userId, userId)))
+      .where(
+        and(
+          eq(pluginServers.pluginId, pluginId),
+          eq(plugins.userId, userId),
+          eq(pluginAccounts.installationOnly, false),
+        ),
+      )
       .orderBy(
         sql`(${pluginServers.program} is not null and exists (
           select 1 from ${grants} g join ${assistants} s on s.id = g.assistant_id
@@ -799,11 +951,12 @@ export class PluginsService {
       .where(and(eq(plugins.id, pluginId), eq(plugins.userId, userId), eq(plugins.kind, 'server')))
       .for('update');
     if (!owned) return null;
-    return tx
-      .select({ id: pluginAccounts.id, label: pluginAccounts.label })
+    const accounts = await tx
+      .select({ id: pluginAccounts.id, label: pluginAccounts.label, installationOnly: pluginAccounts.installationOnly })
       .from(pluginAccounts)
       .where(eq(pluginAccounts.pluginId, pluginId))
       .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id));
+    return accounts.some((account) => account.installationOnly) ? null : accounts;
   }
 
   // Adds an account of a server, with its key. With an unlabelled one so far, `firstLabel` labels it. Labels differ in
@@ -867,6 +1020,7 @@ export class PluginsService {
         .for('update');
       if (
         installation?.state !== 'running' ||
+        installation.policy.access !== 'linked' ||
         installation.desired !== 'running' ||
         installation.revision !== input.revision ||
         this.catalog.managedBlocked(installation.image) ||
@@ -1005,9 +1159,36 @@ export class PluginsService {
   async acceptTools(
     userId: string,
     pluginId: string,
-    read: { name: string; tools: ServerTool[]; program?: PluginProgram; address?: string },
+    read: {
+      name: string;
+      tools: ServerTool[];
+      program?: PluginProgram;
+      address?: string;
+      release?: { revision: number; image: string };
+    },
   ) {
     return this.db.transaction(async (tx) => {
+      if (read.release) {
+        const [row] = await tx
+          .select()
+          .from(managedPlugins)
+          .where(
+            and(
+              eq(managedPlugins.id, pluginId),
+              eq(managedPlugins.owner, userId),
+              eq(managedPlugins.revision, read.release.revision),
+            ),
+          )
+          .for('share');
+        const image = row && serving(row);
+        if (
+          !row ||
+          image !== read.release.image ||
+          servingPolicy(row)?.access !== 'installation' ||
+          this.catalog.managedBlocked(image)
+        )
+          throw new ConflictException('plugins.managedChanged');
+      }
       const [owned] = await tx
         .select({ id: plugins.id })
         .from(plugins)
@@ -1053,7 +1234,15 @@ export class PluginsService {
         if (before) {
           await tx.update(pluginTools).set(values).where(eq(pluginTools.id, before.id));
           // Another view changes nothing that a call does.
-          if (!same) await tx.delete(pluginToolRules).where(eq(pluginToolRules.toolId, before.id));
+          if (!same)
+            await tx
+              .delete(pluginToolRules)
+              .where(
+                and(
+                  eq(pluginToolRules.toolId, before.id),
+                  read.release ? eq(pluginToolRules.rule, 'allow') : undefined,
+                ),
+              );
         } else await tx.insert(pluginTools).values({ ...values, pluginId, name: tool.name });
       }
       await tx
@@ -1068,18 +1257,37 @@ export class PluginsService {
 
   // Sets what a call of one of the person's server tools does on one of its accounts. False when either is not theirs.
   async setRule(userId: string, pluginId: string, toolId: string, accountId: string, rule: ToolRule): Promise<boolean> {
-    const [both] = await this.db
-      .select({ id: pluginTools.id })
-      .from(pluginTools)
-      .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
-      .innerJoin(pluginAccounts, and(eq(pluginAccounts.pluginId, plugins.id), eq(pluginAccounts.id, accountId)))
-      .where(and(eq(pluginTools.id, toolId), eq(plugins.id, pluginId), eq(plugins.userId, userId)));
-    if (!both) return false;
-    await this.db
-      .insert(pluginToolRules)
-      .values({ toolId, accountId, rule })
-      .onConflictDoUpdate({ target: [pluginToolRules.toolId, pluginToolRules.accountId], set: { rule } });
-    return true;
+    return this.db.transaction(async (tx) => {
+      const [release] = await tx
+        .select()
+        .from(managedPlugins)
+        .where(and(eq(managedPlugins.id, pluginId), eq(managedPlugins.owner, userId)))
+        .for('update');
+      const [both] = await tx
+        .select({ id: pluginTools.id })
+        .from(pluginTools)
+        .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
+        .innerJoin(pluginAccounts, and(eq(pluginAccounts.pluginId, plugins.id), eq(pluginAccounts.id, accountId)))
+        .where(and(eq(pluginTools.id, toolId), eq(plugins.id, pluginId), eq(plugins.userId, userId)));
+      if (!both) return false;
+      if (release?.policy.access === 'installation' && rule !== 'block') {
+        const image = serving(release);
+        if (!image || this.catalog.managedBlocked(image)) {
+          const [saved] = await tx
+            .select()
+            .from(pluginToolRules)
+            .where(and(eq(pluginToolRules.toolId, toolId), eq(pluginToolRules.accountId, accountId)));
+          const prior = saved?.rule ?? 'ask';
+          if (prior !== rule && (rule === 'allow' || prior === 'block'))
+            throw new ConflictException('plugins.managedChanged');
+        }
+      }
+      await tx
+        .insert(pluginToolRules)
+        .values({ toolId, accountId, rule })
+        .onConflictDoUpdate({ target: [pluginToolRules.toolId, pluginToolRules.accountId], set: { rule } });
+      return true;
+    });
   }
 
   // The last error a call to a server met, or null once a call worked again.
@@ -1094,6 +1302,7 @@ export class PluginsService {
         .where(
           and(
             eq(pluginAccounts.id, account.id),
+            eq(pluginAccounts.installationOnly, false),
             isNull(pluginAccounts.signIn),
             eq(pluginAccounts.needsSignIn, error === null),
           ),
@@ -1238,8 +1447,17 @@ export class PluginsService {
     assistantId: string,
     selection: boolean | PluginAccountGrants,
     db: Reader = this.db,
+    installation?: { image: string; skills: string[] },
   ): Promise<{ ok: true } | { error: 'clash'; clash: Clash } | null> {
     return db.transaction(async (tx) => {
+      // Activation locks the installation before replacing its plugin rows.
+      const [release] = installation
+        ? await tx
+            .select()
+            .from(managedPlugins)
+            .where(and(eq(managedPlugins.id, pluginId), eq(managedPlugins.owner, userId)))
+            .for('share')
+        : [];
       const [assistant] = await tx
         .select({ id: assistants.id })
         .from(assistants)
@@ -1259,11 +1477,58 @@ export class PluginsService {
         return { ok: true as const };
       }
       let accounts = selection === true ? undefined : selection;
+      if (installation && plugin.kind !== 'server') throw new ConflictException('plugins.checkAccess');
       if (plugin.kind === 'server') {
         const available = await tx
-          .select({ id: pluginAccounts.id })
+          .select({ id: pluginAccounts.id, installationOnly: pluginAccounts.installationOnly })
           .from(pluginAccounts)
           .where(eq(pluginAccounts.pluginId, pluginId));
+        const internal = available.find((a) => a.installationOnly);
+        if (internal) {
+          if (!installation || !accounts?.[internal.id] || available.length !== 1)
+            throw new ConflictException('plugins.checkAccess');
+          if (!release || attached(release).image !== installation.image)
+            throw new ConflictException('plugins.managedChanged');
+          if (serving(release) !== installation.image || this.catalog.managedBlocked(installation.image)) {
+            // An outage cannot prevent removal of access, or allow widening it.
+            const [prior] = await tx
+              .select({ skills: assistantPlugins.managedSkills, rules: grants.restrictions })
+              .from(assistantPlugins)
+              .innerJoin(
+                grants,
+                and(
+                  eq(grants.pluginId, assistantPlugins.pluginId),
+                  eq(grants.assistantId, assistantPlugins.assistantId),
+                ),
+              )
+              .where(and(eq(grants.assistantId, assistantId), eq(grants.accountId, internal.id)));
+            const rules = accounts[internal.id];
+            if (
+              !prior ||
+              installation.skills.some((name) => !prior.skills.includes(name)) ||
+              Object.entries(prior.rules).some(([id, rule]) => rules?.[id] !== rule && rules?.[id] !== 'block')
+            )
+              throw new ConflictException('plugins.managedChanged');
+          }
+          const { policy } = attached(release);
+          const roles = policy.companion?.skills ?? {};
+          if (
+            policy.access !== 'installation' ||
+            installation.skills.some((name) => !['optional', 'recommended'].includes(roles[name] ?? ''))
+          )
+            throw new ConflictException('plugins.checkAccess');
+          const enabled = Object.keys(roles).filter(
+            (name) => roles[name] === 'required' || installation.skills.includes(name),
+          );
+          const saved = await tx
+            .select({ name: pluginSkills.name })
+            .from(pluginSkills)
+            .where(eq(pluginSkills.pluginId, pluginId));
+          if (enabled.some((name) => !saved.some((s) => s.name === name)))
+            throw new ConflictException('plugins.managedChanged');
+          const clash = await this.clash(tx, assistantId, pluginId, enabled);
+          if (clash) return { error: 'clash' as const, clash };
+        } else if (installation) throw new ConflictException('plugins.checkAccess');
         if (!accounts) {
           const [existing] = await tx
             .select()
@@ -1282,7 +1547,14 @@ export class PluginsService {
           .where(eq(pluginTools.pluginId, pluginId));
         if (selected.some(([, rules]) => Object.keys(rules).some((id) => !tools.some((t) => t.id === id))))
           throw new ConflictException('plugins.checkAccess');
-        await tx.insert(assistantPlugins).values({ assistantId, pluginId }).onConflictDoNothing();
+        const managedSkills = installation?.skills ?? [];
+        await tx
+          .insert(assistantPlugins)
+          .values({ assistantId, pluginId, managedSkills })
+          .onConflictDoUpdate({
+            target: [assistantPlugins.assistantId, assistantPlugins.pluginId],
+            set: { managedSkills },
+          });
         await revokeEvents(tx, userId, pluginId, { assistantId, keep: Object.keys(accounts) });
         await tx.delete(grants).where(and(eq(grants.assistantId, assistantId), eq(grants.pluginId, pluginId)));
         await tx
@@ -1307,6 +1579,36 @@ export class PluginsService {
     });
   }
 
+  async requiredSkills(userId: string, assistantId: string, pluginId: string) {
+    const [row] = await this.db
+      .select({ source: plugins.source, release: managedPlugins })
+      .from(plugins)
+      .innerJoin(
+        assistantPlugins,
+        and(eq(assistantPlugins.pluginId, plugins.id), eq(assistantPlugins.assistantId, assistantId)),
+      )
+      .leftJoin(managedPlugins, and(eq(managedPlugins.id, plugins.id), eq(managedPlugins.owner, userId)))
+      .where(and(eq(plugins.id, pluginId), eq(plugins.userId, userId)));
+    if (!row) return null;
+    if (row.source !== `managed:${pluginId}`) return [];
+    const release = row.release;
+    if (release?.policy.access === 'linked') return [];
+    const image = release && serving(release);
+    if (!release || !image || this.catalog.managedBlocked(image)) return null;
+    const policy = servingPolicy(release);
+    if (!policy) return null;
+    const names = Object.entries(policy.companion?.skills ?? {})
+      .filter(([, role]) => role === 'required')
+      .map(([name]) => name);
+    if (!names.length) return [];
+    const skills = await this.db
+      .select({ id: pluginSkills.id, name: pluginSkills.name, instructions: pluginSkills.instructions })
+      .from(pluginSkills)
+      .where(and(eq(pluginSkills.pluginId, pluginId), inArray(pluginSkills.name, names)))
+      .orderBy(asc(pluginSkills.name));
+    return skills.length === names.length && skills.every((s) => s.instructions.trim()) ? skills : null;
+  }
+
   // The skills an assistant uses, by name then id, as the instructions list them.
   async skillLines(assistantId: string, db: Pick<Db, 'select'> = this.db): Promise<SkillLine[]> {
     const rows = await db
@@ -1316,13 +1618,18 @@ export class PluginsService {
         description: pluginSkills.description,
         kind: plugins.kind,
         source: plugins.source,
+        image: skillImage,
       })
       .from(pluginSkills)
       .innerJoin(plugins, eq(plugins.id, pluginSkills.pluginId))
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, pluginSkills.pluginId))
-      .where(eq(assistantPlugins.assistantId, assistantId))
+      .where(and(eq(assistantPlugins.assistantId, assistantId), enabledSkill))
       .orderBy(asc(pluginSkills.name), asc(pluginSkills.id));
-    return rows.flatMap(({ kind, source, ...line }) => (this.blocked({ kind, source }) ? [] : [line]));
+    return rows.flatMap(({ kind, source, image, ...line }) =>
+      this.blocked({ kind, source }) || (kind === 'server' && (!image || this.catalog.managedBlocked(image)))
+        ? []
+        : [line],
+    );
   }
 
   // The skill of this name that an assistant uses, and whether the person wrote it as a plugin with that skill alone.
@@ -1331,6 +1638,8 @@ export class PluginsService {
       .select({
         pluginId: plugins.id,
         title: plugins.name,
+        kind: plugins.kind,
+        image: skillImage,
         name: pluginSkills.name,
         description: pluginSkills.description,
         instructions: pluginSkills.instructions,
@@ -1339,10 +1648,11 @@ export class PluginsService {
       .from(pluginSkills)
       .innerJoin(plugins, eq(plugins.id, pluginSkills.pluginId))
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, plugins.id))
-      .where(and(eq(assistantPlugins.assistantId, assistantId), eq(pluginSkills.name, name)))
+      .where(and(eq(assistantPlugins.assistantId, assistantId), eq(pluginSkills.name, name), enabledSkill))
       .limit(1);
     if (!row) return null;
-    const { pluginId, own, ...skill } = row;
+    const { pluginId, own, kind, image, ...skill } = row;
+    if (kind === 'server' && (!image || this.catalog.managedBlocked(image))) return null;
     return { pluginId, own, skill };
   }
 
@@ -1352,6 +1662,7 @@ export class PluginsService {
       .select({
         id: pluginSkills.id,
         commit: plugins.commit,
+        image: skillImage,
         kind: plugins.kind,
         source: plugins.source,
         name: pluginSkills.name,
@@ -1364,12 +1675,14 @@ export class PluginsService {
         assistantPlugins,
         and(eq(assistantPlugins.pluginId, plugins.id), eq(assistantPlugins.assistantId, assistantId)),
       )
-      .where(and(eq(pluginSkills.id, skillId), eq(plugins.userId, userId)));
-    if (!row || this.blocked(row)) return null;
+      .where(and(eq(pluginSkills.id, skillId), eq(plugins.userId, userId), enabledSkill));
+    if (!row || this.blocked(row) || (row.kind === 'server' && (!row.image || this.catalog.managedBlocked(row.image))))
+      return null;
     // An assistant loads it now: the plugin's page shows when it was last used.
     await this.db.update(pluginSkills).set({ lastUsedAt: new Date() }).where(eq(pluginSkills.id, skillId));
     // The version of its files: a skill's files change only with a new commit.
-    return { ...row, version: `${row.id}@${row.commit ?? ''}` };
+    const { image, ...skill } = row;
+    return { ...skill, version: `${row.id}@${image ?? row.commit ?? ''}` };
   }
 
   // A skill of another plugin of the assistant with one of these names.
@@ -1381,7 +1694,12 @@ export class PluginsService {
       .innerJoin(plugins, eq(plugins.id, pluginSkills.pluginId))
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, plugins.id))
       .where(
-        and(eq(assistantPlugins.assistantId, assistantId), ne(plugins.id, pluginId), inArray(pluginSkills.name, names)),
+        and(
+          eq(assistantPlugins.assistantId, assistantId),
+          ne(plugins.id, pluginId),
+          inArray(pluginSkills.name, names),
+          enabledSkill,
+        ),
       )
       .limit(1);
     return row ?? null;

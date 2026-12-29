@@ -3,6 +3,7 @@ import type {
   Language,
   LocalMinute,
   Look,
+  ManagedPolicy,
   MessageQuote,
   NotificationKind,
   PackageServer,
@@ -11,12 +12,14 @@ import type {
   PayLimit,
   PluginCheck,
   PluginProgram,
+  PluginToolRelease,
   Reminder,
   Repeat,
   RoutineFailure,
   RoutineMessage,
   ServerQuestion,
   SkillDraft,
+  SkillInput,
 } from '@app/contracts';
 import type { TextValues } from '@app/text';
 import { sql } from 'drizzle-orm';
@@ -1229,6 +1232,7 @@ export const approvals = pgTable(
     // A plugin tool's card: the tool it asks for, and whether the person chose "Always allow" (which set its rule).
     pluginToolId: uuid('plugin_tool_id'),
     pluginAccountId: uuid('plugin_account_id'),
+    pluginRelease: jsonb('plugin_release').$type<PluginToolRelease>(),
     // A card for a use of a vault item that can be allowed for good: the item, and the use.
     vaultItemId: uuid('vault_item_id'),
     vaultUse: text('vault_use', { enum: ['login', 'contact', 'read', 'change', 'run'] }),
@@ -1507,8 +1511,17 @@ export const managedPlugins = pgTable(
     userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
     plugin: text('plugin').notNull(),
     image: text('image').notNull(),
+    policy: jsonb('policy').$type<ManagedPolicy>().notNull().default({ access: 'linked' }),
+    companionSkills: jsonb('companion_skills').$type<SkillInput[]>(),
+    // Sealed personal key for the reviewed installation, never an account credential.
+    credential: text('credential'),
+    credentialRejected: boolean('credential_rejected').notNull().default(false),
+    credentialRevision: integer('credential_revision').notNull().default(0),
+    statusSupport: boolean('status_support'),
+    statusCheckedAt: timestamp('status_checked_at', { withTimezone: true }),
     // Only for routing to an existing process while the update downloads. Never reinstall this pin automatically.
     previousImage: text('previous_image'),
+    previousPolicy: jsonb('previous_policy').$type<ManagedPolicy>(),
     desired: text('desired', { enum: ['running', 'paused', 'retain', 'delete'] })
       .notNull()
       .default('running'),
@@ -1673,6 +1686,7 @@ export const pluginAccounts = pgTable(
       .notNull()
       .references(() => plugins.id, { onDelete: 'cascade' }),
     label: text('label').notNull().default(''),
+    installationOnly: boolean('installation_only').notNull().default(false),
     headers: text('headers'),
     // An account the person signed in to instead (sealed: the client, its tokens and when they expire). `needsSignIn`:
     // a refresh failed, so the person must sign in again; or the server refused the key, so it needs a new one.
@@ -1685,6 +1699,11 @@ export const pluginAccounts = pgTable(
   (table) => [
     uniqueIndex('plugin_accounts_plugin_label_idx').on(table.pluginId, table.label),
     uniqueIndex('plugin_accounts_plugin_id_idx').on(table.pluginId, table.id),
+    uniqueIndex('plugin_accounts_installation_idx').on(table.pluginId).where(sql`${table.installationOnly}`),
+    check(
+      'plugin_accounts_installation_no_credentials',
+      sql`not ${table.installationOnly} or (${table.headers} is null and ${table.signIn} is null)`,
+    ),
   ],
 );
 
@@ -1724,6 +1743,7 @@ export const pluginToolRules = pgTable(
 export const assistantPlugins = pgTable(
   'assistant_plugins',
   {
+    managedSkills: jsonb('managed_skills').$type<string[]>().notNull().default([]),
     assistantId: uuid('assistant_id')
       .notNull()
       .references(() => assistants.id, { onDelete: 'cascade' }),

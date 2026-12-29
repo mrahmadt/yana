@@ -210,6 +210,7 @@ export function Assistants({ plugin, spaceId, spaceName }: { plugin: PluginView;
           {t('plugins.assistants.title')}
         </h2>
         <p className="supporting">{t('plugins.assistants.text', { space: spaceName })}</p>
+        {plugin.installation?.available === false && <p className="supporting">{t('plugins.managed.offline')}</p>}
       </div>
       {assistants.isError && (
         <Notice tone="error">
@@ -238,6 +239,7 @@ function useAssign(plugin: PluginView, assistantId: string, name: string) {
   const labels = plugin.server?.accounts.filter(({ id }) => grants?.[id]).map(({ label }) => label);
   return {
     on: asked ?? assigned,
+    disabled: !assigned && plugin.installation?.available === false,
     busy: asked !== null,
     failed,
     access: plugin.server && (
@@ -287,6 +289,7 @@ function UseChip({ plugin, assistant }: { plugin: PluginView; assistant: Assista
         type="button"
         className="use-chip"
         aria-pressed={use.on}
+        disabled={use.disabled}
         aria-busy={use.busy}
         onClick={() => {
           if (!use.busy) void use.change(!use.on);
@@ -315,21 +318,25 @@ function UseChip({ plugin, assistant }: { plugin: PluginView; assistant: Assista
 export function UseSwitch({
   plugin,
   assistantId,
+  assistantName,
   label,
   description,
 }: {
   plugin: PluginView;
   assistantId: string;
+  assistantName: string;
   label: string;
   description?: string;
 }) {
-  const use = useAssign(plugin, assistantId, label);
+  const use = useAssign(plugin, assistantId, plugin.installation ? assistantName : label);
+  const { t } = useTranslation();
   return (
     <div className="stack-8">
       <Switch
         label={label}
-        description={description}
+        description={plugin.installation?.available === false ? t('plugins.managed.offline') : description}
         checked={use.on}
+        disabled={use.disabled}
         busy={use.busy}
         onChange={(on) => void use.change(on)}
       />
@@ -387,40 +394,43 @@ export function ServerAbout({ plugin, pair }: { plugin: PluginView; pair?: PairA
   const account = server.accounts.find((one) => one.id === chosen) ?? server.accounts[0];
   return (
     <>
-      <Accounts plugin={plugin} pair={pair} />
-      <section className="stack">
-        <div className="tool-rules-head">
-          <h2>{t('plugins.server.tools')}</h2>
-          {server.accounts.length > 1 && (
-            <fieldset className="plain-fieldset">
-              <legend className="visually-hidden">{t('plugins.tools.account')}</legend>
-              <div className="segmented">
-                {server.accounts.map((one) => (
-                  <label key={one.id} className="segment">
-                    <input
-                      type="radio"
-                      className="visually-hidden"
-                      name={`account-${plugin.id}`}
-                      checked={one === account}
-                      onChange={() => setChosen(one.id)}
-                    />
-                    <bdi>{one.label || t('plugins.accounts.unlabelled')}</bdi>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
-        </div>
-        <ModeNote mode={me.user.approvalMode} />
-        <ToolRules
-          tools={plugin.tools ?? []}
-          account={account}
-          onRule={async (tool, accountId, rule) => {
-            if (tool.id) await actions.setRule(plugin.id, tool.id, accountId, rule);
-          }}
-        />
-        <p className="supporting">{t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY })}</p>
-      </section>
+      {!plugin.installation && <Accounts plugin={plugin} pair={pair} />}
+      {(!plugin.installation || !!plugin.tools?.length) && (
+        <section className="stack">
+          <div className="tool-rules-head">
+            <h2>{t('plugins.server.tools')}</h2>
+            {server.accounts.length > 1 && (
+              <fieldset className="plain-fieldset">
+                <legend className="visually-hidden">{t('plugins.tools.account')}</legend>
+                <div className="segmented">
+                  {server.accounts.map((one) => (
+                    <label key={one.id} className="segment">
+                      <input
+                        type="radio"
+                        className="visually-hidden"
+                        name={`account-${plugin.id}`}
+                        checked={one === account}
+                        onChange={() => setChosen(one.id)}
+                      />
+                      <bdi>{one.label || t('plugins.accounts.unlabelled')}</bdi>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+          </div>
+          <ModeNote mode={me.user.approvalMode} />
+          <ToolRules
+            tools={plugin.tools ?? []}
+            narrowOnly={plugin.installation?.available === false}
+            account={plugin.installation ? { id: plugin.installation.target } : account}
+            onRule={async (tool, accountId, rule) => {
+              if (tool.id) await actions.setRule(plugin.id, tool.id, accountId, rule);
+            }}
+          />
+          <p className="supporting">{t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY })}</p>
+        </section>
+      )}
       {!plugin.blocked && pair !== null && <CheckAgain plugin={plugin} />}
       <section className="stack-8">
         <h2>{t('plugins.about.title')}</h2>

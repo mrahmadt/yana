@@ -338,12 +338,25 @@ export async function readServer(
 ): Promise<{ name: string; tools: ServerTool[]; more: boolean }> {
   const client = await connect(address, access, allowLoopback);
   try {
-    return await readTools(client, URL.parse(address)?.host ?? address);
+    const name = URL.parse(address)?.host ?? address;
+    return await (access.managed ? readManagedTools(client, name) : readTools(client, name));
   } catch (error) {
     throw problemOf(error, address, Boolean(access.auth || access.managed));
   } finally {
     await client.close().catch(() => {});
   }
+}
+
+// Managed plugins may advertise only events. Ordinary remote servers keep
+// their existing compatibility path even when they omit capabilities.
+export async function readManagedTools(client: Client, named: string) {
+  if (client.getServerCapabilities()?.tools) return readTools(client, named);
+  return { name: serverName(client, named), tools: [], more: false };
+}
+
+function serverName(client: Client, named: string) {
+  const info = client.getServerVersion();
+  return plain(info?.title ?? info?.name ?? '', PLUGIN_NAME_MAX) || named;
 }
 
 // The name and tools of the server that a client speaks to. `named`: its name when it gives none.
@@ -370,9 +383,8 @@ export async function readTools(client: Client, named: string) {
     }
     cursor = tools.length < SERVER_TOOLS_MAX ? page.nextCursor : undefined;
   } while (cursor);
-  const info = client.getServerVersion();
   return {
-    name: plain(info?.title ?? info?.name ?? '', PLUGIN_NAME_MAX) || named,
+    name: serverName(client, named),
     tools: tools.sort((a, b) => a.name.localeCompare(b.name)),
     more: tools.length >= SERVER_TOOLS_MAX,
   };

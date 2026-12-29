@@ -183,7 +183,6 @@ import { computerTools, REPEATS_BY_RESULT, tookLine } from './computer-tools';
 import { cutOutput } from './cut-output';
 import {
   cancelReply,
-  durableReply,
   enqueueReply,
   inWorkflow,
   isDurableError,
@@ -200,6 +199,7 @@ import {
   sweepEnded,
   waitApproval,
   wakeApproval,
+  withSkillContext,
   workflowState,
 } from './durable';
 import { ChatEvents } from './events';
@@ -234,7 +234,9 @@ import {
   webReferences,
 } from './instructions';
 import { messageEvent, messageView } from './message-view';
+import { releaseFailure } from './plugin-release';
 import { practiceTools } from './practice-tool';
+import { RequiredSkills } from './required-skills';
 import { allowsAction, CHECK_MESSAGES } from './safety-check';
 import { chosenIn, SELECTOR_HISTORY, selectorRequest } from './selector';
 import {
@@ -3906,6 +3908,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           detail: ask.detail ?? null,
           pluginToolId: ask.pluginToolId ?? null,
           pluginAccountId: ask.pluginAccountId ?? null,
+          pluginRelease: ask.pluginRelease ?? null,
           vaultItemId: ask.vault?.itemId ?? null,
           vaultUse: ask.vault?.use ?? null,
           question: ask.question ?? null,
@@ -3995,6 +3998,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         action: approvals.action,
         pluginToolId: approvals.pluginToolId,
         pluginAccountId: approvals.pluginAccountId,
+        pluginRelease: approvals.pluginRelease,
         vaultItemId: approvals.vaultItemId,
         vaultUse: approvals.vaultUse,
         assistantId: writerId,
@@ -4041,6 +4045,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       );
       // A stale card must not restore access or overwrite a block.
       if (closed > 0 && always && toolId) {
+        if (found.pluginRelease && (await releaseFailure(tx, userId, found.pluginAccountId, found.pluginRelease)))
+          throw new ConflictException('plugins.accessChanged');
         const saved = await tx.execute(sql`
           insert into ${pluginToolRules} (tool_id, account_id, rule)
           select t.id, a.id, 'allow' from ${pluginTools} t
@@ -4048,6 +4054,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             join ${pluginAccounts} a on a.plugin_id = p.id
             join ${assistantPluginAccounts} g on g.account_id = a.id and g.assistant_id = ${assistantId}
           where t.id = ${toolId} and a.id = ${found.pluginAccountId} and not (g.restrictions ? t.id::text)
+            and a.installation_only = ${!!found.pluginRelease}
           on conflict (tool_id, account_id) do update set rule = 'allow' where plugin_tool_rules.rule <> 'block'
           returning tool_id`);
         if (!saved.rows.length) throw new ConflictException('plugins.accessChanged');
@@ -4580,10 +4587,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ? 'Ask the person to request this change separately, without reading outside material.'
         : null);
     await run.closeServers?.();
+    const required = new RequiredSkills({
+      load: (id) => this.plugins.requiredSkills(person.id, assistant.id, id),
+      room: () => pageRoom,
+      used: (text) => {
+        pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+      },
+      hide,
+      save: savedOnce,
+    });
     const servers =
       run.choices.servers?.length &&
       serverRunTools({
         choices: run.choices.servers,
+        skills: required,
         definitions: await this.plugins.toolDefinitions(run.choices.servers.map((each) => each.toolId)),
         account: (...args) => this.plugins.accountFor(person.id, assistant.id, ...args),
         program: ({ program, access }, name, options) => {
@@ -4658,20 +4675,28 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         }),
       }),
       ...(run.choices.skills && {
-        load_skill: loadSkillTool({
-          lines: run.choices.skills.lines,
-          load: (id) => this.plugins.skillFor(person.id, assistant.id, id),
-          ...(run.choices.computer && {
-            copy: (name, version, files, signal, show) =>
-              copySkillFiles(this.computers, assistant.id, name, version, files, signal, show),
-          }),
-          ...(run.choices.noComputer && { noComputer: run.choices.noComputer }),
-          maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
-          room: () => pageRoom,
-          used: (text) => {
-            pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+        load_skill: {
+          beforeApproval: async (raw: unknown, callId: string) => {
+            const { name, file } = raw as { name: string; file?: string };
+            const line = run.choices?.skills?.lines.find((each) => each.name === name.trim());
+            if (line && file === undefined) required.explicit(callId, line.id);
+            return null;
           },
-        }),
+          ...loadSkillTool({
+            lines: run.choices.skills.lines,
+            load: (id) => this.plugins.skillFor(person.id, assistant.id, id),
+            ...(run.choices.computer && {
+              copy: (name, version, files, signal, show) =>
+                copySkillFiles(this.computers, assistant.id, name, version, files, signal, show),
+            }),
+            ...(run.choices.noComputer && { noComputer: run.choices.noComputer }),
+            maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+            room: () => pageRoom,
+            used: (text) => {
+              pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+            },
+          }),
+        },
       }),
       ...(servers && servers.tools),
       ...(run.choices.reminderAt && {
@@ -4696,6 +4721,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             const ask = (servers && pluginTool(name)?.readOnly && servers.own[name]?.approval?.(input, call)) || null;
             return ask && { ...ask, as: name };
           },
+          servers ? { own: servers.own, required } : undefined,
         ),
       }),
       ...webTools({
@@ -5300,7 +5326,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // With a file that goes only in part, a server that refuses tools is not asked again without them.
       ...(attached.partial && { withoutTools: false as const, toolsRefused: TOOLS_NEEDED }),
       messages: conversation,
-      durable: durableReply,
+      durable: withSkillContext(required),
       // The pictures that the messages and the tools' results name, read as the request is sent; at most
       // IMAGES_IN_VIEW in each call, also with the pictures that the reply reads.
       images: (file: ImageRef | PdfRef) => this.loadFile(run, file),

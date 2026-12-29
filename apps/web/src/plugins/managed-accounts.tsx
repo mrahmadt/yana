@@ -32,6 +32,15 @@ export function ManagedAccounts({
   const { t } = useTranslation();
   const [target, setTarget] = useState<Account | null>();
   const close = useCallback(() => setTarget(undefined), []);
+  if (row.policy?.access === 'installation' || plugin?.installation) {
+    if (!plugin?.installation || (running && plugin.installation.image !== row.image)) return null;
+    return (
+      <>
+        <Assistants plugin={plugin} spaceId={space.id} spaceName={space.name} />
+        <ServerAbout plugin={plugin} pair={running ? undefined : null} />
+      </>
+    );
+  }
   return (
     <>
       {plugin ? (

@@ -3,10 +3,20 @@ import { type AddressInfo, connect } from 'node:net';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { EventsExtension } from '@modelcontextprotocol/server/ext/events';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ComputerServiceError } from '../src/computers/client';
-import { managedPlugins, managedRevocations } from '../src/db/schema';
+import {
+  plugins as installed,
+  managedPlugins,
+  managedRevocations,
+  pluginAccounts,
+  pluginServers,
+  pluginSkills,
+  pluginToolRules,
+  pluginTools,
+} from '../src/db/schema';
 import { PluginCatalogService } from '../src/plugins/catalog';
 import { eventHash } from '../src/plugins/events';
 import { ManagedService } from '../src/plugins/managed.service';
@@ -88,6 +98,193 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   await yana?.close();
+});
+
+it('requires an explicit installation target and limits companion skills to each assignment', async () => {
+  const app = yana.app.get(PluginsService);
+  const user = (await owner.get('/api/me')).json.user.id;
+  const space = (await owner.post('/api/spaces', { name: 'Test', assistantName: 'Main' })).json.id;
+  const assistant = (
+    await owner.post(`/api/spaces/${space}/assistants`, {
+      name: 'Reader',
+      personality: 'calm',
+      kite: null,
+      instructions: 'Read carefully.',
+      about: '',
+    })
+  ).json.id;
+  const db = yana.db.db;
+  const skills = { guide: 'required', brief: 'recommended', packing: 'optional' } as const;
+  const companion = {
+    github: { address: 'https://github.com/example/pages', commit: 'a'.repeat(40), folder: 'plugin' },
+    skills,
+  };
+  const [row] = await db
+    .insert(managedPlugins)
+    .values({
+      ...install,
+      owner: user,
+      userId: user,
+      state: 'running',
+      policy: { access: 'installation', companion },
+    })
+    .returning();
+  if (!row) throw Error('missing installation');
+  const id = row.id;
+  await db
+    .insert(installed)
+    .values({ id, userId: user, name: 'Pages', kind: 'server', slug: 'pages', source: `managed:${id}` });
+  await db.insert(pluginServers).values({ pluginId: id, address: `managed:${id}` });
+  const [target] = await db.insert(pluginAccounts).values({ pluginId: id, installationOnly: true }).returning();
+  if (!target) throw Error('missing target');
+  const saved = await db
+    .insert(pluginSkills)
+    .values(Object.keys(skills).map((name) => ({ pluginId: id, name, description: name, instructions: `Use ${name}` })))
+    .returning();
+  const path = `/api/plugins/${id}`;
+  const assignment = `${path}/assistants/${assistant}`;
+  const give = (names: string[], pin = image) =>
+    owner.put(assignment, { accounts: { [target.id]: {} }, installation: { image: pin, skills: names } });
+  expect((await owner.put(assignment, {})).status).toBe(409);
+  expect((await give(['brief'], next)).status).toBe(409);
+  expect((await give(['unknown'])).status).toBe(409);
+  expect((await give(['brief'])).status).toBe(204);
+  expect(
+    (await admin.put(assignment, { accounts: { [target.id]: {} }, installation: { image, skills: [] } })).status,
+  ).toBe(404);
+  await db
+    .update(managedPlugins)
+    .set({ previousImage: next, previousPolicy: { access: 'installation' } })
+    .where(eq(managedPlugins.id, id));
+  expect((await app.one(user, id))?.installation?.image).toBe(image);
+  expect((await app.skillLines(assistant)).map((s) => s.name)).toEqual(['brief', 'guide']);
+  await db.update(managedPlugins).set({ previousImage: null, previousPolicy: null }).where(eq(managedPlugins.id, id));
+  expect(await app.accountFor(user, assistant, id, null)).toBeNull();
+  expect(await app.accountFor(user, assistant, id, target.id)).toMatchObject({ address: `managed:${id}` });
+  expect(await app.one(user, id)).toMatchObject({
+    server: { accounts: [] },
+    installation: { target: target.id, available: true, selections: { [assistant]: ['brief'] } },
+  });
+  expect((await owner.put(`${path}/accounts/${target.id}`, { label: 'Work' })).status).toBe(404);
+  expect((await owner.request('DELETE', `${path}/accounts/${target.id}`)).status).toBe(404);
+  expect((await app.skillLines(assistant)).map((s) => s.name)).toEqual(['brief', 'guide']);
+  expect(await app.skillNamed(assistant, 'packing')).toBeNull();
+  expect(await app.skillFor(user, assistant, saved.find((s) => s.name === 'packing')?.id ?? '')).toBeNull();
+  expect(await app.requiredSkills(user, assistant, id)).toMatchObject([{ name: 'guide', instructions: 'Use guide' }]);
+  expect((await give(['packing'])).status).toBe(204);
+  expect((await app.skillLines(assistant)).map((s) => s.name)).toEqual(['guide', 'packing']);
+  expect((await owner.request('DELETE', assignment)).status).toBe(204);
+  expect(await app.requiredSkills(user, assistant, id)).toBeNull();
+  expect((await give([])).status).toBe(204);
+  expect((await app.skillLines(assistant)).map((s) => s.name)).toEqual(['guide']);
+  const own = await app.create(user, {
+    name: 'Own',
+    skills: [{ name: 'brief', description: 'Short', instructions: 'Write briefly' }],
+  });
+  if (!('plugin' in own)) throw Error('missing own skill');
+  expect(await app.assign(user, own.plugin.id, assistant, true)).toEqual({ ok: true });
+  expect((await give(['brief'])).status).toBe(409);
+  expect(await app.skillNamed(assistant, 'brief')).toMatchObject({ pluginId: own.plugin.id });
+  expect((await give(['packing'])).status).toBe(204);
+  await db.update(managedPlugins).set({ desired: 'paused' }).where(eq(managedPlugins.id, id));
+  expect((await app.one(user, id))?.installation?.available).toBe(false);
+  const [tool] = await db
+    .insert(pluginTools)
+    .values({
+      pluginId: id,
+      name: 'read',
+      description: 'Read',
+      schema: {},
+      hash: 'known',
+      readOnly: true,
+      callers: 'assistant',
+    })
+    .returning();
+  if (!tool) throw Error('missing tool');
+  expect(await app.setRule(user, id, tool.id, target.id, 'block')).toBe(true);
+  await expect(app.setRule(user, id, tool.id, target.id, 'ask')).rejects.toThrow();
+  await expect(app.setRule(user, id, tool.id, target.id, 'allow')).rejects.toThrow();
+  expect((await give([])).status).toBe(204);
+  expect((await give(['packing'])).status).toBe(409);
+  expect(await app.requiredSkills(user, assistant, id)).toBeNull();
+  expect(await app.skillNamed(assistant, 'guide')).toBeNull();
+  expect((await app.skillLines(assistant)).map((s) => s.name)).toEqual(['brief']);
+  expect(await app.skillFor(user, assistant, saved.find((s) => s.name === 'guide')?.id ?? '')).toBeNull();
+  await app.remove(user, own.plugin.id);
+  await db.delete(installed).where(eq(installed.id, id));
+});
+
+it('keeps installation credentials out of owner views and rejects stale, foreign and malformed changes', async () => {
+  const user = (await owner.get('/api/me')).json.user.id;
+  const label = { en: 'Key', ar: 'مفتاح', es: 'Clave' };
+  const [row] = await yana.db.db
+    .insert(managedPlugins)
+    .values({
+      ...install,
+      owner: user,
+      userId: user,
+      state: 'running',
+      policy: {
+        access: 'installation',
+        headers: [{ name: 'X-Page-Key', description: 'Key', format: 'string', isSecret: true, isRequired: true }],
+        settings: { key: { header: 'X-Page-Key', scope: 'installation', tools: ['read'], label, help: label } },
+      },
+    })
+    .returning();
+  if (!row) throw Error('missing installation');
+  const path = `${api}/${row.id}/key`;
+  const input = { revision: row.revision, credentialRevision: 0, value: 'synthetic-personal-key' };
+  expect((await admin.put(path, input)).status).toBe(409);
+  const malformed = await owner.put(path, { ...input, value: `${input.value}\r\nX-Other: value` });
+  expect(malformed.status).toBe(400);
+  expect(JSON.stringify(malformed.json)).not.toContain(input.value);
+  expect((await owner.put(path, input)).status).toBe(204);
+  expect((await owner.put(path, input)).status).toBe(409);
+  const overview = (await owner.get(api)).json;
+  expect(overview.installations).toMatchObject([{ credentialRevision: 1, keyState: 'saved' }]);
+  const stored = await service.get(user, row.id);
+  expect(stored?.credential).toBeTruthy();
+  expect(stored?.credential).not.toContain(input.value);
+  expect(JSON.stringify(overview)).not.toContain(input.value);
+  expect(JSON.stringify(overview)).not.toContain(stored?.credential);
+  const db = yana.db.db;
+  await db
+    .insert(installed)
+    .values({ id: row.id, userId: user, name: 'Pages', kind: 'server', slug: 'pages', source: `managed:${row.id}` });
+  const [target] = await db.insert(pluginAccounts).values({ pluginId: row.id, installationOnly: true }).returning();
+  if (!target) throw Error('missing target');
+  const tools = await db
+    .insert(pluginTools)
+    .values(
+      ['read', 'public'].map((name) => ({
+        pluginId: row.id,
+        name,
+        description: name,
+        schema: {},
+        hash: name,
+        readOnly: true,
+        callers: 'assistant' as const,
+      })),
+    )
+    .returning();
+  for (const tool of tools)
+    await db.insert(pluginToolRules).values({ accountId: target.id, toolId: tool.id, rule: 'allow' });
+  expect((await owner.put(path, { ...input, value: null, credentialRevision: 1 })).status).toBe(204);
+  expect(await db.select().from(pluginToolRules).where(eq(pluginToolRules.accountId, target.id))).toMatchObject([
+    { toolId: tools.find((t) => t.name === 'public')?.id, rule: 'allow' },
+  ]);
+  await db.delete(installed).where(eq(installed.id, row.id));
+  expect((await service.get(user, row.id))?.credential).toBeNull();
+  await yana.db.db
+    .update(managedPlugins)
+    .set({ desired: 'paused', state: 'paused' })
+    .where(eq(managedPlugins.id, row.id));
+  expect((await owner.put(path, { ...input, credentialRevision: 2 })).status).toBe(204);
+  await yana.db.db
+    .update(managedPlugins)
+    .set({ policy: { access: 'linked' }, credential: null })
+    .where(eq(managedPlugins.id, row.id));
+  expect((await owner.put(path, { ...input, credentialRevision: 3 })).status).toBe(409);
 });
 
 it('pairs through the private listener, keeps credentials private and rejects stale and foreign handoffs', async () => {
@@ -325,6 +522,7 @@ it('pairs through the private listener, keeps credentials private and rejects st
     expect(await baseline(0)).toBe('0');
     const stopped = await owner.post(`${api}/${id}`, { action: 'pause', revision });
     expect(stopped.json.desired).toBe('paused');
+    expect(await plugins.requiredSkills(userId, assistant, id)).toEqual([]);
     await expect(discover(0)).rejects.toMatchObject({ kind: 'unreachable' });
     await expect(baseline(0)).rejects.toMatchObject({ kind: 'unreachable' });
     const resumed = await owner.post(`${api}/${id}`, { action: 'enable', revision: stopped.json.revision });

@@ -67,7 +67,8 @@ export function EnableSuggestion({
   const setError = onError ?? setLine;
   const give = async (target?: PluginView) => {
     setError(null);
-    if (target && needsAccountChoice(target) && !target.assistants.includes(assistantId)) return setChoosing(target);
+    if (target && needsAccountChoice(target) && (target.installation || !target.assistants.includes(assistantId)))
+      return setChoosing(target);
     setBusy(true);
     try {
       if (target) await actions.assign(target.id, assistantId, true);
@@ -79,17 +80,20 @@ export function EnableSuggestion({
     }
   };
   const gone = ready && !plugin && !entry;
+  const offline = plugin?.installation?.available === false && !plugin.assistants.includes(assistantId);
+  const { t } = useTranslation();
   return (
     <>
       <Button
         variant={variant}
         busy={busy}
-        disabled={disabled || !ready || gone}
+        disabled={disabled || !ready || gone || offline}
         aria-label={ariaLabel}
         onClick={() => (plugin ? void give(plugin) : setAdding(true))}
       >
         {label}
       </Button>
+      {offline && <p className="supporting">{t('plugins.managed.offline')}</p>}
       {line && (
         <p className="field-error" role="alert">
           {line}

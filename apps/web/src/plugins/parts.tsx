@@ -172,11 +172,13 @@ const RULES = ['allow', 'ask', 'block'] as const satisfies readonly ToolRule[];
 export function ToolRules({
   tools,
   account,
+  narrowOnly = false,
   onRule,
 }: {
   tools: PluginToolView[];
   // Not there: the server has no account, and so no rules.
   account?: { id: string };
+  narrowOnly?: boolean;
   onRule: (tool: PluginToolView, accountId: string, rule: ToolRule) => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -213,7 +215,13 @@ export function ToolRules({
                   <li key={tool.name}>
                     <ToolAbout tool={tool} />
                     {account && tool.rules && (
-                      <RuleChoice key={account.id} tool={tool} accountId={account.id} onRule={onRule} />
+                      <RuleChoice
+                        key={account.id}
+                        tool={tool}
+                        accountId={account.id}
+                        narrowOnly={narrowOnly}
+                        onRule={onRule}
+                      />
                     )}
                   </li>
                 ))}
@@ -230,10 +238,12 @@ export function ToolRules({
 function RuleChoice({
   tool,
   accountId,
+  narrowOnly,
   onRule,
 }: {
   tool: PluginToolView;
   accountId: string;
+  narrowOnly: boolean;
   onRule: (tool: PluginToolView, accountId: string, rule: ToolRule) => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -254,6 +264,7 @@ function RuleChoice({
                 className="visually-hidden"
                 name={name}
                 checked={rule === one}
+                disabled={narrowOnly && one !== rule && (one === 'allow' || rule === 'block')}
                 onChange={async () => {
                   setAsked(one);
                   setFailed(null);

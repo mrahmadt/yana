@@ -32,8 +32,7 @@ export async function recordFailure(tx: Tx, current: SQL | undefined, reason: Ro
   if (!won) return;
   const failures = counts ? task.failures + 1 : task.failures;
   const paused =
-    counts &&
-    failures >= 3 &&
+    (reason === 'tool_identity' || (counts && failures >= 3)) &&
     task.enabled &&
     !task.done &&
     (!!task.date || task.webhook || !!task.nextCheckAt || !!task.placeEvent);
