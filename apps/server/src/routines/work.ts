@@ -73,6 +73,11 @@ import { githubEvent, githubShort } from './signatures';
 type Task = typeof routines.$inferSelect;
 type Owner = Pick<Task, 'assistantId' | 'userId' | 'groupId'>;
 const QUIET = 'NO_REPORT';
+// A run reads its own reports of these days, so that it does not tell the same news again: the newest first, this many
+// characters of each and of all, less with a small window. The newest two go whatever their age.
+const REPORT_DAYS = 14;
+const REPORT_CHARS = 2_000;
+const REPORTS_CHARS = 24_000;
 // The tools whose file goes with the report.
 const GIVES = ['generate_image', 'file_from_computer', 'file_write'];
 const MATCH = 'MATCH\n';
@@ -349,8 +354,8 @@ export class RoutineWork {
             : { kind: 'advanced', canSave: false },
       });
     const facts = memory?.kind === 'advanced' ? recallBlock(person, memory.recalled.map(factLine)) : '';
-    const reports = await this.db
-      .select({ text: sql<string>`left(${messages.text}, 2000)`, at: messages.createdAt })
+    const told = await this.db
+      .select({ text: sql<string>`left(${messages.text}, ${sql.raw(String(REPORT_CHARS))})`, at: messages.createdAt })
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(
@@ -366,7 +371,16 @@ export class RoutineWork {
         ),
       )
       .orderBy(desc(messages.seq))
-      .limit(2);
+      .limit(200);
+    const since = now.getTime() - REPORT_DAYS * 86_400_000;
+    // About a tenth of the room at most, at four characters a token.
+    let left = Math.min(REPORTS_CHARS, Math.floor(roomOf(window, maxOutput) * 0.4));
+    const reports: typeof told = [];
+    for (const report of told) {
+      left -= report.text.length;
+      if (reports.length >= 2 && (left < 0 || report.at.getTime() < since)) break;
+      reports.push(report);
+    }
     const late = dueAt && now.getTime() >= dueAt.getTime() + 60000;
     const deliveries =
       task.webhook || task.nextCheckAt
