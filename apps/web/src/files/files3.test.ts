@@ -101,7 +101,7 @@ describe('a row in a folder', () => {
 });
 
 describe('Move to folder', () => {
-  const LONG = 'Ahmad_AlTwaijiry_Microsoft_Profile_and_the_rest_of_a_very_long_name_without_spaces.md';
+  const LONG = 'Sample_Contributor_Project_Profile_and_the_rest_of_a_very_long_name_without_spaces.md';
   const folders = [
     { name: 'Car', count: 2 },
     { name: 'البيت', count: 1 },
@@ -157,7 +157,7 @@ describe('Move to folder', () => {
 });
 
 describe('Rename', () => {
-  const LONG = 'Ahmad_AlTwaijiry_Microsoft_Profile_2026_with_every_detail.md';
+  const LONG = 'Sample_Contributor_Project_Profile_2026_with_every_detail.md';
   it('is titled Rename file, with the file’s name under the title', () => {
     const html = renderToStaticMarkup(
       createElement(RenameDialog, { file: file({ name: LONG }), onClose: nothing, onRename: later }),

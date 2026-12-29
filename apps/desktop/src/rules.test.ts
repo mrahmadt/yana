@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { allowPermission, linkTarget, noteOf, pageFile, readPin, serverOrigin } from './rules';
 
-const ORIGIN = 'http://192.168.1.73:3000';
+const ORIGIN = 'http://192.168.1.10:3000';
 
 describe('serverOrigin', () => {
   it('takes the origin of a web address', () => {
-    expect(serverOrigin('http://192.168.1.73:3000/chat/1?x=1')).toBe(ORIGIN);
+    expect(serverOrigin('http://192.168.1.10:3000/chat/1?x=1')).toBe(ORIGIN);
     expect(serverOrigin('https://home.example.com')).toBe('https://home.example.com');
   });
   it('refuses anything else', () => {
     expect(serverOrigin('file:///etc/passwd')).toBeNull();
-    expect(serverOrigin('192.168.1.73:3000')).toBeNull();
+    expect(serverOrigin('192.168.1.10:3000')).toBeNull();
     expect(serverOrigin('')).toBeNull();
   });
 });
@@ -21,11 +21,11 @@ describe('linkTarget', () => {
   });
   it('sends other sites, mail and phone links outside', () => {
     expect(linkTarget('https://example.com', ORIGIN)).toBe('outside');
-    expect(linkTarget('http://192.168.1.73:3001/', ORIGIN)).toBe('outside');
-    expect(linkTarget('https://192.168.1.73:3000/', ORIGIN)).toBe('outside');
+    expect(linkTarget('http://192.168.1.10:3001/', ORIGIN)).toBe('outside');
+    expect(linkTarget('https://192.168.1.10:3000/', ORIGIN)).toBe('outside');
     expect(linkTarget('mailto:a@example.com', ORIGIN)).toBe('outside');
     expect(linkTarget('tel:+123', ORIGIN)).toBe('outside');
-    expect(linkTarget('http://192.168.1.73:3000@evil.com/', ORIGIN)).toBe('outside');
+    expect(linkTarget('http://192.168.1.10:3000@evil.com/', ORIGIN)).toBe('outside');
   });
   it("keeps the server's own blobs in Yana", () => {
     expect(linkTarget(`blob:${ORIGIN}/x`, ORIGIN)).toBe('yana');

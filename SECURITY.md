@@ -4,8 +4,10 @@
 
 Please do not open a public issue. Everyone can read it, even before there is a fix.
 
-Use [GitHub's private form](https://github.com/mrahmadt/yana/security/advisories/new) instead. You need a GitHub account.
-Only the maintainers of Yana and you can read the report.
+Email [info@yana-assistants.com](mailto:info@yana-assistants.com) with the subject **Yana security report**.
+Start with a short description and ask for a secure way to share sensitive details.
+If GitHub shows **Report a vulnerability**, you can also use
+[GitHub's private form](https://github.com/mrahmadt/yana/security/advisories/new) with a GitHub account.
 
 Please write:
 

@@ -385,7 +385,7 @@ async function listen(person: ReturnType<Yana['browser']>, revisions = false) {
   return stream;
 }
 
-const ADMIN = { name: 'Ahmad Admin', email: 'admin@example.com', password: 'correct horse 1' };
+const ADMIN = { name: 'Robin Admin', email: 'admin@example.com', password: 'correct horse 1' };
 const SARA = { name: 'Sara', email: 'sara@example.com', password: 'sara password 1' };
 
 let admin: ReturnType<Yana['browser']>;
@@ -569,7 +569,7 @@ describe('chat', () => {
 
     // What the model was sent: the instructions, then the person's message under its time.
     const [system, first] = ai.requests.at(-1)?.messages ?? [];
-    expect(system?.content).toContain('You are Kite. You are chatting with Ahmad.');
+    expect(system?.content).toContain('You are Kite. You are chatting with Robin.');
     expect(system?.content).toContain('Asia/Riyadh');
     expect(system?.content).toContain('Help me plan my week.');
     expect(system?.content).toContain('I live in Riyadh.');
@@ -5094,12 +5094,12 @@ describe('summaries', () => {
     try {
       await fresh();
       await fill(5, 300);
-      ai.summary = '2026-12-16: Ahmad asked five questions.';
+      ai.summary = '2026-12-16: Robin asked five questions.';
       const before = ai.summaryRequests.length;
       (await say('Nothing yet?')).page.close();
       expect(await summaries()).toEqual([]);
       // The same messages with their blocks go past the threshold.
-      const block = `<memory>\nSaved facts about Ahmad that may fit this message:\n${'- A long saved fact about him. '.repeat(100)}\n</memory>`;
+      const block = `<memory>\nSaved facts about Robin that may fit this message:\n${'- A long saved fact about him. '.repeat(100)}\n</memory>`;
       await yana.db.pool.query(
         "update messages set memory = $2 where chat_id = $1 and role = 'user' and text like 'Question%'",
         [chat, { block, facts: [] }],
@@ -5116,7 +5116,7 @@ describe('summaries', () => {
   it('writes a summary after a reply, without a wait, and gives it with the messages after its boundary', async () => {
     await fresh();
     await fill(30, 300);
-    ai.summary = '2026-12-16: Ahmad asked thirty questions and got thirty answers.';
+    ai.summary = '2026-12-16: Robin asked thirty questions and got thirty answers.';
     const before = ai.summaryRequests.length;
     const { page, ended } = await say('What did I ask first?');
     expect(ended.status).toBe('complete');
@@ -5131,7 +5131,7 @@ describe('summaries', () => {
     expect(view.summary).toMatchObject({ throughSeq: Number(summary?.through_seq) });
     // The writer read the messages as data, dated, and the person's later words for corrections only.
     const asked = JSON.parse(ai.summaryRequests[before]?.messages.at(-1)?.content ?? '{}');
-    expect(asked.messages[0]).toMatchObject({ who: 'Ahmad', text: expect.stringContaining('Question 0') });
+    expect(asked.messages[0]).toMatchObject({ who: 'Robin', text: expect.stringContaining('Question 0') });
     expect(asked.laterMessages).toContain('What did I ask first?');
     // The next request carries the summary in the instructions, and only the messages after its boundary.
     await say('And then?');

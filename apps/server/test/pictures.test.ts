@@ -141,7 +141,7 @@ beforeAll(async () => {
   admin = yana.browser();
   await admin.post(
     '/api/auth/sign-up/email',
-    { name: 'Ahmad Admin', email: 'admin@example.com', password: 'correct horse 1' },
+    { name: 'Robin Admin', email: 'admin@example.com', password: 'correct horse 1' },
     { 'x-setup-token': token },
   );
   await admin.put('/api/setup/server', { name: 'Home', timeZone: 'Asia/Riyadh' });

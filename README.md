@@ -51,15 +51,27 @@ Yana speaks English, Arabic and Spanish.
 You need a computer or server that runs Linux containers with Docker. On Ubuntu and Debian the installer can add Docker
 for you. The assistants' computers need about 3 GB more disk space.
 
+On a rented cloud server, read [the steps that keep the setup private](docs/install.md#guided-setup-on-a-rented-cloud-server)
+first.
+
+To install from source on a trusted network, run:
+
+```sh
+git clone https://github.com/mrahmadt/yana.git
+cd yana
+./install.sh
+```
+
+Open the private setup link the installer prints. Keep the link and the generated `.env` file private.
+
+To use a packaged release when available:
+
 1. Open the newest **Yana** server release (`server-vX.Y.Z`) on the
    [releases page](https://github.com/mrahmadt/yana/releases).
 2. Run the install command from its notes in a terminal, on a network you trust.
 3. Open the link that the installer shows, and finish the setup in your browser.
 
-The Mac app is on the same page, as **Yana Desktop**.
-
-On a rented cloud server, read [the steps that keep the setup private](docs/install.md#guided-setup-on-a-rented-cloud-server)
-first.
+Look for **Yana Desktop** on the same page for Mac releases.
 
 **Good to know first:** the installer turns on the assistants' computers when it can. The service that runs them controls
 Docker, which can give it full access to the machine. To run Yana without them,
@@ -81,7 +93,7 @@ pnpm lint
 pnpm test    # the server's tests start PostgreSQL in Docker
 ```
 
-To run Yana from the source, run `./install.sh` in this folder.
+See [Contributing](CONTRIBUTING.md) for focused tests and pull request guidelines.
 
 | Folder | What it holds |
 | --- | --- |
