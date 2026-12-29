@@ -283,12 +283,13 @@ export class RoutineHooks {
     return { count: rows.length, retryAfter: Math.max(1, Math.ceil((oldest + 3_600_000 - Date.now()) / 1000)) };
   }
 
-  // At most one unconsumed page. Keep the cursor still while its batches
-  // drain or all this hour's starts are taken.
-  async eventDelay(tx: Pick<Db, 'select'>, routineId: string) {
+  // One waiting poll page, or one batch filled incrementally by a stream.
+  // Leave the next event at the source until there is room for it.
+  async eventDelay(tx: Pick<Db, 'select'>, routineId: string, incomingBytes?: number) {
     const hour = await this.startsThisHour(tx, routineId);
     if (hour.count >= HOOK_RUNS_PER_HOUR) return hour.retryAfter;
-    return (await this.waitingBatches(tx, routineId)) ? 5 : 0;
+    const needed = await this.waitingBatches(tx, routineId, incomingBytes);
+    return needed > (incomingBytes === undefined ? 0 : 1) ? 5 : 0;
   }
 
   // Pause all is on for the routine's assistant.

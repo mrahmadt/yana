@@ -51,6 +51,24 @@ const daily = {
 } as WorkPlan['schedule'];
 
 describe('a proposed routine', () => {
+  it('shows immediate delivery without a polling interval', () => {
+    const html = card({
+      check: {
+        plugin: 'Pages',
+        account: 'Work',
+        pluginId: 'p',
+        accountId: 'a',
+        event: 'page.created',
+        delivery: 'push',
+        hash: 'h',
+        input: {},
+        every: 15,
+      },
+    });
+    expect(html).toContain('As events arrive');
+    expect(html).not.toContain('Every 15 minutes');
+    expect(html).toContain('Approve and save');
+  });
   it('asks separately for the exact event, account and filters', () => {
     const html = card({
       check: {

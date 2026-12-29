@@ -2160,6 +2160,7 @@ export default interface Resources {
         "goesOn": "Yana keeps checking it.",
         "ignored_one": "{{count}} new item didn’t match the filter and was ignored. Last {{at}}.",
         "ignored_other": "{{count}} new items didn’t match the filter and were ignored. Last {{at}}.",
+        "immediate": "As events arrive",
         "paused": "Paused: the plugin can’t be checked",
         "pausedHint": "The routine is paused. Resume it when this is fixed.",
         "starts": "When {{plugin}} has something new"

@@ -5,7 +5,7 @@ import { and, asc, eq, isNull, lte, not, notExists, notInArray, type SQL, sql } 
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, routineEvents, routineRuns, routines } from '../db/schema';
+import { assistants, pluginAccounts, routineEvents, routineRuns, routines } from '../db/schema';
 import { looksLikeSecret } from '../memory/secret-like';
 import { ReplayUnavailable } from '../plugins/events';
 import { noteError } from '../quiet-errors';
@@ -14,7 +14,7 @@ import { deliver, dropWaiting } from './delivery';
 import { matchesFilter } from './filter';
 import { RoutineHooks } from './hooks';
 import { changeOf, type Look, lookAt, pageProblem } from './page-watch';
-import { checkProblem, newItems } from './plugin-check';
+import { checkProblem, newItems, shown } from './plugin-check';
 import { PluginChecks } from './plugin-checks';
 import { admitPage, assigned, type EventPage, position } from './plugin-events';
 import { RoutinesService } from './routines.service';
@@ -40,6 +40,7 @@ const GIVE_UP_MS = 24 * 3600_000;
 export class PageWatches implements OnModuleDestroy {
   private readonly logger = new Logger('Page watches');
   private readonly checking = new Map<string, Promise<void>>();
+  private readonly streams = new Map<string, { version: string; controller: AbortController; done: Promise<void> }>();
   private readonly closing = new AbortController();
 
   constructor(
@@ -53,12 +54,17 @@ export class PageWatches implements OnModuleDestroy {
 
   async onModuleDestroy() {
     this.closing.abort();
-    await Promise.all(this.checking.values());
+    for (const stream of this.streams.values()) stream.controller.abort();
+    await Promise.all([...this.checking.values(), ...Array.from(this.streams.values(), (s) => s.done)]);
   }
 
   // Starts the checks that are due, a few at once. None while a run of the routine works: the next check after it
   // compares with what that run was told, so nothing is lost.
   async sweep() {
+    if (!this.closing.signal.aborted)
+      await this.syncStreams().catch((error) =>
+        this.logger.warn(`Could not check subscriptions: ${noteError('routines', error)}`),
+      );
     const room = AT_ONCE - this.checking.size;
     if (room <= 0 || this.closing.signal.aborted) return;
     try {
@@ -85,6 +91,7 @@ export class PageWatches implements OnModuleDestroy {
             not(and(isNull(routines.watch), isNull(routines.pluginCheck)) as SQL),
             eq(routines.enabled, true),
             eq(assistants.routinesPaused, false),
+            sql`${routines.pluginCheck}->>'delivery' is distinct from 'push'`,
             lte(routines.nextCheckAt, sql`clock_timestamp()`),
             notExists(this.running(this.db, routines.id)),
             busy.length ? notInArray(routines.id, busy) : undefined,
@@ -115,6 +122,92 @@ export class PageWatches implements OnModuleDestroy {
     }
   }
 
+  private async syncStreams() {
+    const rows = await this.db
+      .select({
+        id: routines.id,
+        version: routines.occurrenceId,
+        plugin: routines.pluginCheck,
+        userId: routines.userId,
+        assistantId: routines.assistantId,
+        groupId: routines.groupId,
+        checkpoint: routines.watchText,
+        due: lte(routines.nextCheckAt, sql`clock_timestamp()`),
+      })
+      .from(routines)
+      .innerJoin(assistants, eq(assistants.id, routines.assistantId))
+      .innerJoin(pluginAccounts, sql`${pluginAccounts.id}::text = ${routines.pluginCheck}->>'accountId'`)
+      .where(
+        and(
+          eq(pluginAccounts.needsSignIn, false),
+          eq(routines.enabled, true),
+          eq(routines.done, false),
+          eq(assistants.routinesPaused, false),
+          sql`${routines.pluginCheck}->>'delivery' = 'push'`,
+        ),
+      )
+      .orderBy(asc(routines.nextCheckAt));
+    if (this.closing.signal.aborted) return;
+    const versions = new Map(rows.map((row) => [row.id, row.version]));
+    for (const [id, stream] of this.streams) if (versions.get(id) !== stream.version) stream.controller.abort();
+    let starts = 0;
+    for (const row of rows) {
+      const { id, version } = row;
+      if (!row.due || this.streams.has(id)) continue;
+      if (++starts > AT_ONCE) break;
+      const controller = new AbortController();
+      const done = this.check({ ...row, watch: null, known: true }, controller.signal)
+        .catch((error) => this.logger.warn(`Could not receive plugin events: ${noteError('routines', error)}`))
+        .finally(() => this.streams.delete(id));
+      this.streams.set(id, { version, controller, done });
+    }
+  }
+
+  private async receive(task: Due, page: EventPage, signal: AbortSignal) {
+    const { id, version, checkpoint } = task;
+    const saved = await runTransaction(this.db, async (tx, client) => {
+      const [row] = await tx
+        .select()
+        .from(routines)
+        .where(and(eq(routines.id, id), eq(routines.occurrenceId, version)))
+        .for('update');
+      if (
+        signal.aborted ||
+        !row?.enabled ||
+        row.done ||
+        row.watchText !== checkpoint ||
+        row.pluginCheck?.delivery !== 'push'
+      )
+        return false;
+      const [assistant] = await tx
+        .select({ paused: assistants.routinesPaused })
+        .from(assistants)
+        .where(eq(assistants.id, row.assistantId));
+      if (!assistant || assistant.paused || !(await assigned(tx, row, row.pluginCheck))) return false;
+      const at = new Date();
+      const event = page.events[0];
+      const delay = event
+        ? await this.hooks.eventDelay(
+            tx,
+            id,
+            Buffer.byteLength(shown({ timestamp: event.timestamp, data: event.data })),
+          )
+        : 0;
+      if (delay) {
+        await tx
+          .update(routines)
+          .set({ nextCheckAt: new Date(at.getTime() + delay * 1000) })
+          .where(eq(routines.id, id));
+        return false;
+      }
+      if ((await admitPage(tx, row, page, at, at)) && !(await this.running(tx, id)).length)
+        await this.hooks.startNext(tx, client, row);
+      return true;
+    });
+    if (saved) task.checkpoint = JSON.stringify({ ...position(checkpoint), cursor: page.cursor });
+    return saved;
+  }
+
   private running(db: Pick<Db, 'select'>, id: string | typeof routines.id) {
     return db
       .select({ id: routineRuns.id })
@@ -122,21 +215,26 @@ export class PageWatches implements OnModuleDestroy {
       .where(and(eq(routineRuns.routineId, id), eq(routineRuns.status, 'running')));
   }
 
-  private async check({ id, version, watch, plugin, userId, assistantId, groupId, known, checkpoint }: Due) {
+  private async check(task: Due, signal = this.closing.signal) {
+    const { id, version, watch, plugin, userId, assistantId, groupId, known, checkpoint } = task;
     let look: Look | null = null;
     let items: unknown[] | null = null;
     let page: EventPage | undefined;
     let problem: unknown;
     try {
-      const { signal } = this.closing;
       if (watch) look = await lookAt(watch, this.config.WEB_ALLOW_LOOPBACK === true, signal);
-      else if (plugin?.delivery === 'poll' && checkpoint)
+      else if (plugin?.delivery === 'push' && checkpoint) {
+        await this.plugins.poll({ userId, assistantId, groupId }, plugin, position(checkpoint).cursor, signal, (page) =>
+          this.receive(task, page, signal),
+        );
+        return;
+      } else if (plugin?.delivery === 'poll' && checkpoint)
         page = await this.plugins.poll({ userId, assistantId, groupId }, plugin, position(checkpoint).cursor, signal);
       else if (plugin?.delivery) throw new ReplayUnavailable();
       else if (plugin)
         items = (await this.plugins.items({ userId, assistantId, groupId }, plugin, known, signal)).items;
     } catch (error) {
-      if (this.closing.signal.aborted) return;
+      if (signal.aborted) return;
       problem = error;
     }
     const event = await runTransaction(this.db, async (tx, client) => {
@@ -147,16 +245,19 @@ export class PageWatches implements OnModuleDestroy {
         .where(and(eq(routines.id, id), eq(routines.occurrenceId, version)))
         .for('update');
       const every = (row?.watch ?? row?.pluginCheck)?.every;
-      if (!row || !every || !row.enabled || (await this.running(tx, id)).length) return;
+      if (!row || !every || !row.enabled || (plugin?.delivery !== 'push' && (await this.running(tx, id)).length))
+        return;
       const [assistant] = await tx
         .select({ paused: assistants.routinesPaused })
         .from(assistants)
         .where(eq(assistants.id, row.assistantId));
       if (!assistant || assistant.paused) return;
       const at = new Date();
-      const nextCheckAt = new Date(at.getTime() + every * 60_000);
+      const delayMs =
+        plugin?.delivery === 'push' ? Math.min(300_000, 10_000 * 2 ** (row.watchState?.failures ?? 0)) : every * 60_000;
+      const nextCheckAt = new Date(at.getTime() + delayMs);
       if (row.pluginCheck?.delivery) {
-        if (row.watchText !== checkpoint || this.closing.signal.aborted) return;
+        if (row.watchText !== task.checkpoint || signal.aborted) return;
         if (problem instanceof ReplayUnavailable || (page && !(await assigned(tx, row, row.pluginCheck)))) {
           return this.failed(
             tx,
@@ -182,7 +283,11 @@ export class PageWatches implements OnModuleDestroy {
       }
       if (!look && !items) {
         const failure = (row.watch ? pageProblem : checkProblem)(problem, row.watchText !== null);
-        return this.failed(tx, row, failure, at, nextCheckAt);
+        const retry =
+          plugin?.delivery === 'push' && 'told' in failure && failure.told
+            ? new Date(at.getTime() + 300_000)
+            : nextCheckAt;
+        return this.failed(tx, row, failure, at, retry);
       }
       const first = row.watchText === null;
       let events: string[] = [];

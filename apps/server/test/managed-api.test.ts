@@ -309,13 +309,29 @@ it('pairs through the private listener, keeps credentials private and rejects st
     expect(check).not.toHaveBeenCalled();
     expect(await poll(0)).toMatchObject({ cursor: '0', events: [] });
     expect(check).toHaveBeenCalledTimes(1);
+    const baseline = (account: number) =>
+      plugins.streamFor(
+        userId,
+        assistant,
+        id,
+        after.server.accounts[account].id,
+        { name: definition.name, hash: eventHash(definition), input: { folder: 'work' } },
+        null,
+        async () => {
+          throw new Error('Baseline tried to deliver an event');
+        },
+      );
+    expect(await baseline(1)).toBeNull();
+    expect(await baseline(0)).toBe('0');
     const stopped = await owner.post(`${api}/${id}`, { action: 'pause', revision });
     expect(stopped.json.desired).toBe('paused');
     await expect(discover(0)).rejects.toMatchObject({ kind: 'unreachable' });
+    await expect(baseline(0)).rejects.toMatchObject({ kind: 'unreachable' });
     const resumed = await owner.post(`${api}/${id}`, { action: 'enable', revision: stopped.json.revision });
     revision = resumed.json.revision;
     await service.tick();
     expect(await discover(0)).toMatchObject([{ name: 'page.created' }]);
+    expect(await baseline(0)).toBe('0');
     const work = await plugins.accountFor(userId, assistant, id, after.server.accounts[0].id);
     if (!work) throw new Error('Missing account');
     const client = await connectMcp(work.address, work.access);

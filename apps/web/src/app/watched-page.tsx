@@ -47,7 +47,11 @@ export function PluginStartText({ check }: { check: PluginCheck }) {
   return (
     <span className="tight">
       <span>{t('routines.plugin.starts', { plugin: isolate(pluginOf(check)) })}</span>
-      <span>{t('routines.plugin.every', { every: everyText(t, check.every) })}</span>
+      <span>
+        {check.delivery === 'push'
+          ? t('routines.plugin.immediate')
+          : t('routines.plugin.every', { every: everyText(t, check.every) })}
+      </span>
     </span>
   );
 }
