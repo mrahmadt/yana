@@ -521,15 +521,40 @@ private struct OnLockScreen: View {
 // iOS runs the intents of the buttons in the app, never here.
 @MainActor
 enum CaptureSession {
-  static func toggle() async throws {}
+  static func toggle(to: CaptureTarget?) async throws {}
   static func end(send: Bool) async {}
+  // For the list of a button's choices (CaptureTarget.swift).
+  nonisolated static func words(_ key: String) -> String { YanaWidget.words(key) }
+  nonisolated static func targets() async -> Data? {
+    guard let phone = Phone.saved() else { return nil }
+    return await ask(phone, "targets").data
+  }
+}
+
+// What the person changes when they edit the widget or the control.
+@available(iOS 18.0, *)
+struct TellConfiguration: WidgetConfigurationIntent, ControlConfigurationIntent {
+  static let title = LocalizedStringResource("capture_tell", table: "YanaWidgetWords")
+
+  @Parameter(title: LocalizedStringResource("capture_to", table: "YanaWidgetWords")) var to: CaptureTarget?
+}
+
+@available(iOS 18.0, *)
+extension CaptureTarget {
+  // The two lines of a button: "Tell Nora", or "Tell Yana" and the space. With Yana's own lock on, no names.
+  var lines: (String, String?) {
+    guard kept("yana.lock") == nil, let name else { return (words("capture_tell"), nil) }
+    if space != nil { return (words("capture_tell"), name) }
+    // Marks around the name keep its own order in an Arabic line, as in src/news-words.ts.
+    return (words("capture_tellName", ["name": language == "ar" ? "\u{2068}\(name)\u{2069}" : name]), nil)
+  }
 }
 
 // On the Home Screen: the whole widget is one button.
 @available(iOS 18.0, *)
 struct TellWidget: Widget {
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: "tell", provider: Always()) { _ in Tell() }
+    AppIntentConfiguration(kind: "tell", intent: TellConfiguration.self, provider: Chosen()) { Tell(to: $0.to) }
       .configurationDisplayName(words("capture_tell"))
       .description(words("capture_tellText"))
       .supportedFamilies([.systemSmall])
@@ -538,36 +563,48 @@ struct TellWidget: Widget {
   }
 }
 
-// In Control Center, on the Lock Screen and for the Action button. iOS shows its words in the phone's language.
+// In Control Center, on the Lock Screen and for the Action button.
 @available(iOS 18.0, *)
 struct TellControl: ControlWidget {
-  private static let name = LocalizedStringResource("capture_tell", table: "YanaWidgetWords")
-
   var body: some ControlWidgetConfiguration {
-    StaticControlConfiguration(kind: "tell-control") {
-      ControlWidgetButton(action: TellYanaIntent()) { Label(String(localized: Self.name), systemImage: "mic.fill") }
+    AppIntentControlConfiguration(kind: "tell-control", intent: TellConfiguration.self) { chosen in
+      ControlWidgetButton(action: TellYanaIntent(to: chosen.to)) {
+        let (title, space) = (chosen.to ?? .account).lines
+        Label {
+          Text(title)
+          if let space { Text(space) }
+        } icon: {
+          Image(systemName: "mic.fill")
+        }
+      }
     }
-    .displayName(Self.name)
+    .displayName(LocalizedStringResource("capture_tell", table: "YanaWidgetWords"))
     .description(LocalizedStringResource("capture_tellText", table: "YanaWidgetWords"))
   }
 }
 
-// It never changes.
-private struct Always: TimelineProvider {
-  struct Entry: TimelineEntry { let date: Date }
-  func placeholder(in context: Context) -> Entry { Entry(date: .now) }
-  func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) { completion(Entry(date: .now)) }
-  func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-    completion(Timeline(entries: [Entry(date: .now)], policy: .never))
+@available(iOS 18.0, *)
+private struct Chosen: AppIntentTimelineProvider {
+  struct Entry: TimelineEntry {
+    let date = Date.now
+    var to: CaptureTarget?
+  }
+  func placeholder(in context: Context) -> Entry { Entry() }
+  func snapshot(for chosen: TellConfiguration, in context: Context) async -> Entry { Entry(to: chosen.to) }
+  // The app has it drawn again when Yana's lock changes.
+  func timeline(for chosen: TellConfiguration, in context: Context) async -> Timeline<Entry> {
+    Timeline(entries: [Entry(to: chosen.to)], policy: .never)
   }
 }
 
 @available(iOS 18.0, *)
 private struct Tell: View {
+  let to: CaptureTarget?
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    Button(intent: TellYanaIntent()) {
+    let (title, space) = (to ?? .account).lines
+    Button(intent: TellYanaIntent(to: to)) {
       VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .top) {
           YanaKite().frame(width: 36, height: 36)
@@ -578,7 +615,8 @@ private struct Tell: View {
             .accessibilityHidden(true)
         }
         Spacer(minLength: 0)
-        Text(words("capture_tell")).font(face(16, .semibold)).lineLimit(1)
+        Text(title).font(face(16, .semibold)).lineLimit(space == nil ? 2 : 1)
+        if let space { Text(space).font(face(14, .regular)).lineLimit(1).foregroundStyle(Clarity.muted(scheme)) }
       }
       .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
     }

@@ -31,12 +31,12 @@ final class CaptureSession {
   // While one waits for the microphone, a second press changes nothing.
   private static var starting = false
 
-  static func toggle() async throws {
+  static func toggle(to target: CaptureTarget?) async throws {
     if let current { return current.finish() }
     guard !starting else { return }
     starting = true
     defer { starting = false }
-    let session = try CaptureSession()
+    let session = try CaptureSession(to: target)
     shown = session
     await session.start()
   }
@@ -52,6 +52,11 @@ final class CaptureSession {
     for old in Activity<CaptureAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
   }
 
+  // For the list of a button's choices (CaptureTarget.swift).
+  nonisolated static func words(_ key: String) -> String { CaptureSend.words(key) }
+  nonisolated static func targets() async -> Data? { await CaptureSend.targets() }
+
+  private let target: CaptureTarget?
   private let activity: Activity<CaptureAttributes>
   private var engine = AVAudioEngine()
   private let request = SFSpeechAudioBufferRecognitionRequest()
@@ -72,7 +77,8 @@ final class CaptureSession {
   private var broke = false
 
   // The Live Activity comes before the microphone: without one, iOS ends an app that records.
-  private init() throws {
+  private init(to target: CaptureTarget?) throws {
+    self.target = target
     for old in Activity<CaptureAttributes>.activities {
       Task { await old.end(nil, dismissalPolicy: .immediate) }
     }
@@ -242,7 +248,7 @@ final class CaptureSession {
         return close(broke ? .failed : .nothing)
       }
       await show(.init(phase: .sending))
-      let outcome = await SpokenNotes.shared.send(words)
+      let outcome = await SpokenNotes.shared.send(words, assistant: target?.assistant, space: target?.space)
       touch()
       quiet()
       switch outcome {

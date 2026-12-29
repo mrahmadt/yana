@@ -11,10 +11,16 @@ struct TellYanaIntent: AudioRecordingIntent, LiveActivityIntent {
   static let title: LocalizedStringResource = "capture_tell"
   static let openAppWhenRun = false
 
+  // Without one: whom the person chose in Yana's settings.
+  @Parameter(title: "capture_to") var to: CaptureTarget?
+
+  init() {}
+  init(to: CaptureTarget?) { self.to = to }
+
   // iOS gives this 30 seconds, and a note may be longer: it goes on after this returns.
   @MainActor
   func perform() async throws -> some IntentResult {
-    try await CaptureSession.toggle()
+    try await CaptureSession.toggle(to: to)
     return .result()
   }
 }

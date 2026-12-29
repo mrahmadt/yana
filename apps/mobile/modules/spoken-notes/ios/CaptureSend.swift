@@ -20,9 +20,18 @@ public enum CaptureSend {
       ?? Bundle.main.preferredLocalizations.first ?? "en"
   }
 
-  static func words(_ key: String) -> String {
+  public static func words(_ key: String) -> String {
     let texts = Bundle.main.path(forResource: language, ofType: "lproj").flatMap { Bundle(path: $0) }
     return NSLocalizedString(key, bundle: texts ?? .main, comment: "")
+  }
+
+  // Whom a note can go to (`QuickNotes` in packages/contracts).
+  public static func targets() async -> Data? {
+    guard let phone, let url = URL(string: "\(phone.server)/api/phone/targets") else { return nil }
+    var get = URLRequest(url: url, timeoutInterval: 8)
+    get.httpShouldHandleCookies = false
+    get.setValue("Bearer \(phone.secret)", forHTTPHeaderField: "Authorization")
+    return try? await URLSession.shared.data(for: get).0
   }
 
   static var phone: Phone? {
