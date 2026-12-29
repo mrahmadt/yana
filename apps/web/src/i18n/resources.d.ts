@@ -2980,7 +2980,7 @@ export default interface Resources {
         "lock": "Lock Yana",
         "lockText": "Yana asks for Face ID, a fingerprint or the device’s passcode when you open it, and again after a minute away. Yana’s widgets then show no names or messages. Notifications stay as they are.",
         "notes": {
-          "first": "First space’s main assistant ({{name}})",
+          "first": "{{name}} (first space’s main assistant)",
           "text": "For the notes you speak with Tell Yana on your iPhone. A widget or button can have its own assistant.",
           "to": "Quick notes go to"
         },
