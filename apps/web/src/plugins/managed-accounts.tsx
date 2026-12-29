@@ -31,6 +31,21 @@ export function ManagedAccounts({
 }) {
   const { t } = useTranslation();
   const [target, setTarget] = useState<Account | null>();
+  const [supported, setSupported] = useState<string>();
+  const release = `${row.id}:${row.revision}`;
+  const linked = running && row.policy?.access !== 'installation' && !!plugin?.server?.accounts.length;
+  useEffect(() => {
+    if (!linked) return;
+    let active = true;
+    void api<{ revision: number; supported: boolean }>('GET', `${path}/${row.id}/status-support`)
+      .then((result) => {
+        if (active) setSupported(result.revision === row.revision && result.supported ? release : undefined);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [linked, release, row.id, row.revision]);
   const close = useCallback(() => setTarget(undefined), []);
   if (row.policy?.access === 'installation' || plugin?.installation) {
     if (!plugin?.installation || (running && plugin.installation.image !== row.image)) return null;
@@ -45,7 +60,12 @@ export function ManagedAccounts({
     <>
       {plugin ? (
         <>
-          <ServerAbout plugin={plugin} pair={running ? (account) => setTarget(account ?? null) : null} />
+          <ServerAbout
+            key={release}
+            plugin={plugin}
+            monitor={linked && supported === release}
+            pair={running ? (account) => setTarget(account ?? null) : null}
+          />
           <Assistants plugin={plugin} spaceId={space.id} spaceName={space.name} />
         </>
       ) : (

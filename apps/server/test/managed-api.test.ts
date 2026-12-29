@@ -314,6 +314,8 @@ it('pairs through the private listener, keeps credentials private and rejects st
   let refuseRevocation = '';
   let rejectToken = false;
   let refreshes = 0;
+  let lookups = 0;
+  let monitoring = false;
   const http = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
@@ -328,7 +330,12 @@ it('pairs through the private listener, keeps credentials private and rejects st
       case '/.well-known/oauth-protected-resource/mcp':
         return json({ resource: `${base}/mcp`, authorization_servers: [base] });
       case '/.well-known/oauth-authorization-server':
+        lookups++;
         return json({
+          ...(monitoring && {
+            scopes_supported: ['yana.status.v1'],
+            grant_types_supported: ['urn:ietf:params:oauth:grant-type:token-exchange'],
+          }),
           issuer: base,
           registration_endpoint: `${base}/register`,
           authorization_endpoint: `${base}/authorize`,
@@ -401,7 +408,7 @@ it('pairs through the private listener, keeps credentials private and rejects st
     const pair = async (input: object) => {
       ready = false;
       const made = await owner.post(start, { revision, ...input });
-      expect(made.status).toBe(201);
+      expect(made.status, made.json.message).toBe(201);
       expect(made.json.expiresAt - Date.now()).toBeGreaterThan(60000);
       expect(JSON.stringify(made.json)).not.toContain('private-');
       const path = `${api}/pair/${made.json.id}`;
@@ -424,6 +431,23 @@ it('pairs through the private listener, keeps credentials private and rejects st
     const plugin = (await owner.get('/api/plugins')).json[0];
     expect(plugin.assistants).toEqual([]);
     expect(plugin.server.accounts).toMatchObject([{ label: 'Work', signIn: true }]);
+    const status = `${api}/${id}/accounts/${plugin.server.accounts[0].id}/status`;
+    expect((await admin.post(status, {})).status).toBe(404);
+    expect((await owner.post(status, {})).json).toEqual({ result: 'unsupported' });
+    const support = `${api}/${id}/status-support`;
+    const count = lookups;
+    expect((await owner.get(support)).json).toEqual({ revision, supported: false });
+    expect(lookups).toBe(count);
+    expect((await admin.get(support)).status).toBe(404);
+    monitoring = true;
+    await yana.db.db
+      .update(managedPlugins)
+      .set({ statusSupport: null, statusCheckedAt: null })
+      .where(eq(managedPlugins.id, id));
+    const checks = await Promise.all([owner.get(support), owner.get(support)]);
+    for (const check of checks) expect(check.json).toEqual({ revision, supported: true });
+    expect(lookups).toBe(count + 1);
+    monitoring = false;
     expect(JSON.stringify(plugin)).not.toContain('private-');
     const space = (await owner.post('/api/spaces', { name: 'Work', assistantName: 'Main' })).json.id;
     const assistant = (

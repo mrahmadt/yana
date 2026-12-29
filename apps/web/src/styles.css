@@ -9141,6 +9141,18 @@ a.file-card:hover {
   min-inline-size: 0;
 }
 
+.monitor-state[data-state="connected"] {
+  color: var(--color-success);
+}
+
+.monitor-state[data-state="reconnect"] {
+  color: var(--color-warning);
+}
+
+.monitor-actions {
+  justify-content: flex-end;
+}
+
 /* On a phone the button goes under the words, which keep the width; the menu stays beside them. */
 @media (max-width: 47.99rem) {
   .account-list > li > .grow {

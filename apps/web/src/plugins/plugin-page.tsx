@@ -383,7 +383,15 @@ function GitHubAbout({ plugin }: { plugin: PluginView }) {
 }
 
 // A server: its accounts, its tools with their rules, its changes and its address.
-export function ServerAbout({ plugin, pair }: { plugin: PluginView; pair?: PairAccount | null }) {
+export function ServerAbout({
+  plugin,
+  pair,
+  monitor = false,
+}: {
+  plugin: PluginView;
+  pair?: PairAccount | null;
+  monitor?: boolean;
+}) {
   const { t } = useTranslation();
   const actions = usePluginActions();
   const { me } = useOutletContext<ShellContext>();
@@ -394,7 +402,7 @@ export function ServerAbout({ plugin, pair }: { plugin: PluginView; pair?: PairA
   const account = server.accounts.find((one) => one.id === chosen) ?? server.accounts[0];
   return (
     <>
-      {!plugin.installation && <Accounts plugin={plugin} pair={pair} />}
+      {!plugin.installation && <Accounts plugin={plugin} pair={pair} monitor={monitor} />}
       {(!plugin.installation || !!plugin.tools?.length) && (
         <section className="stack">
           <div className="tool-rules-head">

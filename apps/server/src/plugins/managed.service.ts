@@ -26,6 +26,7 @@ import { GitHubProblem } from './github';
 import { clearKeyPermissions, sameCredentialBinding } from './managed-binding';
 import { managedCompanion } from './managed-companion';
 import { materializeInstallation } from './managed-materialization';
+import { discoverStatus } from './managed-status';
 import {
   type Access,
   connectOver,
@@ -351,6 +352,50 @@ export class ManagedService implements OnApplicationShutdown {
   // Account credentials travel inside the tunnel. Only the outer upgrade carries the manager secret.
   authorization(owner: string, id: string, revision?: number, db?: Pick<Db, 'select'>) {
     return this.route(owner, id, 'authorization', revision, db);
+  }
+
+  private readonly statusRequests = new Map<string, Promise<boolean>>();
+
+  async recordSupport(owner: string, id: string, revision: number, supported: boolean | null) {
+    const [saved] = await this.db
+      .update(table)
+      .set({ statusSupport: supported, statusCheckedAt: new Date() })
+      .where(
+        and(
+          eq(table.id, id),
+          eq(table.owner, owner),
+          eq(table.revision, revision),
+          eq(table.state, 'running'),
+          supported === null ? isNull(table.statusSupport) : undefined,
+        ),
+      )
+      .returning({ id: table.id });
+    return !!saved && supported === true;
+  }
+
+  async statusSupport(owner: string, id: string) {
+    const row = await this.get(owner, id);
+    if (row?.policy.access !== 'linked') return null;
+    const { revision } = row;
+    if (row.state !== 'running' || row.desired !== 'running' || this.catalog.managedBlocked(row.image))
+      return { revision, supported: false };
+    if (row.statusSupport !== null || (row.statusCheckedAt && Date.now() - row.statusCheckedAt.getTime() < 60000))
+      return { revision, supported: row.statusSupport === true };
+    const key = `${id}:${revision}`;
+    let pending = this.statusRequests.get(key);
+    if (!pending) {
+      pending = this.authorization(owner, id, revision)
+        .then((route) => discoverStatus(route.endpoint, route.request))
+        .catch(() => null)
+        .then((supported) => this.recordSupport(owner, id, revision, supported))
+        .finally(() => this.statusRequests.delete(key));
+      this.statusRequests.set(key, pending);
+    }
+    return { revision, supported: await pending };
+  }
+
+  monitoring(owner: string, id: string, revision: number) {
+    return this.route(owner, id, 'linked', revision);
   }
 
   installationRoute(owner: string, id: string) {

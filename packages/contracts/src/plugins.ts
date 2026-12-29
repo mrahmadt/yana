@@ -603,6 +603,17 @@ export type ManagedInstallation = {
   state: 'pending' | 'running' | 'paused' | 'retained' | 'blocked' | 'failed' | 'starting' | 'attention';
   retryAt: string | null;
 };
+export type ManagedAccountStatus =
+  | { result: 'unsupported' | 'unavailable' }
+  | {
+      result: 'ok';
+      ready: boolean;
+      state: 'connected' | 'disconnected' | 'reconnect' | 'unknown';
+      supported: string[];
+      granted: string[];
+      pending: number;
+    };
+
 export type ManagedOverview = {
   configured: boolean;
   catalog: (Omit<ManagedPlugin, 'managed'> & { image: string; version: string; policy?: ManagedPolicy })[];

@@ -469,6 +469,11 @@ export class SignInService {
     };
   }
 
+  async monitoringCredential(owner: string, id: string, accountId: string) {
+    const saved = await this.current(accountId);
+    return saved && !saved.dead && saved.managed?.owner === owner && saved.managed.id === id ? saved : null;
+  }
+
   // An account's sign-in, refreshed first when its token is about to expire, or `force`. Under the account's lock,
   // short: the token request ends after 15 seconds. `dead`: the service no longer accepts it (the account is marked).
   // A refresh that fails otherwise (the service is down) keeps the token it had.
