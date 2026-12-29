@@ -2967,7 +2967,7 @@
       "month": "This month",
       "minutes": "{{minutes}} min",
       "limit": "{{minutes}} of {{limit}} min",
-      "price": "Your provider charges for this audio. The cost is not included in the estimate above."
+      "price": "Your provider may charge for this audio. The cost is not included in the estimate above."
     }
   },
   "vault": {

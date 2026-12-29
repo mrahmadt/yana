@@ -3993,7 +3993,7 @@ export default interface Resources {
         "limit": "{{minutes}} of {{limit}} min",
         "minutes": "{{minutes}} min",
         "month": "This month",
-        "price": "Your provider charges for this audio. The cost is not included in the estimate above.",
+        "price": "Your provider may charge for this audio. The cost is not included in the estimate above.",
         "title": "Voice transcription for plugins"
       },
       "split": "{{api}} with API keys, {{plans}} with plans.",

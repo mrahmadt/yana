@@ -3024,7 +3024,7 @@
       "month": "Este mes",
       "minutes": "{{minutes}} min",
       "limit": "{{minutes}} de {{limit}} min",
-      "price": "Tu proveedor cobra por este audio. El costo no se incluye en la estimación anterior."
+      "price": "Es posible que tu proveedor cobre por este audio. El costo no se incluye en la estimación anterior."
     }
   },
   "vault": {
