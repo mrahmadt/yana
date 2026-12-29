@@ -12,17 +12,20 @@ matters and keeps working while you are away. You use them in a browser, on your
 [Report a problem](https://github.com/mrahmadt/yana/issues/new/choose) · [Security](SECURITY.md)
 
 <p align="center">
-  <img src="docs/pictures/chat.png" alt="A chat with the assistant Nora, who plans a birthday and sets a reminder." width="30%">
+  <img src="docs/pictures/chat.png" alt="A chat with the assistant Nora, who plans a birthday and sets a reminder." width="23%">
   &nbsp;
-  <img src="docs/pictures/approval.png" alt="The assistant Theo shows an email and asks before it sends it. The buttons are Allow once and Deny." width="30%">
+  <img src="docs/pictures/computer.png" alt="Nora’s computer on a phone. The person has control and types a message for a cake with the phone’s keyboard." width="23%">
   &nbsp;
-  <img src="docs/pictures/routines.png" alt="The routines of an assistant, each with its time and a switch." width="30%">
+  <img src="docs/pictures/approval.png" alt="The assistant Theo shows an email and asks before it sends it. The buttons are Allow once and Deny." width="23%">
+  &nbsp;
+  <img src="docs/pictures/routines.png" alt="The routines of an assistant, each with its time and a switch." width="23%">
 </p>
 
 ## What an assistant can do
 
 - **Use a computer.** It opens websites, runs programs and makes Word, Excel, PowerPoint and PDF files, on a desktop of
-  its own. You can watch the screen and take control at any time.
+  its own. You can watch the screen and take control at any
+  time, also from your phone.
 - **Work on its own.** Routines start at a set time, when a web page changes, when a plugin has something new, when
   another service calls, or when you arrive at a place or leave it.
 - **Use your tools.** Connect mail, calendars and other services with plugins and MCP servers. Teach your own way of
