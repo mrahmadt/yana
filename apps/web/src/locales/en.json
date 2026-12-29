@@ -4448,7 +4448,7 @@
     },
     "capture": {
       "tell": "Tell Yana",
-      "tellText": "Speak a note to your main assistant without opening Yana.",
+      "tellText": "Speak a note to an assistant without opening Yana.",
       "tellName": "Tell {{name}}",
       "to": "Send to",
       "account": "As chosen in Yana’s settings",

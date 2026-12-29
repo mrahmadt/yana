@@ -4535,7 +4535,7 @@
     },
     "capture": {
       "tell": "Dile a Yana",
-      "tellText": "Dicta una nota a tu asistente principal sin abrir Yana.",
+      "tellText": "Dicta una nota a un asistente sin abrir Yana.",
       "tellName": "Dile a {{name}}",
       "to": "Enviar a",
       "account": "Lo elegido en la configuración de Yana",

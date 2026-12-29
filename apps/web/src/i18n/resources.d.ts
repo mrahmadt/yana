@@ -1072,7 +1072,7 @@ export default interface Resources {
         "space": "The space’s main assistant",
         "tell": "Tell Yana",
         "tellName": "Tell {{name}}",
-        "tellText": "Speak a note to your main assistant without opening Yana.",
+        "tellText": "Speak a note to an assistant without opening Yana.",
         "to": "Send to",
         "unsent": "Not sent to Yana",
         "waiting": "Waiting to send"
