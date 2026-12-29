@@ -26,8 +26,10 @@ async function readKept(key: string): Promise<Phone | null> {
 
 export async function savePhone(phone: Phone): Promise<void> {
   await SecureStore.setItemAsync(KEY, JSON.stringify(phone), OPTIONS);
-  void reloadWidgets();
-  void sendNotes().catch(() => {});
+  // Android's notes are sent with what the widgets were told.
+  void reloadWidgets()
+    .finally(sendNotes)
+    .catch(() => {});
 }
 
 // The app leaves this server: it stops telling this phone anything.

@@ -72,13 +72,17 @@ const withIphone: ConfigPlugin<{ words: Words; apns: string }> = (config, { word
     entitlements: `<key>aps-environment</key><string>${apns}</string>`,
   });
 
+// Whom a "Tell Yana" widget gives its notes: asked when it is placed, and changed later.
+const CHOICE = `
+  android:configure="app.yana.widget.TellChoiceActivity"
+  android:widgetFeatures="reconfigurable"`;
 // Android's list of widgets shows one entry for each, which the person makes larger or smaller. `cells`: its first size.
 // `word`: its name in the texts, and with `Text` what it does.
-const KINDS = [
+const KINDS: { id: string; word: string; receiver: string; cells: number; width: number; more?: string }[] = [
   { id: 'newest', word: 'newest', receiver: 'NewestWidget', cells: 4, width: 250 },
   { id: 'list', word: 'list', receiver: 'ListWidget', cells: 4, width: 250 },
   { id: 'count', word: 'count', receiver: 'CountWidget', cells: 2, width: 110 },
-  { id: 'tell', word: 'capture_tell', receiver: 'TellWidget', cells: 2, width: 110 },
+  { id: 'tell', word: 'capture_tell', receiver: 'TellWidget', cells: 2, width: 110, more: CHOICE },
 ];
 // Of the sheet that listens (TellActivity.kt).
 const SHEET_COLORS = {
@@ -158,11 +162,15 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
           cpSync(join(from, 'previews', `${id}-${language}.png`), join(main, pictures, `yana_widget_${id}.png`));
       }
       const provider = readFileSync(join(from, 'provider.xml'), 'utf8');
-      for (const { id, cells, width } of KINDS)
+      for (const { id, cells, width, more = '' } of KINDS)
         write(
           'res/xml',
           `yana_widget_${id}.xml`,
-          provider.replaceAll('{{id}}', id).replaceAll('{{cells}}', `${cells}`).replaceAll('{{width}}', `${width}`),
+          provider
+            .replaceAll('{{id}}', id)
+            .replaceAll('{{cells}}', `${cells}`)
+            .replaceAll('{{width}}', `${width}`)
+            .replaceAll('{{more}}', more),
         );
       return mod;
     },
@@ -202,6 +210,16 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
             'orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode',
         },
       },
+      {
+        $: {
+          'android:name': 'app.yana.widget.TellChoiceActivity',
+          'android:exported': 'false',
+          'android:label': '@string/yana_widget_tell',
+          'android:theme': '@style/YanaTell',
+          'android:excludeFromRecents': 'true',
+        },
+        'intent-filter': [{ action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_CONFIGURE' } }] }],
+      },
     ];
     // Apart, as Expo's types know no label of a service.
     const tile = {
@@ -213,6 +231,14 @@ const withAndroid: ConfigPlugin<{ words: Words }> = (config, { words }) => {
     };
     app.service = [
       ...others(app.service),
+      // Sends the notes that wait (SpokenNotes.kt).
+      {
+        $: {
+          'android:name': 'app.yana.widget.SpokenNotesJob',
+          'android:exported': 'false',
+          'android:permission': 'android.permission.BIND_JOB_SERVICE',
+        },
+      },
       {
         $: tile,
         'intent-filter': [{ action: [{ $: { 'android:name': 'android.service.quicksettings.action.QS_TILE' } }] }],

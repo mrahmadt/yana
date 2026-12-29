@@ -81,7 +81,7 @@ class News(val status: Int, val at: Long, val waiting: Int?, val chats: List<Cha
     private fun now() = System.currentTimeMillis()
 
     // 0: no answer.
-    private fun get(saved: Saved, path: String): Pair<Int, ByteArray?> = runCatching {
+    fun get(saved: Saved, path: String): Pair<Int, ByteArray?> = runCatching {
       val connection = URL("${saved.server}/api/phone/$path").openConnection() as HttpURLConnection
       try {
         connection.connectTimeout = WAIT_MS

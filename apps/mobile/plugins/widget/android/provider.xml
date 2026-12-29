@@ -12,4 +12,4 @@
   android:initialLayout="@layout/yana_widget"
   android:previewImage="@drawable/yana_widget_{{id}}"
   android:description="@string/yana_widget_{{id}}_text"
-  android:widgetCategory="home_screen" />
+  android:widgetCategory="home_screen"{{more}} />

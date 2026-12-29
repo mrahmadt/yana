@@ -36,6 +36,8 @@ class Page(
   private val news: News?,
   private val width: Float,
   private val height: Float,
+  // Whom a "Tell Yana" widget names.
+  private val to: Target? = null,
 ) {
   private val density = context.resources.displayMetrics.density
   private val language = Look.language(context, saved)
@@ -54,12 +56,18 @@ class Page(
   val rows = if (design == Design.LIST && medium && !locked) chats.take(slots) else emptyList()
   val kites = if (split) chats else emptyList()
 
+  // With Yana's lock on, no names. A name keeps its own direction, between two invisible marks.
+  private val named get() = to?.takeIf { !locked }
+  private val tellWord get() =
+    named?.takeIf { !it.space }?.let { word("capture_tellName", "name" to "\u2068${it.name}\u2069") } ?: word("capture_tell")
+  private val tellSpace get() = named?.takeIf { it.space }?.name
+
   private val split get() = design == Design.COUNT && medium && waiting > 1 && !locked && chats.isNotEmpty()
 
   // For a screen reader, as the picture has no text.
   val spoken: String
     get() {
-      if (design == Design.TELL) return word("capture_tell")
+      if (design == Design.TELL) return listOfNotNull(tellWord, tellSpace).joinToString(". ")
       val (title, text) = notice() ?: return listOfNotNull(
         counted("waiting", waiting),
         when {
@@ -136,8 +144,11 @@ class Page(
         (place.left + edge).toInt(), (place.top + edge).toInt(), (place.right - edge).toInt(), (place.bottom - edge).toInt())
       draw(canvas)
     }
-    val title = text(word("capture_tell"), 16f, SEMIBOLD, "ink", width - 2 * PAD, 1)
-    put(title, PAD, height - PAD - title.dp)
+    val title = text(tellWord, 16f, SEMIBOLD, "ink", width - 2 * PAD, 1)
+    val under = tellSpace?.let { text(it, 12f, REGULAR, "muted", width - 2 * PAD, 1) }
+    val low = under?.dp ?: 0f
+    put(title, PAD, height - PAD - low - title.dp)
+    under?.let { put(it, PAD, height - PAD - low) }
   }
 
   private fun notice(title: String, text: String) {

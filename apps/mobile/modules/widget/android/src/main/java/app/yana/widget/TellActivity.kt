@@ -1,15 +1,11 @@
 package app.yana.widget
 
 import android.Manifest
-import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.content.res.Configuration
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
@@ -21,14 +17,12 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -38,12 +32,13 @@ import java.util.Locale
 // "Tell Yana", as on the iPhone (plugins/capture): the phone listens, turns the note into words by itself and sends
 // them, while Yana stays closed. Android gives a closed app no microphone, so a small sheet shows meanwhile, also over
 // the lock screen. Opened by the widget and the tile; opened again while it listens, it ends and sends.
-class TellActivity : Activity() {
+class TellActivity : SheetActivity() {
   // By the names of their words, after `capture_`; SIGN_IN has the widgets' own.
   private enum class Phase(val word: String) {
     LISTENING("capture_listening"),
     SENDING("capture_sending"),
     SENT("capture_sent"),
+    WAITING("capture_waiting"),
     UNSENT("capture_unsent"),
     NOTHING("capture_nothing"),
     ALLOW("capture_allow"),
@@ -54,7 +49,7 @@ class TellActivity : Activity() {
   private val main = Handler(Looper.getMainLooper())
   private var phase: Phase? = null
   private var asked = false
-  private var saved: Saved? = null
+  private var stopped = false
   private var recognizer: SpeechRecognizer? = null
   // From Android 13. Before, the speech service has its own.
   private var microphone: Microphone? = null
@@ -76,7 +71,6 @@ class TellActivity : Activity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    saved = Saved.read(this)
     // Later ones read it in the manifest.
     @Suppress("DEPRECATION")
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
@@ -86,6 +80,7 @@ class TellActivity : Activity() {
 
   override fun onResume() {
     super.onResume()
+    stopped = false
     if (phase != null) return
     when {
       saved == null -> close(Phase.SIGN_IN)
@@ -104,10 +99,11 @@ class TellActivity : Activity() {
   // The person went elsewhere: what was said until then counts. Back is Cancel.
   override fun onStop() {
     super.onStop()
+    stopped = true
     when (phase) {
       Phase.LISTENING -> if (isFinishing) cancel() else end()
-      // A note that was not sent is still here when the person opens this again.
-      Phase.SENDING, Phase.UNSENT, null -> {}
+      Phase.SENDING, null -> {}
+      Phase.UNSENT -> if (!isFinishing) keepUnsent()
       else -> finish()
     }
   }
@@ -282,7 +278,7 @@ class TellActivity : Activity() {
     main.post { drop(used) }
     val text = "$done $now".trim()
     when {
-      text.isNotEmpty() -> send(SpokenNote(text))
+      text.isNotEmpty() -> send(SpokenNote.of(text, saved, intent.getStringExtra(TO)))
       quiet -> close(Phase.NOTHING)
       error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> close(Phase.ALLOW)
       else -> close(Phase.FAILED)
@@ -300,15 +296,25 @@ class TellActivity : Activity() {
     show(Phase.SENDING)
     val app = applicationContext
     Thread {
-      val name = spoken.send(app)
+      val outcome = SpokenNotes.send(app, spoken)
       runOnUiThread {
         when {
-          name != null -> close(Phase.SENT, name)
-          isDestroyed -> {}
+          outcome is SpokenNotes.Outcome.Sent -> close(Phase.SENT, outcome.name)
+          outcome == SpokenNotes.Outcome.Waiting -> close(Phase.WAITING)
+          // The person is elsewhere.
+          stopped -> keepUnsent()
           else -> show(Phase.UNSENT)
         }
       }
+      // There is a connection: the ones before it too.
+      if (outcome is SpokenNotes.Outcome.Sent) SpokenNotes.sendWaiting(app)
     }.start()
+  }
+
+  // The words stay on the phone as a notification.
+  private fun keepUnsent() {
+    note?.let { SpokenNotes.tellUnsent(applicationContext, it.text) }
+    finish()
   }
 
   // MARK: The sheet
@@ -317,7 +323,7 @@ class TellActivity : Activity() {
   private fun close(last: Phase, name: String? = null) {
     if (isDestroyed) return
     show(last, name)
-    if (last == Phase.SENT) touch()
+    if (last == Phase.SENT || last == Phase.WAITING) touch()
     main.postDelayed({ finish() }, if (last == Phase.SENT || last == Phase.NOTHING) 3_000 else 4_000)
   }
 
@@ -341,17 +347,7 @@ class TellActivity : Activity() {
     sheet.performHapticFeedback(kind)
   }
 
-  private val dark get() =
-    resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-  private val language by lazy { Look.language(this, saved) }
-  private fun text(key: String): String = Look.words(this).getValue(language).getString(key)
-  private fun color(name: String) = Look.color(this, dark, name)
-  private fun size(name: String) = Look.size(this, name)
-  private fun px(dp: Float) = Math.round(dp * resources.displayMetrics.density)
-  private fun px(name: String) = px(size(name))
-
   private fun draw() {
-    val rtl = language == "ar"
     state = line("title", SEMIBOLD).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     words = line("body", REGULAR).apply { maxLines = 6 }
     val kite = ImageView(this).apply {
@@ -391,61 +387,18 @@ class TellActivity : Activity() {
         if (unsent == null) end() else send(unsent)
       }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     }
-    sheet = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      clipChildren = false
-      clipToPadding = false
-      background = shape(color("panel"), px("corner").toFloat())
-      setPadding(px("gapWide"), px("gapWide"), px("gapWide"), px("gapWide"))
+    sheet = sheet().apply {
       visibility = View.INVISIBLE
       addView(head, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
       addView(words, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px("gap") })
       addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px("gapWide") })
     }
-    val wide = minOf(resources.displayMetrics.widthPixels - 2 * px("gap"), px("width"))
-    setContentView(FrameLayout(this).apply {
-      layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-      fitsSystemWindows = true
-      addView(sheet, FrameLayout.LayoutParams(wide, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-        bottomMargin = px("gap")
-      })
-    })
+    put(sheet)
   }
-
-  private fun shape(fill: Int, corner: Float, line: Int = fill) = GradientDrawable().apply {
-    setColor(fill)
-    cornerRadius = corner
-    setStroke(px(1f), line)
-  }
-
-  private fun line(style: String, weight: Int) = TextView(this).apply { write(this, style, weight, "ink") }
-
-  private fun write(view: TextView, style: String, weight: Int, ink: String) {
-    val (face, variation) = Look.face(this, weight, language == "ar")
-    view.typeface = face
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) view.fontVariationSettings = variation
-    view.setTextSize(TypedValue.COMPLEX_UNIT_SP, size(style))
-    view.setTextColor(color(ink))
-    view.textLocale = Locale.forLanguageTag(language)
-    view.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-  }
-
-  private fun button(word: String, fill: String, ink: String, edge: String, pressed: String, press: () -> Unit) =
-    Button(this).apply {
-      write(this, "label", MEDIUM, ink)
-      text = text(word)
-      isAllCaps = false
-      gravity = Gravity.CENTER
-      textAlignment = View.TEXT_ALIGNMENT_GRAVITY
-      stateListAnimator = null
-      minHeight = px("height")
-      background = RippleDrawable(
-        ColorStateList.valueOf(color(pressed)), shape(color(fill), px("button").toFloat(), color(edge)), null)
-      setOnClickListener { press() }
-    }
 
   companion object {
     private const val TAG = "TellYana"
+    private const val TO = "to"
     private const val UNSURE = "android.speech.extra.UNSTABLE_TEXT"
     // As in CaptureSession.swift: no new words for this long ends a note; so does saying nothing at all, or going on and on.
     private const val PAUSE = 2_000L
@@ -454,7 +407,8 @@ class TellActivity : Activity() {
     private const val LAST_WORDS = 3_000L
     private const val TICK = 200L
 
-    fun intent(context: Context): Intent =
-      Intent(context, TellActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // `to`: whom the widget names (Target.kt).
+    fun intent(context: Context, to: String? = null): Intent =
+      Intent(context, TellActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(TO, to)
   }
 }

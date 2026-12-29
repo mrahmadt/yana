@@ -2,7 +2,8 @@ import { type NativeModule, requireOptionalNativeModule } from 'expo';
 import { Alert } from 'react-native';
 import { textsNow } from './language';
 
-// The notes spoken to the iPhone that wait for a connection (modules/spoken-notes). Android has none.
+// The notes spoken to the phone that wait for a connection (modules/spoken-notes on the iPhone, modules/widget on
+// Android).
 declare class SpokenNotes extends NativeModule {
   count(): Promise<number>;
   forget(): Promise<void>;

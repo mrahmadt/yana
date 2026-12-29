@@ -2005,7 +2005,7 @@
       },
       "notes": {
         "to": "Quick notes go to",
-        "text": "For the notes you speak with Tell Yana on your phone. On an iPhone, a widget or button can have its own assistant.",
+        "text": "For the notes you speak with Tell Yana on your phone. Each widget can have its own assistant, and so can a button on an iPhone.",
         "first": "{{name}} (first space’s main assistant)"
       },
       "approveTitle": "Approve sign-ins",

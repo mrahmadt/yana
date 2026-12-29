@@ -37,6 +37,7 @@ data class Saved(
     fun write(context: Context, saved: String?) {
       if (saved == null) {
         file(context).delete()
+        Target.forget(context)
         return
       }
       val cipher = Cipher.getInstance(CIPHER)

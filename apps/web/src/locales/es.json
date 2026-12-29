@@ -2042,7 +2042,7 @@
       },
       "notes": {
         "to": "Enviar las notas rápidas a",
-        "text": "Para las notas que dictas con «Dile a Yana» en tu teléfono. En un iPhone, cada widget o botón puede tener su propio asistente.",
+        "text": "Para las notas que dictas con «Dile a Yana» en tu teléfono. Cada widget puede tener su propio asistente y, en un iPhone, también cada botón.",
         "first": "{{name}} (asistente principal del primer espacio)"
       },
       "approveTitle": "Aprobar inicios de sesión",

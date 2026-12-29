@@ -18,10 +18,17 @@ const native = requireNativeModule<Widget>('Widget');
 // Something changed: they ask again.
 export async function reloadWidgets(): Promise<void> {
   if (Platform.OS === 'ios') return native.reload();
+  // One after the other: else what was read before a new sign-in could be written after it.
+  telling = telling.then(tellAndroid).catch(() => {});
+  await telling;
+}
+let telling = Promise.resolve();
+
+async function tellAndroid() {
   // src/phone.ts.
   const phone = await SecureStore.getItemAsync('yana.phone').catch(() => null);
   const { lock } = readSaved();
-  await native.tell(phone && JSON.stringify({ ...JSON.parse(phone), language: shownLanguage(), lock })).catch(() => {});
+  await native.tell(phone && JSON.stringify({ ...JSON.parse(phone), language: shownLanguage(), lock }));
 }
 
 // With Yana's lock on, they show no names and no messages.

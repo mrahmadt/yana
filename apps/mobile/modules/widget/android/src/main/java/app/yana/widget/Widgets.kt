@@ -28,7 +28,9 @@ class ListWidget : YanaWidget()
 
 class CountWidget : YanaWidget()
 
-class TellWidget : YanaWidget()
+class TellWidget : YanaWidget() {
+  override fun onDeleted(context: Context, ids: IntArray) = ids.forEach { Target.write(context, it, null) }
+}
 
 abstract class YanaWidget : AppWidgetProvider() {
   // Placed, and every half hour (plugins/widget/android/provider.xml).
@@ -89,7 +91,7 @@ object Widgets {
       for (id in ids) {
         // An older Android refuses pictures larger than its screen; the other widgets go on.
         runCatching {
-          manager.updateAppWidget(id, views(context, design, saved, news, manager.getAppWidgetOptions(id)))
+          manager.updateAppWidget(id, views(context, design, saved, news, id, manager.getAppWidgetOptions(id)))
         }
       }
     }
@@ -99,8 +101,10 @@ object Widgets {
     kinds.mapValues { AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, it.value)) }
 
   // One for each size that the widget may take, such as when the phone is turned.
-  private fun views(context: Context, design: Design, saved: Saved?, news: News?, options: Bundle): RemoteViews {
-    fun at(width: Float, height: Float) = view(context, design, saved, news, width, height)
+  private fun views(
+    context: Context, design: Design, saved: Saved?, news: News?, widget: Int, options: Bundle,
+  ): RemoteViews {
+    fun at(width: Float, height: Float) = view(context, design, saved, news, widget, width, height)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       @Suppress("DEPRECATION")
       val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
@@ -115,9 +119,10 @@ object Widgets {
   }
 
   private fun view(
-    context: Context, design: Design, saved: Saved?, news: News?, width: Float, height: Float,
+    context: Context, design: Design, saved: Saved?, news: News?, widget: Int, width: Float, height: Float,
   ): RemoteViews {
-    val page = Page(context, design, saved, news, width, height)
+    val to = if (design == Design.TELL) Target.read(context, widget) else null
+    val page = Page(context, design, saved, news, width, height, Target.of(to))
     fun id(name: String) = context.resources.getIdentifier("yana_widget_$name", "id", context.packageName)
     val views =
       RemoteViews(context.packageName, context.resources.getIdentifier("yana_widget", "layout", context.packageName))
@@ -131,7 +136,9 @@ object Widgets {
     // The picture has its own background and corners.
     views.setInt(id("root"), "setBackgroundResource", 0)
     views.setContentDescription(id("root"), page.spoken)
-    val tell = PendingIntent.getActivity(context, 0, TellActivity.intent(context), PendingIntent.FLAG_IMMUTABLE)
+    // One for each widget, as each can have its own assistant.
+    val tell = PendingIntent.getActivity(
+      context, widget, TellActivity.intent(context, to), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     views.setOnClickPendingIntent(id("root"), if (design == Design.TELL) tell else open(context, page.newest))
     views.setInt(id("root"), "setLayoutDirection", if (page.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR)
     // Over the picture: where each chat of it is tapped.

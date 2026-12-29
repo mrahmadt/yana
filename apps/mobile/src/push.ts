@@ -96,6 +96,7 @@ async function show(push: Push | null) {
       // Not for a request: Android shows the buttons beside its first line only, before the person can read the rest.
       ...(news?.answers && news.answers !== 'approval' && { categoryIdentifier: news.answers }),
       ...(image && { image }),
+      ...(news?.quiet && { sound: false }),
     },
     trigger: { channelId: CHANNEL },
   });
