@@ -4,10 +4,12 @@ export default interface Resources {
     "about": {
       "address": "Address",
       "database": "Database",
+      "docs": "Documentation",
       "forCloud": "For Yana Cloud",
       "help": "Help",
       "installed": "Installed on",
       "legal": "Legal",
+      "license": "License",
       "line": "Your own AI assistants, on your own server.",
       "links": "Links",
       "loading": "Loading About…",
