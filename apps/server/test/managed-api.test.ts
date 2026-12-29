@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { ComputerServiceError } from '../src/computers/client';
 import { managedPlugins, managedRevocations } from '../src/db/schema';
 import { PluginCatalogService } from '../src/plugins/catalog';
+import { eventHash } from '../src/plugins/events';
 import { ManagedService } from '../src/plugins/managed.service';
 import { ManagedRevocations } from '../src/plugins/managed-revocations';
 import { connect as connectMcp } from '../src/plugins/mcp';
@@ -283,7 +284,8 @@ it('pairs through the private listener, keeps credentials private and rejects st
     const streams = tunnel.mock.calls.length;
     expect(await discover(1)).toBeNull();
     expect(tunnel.mock.calls).toHaveLength(streams);
-    expect(await discover(0)).toMatchObject([
+    const offered = await discover(0);
+    expect(offered).toMatchObject([
       {
         name: 'page.created',
         delivery: ['poll', 'push'],
@@ -292,6 +294,21 @@ it('pairs through the private listener, keeps credentials private and rejects st
       },
     ]);
     expect(check).not.toHaveBeenCalled();
+    const definition = offered?.[0];
+    if (!definition) throw new Error('Missing event');
+    const poll = (account: number) =>
+      plugins.pollFor(
+        userId,
+        assistant,
+        id,
+        after.server.accounts[account].id,
+        { name: definition.name, hash: eventHash(definition), input: { folder: 'work' } },
+        null,
+      );
+    expect(await poll(1)).toBeNull();
+    expect(check).not.toHaveBeenCalled();
+    expect(await poll(0)).toMatchObject({ cursor: '0', events: [] });
+    expect(check).toHaveBeenCalledTimes(1);
     const stopped = await owner.post(`${api}/${id}`, { action: 'pause', revision });
     expect(stopped.json.desired).toBe('paused');
     await expect(discover(0)).rejects.toMatchObject({ kind: 'unreachable' });

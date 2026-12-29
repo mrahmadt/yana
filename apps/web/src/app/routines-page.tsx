@@ -1789,7 +1789,7 @@ function Editor({
           {check && (
             <>
               <div className="stack-8">
-                <span className="label">{t('routines.plugin.asks')}</span>
+                <span className="label">{t(check.delivery ? 'routines.plugin.event' : 'routines.plugin.asks')}</span>
                 <PluginAsks check={check} />
                 <p className="supporting">{t('routines.plugin.asksHint', { name: assistantName })}</p>
               </div>

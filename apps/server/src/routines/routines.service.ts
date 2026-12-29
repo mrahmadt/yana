@@ -11,6 +11,7 @@ import {
   type PlaceRoutine,
   PlaceRoutineInputSchema,
   type PluginCheck,
+  type PluginEventCheck,
   type Reminder,
   type ReminderDraft,
   ReminderInputSchema,
@@ -59,6 +60,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '../er
 import { parseBody } from '../http';
 import { looksLikeSecret } from '../memory/secret-like';
 import { itemIdOf, shortId } from '../open-work/open-work.service';
+import { ReplayUnavailable } from '../plugins/events';
 import type { ServerChoice } from '../plugins/server-tools';
 import { CONFIG, DB } from '../tokens';
 import { askingRuns } from './asks';
@@ -68,10 +70,24 @@ import { dropWaiting, writesThere } from './delivery';
 import { type Look, lookAt, pageProblem } from './page-watch';
 import { CheckProblem, sameCheck } from './plugin-check';
 import { PluginChecks } from './plugin-checks';
+import { assigned } from './plugin-events';
 import { intervalStart, pattern, schedule } from './schedule';
 import type { RoutineCommand } from './tool';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+type EventBaseline = { check: PluginEventCheck; cursor: string };
+async function forgetReceipts(tx: Tx, id: string) {
+  await tx
+    .delete(routineEvents)
+    .where(and(eq(routineEvents.routineId, id), eq(routineEvents.source, 'mcp'), sql`${routineEvents.body} is null`));
+}
+function beginEvents(cursor: string, every: number, now: Date): Partial<typeof routines.$inferInsert> {
+  return {
+    watchText: JSON.stringify({ revision: randomUUID(), cursor }),
+    watchState: { at: now.toISOString(), found: 'first', says: false, failures: 0, failingSince: null },
+    nextCheckAt: new Date(now.getTime() + every * 60_000),
+  };
+}
 export type RoutineOwner = { userId: string; assistantId: string };
 export type ChatWrite = RoutineOwner & {
   // The group's chat that the reply is in: a routine made there writes there.
@@ -449,6 +465,30 @@ export class RoutinesService {
   // an address are dropped, as for a single pause. On resume, repeating times that passed meanwhile are skipped; a
   // one-time routine that came due meanwhile fires once, late, as after the server was off.
   async pauseAll(owner: RoutineOwner, paused: boolean): Promise<RoutinesView> {
+    const resumed = new Map<string, EventBaseline>();
+    if (!paused) {
+      const checks = await this.db
+        .select({ id: routines.id, check: routines.pluginCheck })
+        .from(routines)
+        .innerJoin(assistants, eq(assistants.id, routines.assistantId))
+        .where(
+          and(
+            mine(owner),
+            eq(assistants.routinesPaused, true),
+            eq(routines.enabled, true),
+            eq(routines.done, false),
+            sql`${routines.pluginCheck}->>'delivery' = 'poll'`,
+          ),
+        );
+      // Bound simultaneous connections as in the ordinary watch sweep.
+      for (let i = 0; i < checks.length; i += 10) {
+        await Promise.allSettled(
+          checks.slice(i, i + 10).map(async ({ id, check }) => {
+            if (check?.delivery) resumed.set(id, await this.baseline(owner, check));
+          }),
+        );
+      }
+    }
     await this.db.transaction(async (tx) => {
       const [assistant] = await tx
         .select({ paused: assistants.routinesPaused })
@@ -464,11 +504,30 @@ export class RoutinesService {
         .where(and(mine(owner), eq(routines.enabled, true), eq(routines.done, false)))
         .for('update');
       if (paused) {
-        for (const row of rows) if (row.webhook) await dropWaiting(tx, row.id);
+        for (const row of rows) {
+          if (row.webhook || row.pluginCheck?.delivery) await dropWaiting(tx, row.id);
+          if (row.pluginCheck?.delivery)
+            await tx.update(routines).set({ occurrenceId: randomUUID() }).where(eq(routines.id, row.id));
+        }
         return;
       }
       const clock = await this.clock(tx, owner);
       for (const row of rows) {
+        if (row.pluginCheck?.delivery) {
+          const baseline = resumed.get(row.id);
+          if (baseline && sameCheck(row.pluginCheck, baseline.check) && (await assigned(tx, owner, row.pluginCheck))) {
+            await forgetReceipts(tx, row.id);
+            await tx
+              .update(routines)
+              .set({ occurrenceId: randomUUID(), ...beginEvents(baseline.cursor, row.pluginCheck.every, clock.now) })
+              .where(eq(routines.id, row.id));
+          } else
+            await tx
+              .update(routines)
+              .set({ occurrenceId: randomUUID(), enabled: false, autoPaused: true, causes: ['tool_down'] })
+              .where(eq(routines.id, row.id));
+          continue;
+        }
         if (!row.date || !row.time || !row.start || !row.repeat) continue;
         if (dueInstant(row.date, row.time, clock.timeZone) > clock.now) continue;
         const [next] = schedule(row.start, row.repeat as Repeat, clock.timeZone, clock.now).next;
@@ -541,6 +600,7 @@ export class RoutinesService {
         lastCheck: task.watchState && {
           at: task.watchState.at,
           found: task.watchState.found,
+          ...(task.watchState.gapAt && { gapAt: task.watchState.gapAt }),
           says: task.watchState.says,
         },
         enabled: task.enabled,
@@ -670,6 +730,7 @@ export class RoutinesService {
     clock: Clock,
     made?: PluginCheck,
     groupId: string | null = null,
+    baseline?: EventBaseline,
   ): Promise<AssistantWork> {
     if (row && row.kind !== 'work') throw missing();
     const prior = row && timing(row);
@@ -695,6 +756,14 @@ export class RoutinesService {
       if (row?.nextCheckAt)
         values.causes = row.causes.filter((cause) => !isPageFailure(cause) && !isToolFailure(cause));
     }
+    const subscription = values.pluginCheck === undefined ? row?.pluginCheck : values.pluginCheck;
+    if (subscription?.delivery && (values.watchText === null || (values.enabled && !row?.enabled))) {
+      if (!baseline || !sameCheck(subscription, baseline.check) || !(await assigned(tx, owner, subscription)))
+        throw stale();
+      Object.assign(values, beginEvents(baseline.cursor, subscription.every, clock.now));
+    }
+    if (row?.pluginCheck?.delivery && values.enabled === false) await dropWaiting(tx, row.id);
+    if (row?.pluginCheck?.delivery && values.watchText !== undefined) await forgetReceipts(tx, row.id);
     // Requests that wait were sent for the routine as it was.
     if (row?.webhook && Object.keys(values).length) await dropWaiting(tx, row.id);
     let id = row?.id;
@@ -732,9 +801,31 @@ export class RoutinesService {
     if (row?.watch?.url !== watch.url) await this.look(watch);
   }
 
+  private async baseline(owner: RoutineOwner, check: PluginEventCheck) {
+    try {
+      const page = await this.checks.poll(owner, check, null);
+      if (!page.events.length && !page.hasMore && !page.truncated) return { check, cursor: page.cursor };
+    } catch (error) {
+      if (error instanceof CheckProblem && error.reason === 'tool_sign_in')
+        throw new ConflictException('plugins.needsSignIn', { server: check.plugin });
+      if (error instanceof CheckProblem && error.reason === 'tool_gone')
+        throw new ConflictException('routines.eventChanged');
+      if (!(error instanceof ReplayUnavailable)) throw new ConflictException('routines.eventDown');
+    }
+    throw new ConflictException('routines.eventReplay');
+  }
+
   async write(owner: RoutineOwner, id: string | null, change: Changes | WorkDraft): Promise<Reminder | AssistantWork> {
     // Outside the transaction: a slow site holds no lock.
     if ('watch' in change && change.watch) await this.lookBefore(owner, id, change.watch);
+    let baseline: EventBaseline | undefined;
+    if (id && 'enabled' in change && change.enabled) {
+      const [prior] = await this.db
+        .select({ check: routines.pluginCheck })
+        .from(routines)
+        .where(and(mine(owner), eq(routines.id, id), eq(routines.enabled, false)));
+      if (prior?.check?.delivery) baseline = await this.baseline(owner, prior.check);
+    }
     return this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
       const clock = await this.clock(tx, owner);
@@ -747,7 +838,7 @@ export class RoutinesService {
           .from(routines)
           .where(and(mine(owner), eq(routines.id, id), or(eq(routines.webhook, true), isNotNull(routines.nextCheckAt))))
           .for('update');
-        if (hook) return this.work(tx, owner, hook, change, clock);
+        if (hook) return this.work(tx, owner, hook, change, clock, undefined, null, baseline);
         const item = await this.idle(tx, owner, id);
         if (item.kind === 'work') return this.work(tx, owner, item, change, clock);
       }
@@ -961,6 +1052,18 @@ export class RoutinesService {
   // The check of a plugin that a command makes, tried once; or the task's own with another interval.
   private async checkOf(call: ChatWrite, before: PluginCheck | null, input: RoutineCommand) {
     const other = input.date || input.time || input.minutes || input.repeat || input.webhook || input.page;
+    if (input.pluginEvent || input.accountId) {
+      if (other || input.tool || !input.accountId || !input.pluginEvent)
+        throw new BadRequestException(untranslated('Choose one event and one assigned account.'));
+      return this.checks.event(
+        call,
+        input.accountId,
+        input.pluginEvent,
+        input.input ?? {},
+        input.checkEvery ?? PAGE_CHECK.usual,
+        call.signal,
+      );
+    }
     if (!input.tool) return before && input.checkEvery && !other ? { ...before, every: input.checkEvery } : undefined;
     if (other) throw new BadRequestException(untranslated('Choose a tool of a plugin or another start, not both.'));
     const check = await this.checks.resolve(call.pluginTool?.(input.tool), input.tool, input.input ?? {});
@@ -975,6 +1078,8 @@ export class RoutinesService {
   }
 
   private async propose(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
+    if (input.place && (input.pluginEvent || input.accountId))
+      throw new BadRequestException(untranslated('Choose one start for the task.'));
     const clock = await this.clock(this.db, call);
     if (input.id && (input.place || (await atPlaces(this.db, call, input.id)).length))
       throw new BadRequestException(
@@ -1061,7 +1166,34 @@ export class RoutinesService {
   }
 
   // A proposal lives on the reply. The person confirms its ID; no task data comes from the client.
-  async decide(owner: RoutineOwner, replyId: string, proposalId: string, decision: 'save' | 'dismiss') {
+  async decide(
+    owner: RoutineOwner,
+    replyId: string,
+    proposalId: string,
+    decision: 'save' | 'approveEvent' | 'dismiss',
+  ) {
+    let baseline: EventBaseline | undefined;
+    if (decision === 'approveEvent') {
+      // No network access while holding the chat or routine lock. Recheck the
+      // exact proposal and assignment in the transaction below.
+      const [reply] = await this.db
+        .select({ tools: messages.tools })
+        .from(messages)
+        .innerJoin(chats, eq(chats.id, messages.chatId))
+        .where(
+          and(
+            eq(messages.id, replyId),
+            eq(messages.role, 'assistant'),
+            eq(messages.status, 'complete'),
+            eq(chats.userId, owner.userId),
+            eq(writerId, owner.assistantId),
+          ),
+        );
+      const proposal = (reply?.tools as ToolCall[] | undefined)?.find((t) => t.proposal?.id === proposalId)?.proposal;
+      const check = proposal?.after.check;
+      if (!check?.delivery || proposal?.decision || proposal?.assistantId !== owner.assistantId) throw stale();
+      if (!sameCheck(check, proposal.before?.check)) baseline = await this.baseline(owner, check);
+    }
     const event = await this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
       const [reply] = await tx
@@ -1086,7 +1218,7 @@ export class RoutinesService {
       const unasked = (reply.routine as RoutineMessage | null)?.kind === 'review' && Boolean(after.schedule?.repeat);
       // Lock work before chat, in the same order as delivery. New messages supersede older cards; in a group, not those of
       // the other members, which answer the same message.
-      const row = before && decision === 'save' ? await this.idle(tx, owner, before.id) : null;
+      const row = before && decision !== 'dismiss' ? await this.idle(tx, owner, before.id) : null;
       await tx.select({ id: chats.id }).from(chats).where(eq(chats.id, chat.id)).for('update');
       const [latest] = await tx
         .select()
@@ -1106,7 +1238,9 @@ export class RoutinesService {
       const tools = latest.tools as ToolCall[];
       const action = tools.find((t) => t.proposal?.id === proposalId);
       if (action?.status !== 'done' || action.proposal?.decision) throw stale();
-      if (decision === 'save') {
+      if (decision !== 'dismiss') {
+        if (!!after.check?.delivery !== (decision === 'approveEvent')) throw stale();
+        if (after.check?.delivery && !(await assigned(tx, owner, after.check))) throw stale();
         const clock = await this.clock(tx, owner, true);
         const first = after.schedule?.next[0];
         if (
@@ -1157,6 +1291,7 @@ export class RoutinesService {
               clock,
               check && checkIn(check),
               chat.groupId,
+              baseline,
             );
         action.proposal = { ...card, decision: 'saved', routineId: saved.id };
         action.summary = `Saved assistant task ${JSON.stringify((name || message).slice(0, 100))} (id ${saved.id}).`;
@@ -1172,6 +1307,16 @@ export class RoutinesService {
   }
 
   async fromChat(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
+    if (input.action === 'list_events') {
+      const { accounts, events } = await this.checks.events(call, input.accountId, call.signal);
+      return {
+        status: 'done',
+        summary: 'Checked plugin events',
+        output: events
+          ? { events: events.map(({ name, inputSchema, delivery }) => ({ name, inputSchema, delivery })) }
+          : { accounts },
+      };
+    }
     if (input.action === 'list_work') return this.listWork(call, input.offset ?? 0);
     if (input.action === 'propose') return this.propose(call, input);
     if (input.onlyWhenNeeded || input.endAfterReport || input.webhook || input.page || input.tool)

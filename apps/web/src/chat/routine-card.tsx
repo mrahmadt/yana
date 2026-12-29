@@ -102,14 +102,18 @@ function Plan({
           ...(check
             ? [
                 {
-                  name: t('routines.plugin.asks'),
+                  name: t(check.delivery ? 'routines.plugin.event' : 'routines.plugin.asks'),
                   value: (
                     <span className="tight">
                       <PluginAsks check={check} />
                       {check.found !== undefined && (
                         <span className="supporting">{t('routines.plugin.found', { count: check.found })}</span>
                       )}
-                      {checks && <span className="supporting">{t('routines.steps.pluginHint')}</span>}
+                      {check.delivery && !old ? (
+                        <span className="supporting">{t('routines.plugin.eventHint')}</span>
+                      ) : (
+                        checks && <span className="supporting">{t('routines.steps.pluginHint')}</span>
+                      )}
                     </span>
                   ),
                 },
@@ -180,7 +184,9 @@ export function RoutineCard({
     setBusy(choice);
     setError(null);
     try {
-      await api('POST', `/api/assistants/${assistantId}/routines/proposals/${replyId}/${id}`, { decision: choice });
+      await api('POST', `/api/assistants/${assistantId}/routines/proposals/${replyId}/${id}`, {
+        decision: choice === 'save' && after.check?.delivery ? 'approveEvent' : choice,
+      });
       if (choice === 'save') {
         void client.invalidateQueries({ queryKey: ['routines'] });
         void client.invalidateQueries({ queryKey: ['assistant-counts', assistantId] });
@@ -217,7 +223,7 @@ export function RoutineCard({
           ]}
         >
           <Button variant="primary" busy={busy === 'save'} disabled={!!busy} onClick={() => void decide('save')}>
-            {t('routines.saveWork')}
+            {t(after.check?.delivery ? 'routines.plugin.approve' : 'routines.saveWork')}
           </Button>
           <Button disabled={!!busy} busy={busy === 'dismiss'} onClick={() => void decide('dismiss')}>
             {t('routines.proposal.dismiss')}

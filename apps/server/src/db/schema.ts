@@ -546,8 +546,8 @@ export const routineRuns = pgTable(
   ],
 );
 
-// A request to a routine's address. It keeps its body only while its run may still read it, and the whole row for a
-// day, so that a delivery sent again in that time runs once.
+// Incoming routine work. Keep bodies only while the run may need them.
+// Webhook receipts last a day; a plugin event ID can replay across longer outages.
 export const routineEvents = pgTable(
   'routine_events',
   {
