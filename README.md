@@ -24,8 +24,7 @@ matters and keeps working while you are away. You use them in a browser, on your
 ## What an assistant can do
 
 - **Use a computer.** It opens websites, runs programs and makes Word, Excel, PowerPoint and PDF files, on a desktop of
-  its own. You can watch the screen and take control at any
-  time, also from your phone.
+  its own. You can watch the screen and take control at any time, also from your phone.
 - **Work on its own.** Routines start at a set time, when a web page changes, when a plugin has something new, when
   another service calls, or when you arrive at a place or leave it.
 - **Use your tools.** Connect mail, calendars and other services with plugins and MCP servers. Teach your own way of
