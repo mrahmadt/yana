@@ -348,6 +348,10 @@
     },
     "plugin": {
       "starts": "Cuando {{plugin}} tenga algo nuevo",
+      "event": "Evento y filtros",
+      "eventHint": "Esta rutina puede recibir los detalles de los eventos que coincidan. Los permisos de las herramientas no cambian.",
+      "approve": "Aprobar y guardar",
+      "gap": "No se pudieron recuperar algunos eventos. Último aviso: {{at}}.",
       "every": "{{every}}, Yana revisa el plugin",
       "asks": "Qué revisa Yana",
       "asksHint": "Para revisar otra cosa, pídeselo a {{name}} en el chat.",

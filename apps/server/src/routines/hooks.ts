@@ -19,6 +19,7 @@ import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { trimHistory } from './delivery';
 import { filterOrNull, matchesFilter } from './filter';
+import { assigned } from './plugin-events';
 import { mine, missing, type RoutineOwner, RoutinesService } from './routines.service';
 import { runTransaction } from './run-transaction';
 import { bodyDigest, githubEvent, githubPing, githubSigned, standardSigned } from './signatures';
@@ -282,6 +283,14 @@ export class RoutineHooks {
     return { count: rows.length, retryAfter: Math.max(1, Math.ceil((oldest + 3_600_000 - Date.now()) / 1000)) };
   }
 
+  // At most one unconsumed page. Keep the cursor still while its batches
+  // drain or all this hour's starts are taken.
+  async eventDelay(tx: Pick<Db, 'select'>, routineId: string) {
+    const hour = await this.startsThisHour(tx, routineId);
+    if (hour.count >= HOOK_RUNS_PER_HOUR) return hour.retryAfter;
+    return (await this.waitingBatches(tx, routineId)) ? 5 : 0;
+  }
+
   // Pause all is on for the routine's assistant.
   private async pausedAll(tx: Tx, row: Row) {
     const [owner] = await tx
@@ -302,6 +311,10 @@ export class RoutineHooks {
       .orderBy(asc(routineEvents.receivedAt), asc(routineEvents.id))
       .limit(BATCH_MAX);
     if (!waiting.length) return;
+    if (row.pluginCheck?.delivery) {
+      if (!(await assigned(tx, row, row.pluginCheck))) return;
+      if ((await this.startsThisHour(tx, row.id)).count >= HOOK_RUNS_PER_HOUR) return;
+    }
     const batch: string[] = [];
     let bytes = 0;
     for (const { id, size } of waiting) {
@@ -337,7 +350,8 @@ export class RoutineHooks {
     });
   }
 
-  // Bodies stay only while their run may read them; handled deliveries are forgotten after a day.
+  // Erase bodies after the run. MCP replay can cross the one-day webhook
+  // window: keep its hashed delivery IDs for the life of the subscription.
   async sweep() {
     const running = this.db.select({ id: routineRuns.id }).from(routineRuns).where(eq(routineRuns.status, 'running'));
     const ended = and(
@@ -350,7 +364,13 @@ export class RoutineHooks {
       .where(and(ended, sql`${routineEvents.body} is not null`));
     await this.db
       .delete(routineEvents)
-      .where(and(ended, lt(routineEvents.receivedAt, sql`now() - make_interval(hours => ${KEEP_HOURS})`)));
+      .where(
+        and(
+          ended,
+          sql`${routineEvents.source} is distinct from 'mcp'`,
+          lt(routineEvents.receivedAt, sql`now() - make_interval(hours => ${KEEP_HOURS})`),
+        ),
+      );
     const waiting = await this.db
       .selectDistinct({ id: routineEvents.routineId })
       .from(routineEvents)
@@ -364,7 +384,7 @@ export class RoutineHooks {
 
   // Run now counts toward the same hourly limit.
   async checkManual(tx: Pick<Db, 'select'>, row: Row) {
-    if (!row.webhook) return;
+    if (!row.webhook && !row.pluginCheck?.delivery) return;
     // The runs already promised to waiting requests come first. The caller holds the routine's lock.
     const promised = (await this.startsThisHour(tx, row.id)).count + (await this.waitingBatches(tx, row.id));
     if (promised >= HOOK_RUNS_PER_HOUR) throw new ConflictException('routines.hourlyLimit');

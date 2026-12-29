@@ -344,6 +344,10 @@
     },
     "plugin": {
       "starts": "When {{plugin}} has something new",
+      "event": "Event and filters",
+      "eventHint": "This routine can receive matching event details. Tool permissions stay unchanged.",
+      "approve": "Approve and save",
+      "gap": "Some events couldn’t be recovered. Last reported: {{at}}.",
       "every": "{{every}}, Yana checks the plugin",
       "asks": "What Yana checks",
       "asksHint": "To check something else, ask {{name}} in chat.",

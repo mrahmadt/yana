@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import type { CatalogSignIn, ChatMessage, PluginView } from '@app/contracts';
 import { NodeStreamableHTTPServerTransport, toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, inputRequired, McpServer } from '@modelcontextprotocol/server';
+import { EventsExtension } from '@modelcontextprotocol/server/ext/events';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -12,9 +13,11 @@ import type { Config } from '../src/config';
 import { pluginCatalog, plugins } from '../src/db/schema';
 import { AccountNotices } from '../src/plugins/account-notices';
 import { PluginCatalogService } from '../src/plugins/catalog';
+import { ReplayUnavailable } from '../src/plugins/events';
 import { PluginsController } from '../src/plugins/plugins.controller';
 import { PluginsService } from '../src/plugins/plugins.service';
 import { refreshCatalog } from '../src/plugins/refresh-catalog';
+import { RoutineHooks } from '../src/routines/hooks';
 import { PageWatches } from '../src/routines/page-watches';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
@@ -2488,12 +2491,19 @@ describe.each([
 describe('a routine that starts when a plugin has something new', () => {
   // A mailbox: `list_mail` only reads, `send_mail` does not. `renamed`: another definition of list_mail.
   const box = { mail: [] as object[], down: false, renamed: false, asked: [] as unknown[], locked: false };
+  const baseline = vi.fn(async () => ({ cursor: 'at-save', events: [] }));
   let http: Server;
   let url = '';
   beforeAll(async () => {
     const handler = toNodeHandler(
       createMcpHandler(() => {
-        const server = new McpServer({ name: 'Mail', version: '1.0.0' });
+        const events = new EventsExtension();
+        events.registerEvent('mail.arrived', {
+          inputSchema: z.object({ folder: z.string() }),
+          payloadSchema: z.object({ subject: z.string() }),
+          check: baseline,
+        });
+        const server = new McpServer({ name: 'Mail', version: '1.0.0' }, { extensions: [events] });
         server.registerTool(
           'list_mail',
           {
@@ -2594,8 +2604,8 @@ describe('a routine that starts when a plugin has something new', () => {
       check: { plugin: 'Mail', account: null, tool: 'list_mail', input: { folder: 'inbox' }, every: 15, found: 1 },
     });
     expect((await admin.post(`${path}/proposals/${reply}/${proposal?.id}`, { decision: 'save' })).status).toBe(204);
-    const row = async () => (await admin.get(path)).json.routines[0];
-    const { id } = await row();
+    const { id } = (await admin.get(path)).json.routines[0];
+    const row = async () => (await admin.get(path)).json.routines.find((r: { id: string }) => r.id === id);
     const check = async () => {
       const before = (await row()).lastCheck?.at;
       await yana.db.pool.query("update routines set next_check_at = now() - interval '1 second' where id = $1", [id]);
@@ -2615,6 +2625,294 @@ describe('a routine that starts when a plugin has something new', () => {
       );
     return { ...made, item: `${path}/${id}`, row, check, runs, settled };
   };
+
+  it('requires explicit event approval and establishes a baseline only on approval', async () => {
+    const { chat, plugin, path } = await setup();
+    const accountId = plugin.server?.accounts[0]?.id;
+    baseline.mockClear();
+    ai.script.push({ calls: [{ name: 'routine', args: { action: 'list_events', accountId } }] }, { text: 'Ready.' });
+    await chat.say('Which events can I use?');
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('mail.arrived');
+    ai.script.push({
+      calls: [
+        {
+          name: 'routine',
+          args: {
+            action: 'propose',
+            name: 'Bills',
+            message: 'Report bills.',
+            accountId,
+            pluginEvent: 'mail.arrived',
+            input: { folder: 'inbox' },
+            checkEvery: 30,
+          },
+        },
+      ],
+    });
+    const reply = await chat.send('Watch my inbox for bills every thirty minutes');
+    const { tools } = await chat.ended(reply);
+    const proposal = tools?.find((t) => t.proposal)?.proposal;
+    expect(proposal?.after.check).toMatchObject({
+      plugin: 'Mail',
+      accountId,
+      event: 'mail.arrived',
+      delivery: 'poll',
+      input: { folder: 'inbox' },
+      every: 30,
+    });
+    const decision = `${path}/proposals/${reply}/${proposal?.id}`;
+    expect((await admin.post(decision, { decision: 'save' })).status).toBe(409);
+    expect(baseline).not.toHaveBeenCalled();
+    expect((await admin.post(decision, { decision: 'approveEvent' })).status).toBe(204);
+    expect(baseline).toHaveBeenCalledTimes(1);
+    const routine = (await admin.get(path)).json.routines[0];
+    expect(JSON.stringify(routine)).not.toContain('at-save');
+    const result = await yana.db.pool.query('select watch_text from routines where id=$1', [routine.id]);
+    expect(JSON.parse(result.rows[0].watch_text).cursor).toBe('at-save');
+    expect(box.asked).toEqual([]);
+    expect((await admin.patch(`${path}/${routine.id}`, { enabled: false })).status).toBe(200);
+    expect((await admin.patch(`${path}/${routine.id}`, { enabled: true })).status).toBe(200);
+    expect(baseline).toHaveBeenCalledTimes(2);
+    await admin.put(`${path}/paused`, { paused: true });
+    await admin.put(`${path}/paused`, { paused: false });
+    expect(baseline).toHaveBeenCalledTimes(3);
+  });
+
+  const subscribed = async () => {
+    const fixture = await saved();
+    const { id } = await fixture.row();
+    // Seed an approved subscription independently of the proposal UI.
+    await yana.db.pool.query(
+      `update routines set plugin_check = (plugin_check - 'tool') || '{"event":"mail.arrived","delivery":"poll"}',
+       watch_text = $2 where id = $1`,
+      [id, JSON.stringify({ revision: 'approved', cursor: '0' })],
+    );
+    const item = {
+      eventId: 'unique',
+      name: 'mail.arrived',
+      timestamp: '2026-12-28T12:00:00Z',
+      data: { subject: 'Water bill' },
+    };
+    return { ...fixture, id, arrival: item };
+  };
+
+  it('disables the subscription and cancels queued work when an assignment is removed', async () => {
+    const { id, assistantId, plugin, row } = await subscribed();
+    const { pool } = yana.db;
+    await pool.query(
+      `insert into routine_runs (id,routine_id,due_at,time_zone,status)
+      values (gen_random_uuid(),$1,now(),'UTC','running')`,
+      [id],
+    );
+    await pool.query(`insert into routine_events (routine_id,source,body) values ($1,'mcp','private')`, [id]);
+    const userId = (await pool.query('select user_id from routines where id=$1', [id])).rows[0].user_id;
+    const service = yana.app.get(PluginsService);
+    await service.assign(userId, plugin.id, assistantId, false);
+    await service.assign(userId, plugin.id, assistantId, true);
+    expect(await row()).toMatchObject({ enabled: false, autoPaused: true, lastStatus: 'stopped' });
+    expect(
+      (await pool.query('select id from routine_events where routine_id=$1 and body is not null', [id])).rows,
+    ).toEqual([]);
+  });
+
+  it('keeps two routine cursors independent across a restart', async () => {
+    const { id, check, arrival, row, settled } = await subscribed();
+    const { pool } = yana.db;
+    const second = await pool.query(
+      `insert into routines (id,user_id,assistant_id,kind,name,message,enabled,plugin_check,watch_text,next_check_at)
+      select gen_random_uuid(),user_id,assistant_id,kind,'Second',message,true,plugin_check,$2,now()+interval '1 hour'
+      from routines where id=$1 returning id`,
+      [id, JSON.stringify({ revision: 'second', cursor: 'other' })],
+    );
+    const other = second.rows[0].id;
+    const first = vi
+      .spyOn(yana.app.get(PluginsService), 'pollFor')
+      .mockResolvedValue({ events: [arrival], cursor: '1' });
+    try {
+      ai.script.push({ text: 'One.' });
+      expect(await check()).toBe('changed');
+      await settled(1);
+    } finally {
+      first.mockRestore();
+    }
+    await yana.restart();
+    const resumed = vi
+      .spyOn(yana.app.get(PluginsService), 'pollFor')
+      .mockResolvedValue({ events: [arrival], cursor: '2' });
+    try {
+      ai.script.push({ text: 'Two.' });
+      await yana.db.pool.query("update routines set next_check_at=now()-interval '1 second' where id=$1", [other]);
+      expect(await check()).toBe('same');
+      await vi.waitFor(
+        async () => {
+          const result = await yana.db.pool.query(
+            `select id from routine_runs where routine_id=$1 and status='complete'`,
+            [other],
+          );
+          expect(result.rows).toHaveLength(1);
+        },
+        { timeout: 15000 },
+      );
+      expect(resumed.mock.calls.map((call) => call[5]).sort()).toEqual(['1', 'other']);
+      expect((await row()).id).toBe(id);
+    } finally {
+      resumed.mockRestore();
+    }
+  });
+
+  it('checks an approved event from its saved cursor, queues once and remembers a replay gap', async () => {
+    const { row, check, runs, settled, id, arrival: item } = await subscribed();
+    item.data.subject += `${'x'.repeat(50_000)}omitted tail`;
+    const service = yana.app.get(PluginsService);
+    const poll = vi
+      .spyOn(service, 'pollFor')
+      .mockResolvedValueOnce({ cursor: '1', events: [] })
+      .mockResolvedValueOnce({ cursor: '2', events: [item, item], truncated: true, hasMore: true })
+      .mockResolvedValueOnce({ cursor: '3', events: [item] });
+    try {
+      const requests = ai.requests.length;
+      expect(await check()).toBe('same');
+      expect(ai.requests).toHaveLength(requests);
+      expect(await runs()).toEqual([]);
+      ai.script.push({ text: 'A bill arrived.' });
+      expect(await check()).toBe('changed');
+      await settled(1);
+      const input = JSON.stringify(ai.requests.at(-1)?.messages);
+      expect(input.match(/Water bill/g)).toHaveLength(1);
+      expect(input).not.toContain('omitted tail');
+      expect(input).toContain('Cut here');
+      expect(input).toContain('outside material');
+      await yana.db.pool.query(
+        "update routine_events set received_at = now() - interval '2 days' where routine_id=$1",
+        [id],
+      );
+      await yana.app.get(RoutineHooks).sweep();
+      expect(await check()).toBe('same');
+      expect((await row()).lastCheck.gapAt).toBeTruthy();
+      expect(poll.mock.calls.map((call) => call[5])).toEqual(['0', '1', '2']);
+      expect(await runs()).toHaveLength(1);
+      await yana.db.pool.query(
+        'delete from assistant_plugin_accounts where assistant_id = (select assistant_id from routines where id=$1)',
+        [id],
+      );
+      poll.mockResolvedValueOnce({ cursor: '4', events: [{ ...item, eventId: 'revoked' }] });
+      expect(await check()).toBe('failed');
+      expect((await row()).enabled).toBe(false);
+      expect(await runs()).toHaveLength(1);
+    } finally {
+      poll.mockRestore();
+    }
+  });
+
+  it('advances past filtered events without invoking a model and stops on lost replay', async () => {
+    const { id, check, arrival, row, runs } = await subscribed();
+    await yana.db.pool.query(`update routines set hook_filter=$2 where id=$1`, [
+      id,
+      { words: ['absent'], events: [], fields: [] },
+    ]);
+    const poll = vi
+      .spyOn(yana.app.get(PluginsService), 'pollFor')
+      .mockResolvedValueOnce({ events: [arrival], cursor: '1' })
+      .mockRejectedValueOnce(new ReplayUnavailable());
+    try {
+      const requests = ai.requests.length;
+      expect(await check()).toBe('same');
+      expect(ai.requests).toHaveLength(requests);
+      await yana.db.pool.query(`insert into routine_events (routine_id,source,body) values ($1,'mcp','waiting')`, [id]);
+      expect(await check()).toBe('failed');
+      expect(
+        (await yana.db.pool.query('select id from routine_events where routine_id=$1 and not claimed', [id])).rows,
+      ).toEqual([]);
+      expect(poll.mock.calls.map((call) => call[5])).toEqual(['0', '1']);
+      expect((await row()).lastCheck.gapAt).toBeTruthy();
+      expect((await row()).enabled).toBe(false);
+      expect(await runs()).toEqual([]);
+    } finally {
+      poll.mockRestore();
+    }
+  });
+
+  it('leaves the event cursor in place at the hourly cap and refuses a manual start', async () => {
+    const { id, item, arrival, runs } = await subscribed();
+    await yana.db.pool.query(
+      `insert into routine_runs (id,routine_id,due_at,fired_at,time_zone,status)
+      select gen_random_uuid(), $1, now() - n * interval '1 minute', now() - n * interval '1 minute','UTC','complete'
+      from generate_series(1,12) as n`,
+      [id],
+    );
+    const poll = vi
+      .spyOn(yana.app.get(PluginsService), 'pollFor')
+      .mockResolvedValue({ events: [arrival], cursor: '1' });
+    try {
+      await yana.db.pool.query("update routines set next_check_at=now()-interval '1 minute' where id=$1", [id]);
+      await yana.app.get(PageWatches).sweep();
+      await vi.waitFor(
+        async () => {
+          const { rows } = await yana.db.pool.query(
+            'select watch_text from routines where id=$1 and next_check_at > now()',
+            [id],
+          );
+          expect(JSON.parse(rows[0].watch_text).cursor).toBe('0');
+        },
+        { timeout: 5000 },
+      );
+      expect((await admin.post(`${item}/runs`)).status).toBe(409);
+      expect(await runs()).toHaveLength(12);
+    } finally {
+      poll.mockRestore();
+    }
+  });
+
+  it('rolls back a rejected run with its event page, then drains 36 events across two checks', async () => {
+    const { id, arrival, check, runs, settled } = await subscribed();
+    const events = Array.from({ length: 36 }, (_, i) => ({
+      ...arrival,
+      eventId: String(i),
+      data: { subject: `Bill ${i}` },
+    }));
+    const poll = vi
+      .spyOn(yana.app.get(PluginsService), 'pollFor')
+      .mockImplementation(async (...args) =>
+        args[5] === '0'
+          ? { events: events.slice(0, 25), cursor: '25', hasMore: true }
+          : { events: events.slice(25), cursor: '36' },
+      );
+    const { pool } = yana.db;
+    try {
+      await pool.query(
+        `alter table routine_runs add constraint reject_event_test check (routine_id <> '${id}') not valid`,
+      );
+      try {
+        await pool.query("update routines set next_check_at = now() - interval '1 minute' where id=$1", [id]);
+        await yana.app.get(PageWatches).sweep();
+        await vi.waitFor(
+          async () => {
+            const result = await pool.query('select watch_text from routines where id=$1 and next_check_at > now()', [
+              id,
+            ]);
+            expect(JSON.parse(result.rows[0].watch_text).cursor).toBe('0');
+          },
+          { timeout: 5000 },
+        );
+        expect((await pool.query('select id from routine_events where routine_id=$1', [id])).rows).toEqual([]);
+        expect(await runs()).toEqual([]);
+      } finally {
+        await pool.query('alter table routine_runs drop constraint reject_event_test');
+      }
+      ai.script.push({ text: 'First batch.' }, { text: 'Second batch.' });
+      expect(await check()).toBe('changed');
+      await settled(1);
+      expect(await check()).toBe('changed');
+      await settled(2);
+      expect(poll.mock.calls.map((call) => call[5])).toEqual(['0', '0', '25']);
+      expect(
+        (await pool.query('select distinct delivery_id from routine_events where routine_id=$1 and claimed', [id]))
+          .rows,
+      ).toHaveLength(36);
+    } finally {
+      poll.mockRestore();
+    }
+  });
 
   it('is made in chat after one trial, and starts for new items only, given as outside material', async () => {
     const { row, check, runs, settled, item } = await saved();
