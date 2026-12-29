@@ -2,7 +2,16 @@ import { clarity } from '@app/design/native';
 import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { use, useEffect, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  StatusBar,
+  StyleSheet,
+  useColorScheme,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { nameAnswers } from './answers';
 import { ConnectScreen, UnreachableScreen } from './connect-screens';
@@ -112,11 +121,15 @@ function Shell({
     if (shown !== 'server' || ask || locked) void SplashScreen.hideAsync();
   }, [shown, ask, locked]);
 
-  // The page's full screen. The app's own screens are upright.
+  // The page's full screen.
   const wide = full && shown === 'server' && !ask && !locked;
+  // Phones are locked upright outside it, except an iPhone Duo: opened, the locked app would lie on its side. Its
+  // screens, folded or open, are much wider than other iPhones' (0.56 at most).
+  const { width, height } = useWindowDimensions();
+  const duo = Platform.OS === 'ios' && Math.min(width, height) / Math.max(width, height) > 0.6;
   useEffect(() => {
-    void allowTurning(wide);
-  }, [wide]);
+    void allowTurning(wide || duo);
+  }, [wide, duo]);
 
   const edges = {
     paddingTop: insets.top,
