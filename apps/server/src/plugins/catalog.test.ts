@@ -1,9 +1,14 @@
 import {
+  type ConfigurationFields,
+  ConfigurationSaveSchema,
+  type ConfigurationValues,
   ManagedChangeSchema,
+  ManagedCommandSchema,
   ManagedInstallSchema,
   managedPolicy,
   PluginAssignmentSchema,
   sameManagedPolicy,
+  validConfiguration,
 } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import type { Config } from '../config';
@@ -71,6 +76,106 @@ describe('reviewed release policy', () => {
   });
   const release = { ...managed, access: 'installation', companion, settings, managed: transport([header]) };
   const read = (entry: unknown) => parseCatalog({ format: 1, plugins: [server, entry] })?.managed;
+
+  const field = {
+    scope: 'account' as const,
+    tools: ['read'],
+    label,
+    help: label,
+    required: true,
+    schema: { type: 'integer' as const, minimum: 1, maximum: 10 },
+  };
+  const choices = { enum: ['a', 'b'], labels: { a: label, b: label } };
+  const configuration: ConfigurationFields = {
+    count: field,
+    brief: { ...field, scope: 'assistant', schema: { type: 'boolean', default: false } },
+    region: { ...field, scope: 'admin', schema: { type: 'string', ...choices } },
+    folders: {
+      ...field,
+      required: false,
+      schema: { type: 'array', items: { type: 'string', enum: choices.enum }, labels: choices.labels, maxItems: 2 },
+    },
+    link: { ...field, scope: 'installation', schema: { type: 'string', maxLength: 30, format: 'uri' } },
+  };
+  const command = (configuration: unknown) =>
+    ManagedCommandSchema.safeParse({
+      action: 'ensure',
+      owner: 'one',
+      plugin: managed.id,
+      image,
+      policy: { access: 'linked', configuration },
+    }).success;
+
+  it('pins reviewed preferences to the release and accepts the same manager policy', () => {
+    const parsed = read({ ...managed, configuration })?.[0];
+    expect(parsed?.configuration).toEqual(configuration);
+    if (!parsed) throw new Error('Missing release');
+    const policy = managedPolicy(parsed);
+    expect(policy).toEqual({ access: 'linked', configuration });
+    expect(command(configuration)).toBe(true);
+    expect(
+      sameManagedPolicy(policy, {
+        ...policy,
+        configuration: { ...configuration, count: { ...field, tools: ['write'] } },
+      }),
+    ).toBe(false);
+    expect(read({ ...release, configuration })).toEqual([]);
+    expect(read({ ...release, configuration: { pageKey: { ...field, scope: 'installation' } } })).toEqual([]);
+  });
+
+  it('rejects unsafe and inconsistent preferences in both catalog and manager', () => {
+    for (const bad of [
+      ...['constructor', 'prototype', '__proto__', 'apiKey', 'token', 'password', 'launch', 'transcriptionConsent'].map(
+        (id) => ({ count: field, [id]: field }),
+      ),
+      ...[
+        { scope: 'user' },
+        { label: { en: 'Count' } },
+        { tools: ['*'] },
+        { tools: ['read', 'read'] },
+        { secret: true },
+        { schema: { type: 'string' } },
+        { schema: { ...field.schema, default: 11 } },
+        { schema: { type: 'string', ...choices, enum: ['a', 'a'] } },
+        { schema: { type: 'string', ...choices, labels: { a: label } } },
+        { schema: { type: 'string', ...choices, default: 'c' } },
+        { schema: { type: 'string', maxLength: 30, format: 'uri', default: 'http://example.org' } },
+      ].map((change) => ({ count: { ...field, ...change } })),
+    ]) {
+      expect(read({ ...managed, configuration: bad })).toEqual([]);
+      expect(command(bad)).toBe(false);
+    }
+  });
+
+  it('validates full replacements against only the requested scope', () => {
+    const save = { image, version: null, values: { count: 2, folders: ['a'] } };
+    expect(ConfigurationSaveSchema.parse(save)).toEqual(save);
+    for (const change of [
+      { image: 'latest' },
+      { values: { token: 'x' } },
+      { values: { count: 2, ['__proto__']: 'x' } },
+      { values: { count: {} } },
+      { scope: 'account' },
+    ])
+      expect(ConfigurationSaveSchema.safeParse({ ...save, ...change }).success).toBe(false);
+    expect(validConfiguration(configuration, 'account', save.values)).toBe(true);
+    expect(validConfiguration(configuration, 'assistant', {})).toBe(true);
+    expect(validConfiguration(configuration, 'admin', { region: 'a' })).toBe(true);
+    expect(validConfiguration(configuration, 'installation', { link: 'https://example.org' })).toBe(true);
+    for (const link of ['http://example.org', 'https://a:b@example.org', 'https://example.org/too-long-for-this-field'])
+      expect(validConfiguration(configuration, 'installation', { link })).toBe(false);
+    const invalid: ConfigurationValues[] = [
+      {},
+      { count: 0 },
+      { count: 2.5 },
+      { count: '2' },
+      { count: 2, brief: true },
+      { count: 2, extra: true },
+      { count: 2, folders: ['a', 'a'] },
+      { count: 2, folders: ['c'] },
+    ];
+    for (const values of invalid) expect(validConfiguration(configuration, 'account', values)).toBe(false);
+  });
 
   it('binds the complete policy to a pin and compares nested objects independently of storage order', () => {
     const parsed = read(release)?.[0];

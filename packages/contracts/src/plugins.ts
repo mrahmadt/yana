@@ -1,5 +1,6 @@
 import { problem } from '@app/text';
 import { z } from 'zod';
+import { ConfigurationFieldsSchema, ImageSchema, LocalizedSchema, PlainTextSchema } from './configuration';
 
 // Skills follow the Agent Skills standard (agentskills.io): a name of lowercase letters, digits and single hyphens,
 // none at the start or end, up to 64 characters; a description of when to use it, up to 1,024.
@@ -61,11 +62,6 @@ export type ToolRule = (typeof TOOL_RULES)[number];
 export const ToolRuleSchema = z.object({ rule: z.enum(TOOL_RULES), accountId: z.uuid() });
 
 // Account IDs map to tool restrictions. An empty inner map inherits the owner's rules.
-const ImageSchema = z
-  .string()
-  .max(255)
-  .regex(/^ghcr\.io(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*){2,}@sha256:[0-9a-f]{64}$/);
-
 export const PluginAssignmentSchema = z.strictObject({
   accounts: z.record(z.uuid(), z.record(z.uuid(), z.enum(['ask', 'block']))).optional(),
   installation: z
@@ -452,12 +448,6 @@ const ManagedKeyHeaderSchema = z
         name,
       ),
   );
-const PlainTextSchema = z
-  .string()
-  .max(500)
-  .regex(/^[^\p{Cc}<>]+$/u)
-  .refine((text) => text.trim().length > 0);
-const LocalizedSchema = z.strictObject({ en: PlainTextSchema, ar: PlainTextSchema, es: PlainTextSchema });
 const SettingsSchema = z
   .record(
     z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/),
@@ -487,13 +477,18 @@ const PolicySchema = z.strictObject({
   access: z.enum(['linked', 'installation']),
   companion: CompanionSchema.optional(),
   settings: SettingsSchema.optional(),
+  configuration: ConfigurationFieldsSchema.optional(),
   hostServices: HostServicesSchema.optional(),
   headers: HeadersSchema.optional(),
 });
 export type ManagedPolicy = z.output<typeof PolicySchema>;
 
-function validPolicy({ access, companion, settings, headers }: ManagedPolicy) {
+function validPolicy({ access, companion, settings, configuration, headers }: ManagedPolicy) {
   if (access !== 'installation' && (companion || settings || headers)) return false;
+  for (const [id, field] of Object.entries(configuration ?? {})) {
+    if (access === 'installation' && field.scope === 'account') return false;
+    if (settings && Object.hasOwn(settings, id)) return false;
+  }
   return (settings ? Object.values(settings)[0]?.header : undefined) === headers?.[0].name;
 }
 
@@ -517,6 +512,7 @@ const ManagedListingSchema = z.strictObject({
   access: PolicySchema.shape.access.optional(),
   companion: PolicySchema.shape.companion,
   settings: PolicySchema.shape.settings,
+  configuration: PolicySchema.shape.configuration,
   hostServices: PolicySchema.shape.hostServices,
   managed: z.strictObject({
     $schema: z.literal('https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json'),
@@ -537,6 +533,7 @@ export function managedPolicy({
   access = 'linked',
   companion,
   settings,
+  configuration,
   hostServices,
   managed,
 }: ManagedPlugin): ManagedPolicy {
@@ -545,6 +542,7 @@ export function managedPolicy({
     access,
     ...(companion && { companion }),
     ...(settings && { settings }),
+    ...(configuration && { configuration }),
     ...(hostServices && { hostServices }),
     ...(headers && { headers }),
   };
