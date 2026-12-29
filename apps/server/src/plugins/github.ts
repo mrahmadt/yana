@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   type GitHubList,
   type GitHubPreview,
@@ -44,6 +45,7 @@ export type GitHubSkill = SkillInput & { files: Record<string, string> };
 export type GitHubRead = Omit<GitHubPreview, 'skills'> & { skills: GitHubSkill[] };
 
 export class GitHubProblem extends Error {}
+export class InvalidGitHubSnapshot extends GitHubProblem {}
 
 // `https://github.com/<owner>/<repo>`, with `.git`, or `/tree/<ref>/<folder>`. Null for anything else.
 export function gitHubAddress(text: string): GitHubAddress | null {
@@ -99,7 +101,7 @@ export async function checkGitHubKey(
   return scopes.includes('repo') ? 'private' : 'ok';
 }
 
-type TreeEntry = { path: string; mode: string; type: string; size?: number };
+type TreeEntry = { path: string; mode: string; type: string; size?: number; sha?: string };
 
 // The parts of a package that Yana does not use, by the names the plugin layouts give them.
 const UNUSED: [RegExp, string][] = [
@@ -179,9 +181,11 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
   let tree = kept.get(key);
   if (!tree) {
     const response = await api(`/git/trees/${sha}?recursive=1`);
+    if (response.status === 404 || response.status === 422)
+      throw new InvalidGitHubSnapshot(`GitHub answered ${response.status} for the files.`);
     if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status} for the files.`);
     const read = (await response.json()) as { tree?: TreeEntry[]; truncated?: boolean };
-    if (read.truncated) throw new GitHubProblem('This repository is too large for Yana to read.');
+    if (read.truncated) throw new InvalidGitHubSnapshot('This repository is too large for Yana to read.');
     tree = read.tree ?? [];
     kept.set(key, tree);
     for (const oldest of kept.keys()) if (kept.size > TREES_KEPT) kept.delete(oldest);
@@ -204,7 +208,7 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
       throw new GitHubProblem('GitHub could not be reached. Try again later.');
     });
     // Listed, but not there without the key: a private repository, of which nothing is said.
-    if (response.status === 404) throw new GitHubProblem(NOT_FOUND);
+    if (response.status === 404) throw new InvalidGitHubSnapshot(NOT_FOUND);
     if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status} for ${path}.`);
     return response;
   };
@@ -231,14 +235,19 @@ export async function pinnedGitHub(pin: { address: string; commit: string; folde
         ...entry,
         path: entry.path.slice(prefix.length),
       })),
-    async text(path: string, size: number) {
+    async text(path: string, size: number, sha: string) {
       const reader = (await download(path)).body?.getReader();
       if (!reader) return null;
       const bytes = new Uint8Array(size);
       let offset = 0;
       for (;;) {
         const { value, done } = await reader.read();
-        if (done) return offset === size ? asText(bytes) : null;
+        if (done) {
+          if (offset !== size) return null;
+          // Git hashes the blob header and original bytes, before UTF-8 decoding strips a BOM.
+          const blob = createHash('sha1').update(`blob ${size}\0`).update(bytes).digest('hex');
+          return blob === sha ? asText(bytes) : null;
+        }
         if (offset + value.length > size) {
           await reader.cancel();
           return null;
