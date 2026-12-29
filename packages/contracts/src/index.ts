@@ -649,6 +649,10 @@ export type ComputerView = {
   sizes?: ComputerSizeChoices;
 };
 
+// The apps of a computer's desktop that the person opens from the computer window while in control.
+export const COMPUTER_APPS = ['browser', 'files', 'editor', 'terminal'] as const;
+export type ComputerApp = (typeof COMPUTER_APPS)[number];
+
 // The newest files on an assistant's computer: its home and the space's shared folder.
 export type ComputerFile = {
   path: string;

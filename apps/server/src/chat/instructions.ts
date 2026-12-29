@@ -242,6 +242,10 @@ export function stampOf(at: Date, zone: string): string {
   return `[${weekday.slice(0, 3)} ${date} ${time}]`;
 }
 
+// Before the words of a note that the person spoke to the phone while the app stayed closed.
+export const spokenNote = (at: Date, zone: string) =>
+  `[A quick note, spoken to the phone without opening Yana at ${stampOf(at, zone).slice(1, -1)}; a time such as "in an hour" counts from then. When what it wants is clear, do it without asking back. Answer in one short line.]`;
+
 // What the main assistant's model gets of another assistant's answer; the asked assistant's chat keeps all of it.
 export const ANSWER_TO_MODEL = 8000;
 export const answerToModel = (answer: string, name: string) =>

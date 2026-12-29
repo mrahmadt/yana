@@ -2,8 +2,8 @@ import ActivityKit
 import AVFoundation
 import AudioToolbox
 import Speech
+internal import SpokenNotes
 import UIKit
-import UserNotifications
 import os
 
 // One spoken note: the phone listens, turns it into words by itself and sends them. It runs in the app without its
@@ -25,6 +25,9 @@ final class CaptureSession {
   // The one that listens now.
   private static var current: CaptureSession?
 
+  // The one of the Live Activity, until that is gone.
+  private static var shown: CaptureSession?
+
   // While one waits for the microphone, a second press changes nothing.
   private static var starting = false
 
@@ -33,7 +36,20 @@ final class CaptureSession {
     guard !starting else { return }
     starting = true
     defer { starting = false }
-    try await CaptureSession().start()
+    let session = try CaptureSession()
+    shown = session
+    await session.start()
+  }
+
+  static func end(send: Bool) async {
+    if let current { return current.finish(sending: send) }
+    // It waits for the microphone, or for the last words.
+    if let shown {
+      if !send { shown.cancelled = true }
+      return
+    }
+    // One whose app died while it listened.
+    for old in Activity<CaptureAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
   }
 
   private let activity: Activity<CaptureAttributes>
@@ -51,6 +67,7 @@ final class CaptureSession {
   private var done = ""
   private var now = ""
   private var ended = false
+  private var cancelled = false
   // The speech service stopped by itself, other than for silence.
   private var broke = false
 
@@ -83,6 +100,7 @@ final class CaptureSession {
       return close(.failed)
     }
     Self.current = self
+    if cancelled { return finish(sending: false) }
     began = .now
     touch()
     // Such as a phone call: what was said until then counts.
@@ -194,8 +212,8 @@ final class CaptureSession {
     ended = true
   }
 
-  // Stops listening, and sends what was heard.
-  private func finish() {
+  // Stops listening, and sends what was heard, unless the person cancels.
+  private func finish(sending: Bool = true) {
     guard Self.current === self else { return }
     Self.current = nil
     clock?.cancel()
@@ -205,21 +223,34 @@ final class CaptureSession {
     engine.stop()
     engine.inputNode.removeTap(onBus: 0)
     request.endAudio()
+    guard sending else {
+      task?.cancel()
+      quiet()
+      return dismiss()
+    }
     Task {
       let limit = Date.now.addingTimeInterval(Self.lastWords)
       while !ended, Date.now < limit { try? await Task.sleep(for: .milliseconds(50)) }
       task?.cancel()
+      guard !cancelled else {
+        quiet()
+        return dismiss()
+      }
       let words = (done + now).trimmingCharacters(in: .whitespacesAndNewlines)
       guard !words.isEmpty else {
         quiet()
         return close(broke ? .failed : .nothing)
       }
       await show(.init(phase: .sending))
-      let name = await CaptureSend.send(words)
-      if name == nil { await tellUnsent(words) }
+      let outcome = await SpokenNotes.shared.send(words)
       touch()
       quiet()
-      close(name == nil ? .unsent : .sent, name)
+      switch outcome {
+      // With Yana's own lock on, no names.
+      case .sent(let name): close(.sent, CaptureSend.locked ? "Yana" : name)
+      case .waiting: close(.waiting)
+      case .refused: close(.unsent)
+      }
     }
   }
 
@@ -228,6 +259,13 @@ final class CaptureSession {
     Task {
       await show(.init(phase: phase, name: name))
       try? await Task.sleep(for: .seconds(phase == .sent || phase == .nothing ? 3 : 4))
+      dismiss()
+    }
+  }
+
+  private func dismiss() {
+    if Self.shown === self { Self.shown = nil }
+    Task {
       await activity.end(nil, dismissalPolicy: .immediate)
       stopRunning()
     }
@@ -235,16 +273,6 @@ final class CaptureSession {
 
   private func show(_ state: CaptureAttributes.ContentState) async {
     await activity.update(.init(state: state, staleDate: .now + Self.stale))
-  }
-
-  // With what the person said, so that it is not lost.
-  private func tellUnsent(_ words: String) async {
-    let content = UNMutableNotificationContent()
-    content.title = CaptureSend.words("capture_unsent")
-    content.body = words
-    content.sound = .default
-    try? await UNUserNotificationCenter.current().add(
-      UNNotificationRequest(identifier: "capture-\(UUID().uuidString)", content: content, trigger: nil))
   }
 
   // Other sound, such as music, goes on.

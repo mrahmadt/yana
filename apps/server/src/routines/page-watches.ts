@@ -7,14 +7,16 @@ import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, routineEvents, routineRuns, routines } from '../db/schema';
 import { looksLikeSecret } from '../memory/secret-like';
+import { ReplayUnavailable } from '../plugins/events';
 import { noteError } from '../quiet-errors';
 import { CONFIG, DB } from '../tokens';
-import { deliver } from './delivery';
+import { deliver, dropWaiting } from './delivery';
 import { matchesFilter } from './filter';
 import { RoutineHooks } from './hooks';
 import { changeOf, type Look, lookAt, pageProblem } from './page-watch';
 import { checkProblem, newItems } from './plugin-check';
 import { PluginChecks } from './plugin-checks';
+import { admitPage, assigned, type EventPage, position } from './plugin-events';
 import { RoutinesService } from './routines.service';
 import { runTransaction } from './run-transaction';
 
@@ -25,6 +27,7 @@ type Due = Pick<Row, 'id' | 'watch' | 'userId' | 'assistantId' | 'groupId'> & {
   version: string;
   plugin: Row['pluginCheck'];
   known: boolean;
+  checkpoint: string | null;
 };
 const AT_ONCE = 10;
 // Checks in a row that fail before the person is told, and how long they go on.
@@ -71,6 +74,9 @@ export class PageWatches implements OnModuleDestroy {
           groupId: routines.groupId,
           // A first look has nothing to compare with.
           known: sql<boolean>`${routines.watchText} is not null`,
+          checkpoint: sql<
+            string | null
+          >`case when ${routines.pluginCheck}->>'delivery' = 'poll' then ${routines.watchText} end`,
         })
         .from(routines)
         .innerJoin(assistants, eq(assistants.id, routines.assistantId))
@@ -116,13 +122,17 @@ export class PageWatches implements OnModuleDestroy {
       .where(and(eq(routineRuns.routineId, id), eq(routineRuns.status, 'running')));
   }
 
-  private async check({ id, version, watch, plugin, userId, assistantId, groupId, known }: Due) {
+  private async check({ id, version, watch, plugin, userId, assistantId, groupId, known, checkpoint }: Due) {
     let look: Look | null = null;
     let items: unknown[] | null = null;
+    let page: EventPage | undefined;
     let problem: unknown;
     try {
       const { signal } = this.closing;
       if (watch) look = await lookAt(watch, this.config.WEB_ALLOW_LOOPBACK === true, signal);
+      else if (plugin?.delivery === 'poll' && checkpoint)
+        page = await this.plugins.poll({ userId, assistantId, groupId }, plugin, position(checkpoint).cursor, signal);
+      else if (plugin?.delivery) throw new ReplayUnavailable();
       else if (plugin)
         items = (await this.plugins.items({ userId, assistantId, groupId }, plugin, known, signal)).items;
     } catch (error) {
@@ -145,6 +155,31 @@ export class PageWatches implements OnModuleDestroy {
       if (!assistant || assistant.paused) return;
       const at = new Date();
       const nextCheckAt = new Date(at.getTime() + every * 60_000);
+      if (row.pluginCheck?.delivery) {
+        if (row.watchText !== checkpoint || this.closing.signal.aborted) return;
+        if (problem instanceof ReplayUnavailable || (page && !(await assigned(tx, row, row.pluginCheck)))) {
+          return this.failed(
+            tx,
+            row,
+            { reason: 'tool_gone', passing: false },
+            at,
+            nextCheckAt,
+            problem instanceof ReplayUnavailable,
+          );
+        }
+        if (page) {
+          const delay = await this.hooks.eventDelay(tx, id);
+          if (delay) {
+            await tx
+              .update(routines)
+              .set({ nextCheckAt: new Date(at.getTime() + delay * 1000) })
+              .where(eq(routines.id, id));
+            return;
+          }
+          if (await admitPage(tx, row, page, at, nextCheckAt)) await this.hooks.startNext(tx, client, row);
+          return;
+        }
+      }
       if (!look && !items) {
         const failure = (row.watch ? pageProblem : checkProblem)(problem, row.watchText !== null);
         return this.failed(tx, row, failure, at, nextCheckAt);
@@ -192,10 +227,11 @@ export class PageWatches implements OnModuleDestroy {
   // A failed check is never "no change". What passes by itself is told once, after a few in a row, and pauses the
   // routine after a day; anything else pauses it at once. One that waits for the person's sign-in or key (`told`) says
   // no more and goes on: it works again after that.
-  private async failed(tx: Tx, row: Row, { reason, passing, told }: Problem, at: Date, nextCheckAt: Date) {
+  private async failed(tx: Tx, row: Row, { reason, passing, told }: Problem, at: Date, nextCheckAt: Date, gap = false) {
     const failures = told ? 0 : (row.watchState?.failures ?? 0) + 1;
     const failingSince = told ? null : (row.watchState?.failingSince ?? at.toISOString());
     const paused = !passing || (failures >= TELL_AFTER && at.getTime() - Date.parse(failingSince ?? '') >= GIVE_UP_MS);
+    if (paused && row.pluginCheck?.delivery) await dropWaiting(tx, row.id);
     await tx
       .update(routines)
       .set({
@@ -203,6 +239,7 @@ export class PageWatches implements OnModuleDestroy {
         watchState: {
           at: at.toISOString(),
           found: 'failed',
+          gapAt: gap ? at.toISOString() : row.watchState?.gapAt,
           says: !!row.watchState?.says,
           failures,
           failingSince,

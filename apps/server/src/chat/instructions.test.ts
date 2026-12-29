@@ -6,11 +6,16 @@ import {
   recallBlock,
   recallThatFits,
   routineContext,
+  spokenNote,
   stampOf,
   webReferences,
 } from './instructions';
 
 const at = (time: string) => new Date(`2026-12-08T${time}:00Z`);
+
+it('tells the model when a quick note was spoken, in the person’s time', () => {
+  expect(spokenNote(at('21:30'), 'Asia/Riyadh')).toContain('without opening Yana at Wed 2026-12-09 00:30;');
+});
 
 describe('instructionsFor', () => {
   const input = {

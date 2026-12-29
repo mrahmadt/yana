@@ -38,6 +38,7 @@ import {
   messages,
   places,
   routineEvents,
+  routineRuns,
   type routines,
   spaces,
   user,
@@ -415,6 +416,12 @@ export class RoutineWork {
     // Started by the person with Run now.
     manual = false,
   ) {
+    const subscription = task.pluginCheck;
+    if (
+      subscription?.delivery &&
+      !(await this.plugins.accountFor(task.userId, task.assistantId, subscription.pluginId, subscription.accountId))
+    )
+      throw new WorkFailure('tool_gone');
     // A run that began before routines could ask goes on as it began.
     const asks = await patched('routine-asks');
     const goesOn = await patched('go-on');
@@ -610,7 +617,19 @@ export class RoutineWork {
     const tools = modelTools(offered, {
       signal,
       outcomes,
-      ...(asks && { approve: gate.approve }),
+      ...(asks && {
+        approve: async (...args: Parameters<typeof gate.approve>) => {
+          const answer = await gate.approve(...args);
+          if (subscription?.delivery && answer.allowed) {
+            const [active] = await this.db
+              .select({ id: routineRuns.id })
+              .from(routineRuns)
+              .where(and(eq(routineRuns.id, runId), eq(routineRuns.status, 'running')));
+            if (!active) throw new WorkFailure('tool_gone');
+          }
+          return answer;
+        },
+      }),
       hide,
       callsPerTurn: effort.callsPerTurn,
       ...((input.screen || input.readFiles) && {
