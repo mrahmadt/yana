@@ -83,12 +83,17 @@ export function usePluginActions() {
     checkServer: (id: string) => api<ServerCheck>('POST', `/api/plugins/${id}/check`, {}),
     acceptServer: (id: string, seen: string) => after(api<PluginView>('POST', `/api/plugins/${id}/accept`, { seen })),
     remove: (id: string) => after(api('DELETE', `/api/plugins/${id}`)),
-    assign: (id: string, assistantId: string, selection: boolean | PluginAccountGrants) =>
+    assign: (
+      id: string,
+      assistantId: string,
+      selection: boolean | PluginAccountGrants,
+      installation?: { image: string; skills: string[] },
+    ) =>
       after(
         api(
           selection ? 'PUT' : 'DELETE',
           `/api/plugins/${id}/assistants/${assistantId}`,
-          typeof selection === 'object' ? { accounts: selection } : selection ? {} : undefined,
+          typeof selection === 'object' ? { accounts: selection, installation } : selection ? {} : undefined,
         ),
       ),
   };

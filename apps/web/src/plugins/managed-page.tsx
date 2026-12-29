@@ -1,6 +1,6 @@
-import type { ManagedChange, ManagedInstallation } from '@app/contracts';
+import type { ManagedChange, ManagedInstallation, ManagedOverview, ManagedPolicy } from '@app/contracts';
 import { ArrowLeft } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
@@ -10,16 +10,21 @@ import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { useManaged, usePlugins } from './data';
-import { type Action, managedActions, managedStatus } from './managed';
+import { type Action, type ManagedPreview, managedActions, managedStatus, sameCredentialBinding } from './managed';
 import { ManagedAccounts } from './managed-accounts';
+import { ManagedKey } from './managed-key';
+import { ManagedSkills } from './managed-skills';
+import { ManagedUpgrade } from './managed-upgrade';
 import { PluginIcon, TierBadge } from './parts';
 
 const path = '/api/plugins/managed';
 type Prompt = {
+  plugin: string;
   action: Exclude<Action, 'pause' | 'enable' | 'retry'>;
   id: string | undefined;
   revision: number | undefined;
   image: string | undefined;
+  preview?: ManagedPreview;
 };
 
 export function ManagedPage() {
@@ -32,6 +37,12 @@ export function ManagedPage() {
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
   const [error, setError] = useState('');
+  const row = overview.data?.installations.find((item) => item.plugin === pluginId);
+  const { refetch } = plugins;
+  // Discovery and release changes finish after the lifecycle request returns.
+  useEffect(() => {
+    if (row?.policy?.access === 'installation') void refetch();
+  }, [row, refetch]);
   if (!space || overview.isPending) return null;
   const base = `/s/${space.id}/plugins`;
   const back = (
@@ -39,8 +50,8 @@ export function ManagedPage() {
       <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
     </Link>
   );
-  const entry = overview.data?.catalog.find((item) => item.id === pluginId);
-  const row = overview.data?.installations.find((item) => item.plugin === pluginId);
+  const entry: (ManagedOverview['catalog'][number] & { policy?: ManagedPolicy }) | undefined =
+    overview.data?.catalog.find((item) => item.id === pluginId);
   if (!pluginId || (!entry && !row))
     return (
       <div className="page stack">
@@ -56,11 +67,43 @@ export function ManagedPage() {
     );
   const name = entry?.name ?? pluginId;
   const actions = managedActions(row, entry?.image);
-  const current = { id: row?.id, revision: row?.revision, image: entry?.image };
+  const installation = row?.policy?.access === 'installation';
+  const plugin = plugins.data?.find((item) => item.id === row?.id);
+  const active = plugin?.installation;
+  const replacing = !!(
+    row &&
+    active?.available &&
+    active.image !== row.image &&
+    entry?.image === row.image &&
+    entry.policy &&
+    sameCredentialBinding(active.policy, entry.policy)
+  );
+  const unavailable = !!entry?.hostServices?.required?.length;
+  const current = { id: row?.id, revision: row?.revision, image: entry?.image, plugin: pluginId };
+  const review = (action: Action) => action === 'install' || action === 'reinstall' || action === 'upgrade';
+  const confirm = async (action: Prompt['action']) => {
+    setError('');
+    if (!review(action) || !entry || (!entry.companion && !(action === 'upgrade' && entry.access === 'installation')))
+      return setPrompt({ ...current, action });
+    setBusy(action);
+    try {
+      const preview = await api<ManagedPreview>('POST', `${path}/preview`, {
+        plugin: entry.id,
+        image: entry.image,
+      });
+      setPrompt({ ...current, action, preview });
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
   // Never apply a confirmation to a different installation, revision or release after a refresh.
   const stale =
     prompt &&
-    (prompt.id !== row?.id ||
+    (prompt.plugin !== pluginId ||
+      prompt.id !== row?.id ||
+      (review(prompt.action) && (unavailable || !!entry?.companion !== !!prompt.preview?.policy.companion)) ||
       prompt.revision !== row?.revision ||
       prompt.image !== entry?.image ||
       !(actions.includes(prompt.action) || (prompt.action === 'erase' && actions.includes('remove'))));
@@ -68,10 +111,11 @@ export function ManagedPage() {
     if (busy || stale) return;
     setBusy(action);
     setError('');
+    const reviewed = prompt?.preview?.policy.companion ? prompt.preview.skills : undefined;
     try {
       if (action === 'install' || action === 'reinstall') {
         if (!entry) return;
-        await api<ManagedInstallation>('POST', path, { plugin: entry.id, image: entry.image });
+        await api<ManagedInstallation>('POST', path, { plugin: entry.id, image: entry.image, reviewed });
       } else {
         if (!row) return;
         const revision = row.revision;
@@ -79,7 +123,7 @@ export function ManagedPage() {
         switch (action) {
           case 'upgrade':
             if (!entry) return;
-            change = { action, revision, image: entry.image };
+            change = { action, revision, image: entry.image, reviewed };
             break;
           case 'reset':
             change = { action, revision, confirmDeleteData: true };
@@ -117,8 +161,13 @@ export function ManagedPage() {
               : 'primary'
         }
         busy={busy === action}
-        disabled={!!busy || overview.isError}
-        onClick={() => (immediate ? void run(action) : setPrompt({ ...current, action }))}
+        disabled={
+          !!busy ||
+          overview.isError ||
+          (unavailable && review(action)) ||
+          (installation && action === 'upgrade' && !plugins.data)
+        }
+        onClick={() => (immediate ? void run(action) : void confirm(action))}
       >
         {t(`plugins.managed.${action}`)}
       </Button>
@@ -154,6 +203,7 @@ export function ManagedPage() {
         />
       )}
       {error && <Notice tone="error">{error}</Notice>}
+      {unavailable && actions.some(review) && <Notice tone="warning">{t('plugins.managed.unavailable')}</Notice>}
       {entry && (
         <div className="stack-8">
           <p dir="auto">{entry.summary}</p>
@@ -174,6 +224,22 @@ export function ManagedPage() {
         </Notice>
       )}
       {row?.state === 'paused' && <p>{t('plugins.managed.paused')}</p>}
+      {row && installation && row.desired !== 'retain' && row.desired !== 'delete' && (
+        <ManagedKey
+          key={`${row.id}:${row.revision}:${row.credentialRevision}`}
+          settings={row.policy?.settings}
+          name={plugin?.name ?? name}
+          edit={{
+            row,
+            replacing,
+            publisher:
+              entry?.image === (active?.image ?? row.image)
+                ? entry.publisher
+                : ((active?.image ?? row.image).split('@')[0] ?? row.plugin),
+            refresh: overview.refetch,
+          }}
+        />
+      )}
       {row &&
         (plugins.isError ? (
           <LoadProblem error={plugins.error} busy={plugins.isFetching} onRetry={() => void plugins.refetch()} />
@@ -184,7 +250,7 @@ export function ManagedPage() {
               row={row}
               running={row.state === 'running' && !!overview.data?.configured}
               name={name}
-              plugin={plugins.data.find((item) => item.id === row.id)}
+              plugin={plugin}
               space={space}
             />
           )
@@ -194,11 +260,17 @@ export function ManagedPage() {
           {rows.map((action) => (
             <li key={action}>
               <div className="tight grow">
-                <span className="label">{t(`plugins.managed.heading.${action}`)}</span>
+                <span className="label">
+                  {installation && action === 'reset'
+                    ? t('plugins.managed.resetTitle')
+                    : t(`plugins.managed.heading.${action}`)}
+                </span>
                 <span className="supporting">
                   {action === 'upgrade'
                     ? t('plugins.managed.available', { version: entry?.version ?? '' })
-                    : t(`plugins.managed.hint.${action}`)}
+                    : installation && action === 'reset'
+                      ? t('plugins.managed.resetHint')
+                      : t(`plugins.managed.hint.${action}`)}
                 </span>
               </div>
               {button(action)}
@@ -215,7 +287,31 @@ export function ManagedPage() {
             {stale ? (
               <Notice tone="warning">{t('plugins.managed.changed')}</Notice>
             ) : (
-              <p>{t(`plugins.managed.confirm.${prompt.action}`, { version: entry?.version ?? '' })}</p>
+              <>
+                <p>
+                  {(review(prompt.action) ? entry?.access === 'installation' : installation)
+                    ? t(`plugins.managed.installation.${prompt.action}`, { version: entry?.version ?? '' })
+                    : t(`plugins.managed.confirm.${prompt.action}`, { version: entry?.version ?? '' })}
+                </p>
+                {installation && !review(prompt.action) && row?.keyState && row.keyState !== 'missing' && (
+                  <Notice tone="warning">{t('plugins.managed.deleteKey')}</Notice>
+                )}
+                {review(prompt.action) && entry?.access === 'installation' && (
+                  <>
+                    <p>{t('plugins.managed.noLogin')}</p>
+                    {prompt.action === 'upgrade' && prompt.preview && row && (
+                      <ManagedUpgrade plugin={plugin} row={row} preview={prompt.preview} />
+                    )}
+                    {entry.settings && prompt.action !== 'upgrade' && (
+                      <p>
+                        {t(prompt.action === 'reinstall' ? 'plugins.managed.reenter' : 'plugins.managed.afterInstall')}
+                      </p>
+                    )}
+                    <ManagedKey settings={prompt.preview?.policy.settings ?? entry.settings} name={name} />
+                    {prompt.preview && <ManagedSkills {...prompt.preview} />}
+                  </>
+                )}
+              </>
             )}
             <div className="row">
               {!stale && (

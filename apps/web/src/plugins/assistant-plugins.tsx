@@ -41,6 +41,7 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
                   <UseSwitch
                     plugin={plugin}
                     assistantId={assistant.id}
+                    assistantName={assistant.name}
                     label={plugin.name}
                     description={
                       plugin.blocked
