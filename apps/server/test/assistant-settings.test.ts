@@ -68,7 +68,7 @@ function startFakeAi() {
   );
 }
 
-const ADMIN = { name: 'Ahmad Admin', email: 'admin@example.com', password: 'correct horse 1' };
+const ADMIN = { name: 'Robin Admin', email: 'admin@example.com', password: 'correct horse 1' };
 const SARA = { name: 'Sara', email: 'sara@example.com', password: 'sara password 1' };
 
 let yana: Yana;

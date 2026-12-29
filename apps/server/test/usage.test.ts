@@ -5,7 +5,7 @@ import { datesBetween, localMidnight } from '../src/settings/usage.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
-const ADMIN = { name: 'Ahmad Admin', email: 'admin@example.com', password: 'correct horse 1' };
+const ADMIN = { name: 'Robin Admin', email: 'admin@example.com', password: 'correct horse 1' };
 const SARA = { name: 'Sara', email: 'sara@example.com', password: 'sara password 1' };
 
 let yana: Yana;
@@ -233,7 +233,7 @@ describe('usage', () => {
     expect(all.people.map((row) => [row.name, row.calls])).toEqual([
       ['Sara', 6],
       [null, 1],
-      ['Ahmad Admin', 1],
+      ['Robin Admin', 1],
     ]);
     expect(all.activity.map((row) => [row.kind, row.calls])).toEqual([
       ['reply', 6],

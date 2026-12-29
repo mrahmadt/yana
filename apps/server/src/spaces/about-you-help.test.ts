@@ -27,6 +27,6 @@ describe('Help me write About you', () => {
     const input = { notes, answers: [{ question: 'More?', answer: 'Yes.' }], finish: true };
     expect(parseAboutYouHelp(JSON.stringify({ draft: 'Shortened.' }), input)).toBeNull();
     expect(parseAboutYouHelp(JSON.stringify({ draft: `${notes} Yes.` }), input)).toMatchObject({ kind: 'draft' });
-    expect(aboutYouHelpPrompt(input, 'Ahmad')).toContain('keep them word for word');
+    expect(aboutYouHelpPrompt(input, 'Robin')).toContain('keep them word for word');
   });
 });
