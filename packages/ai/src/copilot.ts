@@ -2,7 +2,14 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
-import { compatibleBody, explicitLevels, type ReasoningEffort, withAnthropicEffort, withOpenAiEffort } from './effort';
+import {
+  compatibleBody,
+  explicitLevels,
+  type ReasoningEffort,
+  withAnthropicEffort,
+  withAnthropicThinking,
+  withOpenAiEffort,
+} from './effort';
 import { AiError, httpError, isRecord } from './errors';
 import { getModelList, send } from './http';
 import { withAnthropicCache, withParams, withProviderOptions } from './middleware';
@@ -326,10 +333,11 @@ export async function copilotLanguageModel(
   const effort = options.reasoningEffort;
   switch (copilotApi(modelId)) {
     case 'messages':
-      // The package adds /messages to its address, and Copilot serves the Messages API under /v1.
+      // The package adds /messages to its address, and Copilot serves the Messages API under /v1. Thinking whose start
+      // changed is left out, as at Anthropic: Copilot refuses no such request, but gives some models that thinking.
       return withParams(
         createAnthropic({ baseURL: `${fresh.apiUrl}/v1`, apiKey: '', fetch: send })(modelId),
-        (params) => withAnthropicEffort(withAnthropicCache(params), modelId, effort),
+        (params) => withAnthropicThinking(withAnthropicEffort(withAnthropicCache(params), modelId, effort), modelId),
       );
     case 'responses':
       return withParams(createOpenAI({ baseURL: fresh.apiUrl, apiKey: '', fetch: send }).responses(modelId), (params) =>
