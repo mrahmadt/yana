@@ -1,4 +1,5 @@
 import type {
+  ConfigurationValues,
   HookFilter,
   Language,
   LocalMinute,
@@ -41,6 +42,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -1832,6 +1834,41 @@ export const assistantPluginAccounts = pgTable(
     foreignKey({
       name: 'grant_account_fk',
       columns: [t.pluginId, t.accountId],
+      foreignColumns: [pluginAccounts.pluginId, pluginAccounts.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+// Only administrator settings use a catalog ID. Personal settings follow the
+// installation, linked account or assignment (independent of its account grants).
+export const pluginConfiguration = pgTable(
+  'plugin_configuration',
+  {
+    version: text('version').primaryKey(),
+    image: text('image').notNull(),
+    plugin: text('plugin'),
+    installation: uuid('installation').references(() => managedPlugins.id, { onDelete: 'cascade' }),
+    account: uuid('account'),
+    assistant: uuid('assistant'),
+    values: jsonb('values').$type<ConfigurationValues>().notNull(),
+  },
+  (t) => [
+    unique('plugin_configuration_target')
+      .on(t.installation, t.account, t.assistant, t.plugin, t.image)
+      .nullsNotDistinct(),
+    check(
+      'plugin_configuration_scope',
+      sql`num_nonnulls(${t.plugin}, ${t.installation}) = 1
+      and num_nonnulls(${t.plugin}, ${t.account}, ${t.assistant}) <= 1`,
+    ),
+    foreignKey({
+      name: 'configuration_assignment_fk',
+      columns: [t.assistant, t.installation],
+      foreignColumns: [assistantPlugins.assistantId, assistantPlugins.pluginId],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'configuration_account_fk',
+      columns: [t.installation, t.account],
       foreignColumns: [pluginAccounts.pluginId, pluginAccounts.id],
     }).onDelete('cascade'),
   ],

@@ -52,6 +52,7 @@ import { PlacesService } from './places/places.service';
 import { PlaceTriggers } from './places/triggers';
 import { AccountNotices } from './plugins/account-notices';
 import { PluginCatalogService } from './plugins/catalog';
+import { ConfigurationAdminController, ConfigurationController } from './plugins/configuration.controller';
 import { ManagedService } from './plugins/managed.service';
 import { ManagedPairing } from './plugins/managed-pairing';
 import { ManagedRevocations } from './plugins/managed-revocations';
@@ -137,6 +138,8 @@ export class AppModule {
         MemoryController,
         OpenWorkController,
         PluginsController,
+        ConfigurationAdminController,
+        ConfigurationController,
         SpeechAdminController,
         SpeechController,
         SignInBackController,
