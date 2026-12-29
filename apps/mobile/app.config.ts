@@ -69,7 +69,7 @@ const config: ExpoConfig = {
   slug: 'yana',
   scheme: 'yana',
   version: '0.1.0',
-  // Upright; only the computer's window in full screen turns it (src/turn.ts).
+  // Upright; the computer's window in full screen turns, and so does an iPhone Duo (src/turn.ts).
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   locales,

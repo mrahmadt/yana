@@ -121,10 +121,10 @@ function Shell({
     if (shown !== 'server' || ask || locked) void SplashScreen.hideAsync();
   }, [shown, ask, locked]);
 
-  // The page's full screen. The app's own screens are upright.
+  // The page's full screen.
   const wide = full && shown === 'server' && !ask && !locked;
-  // An iPhone Duo, folded or open, is much wider than other iPhones. Held upright, the app would lie on its side when
-  // the phone is opened, so the phone decides.
+  // Phones are locked upright outside it, except an iPhone Duo: opened, the locked app would lie on its side. Its
+  // screens, folded or open, are much wider than other iPhones' (0.56 at most).
   const { width, height } = useWindowDimensions();
   const duo = Platform.OS === 'ios' && Math.min(width, height) / Math.max(width, height) > 0.6;
   useEffect(() => {
