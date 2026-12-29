@@ -92,8 +92,7 @@ function lockupRatios() {
     ['Wordmark to product name', `${r.descriptorGap} × x-height`],
     ['Clear space', `${r.clearSpace} × x-height on every side`],
     ['Smallest wordmark', '72 px wide'],
-    ['Smallest horizontal lockup', '120 px wide'],
-    ['Smallest compact lockup', '80 px wide'],
+    ['Smallest horizontal lockup', '80 px wide'],
     ['Smallest kite', '16 px, drawn as the micro kite'],
   ];
   return `<table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;

@@ -20,9 +20,9 @@ after(async () => {
 
 test('detail by size', () => {
   assert.equal(detailFor(16), 'micro');
-  assert.equal(detailFor(24), 'small');
-  assert.equal(detailFor(32), 'small');
-  assert.equal(detailFor(1024), 'small');
+  assert.equal(detailFor(24), 'full');
+  assert.equal(detailFor(32), 'full');
+  assert.equal(detailFor(1024), 'full');
 });
 
 test('ico round trip', async () => {

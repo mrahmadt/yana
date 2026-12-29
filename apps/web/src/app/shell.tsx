@@ -242,7 +242,7 @@ function Unreachable({ busy, onRetry }: { busy?: boolean; onRetry: () => unknown
 function NoSpaceSide({ me }: { me: Me }) {
   return (
     <>
-      <Logo compact />
+      <Logo />
       <div className="grow" />
       <AccountMenu me={me} />
     </>

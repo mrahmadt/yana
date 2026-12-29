@@ -1,21 +1,15 @@
-// The master kite: a diamond turned 14° counter-clockwise, saffron and red panels, navy spars, a tail with two bows.
+// The master kite: a diamond turned 14° counter-clockwise, saffron and red panels, navy spars. It has no tail.
 // It never has a face; faces belong to assistants.
 import { CORE, MONO } from './palette.mjs';
-import { bounds, cubicPoints, fmt, points } from './svg.mjs';
+import { bounds, fmt, points } from './svg.mjs';
 
-export const KITE = { width: 80, height: 124, crossbar: 47, tilt: -14, centre: [40, 62], spar: 3.2, tail: 2.6 };
+export const KITE = { width: 80, height: 124, crossbar: 47, tilt: -14, centre: [40, 62], spar: 3.2 };
 
 const T = [40, 0];
 const L = [0, 47];
 const R = [80, 47];
 const B = [40, 124];
 const C = [40, 47];
-const TAIL = [B, [30, 136], [51, 144], [39, 156], [27, 168], [33, 172], [45, 178]];
-const BOWS = [
-  { at: [40.25, 140], tone: 'second' },
-  { at: [33, 169.25], tone: 'first' },
-];
-
 const twoTone = (line) => ({ first: CORE.saffron, second: CORE.kiteRed, line });
 const oneTone = (colour) => ({ first: colour, second: colour, line: colour, mono: true });
 export const KITE_VARIANTS = {
@@ -52,23 +46,10 @@ function gappedPanels() {
   return [upper, mirror(upper), lower, mirror(lower)];
 }
 
-const bow = ([cx, cy]) => [
-  [
-    [cx - 8, cy - 4.5],
-    [cx, cy],
-    [cx - 8, cy + 4.5],
-  ],
-  [
-    [cx + 8, cy - 4.5],
-    [cx, cy],
-    [cx + 8, cy + 4.5],
-  ],
-];
-
 export function masterKite({ variant = 'color-light', detail = 'full' } = {}) {
   const colours = KITE_VARIANTS[variant];
   if (!colours) throw new Error(`unknown kite variant: ${variant}`);
-  if (!['full', 'small', 'micro'].includes(detail)) throw new Error(`unknown kite detail: ${detail}`);
+  if (!['full', 'micro'].includes(detail)) throw new Error(`unknown kite detail: ${detail}`);
   const parts = [];
   if (colours.mono && detail !== 'micro') {
     for (const panel of gappedPanels()) parts.push(`<polygon points="${points(panel)}" fill="${colours.first}"/>`);
@@ -88,19 +69,6 @@ export function masterKite({ variant = 'color-light', detail = 'full' } = {}) {
     }
   }
   const outline = [T, R, B, L];
-  if (detail === 'full') {
-    const [p0, a1, a2, p1, b1, b2, p2] = TAIL;
-    const d = `M${points([p0])} C${points([a1, a2, p1])} C${points([b1, b2, p2])}`.replace(/,/g, ' ');
-    parts.push(
-      `<path class="tail" d="${d}" stroke="${colours.line}" stroke-width="${KITE.tail}" stroke-linecap="round" fill="none"/>`,
-    );
-    for (const { at, tone } of BOWS) {
-      const wings = bow(at);
-      parts.push(`<path class="bow" d="${wings.map((w) => `M${points(w)}Z`).join('')}" fill="${colours[tone]}"/>`);
-      outline.push(...wings.flat());
-    }
-    outline.push(...cubicPoints(p0, a1, a2, p1), ...cubicPoints(p1, b1, b2, p2));
-  }
   const margin = KITE.spar / 2;
   const box = bounds(outline.map(rotate));
   const left = box.minX - margin;

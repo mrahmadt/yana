@@ -13,22 +13,20 @@ const monoColour = { 'mono-deepsky': MONO.deepSky, 'mono-white': MONO.white, 'mo
 const sameLockup = (a, b) => a.layout === b.layout && a.descriptor === b.descriptor && a.detail === b.detail;
 
 test('every kite detail comes in every variant', () => {
-  // The book sends people to the small kite below 32 px and to the micro kite at 16 px, in colour or in one colour.
-  for (const detail of ['small', 'micro']) {
-    for (const variant of ['color-light', 'color-dark', 'mono-deepsky', 'mono-white', 'mono-black']) {
-      const file = `logo/svg/yana-kite-${detail}-${variant}.svg`;
-      assert.ok(
-        LOCKUP_FILES.some((entry) => entry.file === file),
-        `${file} is not in the kit`,
-      );
-    }
+  // The book sends people to the micro kite at 16 px, in colour or in one colour.
+  for (const variant of ['color-light', 'color-dark', 'mono-deepsky', 'mono-white', 'mono-black']) {
+    const file = `logo/svg/yana-kite-micro-${variant}.svg`;
+    assert.ok(
+      LOCKUP_FILES.some((entry) => entry.file === file),
+      `${file} is not in the kit`,
+    );
   }
   const micro = read('logo/svg/yana-kite-micro-color-light.svg');
-  assert.ok(!micro.includes('class="spar"') && !micro.includes('class="tail"'), 'the micro kite has spars or a tail');
+  assert.ok(!micro.includes('class="spar"'), 'the micro kite has spars');
 });
 
 test('all logo files exist', () => {
-  assert.equal(LOCKUP_FILES.length, 39);
+  assert.equal(LOCKUP_FILES.length, 32);
   for (const { file } of LOCKUP_FILES) {
     assert.ok(existsSync(new URL(file, kit)), `${file} is missing`);
     const svg = read(file);
@@ -76,11 +74,9 @@ test('every lockup has a dark variant', () => {
 
 test('detail levels', () => {
   const full = masterKite({ variant: 'color-light', detail: 'full' }).body;
-  const small = masterKite({ variant: 'color-light', detail: 'small' }).body;
   const micro = masterKite({ variant: 'color-light', detail: 'micro' }).body;
-  assert.ok(full.includes('class="tail"') && full.includes('class="spar"'));
-  assert.ok(!small.includes('class="tail"') && small.includes('class="spar"'));
-  assert.ok(!micro.includes('class="tail"') && !micro.includes('class="spar"'));
+  assert.ok(full.includes('class="spar"'));
+  assert.ok(!micro.includes('class="spar"'));
 });
 
 test('tracking', () => {
@@ -93,8 +89,6 @@ test('tracking', () => {
   assert.ok(moves >= 4, `only ${moves} subpaths`);
 });
 
-test('the compact lockup has no tail', () => {
-  for (const variant of ['color-light', 'color-dark']) {
-    assert.ok(!read(`logo/svg/yana-compact-${variant}.svg`).includes('class="tail"'), `${variant} has a tail`);
-  }
+test('the logo has no tail', () => {
+  for (const { file } of LOCKUP_FILES) assert.ok(!read(file).includes('class="tail"'), `${file} has a tail`);
 });
