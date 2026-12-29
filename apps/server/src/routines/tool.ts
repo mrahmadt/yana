@@ -1,5 +1,6 @@
 import { HttpException } from '@nestjs/common';
 import { z } from 'zod';
+import type { RequiredSkills } from '../chat/required-skills';
 import { type RunTool, type ToolOutcome, toolLine } from '../chat/tools';
 import type { ChatWrite, RoutinesService } from './routines.service';
 
@@ -138,12 +139,19 @@ export function routineTool(
   places: boolean,
   // The approval of a plugin's tool, which a proposal tries once.
   trial?: (tool: string, input: unknown, call: Parameters<NonNullable<RunTool['approval']>>[1]) => Approval,
+  servers?: { own: Record<string, RunTool>; required: RequiredSkills },
 ): RunTool {
   return {
     input: places ? input : input.omit({ place: true, event: true, once: true }),
     description:
       'Manage plain reminders (save, list, pause, resume, delete) or propose scheduled AI work (propose, list_work).',
     pending: 'Checking routines…',
+    beforeApproval: async (raw, callId, step) => {
+      const { data } = input.safeParse(raw);
+      if (data?.action !== 'propose' || !data.tool || !context.pluginTool?.(data.tool)?.readOnly || restriction())
+        return null;
+      return (await servers?.own[data.tool]?.beforeApproval?.(data.input ?? {}, callId, step)) ?? null;
+    },
     ...(trial && {
       approval: (raw, call) => {
         const { data } = input.safeParse(raw);
@@ -157,6 +165,11 @@ export function routineTool(
       const reason = restriction();
       if (command.action !== 'list' && command.action !== 'list_work' && reason) return refused(reason);
       if (!callId || step === undefined) return refused('This reminder was not saved.');
+      const choice = command.action === 'propose' && command.tool ? context.pluginTool?.(command.tool) : undefined;
+      if (choice?.readOnly) {
+        const withheld = await servers?.required.verify(choice.pluginId, callId);
+        if (withheld) return withheld;
+      }
       try {
         return await service.fromChat({ ...context, signal, callId, step }, command);
       } catch (error) {

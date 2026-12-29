@@ -2,6 +2,7 @@ import { DBOS, DBOSClient, Error as DBOSErrors } from '@dbos-inc/dbos-sdk';
 import { durableCalls, durableTools } from '@dbos-inc/vercel-ai';
 import { type LanguageModel, wrapLanguageModel } from 'ai';
 import type pg from 'pg';
+import type { RequiredSkills } from './required-skills';
 
 // Replies run as DBOS workflows: each model call and each tool call is saved as a step as it ends, so that after a
 // restart, or an update, a reply goes on from where it was and nothing that finished runs again. The version is
@@ -212,3 +213,8 @@ export const durableReply = {
     wrapLanguageModel({ model: model as never, middleware: durableCalls({ retriesAllowed: false }) }) as LanguageModel,
   tools: <T extends Record<string, unknown>>(tools: T): T => durableTools(tools as never) as T,
 };
+
+export const withSkillContext = (skills: RequiredSkills) => ({
+  ...durableReply,
+  model: (model: LanguageModel) => durableReply.model(skills.model(model)),
+});

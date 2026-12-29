@@ -183,7 +183,6 @@ import { computerTools, REPEATS_BY_RESULT, tookLine } from './computer-tools';
 import { cutOutput } from './cut-output';
 import {
   cancelReply,
-  durableReply,
   enqueueReply,
   inWorkflow,
   isDurableError,
@@ -200,6 +199,7 @@ import {
   sweepEnded,
   waitApproval,
   wakeApproval,
+  withSkillContext,
   workflowState,
 } from './durable';
 import { ChatEvents } from './events';
@@ -235,6 +235,7 @@ import {
 } from './instructions';
 import { messageEvent, messageView } from './message-view';
 import { practiceTools } from './practice-tool';
+import { RequiredSkills } from './required-skills';
 import { allowsAction, CHECK_MESSAGES } from './safety-check';
 import { chosenIn, SELECTOR_HISTORY, selectorRequest } from './selector';
 import {
@@ -4580,10 +4581,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ? 'Ask the person to request this change separately, without reading outside material.'
         : null);
     await run.closeServers?.();
+    const required = new RequiredSkills({
+      load: (id) => this.plugins.requiredSkills(person.id, assistant.id, id),
+      room: () => pageRoom,
+      used: (text) => {
+        pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+      },
+      hide,
+      save: savedOnce,
+    });
     const servers =
       run.choices.servers?.length &&
       serverRunTools({
         choices: run.choices.servers,
+        skills: required,
         definitions: await this.plugins.toolDefinitions(run.choices.servers.map((each) => each.toolId)),
         account: (...args) => this.plugins.accountFor(person.id, assistant.id, ...args),
         program: ({ program, access }, name, options) => {
@@ -4658,20 +4669,28 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         }),
       }),
       ...(run.choices.skills && {
-        load_skill: loadSkillTool({
-          lines: run.choices.skills.lines,
-          load: (id) => this.plugins.skillFor(person.id, assistant.id, id),
-          ...(run.choices.computer && {
-            copy: (name, version, files, signal, show) =>
-              copySkillFiles(this.computers, assistant.id, name, version, files, signal, show),
-          }),
-          ...(run.choices.noComputer && { noComputer: run.choices.noComputer }),
-          maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
-          room: () => pageRoom,
-          used: (text) => {
-            pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+        load_skill: {
+          beforeApproval: async (raw: unknown, callId: string) => {
+            const { name, file } = raw as { name: string; file?: string };
+            const line = run.choices?.skills?.lines.find((each) => each.name === name.trim());
+            if (line && file === undefined) required.explicit(callId, line.id);
+            return null;
           },
-        }),
+          ...loadSkillTool({
+            lines: run.choices.skills.lines,
+            load: (id) => this.plugins.skillFor(person.id, assistant.id, id),
+            ...(run.choices.computer && {
+              copy: (name, version, files, signal, show) =>
+                copySkillFiles(this.computers, assistant.id, name, version, files, signal, show),
+            }),
+            ...(run.choices.noComputer && { noComputer: run.choices.noComputer }),
+            maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+            room: () => pageRoom,
+            used: (text) => {
+              pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+            },
+          }),
+        },
       }),
       ...(servers && servers.tools),
       ...(run.choices.reminderAt && {
@@ -4696,6 +4715,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             const ask = (servers && pluginTool(name)?.readOnly && servers.own[name]?.approval?.(input, call)) || null;
             return ask && { ...ask, as: name };
           },
+          servers ? { own: servers.own, required } : undefined,
         ),
       }),
       ...webTools({
@@ -5300,7 +5320,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // With a file that goes only in part, a server that refuses tools is not asked again without them.
       ...(attached.partial && { withoutTools: false as const, toolsRefused: TOOLS_NEEDED }),
       messages: conversation,
-      durable: durableReply,
+      durable: withSkillContext(required),
       // The pictures that the messages and the tools' results name, read as the request is sent; at most
       // IMAGES_IN_VIEW in each call, also with the pictures that the reply reads.
       images: (file: ImageRef | PdfRef) => this.loadFile(run, file),

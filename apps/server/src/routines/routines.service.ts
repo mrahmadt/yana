@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   type AssistantWork,
   isPageFailure,
@@ -73,6 +74,7 @@ import { PluginChecks } from './plugin-checks';
 import { assigned } from './plugin-events';
 import { intervalStart, pattern, schedule } from './schedule';
 import type { RoutineCommand } from './tool';
+import { RoutineWork } from './work';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type EventBaseline = { check: PluginEventCheck; cursor: string };
@@ -398,6 +400,7 @@ export class RoutinesService {
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(PluginChecks) private readonly checks: PluginChecks,
+    @Inject(RoutineWork) private readonly runner: RoutineWork,
   ) {}
 
   async clock(db: Pick<Db, 'select'>, { userId, assistantId }: RoutineOwner, lock = false) {
@@ -764,6 +767,23 @@ export class RoutinesService {
         values.causes = row.causes.filter((cause) => !isPageFailure(cause) && !isToolFailure(cause));
     }
     const subscription = values.pluginCheck === undefined ? row?.pluginCheck : values.pluginCheck;
+    const model = values.model === undefined ? row?.model : values.model;
+    if (
+      subscription &&
+      (values.enabled ?? row?.enabled) &&
+      (!row?.enabled ||
+        !sameCheck(subscription, row.pluginCheck) ||
+        !isDeepStrictEqual(model, row.model) ||
+        (values.message !== undefined && values.message !== row.message))
+    ) {
+      await this.runner.checkCapacity(
+        { ...owner, groupId: row?.groupId ?? groupId },
+        subscription,
+        (model as ModelRef | null) ?? null,
+        values.message ?? row?.message ?? '',
+        clock,
+      );
+    }
     if (subscription?.delivery && (values.watchText === null || (values.enabled && !row?.enabled))) {
       if (!baseline || !sameCheck(subscription, baseline.check) || !(await assigned(tx, owner, subscription)))
         throw stale();

@@ -90,6 +90,7 @@ export type RunTool = {
   pending: string | ((input: unknown) => string);
   // The plugin whose tool this call uses, for the page.
   plugin?: (input: unknown) => ToolCall['plugin'];
+  beforeApproval?: (input: unknown, callId: string, step: number) => Promise<ToolOutcome | null>;
   // Whether this call needs the person's approval, and what the card says. Null: it runs without asking. Written by code
   // from the call's input, never by the model, so the card shows what will really run. `action` completes
   // "{{name}} wants to …" and "Not allowed: …".
@@ -242,6 +243,11 @@ export function modelTools(
         if (options.legacy) return { allowed: true };
         const refusal = overLimit(name, call);
         if (refusal) return { allowed: false, result: refusal };
+        const withheld = await tool.beforeApproval?.(input, call.id, call.step);
+        if (withheld) {
+          options.outcomes?.set(call.id, { ...withheld, name });
+          return { allowed: false, result: withheld };
+        }
         return options.approve ? options.approve(name, tool, input, call) : { allowed: true };
       },
       async follow(input, result, { id: callId }) {

@@ -15,6 +15,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { cutOutput } from '../chat/cut-output';
+import type { RequiredSkills } from '../chat/required-skills';
 import { hiddenIn, pendingLine, type RunTool, type ToolOutcome } from '../chat/tools';
 import { hidden } from '../vault/tools';
 import {
@@ -39,6 +40,8 @@ export type ChoiceAccount = { id: string; label: string; rule: ToolRule; onceOnl
 // and asks for the same calls: the accounts it may use and its rules on them are the ones when the reply began.
 // Replies from before accounts saved one `rule` and no accounts: only a single account is unambiguous.
 export type ServerChoice = {
+  // Missing on choices saved before the pre-approval skill checkpoint.
+  checkSkills?: true;
   name: string;
   toolId: string;
   pluginId: string;
@@ -97,6 +100,7 @@ export function chooseServerTools(
     for (let n = 2; names.has(name); n++) name = `${offeredName(row.slug, row.name).slice(0, 60)}_${n}`;
     names.add(name);
     chosen.push({
+      checkSkills: true,
       name,
       toolId: row.id,
       pluginId: row.pluginId,
@@ -155,6 +159,7 @@ const shownInput = (input: unknown) => {
 // tool's own would run.
 export function serverRunTools(options: {
   choices: ServerChoice[];
+  skills?: RequiredSkills;
   definitions: Map<
     string,
     { description: string; schema: Record<string, unknown>; hash?: string; view?: string | null }
@@ -183,11 +188,11 @@ export function serverRunTools(options: {
   keepView?: (view: KeptView) => Promise<string>;
   // `own`: every tool by its name, also when `tools` offers the finder in their place.
 }): { tools: Record<string, RunTool>; own: Record<string, RunTool>; close: () => Promise<void> } {
-  const connections = new Map<string, Promise<Client>>();
+  const connections = new Map<string | symbol, Promise<Client>>();
   const secrets = options.secrets ?? [];
   // The call that runs on each connection (a reply runs one at a time), for the questions its server asks meanwhile.
-  const running = new Map<string, (params: unknown, signal: AbortSignal) => Promise<ElicitResult>>();
-  const connection = (key: string, server: Reached, name: string, signal: AbortSignal) => {
+  const running = new Map<string | symbol, (params: unknown, signal: AbortSignal) => Promise<ElicitResult>>();
+  const connection = (key: string | symbol, server: Reached, name: string, signal: AbortSignal) => {
     let open = connections.get(key);
     if (!open) {
       const held: Held | undefined =
@@ -232,6 +237,17 @@ export function serverRunTools(options: {
       input,
       pending: `Using ${label}…`,
       plugin: () => ({ id: choice.pluginId, name: choice.plugin }),
+      beforeApproval: async (raw, callId, step) => {
+        if (!options.skills || !choice.checkSkills) return null;
+        const { account } = which(raw);
+        return options.skills.before(
+          choice.pluginId,
+          callId,
+          async () =>
+            !!(definition && account && (await options.account(choice.pluginId, account.id, choice, account))),
+          step,
+        );
+      },
       approval: (raw, call) => {
         const { account, args } = which(raw);
         if (!account || !definition) return null;
@@ -274,7 +290,10 @@ export function serverRunTools(options: {
           `${several ? `The account ${account.label} of ${choice.plugin}` : choice.plugin} was removed, or it is no longer given to you. Go on without it.`,
           `${shown} is no longer available`,
         );
-      const opened = account.id ?? choice.pluginId;
+      const withheld = await options.skills?.verify(choice.pluginId, callId);
+      if (withheld) return withheld;
+      const managed = server.address.startsWith('managed:');
+      const opened = managed ? Symbol() : (account.id ?? choice.pluginId);
       // What the person did with the server's questions, which is all the model learns of them.
       let person: 'answered' | 'declined' | 'cancelled' | undefined;
       const said = (question: ServerQuestion, answer: QuestionAnswer) => {
@@ -411,6 +430,13 @@ export function serverRunTools(options: {
         over.abort();
         clearTimeout(timer);
         running.delete(opened);
+        // Managed credentials and permissions are scoped to this operation. Keep the
+        // client through any held question and release it before the next invocation.
+        if (managed) {
+          const client = connections.get(opened);
+          connections.delete(opened);
+          await client?.then((open) => open.close()).catch(() => {});
+        }
       }
       await options.noted(choice.pluginId, null, several ? who : undefined, { id: account.id }).catch(() => {});
       const text = cutOutput(hidden(answer.text, secrets), Math.max(1_000, options.maxChars()));
@@ -594,6 +620,12 @@ function finders(
       plugin: (raw) => {
         const { choice } = target(raw);
         return choice && { id: choice.pluginId, name: choice.plugin };
+      },
+      beforeApproval: async (raw, callId, step) => {
+        const found = target(raw);
+        return found.tool && 'args' in found
+          ? ((await found.tool.beforeApproval?.(found.args, callId, step)) ?? null)
+          : null;
       },
       approval: (raw, call) => {
         const found = target(raw);

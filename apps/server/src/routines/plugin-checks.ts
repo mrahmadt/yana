@@ -14,7 +14,7 @@ import { connect, INPUT_MAX, MCP_TIMEOUT_MS, problemOf, ServerProblem } from '..
 import { PluginsService } from '../plugins/plugins.service';
 import { endedOf, programProblem } from '../plugins/program';
 import { ProgramsService } from '../plugins/programs.service';
-import { accountArgument, type ServerChoice } from '../plugins/server-tools';
+import { accountArgument, chooseServerTools, type ServerChoice } from '../plugins/server-tools';
 import { CONFIG } from '../tokens';
 import { hidden } from '../vault/tools';
 import { CheckProblem, itemsOf } from './plugin-check';
@@ -177,15 +177,13 @@ export class PluginChecks {
     const { userId, assistantId } = owner;
     const { pluginId, accountId, tool, plugin } = check;
     // As the person accepted it, still only reading, and not blocked since.
-    const same = (await this.plugins.serverTools(assistantId)).some(
-      (each) =>
-        each.pluginId === pluginId &&
-        each.name === tool &&
-        each.hash === check.hash &&
-        each.readOnly &&
-        each.accounts.some((account) => account.id === accountId && !account.onceOnly),
+    const same = (await this.plugins.serverTools(assistantId)).find(
+      (each) => each.pluginId === pluginId && each.name === tool && each.hash === check.hash && each.readOnly,
     );
-    const server = same && (await this.plugins.accountFor(userId, assistantId, pluginId, accountId));
+    const choice = same && chooseServerTools([same])[0];
+    const offered = choice?.accounts?.find((account) => account.id === accountId && !account.onceOnly);
+    const server =
+      choice && offered && (await this.plugins.accountFor(userId, assistantId, pluginId, accountId, choice, offered));
     if (!server) throw new CheckProblem('tool_gone', untranslated(`${tool} of ${plugin} is no longer available.`));
     const secrets = await this.plugins.serverSecrets(assistantId);
     const who = check.account ? `${plugin} (${check.account})` : plugin;
