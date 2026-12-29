@@ -109,7 +109,7 @@ function nextPreviousImage(row: Installation, change: Change) {
   return row.previousImage;
 }
 
-export function serving(row: Installation) {
+export function serving(row: Pick<Installation, 'desired' | 'state' | 'image' | 'previousImage'>) {
   if (row.desired !== 'running') return null;
   if (row.state === 'running') return row.image;
   return row.state === 'pending' || row.state === 'failed' || row.state === 'blocked' ? row.previousImage : null;

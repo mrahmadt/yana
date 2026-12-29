@@ -85,6 +85,7 @@ export async function installationAccess(options: {
   owner: string;
   id: string;
   tool?: string;
+  expected?: { image: string; credentialRevision?: number };
   authorized: () => Promise<boolean>;
 }): Promise<Access | null> {
   const { db, box, managed, owner, id, tool, authorized } = options;
@@ -95,6 +96,13 @@ export async function installationAccess(options: {
   if (!image || policy?.access !== 'installation') return null;
   const binding = Object.values(policy.settings ?? {})[0];
   const needsKey = tool !== undefined && binding?.tools.includes(tool);
+  // A choice may have waited for approval while its release or key changed.
+  if (
+    options.expected &&
+    (options.expected.image !== image ||
+      options.expected.credentialRevision !== (needsKey ? row.credentialRevision : undefined))
+  )
+    return null;
   if (needsKey && (!row.credential || row.credentialRejected || binding?.header !== policy.headers?.[0].name))
     return null;
   const { revision, credentialRevision } = row;

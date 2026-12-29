@@ -231,6 +231,29 @@ it('sends a key only for the exact granted call and stops using a rejected gener
   expect(await access('lookup')).not.toBeNull();
 });
 
+it('rejects an earlier tool choice after key rotation without opening a connection', async () => {
+  const approved = (image: string, credentialRevision?: number, tool = 'lookup') =>
+    installationAccess({
+      db: store.db,
+      box,
+      managed,
+      owner,
+      id,
+      tool,
+      expected: { image, credentialRevision },
+      authorized: async () => true,
+    });
+  await save('initial-key');
+  expect(await approved('pin', 1)).not.toBeNull();
+  expect(await save('replacement', 1)).toBe(true);
+  expect(await approved('pin', 1)).toBeNull();
+  expect(await approved('pin')).toBeNull();
+  expect(await approved('old', 2)).toBeNull();
+  expect(await approved('pin', 2)).not.toBeNull();
+  expect(await approved('pin', undefined, 'public')).not.toBeNull();
+  expect(sent).toEqual([]);
+});
+
 it('does not reject a saved key or retry when an unrelated call receives a challenge', async () => {
   await save('secret');
   const client = await open('public');

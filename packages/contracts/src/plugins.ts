@@ -144,7 +144,14 @@ export type ProgramPreview = { name: string; tools: PluginToolView[]; more: bool
 
 export type PluginView = {
   id: string;
-  installation?: { target: string; image: string; policy: ManagedPolicy; selections: Record<string, string[]> };
+  installation?: {
+    target: string;
+    image: string;
+    policy: ManagedPolicy;
+    selections: Record<string, string[]>;
+    available?: boolean;
+    keyState?: ManagedInstallation['keyState'];
+  };
   kind: 'own' | 'github' | 'server';
   name: string;
   source: string;

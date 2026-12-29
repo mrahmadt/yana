@@ -59,6 +59,7 @@ import {
 } from '@nestjs/common';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import type { Auth } from '../auth';
 import { ComputerServiceError } from '../computers/client';
 import type { Config } from '../config';
@@ -75,7 +76,7 @@ import { GITHUB_KEY, SettingsStore } from '../settings/settings-store';
 import { AUTH, CONFIG } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { type GitHubAddress, GitHubProblem, gitHubAddress, gitHubFetch, previewGitHub, readGitHub } from './github';
-import { ManagedService, managedView } from './managed.service';
+import { ManagedService, managedView, serving } from './managed.service';
 import { ManagedPairing } from './managed-pairing';
 import {
   type Access,
@@ -362,7 +363,23 @@ export class PluginsController {
   // A saved server read again, with what changed against its saved tools.
   private async readAgain(userId: string, id: string) {
     const server = await this.plugins.ownServer(userId, id);
-    if (!server) throw new NotFoundException(GONE);
+    if (!server) {
+      // Installation discovery is owner-only and never carries a personal key.
+      const row = await this.managed.get(userId, id);
+      if (row?.policy.access !== 'installation') throw new NotFoundException(GONE);
+      const image = serving(row);
+      if (!image) throw new ConflictException('plugins.managedChanged');
+      const access = this.managed.discoveryAccess(userId, id);
+      const read = await this.read(`managed:${id}`, access);
+      if (read.more || new Set(read.tools.map((tool) => tool.name)).size !== read.tools.length)
+        throw new ConflictException('plugins.managedChanged');
+      const { seen, changes } = toolChanges(await this.plugins.savedTools(id), read.tools);
+      return {
+        read: { ...read, release: { revision: row.revision, image } },
+        changes,
+        seen: createHash('sha256').update(`${row.revision}:${image}:${seen}`).digest('hex'),
+      };
+    }
     const read = server.program
       ? await this.savedProgramTools(userId, id, server.program, server.access.headers, server.accountId)
       : await this.read(server.address, server.access);
@@ -577,10 +594,39 @@ export class PluginsController {
 
   @Post('managed')
   async installManaged(@Req() request: AuthedRequest, @Body() body: unknown): Promise<ManagedInstallation> {
-    const { plugin, image } = parseBody(ManagedInstallSchema, body);
-    const row = await this.managed.install(userOf(request), plugin, image);
+    const { plugin, image, reviewed } = parseBody(ManagedInstallSchema, body);
+    const row = await this.managed.install(userOf(request), plugin, image, reviewed);
     if (!row) throw new ConflictException('plugins.managedChanged');
     return managedView(row);
+  }
+
+  @Post('managed/preview')
+  @HttpCode(200)
+  async previewManaged(@Body() body: unknown) {
+    const { plugin, image } = parseBody(ManagedInstallSchema.pick({ plugin: true, image: true }), body);
+    const preview = await this.managed.preview(plugin, image);
+    if (!preview) throw new ConflictException('plugins.managedChanged');
+    return preview;
+  }
+
+  @Put('managed/:id/key')
+  @HttpCode(204)
+  async managedKey(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const { revision, credentialRevision, value } = parseBody(
+      z.strictObject({
+        revision: z.int().nonnegative(),
+        credentialRevision: z.int().nonnegative(),
+        value: z
+          .string()
+          .min(1)
+          .max(4096)
+          .regex(/^[!-~]+$/)
+          .nullable(),
+      }),
+      body,
+    );
+    if (!(await this.plugins.saveManagedKey(userOf(request), id, revision, credentialRevision, value)))
+      throw new ConflictException('plugins.managedChanged');
   }
 
   @Post('managed/:id')
@@ -665,12 +711,20 @@ export class PluginsController {
   ): Promise<ViewCallAnswer> {
     const input = parseBody(ViewCallSchema, body);
     const tool = await this.plugins.viewTool(userOf(request), id, input.tool);
+    if (tool?.rule === 'block') throw new ForbiddenException('plugins.toolBlocked');
     // Null too when the assistant no longer uses the plugin, or the catalog blocks it.
     const server =
       tool?.assistantId &&
-      (await this.plugins.accountFor(userOf(request), tool.assistantId, tool.pluginId, tool.accountId));
+      (await this.plugins.accountFor(
+        userOf(request),
+        tool.assistantId,
+        tool.pluginId,
+        tool.accountId,
+        tool,
+        tool,
+        'view',
+      ));
     if (!tool || !server) throw new NotFoundException('plugins.viewNoTool');
-    if (tool.rule === 'block') throw new ForbiddenException('plugins.toolBlocked');
     const allowed = tool.rule === 'allow';
     if (!input.allow && !(allowed && (tool.readOnly || input.pressed)))
       return {
@@ -843,7 +897,8 @@ export class PluginsController {
     @Param('assistantId', ParseUUIDPipe) assistantId: string,
     @Body() body: unknown,
   ) {
-    await this.assign(request, id, assistantId, parseBody(PluginAssignmentSchema, body ?? {}).accounts ?? true);
+    const input = parseBody(PluginAssignmentSchema, body ?? {});
+    await this.assign(request, id, assistantId, input.accounts ?? true, input.installation);
   }
 
   @Delete(':id/assistants/:assistantId')
@@ -861,8 +916,9 @@ export class PluginsController {
     id: string,
     assistantId: string,
     selection: boolean | PluginAccountGrants,
+    installation?: { image: string; skills: string[] },
   ) {
-    const result = await this.plugins.assign(userOf(request), id, assistantId, selection);
+    const result = await this.plugins.assign(userOf(request), id, assistantId, selection, undefined, installation);
     if (!result) throw new NotFoundException('plugins.goneOrAssistant');
     if ('error' in result) throw new ConflictException('plugins.skillClash', result.clash);
   }
