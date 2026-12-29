@@ -862,6 +862,13 @@
       "when": 1798511780707,
       "tag": "0122_quick_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1798557393774,
+      "tag": "0123_managed_policy",
+      "breakpoints": true
     }
   ]
 }

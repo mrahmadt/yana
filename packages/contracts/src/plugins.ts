@@ -61,8 +61,22 @@ export type ToolRule = (typeof TOOL_RULES)[number];
 export const ToolRuleSchema = z.object({ rule: z.enum(TOOL_RULES), accountId: z.uuid() });
 
 // Account IDs map to tool restrictions. An empty inner map inherits the owner's rules.
+const ImageSchema = z
+  .string()
+  .max(255)
+  .regex(/^ghcr\.io(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*){2,}@sha256:[0-9a-f]{64}$/);
+
 export const PluginAssignmentSchema = z.strictObject({
   accounts: z.record(z.uuid(), z.record(z.uuid(), z.enum(['ask', 'block']))).optional(),
+  installation: z
+    .strictObject({
+      image: ImageSchema,
+      skills: z
+        .array(SkillSchema.shape.name)
+        .max(PLUGIN_SKILLS_MAX)
+        .refine((names) => new Set(names).size === names.length),
+    })
+    .optional(),
 });
 export type PluginAccountGrants = NonNullable<z.infer<typeof PluginAssignmentSchema>['accounts']>;
 
@@ -130,6 +144,7 @@ export type ProgramPreview = { name: string; tools: PluginToolView[]; more: bool
 
 export type PluginView = {
   id: string;
+  installation?: { target: string; image: string; policy: ManagedPolicy; selections: Record<string, string[]> };
   kind: 'own' | 'github' | 'server';
   name: string;
   source: string;
@@ -379,12 +394,104 @@ const ListingSchema = z.object({
     .catch(undefined),
 });
 
+const ServicesSchema = z
+  .array(
+    z
+      .string()
+      .max(64)
+      .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*\.v[1-9]\d*$/),
+  )
+  .min(1)
+  .max(16);
+const HostServicesSchema = z
+  .strictObject({
+    optional: ServicesSchema.optional(),
+    required: ServicesSchema.optional(),
+  })
+  .refine(({ optional = [], required = [] }) => {
+    const ids = [...optional, ...required];
+    return ids.length > 0 && ids.length <= 16 && new Set(ids).size === ids.length;
+  });
+const CompanionSchema = z.strictObject({
+  github: z.strictObject({
+    address: z
+      .string()
+      .regex(
+        /^https:\/\/github\.com\/[a-zA-Z0-9](?:-?[a-zA-Z0-9]){0,38}\/(?!\.{1,2}$)(?!.*\.git$)[a-zA-Z0-9._-]{1,100}$/,
+      ),
+    commit: CommitSchema,
+    folder: z
+      .string()
+      .max(500)
+      .refine(
+        (folder) =>
+          folder === '' ||
+          folder.split('/').every((part) => /^[a-zA-Z0-9_.-]+$/.test(part) && part !== '.' && part !== '..'),
+      ),
+  }),
+  skills: z.record(SkillSchema.shape.name, z.enum(['required', 'recommended', 'optional'])).refine((skills) => {
+    const count = Object.keys(skills).length;
+    return count > 0 && count <= PLUGIN_SKILLS_MAX;
+  }),
+});
+// Only custom key headers. Reserve protocol, identity and routing names even under X-.
+const ManagedKeyHeaderSchema = z
+  .string()
+  .max(64)
+  .regex(/^X-[a-z0-9]+(?:-[a-z0-9]+)*-Key$/i)
+  .refine(
+    (name) =>
+      !/(?:auth|forward|proxy|override|original|rewrite|rout|host|method|mcp|yana|protocol|real-ip|session|cookie|redirect|http|url|uri)/i.test(
+        name,
+      ),
+  );
+const PlainTextSchema = z
+  .string()
+  .max(500)
+  .regex(/^[^\p{Cc}<>]+$/u)
+  .refine((text) => text.trim().length > 0);
+const LocalizedSchema = z.strictObject({ en: PlainTextSchema, ar: PlainTextSchema, es: PlainTextSchema });
+const SettingsSchema = z
+  .record(
+    z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/),
+    z.strictObject({
+      scope: z.literal('installation'),
+      header: ManagedKeyHeaderSchema,
+      tools: z
+        .array(z.string().regex(/^[a-zA-Z0-9_.-]{1,128}$/))
+        .min(1)
+        .max(100)
+        .refine((tools) => new Set(tools).size === tools.length),
+      label: LocalizedSchema,
+      help: LocalizedSchema,
+    }),
+  )
+  .refine((settings) => Object.keys(settings).length === 1);
+const HeadersSchema = z.tuple([
+  z.strictObject({
+    name: ManagedKeyHeaderSchema,
+    description: PlainTextSchema,
+    format: z.literal('string'),
+    isRequired: z.literal(true),
+    isSecret: z.literal(true),
+  }),
+]);
+const PolicySchema = z.strictObject({
+  access: z.enum(['linked', 'installation']),
+  companion: CompanionSchema.optional(),
+  settings: SettingsSchema.optional(),
+  hostServices: HostServicesSchema.optional(),
+  headers: HeadersSchema.optional(),
+});
+export type ManagedPolicy = z.output<typeof PolicySchema>;
+
+function validPolicy({ access, companion, settings, headers }: ManagedPolicy) {
+  if (access !== 'installation' && (companion || settings || headers)) return false;
+  return (settings ? Object.values(settings)[0]?.header : undefined) === headers?.[0].name;
+}
+
 // A reviewed subset of MCP Registry server.json. Only the catalog can supply the
 // image. The transport describes a listener inside the container, never a host URL to fetch.
-const ImageSchema = z
-  .string()
-  .max(255)
-  .regex(/^ghcr\.io(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*){2,}@sha256:[0-9a-f]{64}$/);
 const ListenerSchema = z
   .string()
   .regex(/^http:\/\/(?:127\.0\.0\.1|localhost):[1-9]\d{0,4}\/mcp$/)
@@ -392,10 +499,18 @@ const ListenerSchema = z
 const RegistryPackageSchema = z.strictObject({
   registryType: z.literal('oci'),
   identifier: ImageSchema,
-  transport: z.strictObject({ type: z.literal('streamable-http'), url: ListenerSchema }),
+  transport: z.strictObject({
+    type: z.literal('streamable-http'),
+    url: ListenerSchema,
+    headers: PolicySchema.shape.headers,
+  }),
 });
-export const ManagedPluginSchema = z.strictObject({
+const ManagedListingSchema = z.strictObject({
   ...ListingSchema.shape,
+  access: PolicySchema.shape.access.optional(),
+  companion: PolicySchema.shape.companion,
+  settings: PolicySchema.shape.settings,
+  hostServices: PolicySchema.shape.hostServices,
   managed: z.strictObject({
     $schema: z.literal('https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json'),
     name: z
@@ -410,17 +525,55 @@ export const ManagedPluginSchema = z.strictObject({
     packages: z.tuple([RegistryPackageSchema]),
   }),
 });
-export type ManagedPlugin = z.output<typeof ManagedPluginSchema>;
+export type ManagedPlugin = z.output<typeof ManagedListingSchema>;
+export function managedPolicy({
+  access = 'linked',
+  companion,
+  settings,
+  hostServices,
+  managed,
+}: ManagedPlugin): ManagedPolicy {
+  const { headers } = managed.packages[0].transport;
+  return {
+    access,
+    ...(companion && { companion }),
+    ...(settings && { settings }),
+    ...(hostServices && { hostServices }),
+    ...(headers && { headers }),
+  };
+}
+export const ManagedPluginSchema = ManagedListingSchema.refine((entry) => validPolicy(managedPolicy(entry)));
+
+// PostgreSQL jsonb may reorder keys at any depth. Array order remains significant.
+function policyJson(policy: ManagedPolicy) {
+  return JSON.stringify(policy, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
+  );
+}
+export function sameManagedPolicy(a: ManagedPolicy, b: ManagedPolicy): boolean {
+  return policyJson(a) === policyJson(b);
+}
 
 // The person chooses a reviewed release. Only the catalog supplies its runtime settings.
-export const ManagedInstallSchema = z.strictObject({ plugin: ListingSchema.shape.id, image: ImageSchema });
+const reviewed = z
+  .array(z.strictObject(SkillSchema.shape))
+  .max(PLUGIN_SKILLS_MAX)
+  .refine((skills) => new Set(skills.map((skill) => skill.name)).size === skills.length)
+  .optional();
+export const ManagedInstallSchema = z.strictObject({ plugin: ListingSchema.shape.id, image: ImageSchema, reviewed });
 const revision = z.int().min(0);
 export const ManagedChangeSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('pause'), revision }),
   z.strictObject({ action: z.literal('enable'), revision }),
   z.strictObject({ action: z.literal('retry'), revision }),
   z.strictObject({ action: z.literal('reset'), revision, confirmDeleteData: z.literal(true) }),
-  z.strictObject({ action: z.literal('upgrade'), revision, image: ImageSchema }),
+  z.strictObject({ action: z.literal('upgrade'), revision, image: ImageSchema, reviewed }),
   z.strictObject({ action: z.literal('remove'), revision, deleteData: z.boolean() }),
 ]);
 export type ManagedChange = z.output<typeof ManagedChangeSchema>;
@@ -432,6 +585,9 @@ export type ManagedPair = z.output<typeof ManagedPairSchema>;
 export type ManagedHandoff = { id: string; expiresAt: number };
 export type ManagedInstallation = {
   id: string;
+  policy?: ManagedPolicy;
+  credentialRevision?: number;
+  keyState?: 'missing' | 'saved' | 'rejected';
   plugin: string;
   image: string;
   revision: number;
@@ -513,7 +669,7 @@ const installation = z.strictObject({
 export const ManagedRouteSchema = installation.extend({ image: ImageSchema });
 export type ManagedRoute = z.output<typeof ManagedRouteSchema>;
 export const ManagedCommandSchema = z.discriminatedUnion('action', [
-  ManagedRouteSchema.extend({ action: z.literal('ensure') }),
+  ManagedRouteSchema.extend({ action: z.literal('ensure'), policy: PolicySchema.refine(validPolicy).optional() }),
   installation.extend({ action: z.literal('status') }),
   installation.extend({ action: z.literal('stop') }),
   installation.extend({ action: z.literal('remove'), deleteData: z.boolean() }),

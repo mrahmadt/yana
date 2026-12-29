@@ -1,3 +1,10 @@
+import {
+  ManagedChangeSchema,
+  ManagedInstallSchema,
+  managedPolicy,
+  PluginAssignmentSchema,
+  sameManagedPolicy,
+} from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import type { Config } from '../config';
 import type { Db } from '../db';
@@ -30,6 +37,144 @@ const record = {
   packages: [container],
 };
 const managed = { ...listing, id: 'local-pages', managed: record };
+
+describe('reviewed release policy', () => {
+  it('preserves reviewed instructions and assignment choices only for a pinned image', () => {
+    const skill = { name: 'guide', description: 'Read pages', instructions: 'Use read.' };
+    for (const [schema, body] of [
+      [ManagedInstallSchema, { plugin: 'pages', image }],
+      [ManagedChangeSchema, { action: 'upgrade', revision: 1, image }],
+    ] as const) {
+      expect(schema.safeParse({ ...body, reviewed: [skill] }).data).toEqual({ ...body, reviewed: [skill] });
+      expect(schema.safeParse({ ...body, reviewed: [skill, skill] }).success).toBe(false);
+    }
+    const installation = { image, skills: ['guide'] };
+    expect(PluginAssignmentSchema.safeParse({ installation }).data).toEqual({ installation });
+    for (const extra of [
+      { image: 'latest' },
+      { skills: ['guide', 'guide'] },
+      { skills: ['a--b'] },
+      { target: 'other' },
+    ]) {
+      expect(PluginAssignmentSchema.safeParse({ installation: { ...installation, ...extra } }).success).toBe(false);
+    }
+  });
+  const github = { address: 'https://github.com/acme/pages', commit: 'a'.repeat(40), folder: 'plugin' };
+  const companion = { github, skills: { guide: 'required', brief: 'recommended', notes: 'optional' } };
+  const header = { name: 'X-Pages-Key', description: 'Read pages', format: 'string', isRequired: true, isSecret: true };
+  const label = { en: 'Key', ar: 'مفتاح', es: 'Clave' };
+  const key = { scope: 'installation', header: header.name, tools: ['read'], label, help: label };
+  const settings = { pageKey: key };
+  const transport = (headers: unknown[]) => ({
+    ...record,
+    packages: [{ ...container, transport: { ...container.transport, headers } }],
+  });
+  const release = { ...managed, access: 'installation', companion, settings, managed: transport([header]) };
+  const read = (entry: unknown) => parseCatalog({ format: 1, plugins: [server, entry] })?.managed;
+
+  it('binds the complete policy to a pin and compares nested objects independently of storage order', () => {
+    const parsed = read(release)?.[0];
+    const legacy = read(managed)?.[0];
+    if (!parsed || !legacy) throw new Error('Missing release');
+    expect(managedPolicy(legacy)).toStrictEqual({ access: 'linked' });
+    const policy = managedPolicy(parsed);
+    if (!policy.companion) throw new Error('Missing companion');
+    expect(policy).toStrictEqual({ access: 'installation', companion, settings, headers: [header] });
+    expect(
+      sameManagedPolicy(policy, {
+        ...policy,
+        companion: { skills: { notes: 'optional', brief: 'recommended', guide: 'required' }, github },
+      }),
+    ).toBe(true);
+    expect(
+      sameManagedPolicy(policy, {
+        ...policy,
+        companion: { ...policy.companion, github: { ...github, commit: 'b'.repeat(40) } },
+      }),
+    ).toBe(false);
+  });
+
+  it('requires installation access and a safe pinned companion with bounded, known skill roles', () => {
+    for (const bad of [
+      { ...managed, companion },
+      { ...release, access: 'linked' },
+      ...[
+        { address: 'https://github.com.evil/acme/pages' },
+        { address: 'https://github.com/acme/..' },
+        { commit: 'main' },
+        { folder: '../private' },
+      ].map((change) => ({ ...release, companion: { ...companion, github: { ...github, ...change } } })),
+      ...[
+        {},
+        { guide: 'always' },
+        { 'two--words': 'required' },
+        Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`skill-${i}`, 'optional'])),
+      ].map((skills) => ({ ...release, companion: { github, skills } })),
+    ])
+      expect(read(bad)).toEqual([]);
+  });
+
+  it('accepts exactly one declared personal key, with localized copy and exact named tools', () => {
+    for (const bad of [
+      { ...release, settings: undefined },
+      { ...release, managed: record },
+      { ...release, settings: { ...settings, another: key } },
+      { ...release, managed: transport([header, header]) },
+      ...[
+        { value: 'literal' },
+        { default: 'literal' },
+        { isRequired: false },
+        { isSecret: false },
+        { name: 'X-Other-Key' },
+      ].map((change) => ({ ...release, managed: transport([{ ...header, ...change }]) })),
+      ...[
+        { scope: 'account' },
+        { tools: [] },
+        { tools: ['*'] },
+        { tools: ['read', 'read'] },
+        { label: { en: 'Key' } },
+        { help: { ...label, ar: ' ' } },
+        { value: 'literal' },
+      ].map((change) => ({ ...release, settings: { pageKey: { ...key, ...change } } })),
+      ...[
+        'Authorization',
+        'X-Forwarded-Host',
+        'X-Real-IP',
+        'X-HTTP-Method-Override',
+        'X-Original-URL',
+        'X-MCP-Session-Id',
+        'X-Auth-Token',
+        'X-Routing-Key',
+        'X-Yana-Key',
+        'X-Proxy-Key',
+        'X-Pages-Key\r\n',
+      ].map((name) => ({
+        ...release,
+        managed: transport([{ ...header, name }]),
+        settings: { pageKey: { ...key, header: name } },
+      })),
+    ])
+      expect(read(bad)).toEqual([]);
+  });
+
+  it('keeps service requirements distinct, versioned and bounded without hiding unrelated entries', () => {
+    const optional = ['speech.transcribe.v1'];
+    const required = ['video.v2'];
+    const entry = { ...managed, hostServices: { optional, required } };
+    expect(read(entry)).toEqual([entry]);
+    for (const hostServices of [
+      {},
+      { optional, required: optional },
+      { optional: ['service'] },
+      { optional: [...optional, ...optional] },
+      { optional, required: Array.from({ length: 16 }, (_, i) => `service-${i}.v1`) },
+    ]) {
+      expect(parseCatalog({ format: 1, plugins: [managed, { ...entry, id: 'bad', hostServices }] })?.managed).toEqual([
+        managed,
+      ]);
+    }
+  });
+});
 
 describe('reviewed managed packages', () => {
   it('reads a pinned registry record without offering an ordinary remote server', () => {

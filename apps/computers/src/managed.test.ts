@@ -76,6 +76,28 @@ function fixture() {
 }
 const identity = { owner: request.owner, plugin: request.plugin };
 
+it('checks the independently reviewed policy before starting or restarting a release', async () => {
+  const f = fixture();
+  const policy = { access: 'installation' as const, hostServices: { optional: ['speech.v1'] } };
+  f.download.mockImplementation(async () => Response.json({ format: 1, plugins: [{ ...entry, ...policy }] }));
+  await expect(f.ensure()).rejects.toMatchObject({ code: 'image' });
+  expect(f.pull).not.toHaveBeenCalled();
+  await expect(f.run(id, { ...request, action: 'ensure', policy })).resolves.toMatchObject({ state: 'running' });
+  await f.run(id, { ...identity, action: 'stop' });
+  await expect(f.run(id, { ...request, action: 'ensure', policy: { access: 'installation' } })).rejects.toMatchObject({
+    code: 'image',
+  });
+  expect(f.pull).toHaveBeenCalledTimes(1);
+});
+
+it('refuses even a matching release that requires an unavailable service', async () => {
+  const f = fixture();
+  const policy = { access: 'linked' as const, hostServices: { required: ['speech.v1'] } };
+  f.download.mockResolvedValueOnce(Response.json({ format: 1, plugins: [{ ...entry, ...policy }] }));
+  await expect(f.run(id, { ...request, action: 'ensure', policy })).rejects.toMatchObject({ code: 'image' });
+  expect(f.pull).not.toHaveBeenCalled();
+});
+
 it('keeps plugin storage out of ordinary computer backups, including after removal with storage retained', async () => {
   const f = fixture();
   await f.ensure();
@@ -287,6 +309,10 @@ it('accepts only authenticated managed operations and never accepts Docker setti
     expect(await send(request, secret, 'exec')).toBe(400);
     expect(run).not.toHaveBeenCalled();
     expect(await send(request)).toBe(200);
+    const policy = { access: 'installation' };
+    expect(await send({ ...request, policy })).toBe(200);
+    expect(run).toHaveBeenLastCalledWith(id, { ...request, action: 'ensure', policy });
+    expect(await send({ ...request, policy: { ...policy, ignored: true } })).toBe(400);
   } finally {
     server.close();
   }

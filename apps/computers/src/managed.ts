@@ -4,6 +4,8 @@ import {
   type ManagedRoute,
   managedCatalog,
   managedImageBlocked,
+  managedPolicy,
+  sameManagedPolicy,
 } from '@app/contracts';
 import { ComputerError } from './computers';
 import { type Docker, DockerError } from './docker';
@@ -170,8 +172,15 @@ export function managed(docker: Docker, installation: string, options: Options) 
       throw unsafe();
     const { data: file, blocked } = catalog ?? (await readCatalog(options.download ?? fetch));
     if (managedImageBlocked(image, blocked)) throw new ComputerError('blocked', 'Managed release blocked');
-    const pkg = managedCatalog(file)?.find((entry) => entry.id === plugin)?.managed.packages[0];
-    if (pkg?.identifier !== image) throw refused();
+    const entry = managedCatalog(file)?.find((entry) => entry.id === plugin);
+    if (
+      !entry ||
+      entry.hostServices?.required?.length ||
+      !sameManagedPolicy(managedPolicy(entry), command.policy ?? { access: 'linked' })
+    )
+      throw refused();
+    const pkg = entry.managed.packages[0];
+    if (pkg.identifier !== image) throw refused();
     const port = new URL(pkg.transport.url).port;
     // Assistant computer proofs use their own names and bridge, and may run concurrently.
     const prove = options.proof ?? (() => proveRestricted(docker, `${installation}-m`));
