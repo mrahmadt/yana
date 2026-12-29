@@ -83,16 +83,16 @@ it('writes the report as Markdown', () => {
 });
 
 it('shows the whole report, and says that issues are public', () => {
-  for (const html of [page(), page(true)]) {
+  for (const html of [page(), page(false)]) {
     expect(html).toContain(debugReportText(report, device));
     expect(html).toContain('Issues on GitHub are public. Do not add passwords or private chats.');
     expect(html).toContain('Copy report');
   }
 });
 
-it('opens an issue only once the repository is public, and never with the report in its address', () => {
-  expect(page()).not.toContain('github.com');
-  expect(page(true).match(/href="[^"]*"/g)).toEqual([
+it('opens an issue without the report in its address, and only when the repository is public', () => {
+  expect(page(false)).not.toContain('github.com');
+  expect(page().match(/href="[^"]*"/g)).toEqual([
     'href="https://github.com/mrahmadt/yana/issues/new?template=bug.yml"',
   ]);
 });

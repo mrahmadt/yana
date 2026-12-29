@@ -18,7 +18,7 @@ const ids = { admin: '', person: '' };
 
 const shown = async (browser: ReturnType<Yana['browser']>) =>
   ((await browser.get(API)).json as { card: CornerCard | null }).card;
-// The card of a person when the repository is public, which it is not yet.
+// The card of a person when the repository is public.
 const whenPublic = (id: string, role: 'admin' | 'user' = 'user') => yana.app.get(CornerCards).card({ id, role }, true);
 const runs = (version: string) => Object.assign(yana.app.get(UpdatesService), { installed: version });
 const later = (days: number) => vi.setSystemTime(Date.now() + days * DAY_MS);
