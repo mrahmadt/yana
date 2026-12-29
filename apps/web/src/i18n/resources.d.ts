@@ -1178,7 +1178,7 @@ export default interface Resources {
         "newestText": "The newest message, and how many chats wait for you.",
         "oldServer": "Update your Yana server to use widgets",
         "quiet": "All quiet",
-        "sampleNameOne": "Nora",
+        "sampleNameOne": "Felix",
         "sampleNameThree": "Tutor",
         "sampleNameTwo": "Main",
         "sampleTextOne": "The headphones’ price dropped by $50. Shall I order them?",
