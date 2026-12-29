@@ -11,6 +11,7 @@ dist/
 
 # Yana Mobile: native projects made by `expo prebuild`
 apps/mobile/android/
+apps/mobile/modules/*/android/build/
 apps/mobile/ios/
 .expo/
 
