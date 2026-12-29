@@ -1,5 +1,7 @@
 # Contributing to Yana
 
+Please follow the [community code of conduct](CODE_OF_CONDUCT.md) in discussions, issues and pull requests.
+
 For a bug, include the Yana version, platform, steps to reproduce, and what you expected and saw.
 Use a small example with fictional data. For a security issue, follow [Security](SECURITY.md).
 
