@@ -20,6 +20,8 @@ import type {
   ServerQuestion,
   SkillDraft,
   SkillInput,
+  SpeechModel,
+  SpeechSelection,
 } from '@app/contracts';
 import type { TextValues } from '@app/text';
 import { sql } from 'drizzle-orm';
@@ -1706,6 +1708,60 @@ export const pluginAccounts = pgTable(
     ),
   ],
 );
+
+export const speechPolicy = pgTable('speech_policy', {
+  id: integer('id').primaryKey().default(1),
+  version: uuid('version').notNull(),
+  enabled: boolean('enabled').notNull(),
+  model: jsonb('model').$type<SpeechModel>(),
+  minutes: integer('minutes').notNull(),
+  microUsd: bigint('micro_usd', { mode: 'number' }).notNull(),
+});
+
+// This table and the result outbox are excluded from database backups.
+export const speechGrants = pgTable('speech_grants', {
+  account: uuid('account')
+    .primaryKey()
+    .references(() => pluginAccounts.id, { onDelete: 'cascade' }),
+  owner: text('owner').notNull(),
+  installation: uuid('installation')
+    .notNull()
+    .references(() => managedPlugins.id, { onDelete: 'cascade' }),
+  image: text('image').notNull(),
+  version: uuid('version').notNull(),
+  generation: uuid('generation').notNull(),
+  selection: jsonb('selection').$type<SpeechSelection>().notNull(),
+  since: timestamp('since', { withTimezone: true }).notNull(),
+  credential: text('credential').notNull(),
+  revoking: boolean('revoking').notNull().default(false),
+});
+// Retain the accounting record after unlink, without a recording or transcript.
+export const speechJobs = pgTable(
+  'speech_jobs',
+  {
+    key: text('key').primaryKey(),
+    account: uuid('account').notNull(),
+    generation: uuid('generation').notNull(),
+    owner: text('owner').notNull(),
+    installation: uuid('installation').notNull(),
+    model: text('model').notNull(),
+    month: text('month').notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    microUsd: bigint('micro_usd', { mode: 'number' }).notNull(),
+    state: text('state', { enum: ['dispatching', 'ready', 'done', 'uncertain', 'cancelled'] }).notNull(),
+    started: timestamp('started', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('speech_jobs_month_idx').on(t.month)],
+);
+export const speechOutbox = pgTable('speech_outbox', {
+  key: text('key')
+    .primaryKey()
+    .references(() => speechJobs.key, { onDelete: 'cascade' }),
+  account: uuid('account')
+    .notNull()
+    .references(() => speechGrants.account, { onDelete: 'cascade' }),
+  sealed: text('sealed').notNull(),
+});
 
 // A sign-in to a server on its way, for ten minutes: its id is the `state` the service sends back, so the return
 // finds it without the person's session (they may come back on another address). Sealed: the client, the PKCE

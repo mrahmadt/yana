@@ -18,7 +18,7 @@ const recordFailure = () => noteError('plugins', new Error('Managed credential c
 
 export async function submit(
   route: Route,
-  path: '/par' | '/revoke',
+  path: '/par' | '/revoke' | '/token',
   client: StoredOAuthClientInformation,
   body: URLSearchParams,
 ) {

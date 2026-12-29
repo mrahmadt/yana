@@ -59,8 +59,11 @@ import { PluginsController, SignInBackController } from './plugins/plugins.contr
 import { PluginsService } from './plugins/plugins.service';
 import { ProgramsService } from './plugins/programs.service';
 import { AssistantReviews } from './plugins/review';
+import { ServiceClient } from './plugins/service-client';
+import { SpeechProvider, SpeechService } from './plugins/service-grants';
 import { SignInService } from './plugins/sign-in';
 import { SkillSuggestions } from './plugins/skill-suggestions';
+import { SpeechAdminController, SpeechController } from './plugins/speech.controller';
 import { PluginSuggestions } from './plugins/suggestions';
 import { DirectController } from './remote/direct.controller';
 import { DirectService } from './remote/direct.service';
@@ -134,6 +137,8 @@ export class AppModule {
         MemoryController,
         OpenWorkController,
         PluginsController,
+        SpeechAdminController,
+        SpeechController,
         SignInBackController,
         FilesController,
         DownloadLinksController,
@@ -213,6 +218,9 @@ export class AppModule {
         ProgramsService,
         PluginCatalogService,
         ManagedService,
+        SpeechProvider,
+        ServiceClient,
+        SpeechService,
         ManagedPairing,
         ManagedRevocations,
         PluginSuggestions,

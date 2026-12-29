@@ -1,0 +1,215 @@
+import { randomUUID } from 'node:crypto';
+import { SPEECH_SERVICE } from '@app/contracts';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { managedPlugins, pluginAccounts, plugins, speechGrants, speechJobs, speechOutbox } from '../src/db/schema';
+import { ServiceClient } from '../src/plugins/service-client';
+import { SpeechProvider, SpeechService } from '../src/plugins/service-grants';
+import { createSetupLink } from '../src/setup/links';
+import { PUBLIC_URL, startYana, type Yana } from './harness';
+
+let yana: Yana;
+let admin: ReturnType<Yana['browser']>;
+let owner: typeof admin;
+const settings = '/api/ai/plugin-speech';
+beforeAll(async () => {
+  yana = await startYana();
+  admin = yana.browser();
+  const token = new URL((await createSetupLink(yana.db.db, PUBLIC_URL)) ?? '').searchParams.get('token');
+  await admin.post(
+    '/api/auth/sign-up/email',
+    { name: 'Admin', email: 'admin@example.com', password: 'correct horse 1' },
+    { 'x-setup-token': token ?? '' },
+  );
+  await admin.put('/api/setup/server', { name: 'Home', timeZone: 'UTC' });
+  await admin.post('/api/people', { name: 'Sara', email: 'sara@example.com', password: 'sara password 1' });
+  owner = yana.browser();
+  await owner.post('/api/auth/sign-in/email', { email: 'sara@example.com', password: 'sara password 1' });
+}, 180000);
+afterAll(async () => await yana?.close());
+
+it('starts off and cannot send audio to an arbitrary or paid destination', async () => {
+  expect((await admin.get(settings)).json).toMatchObject({ enabled: false, models: [], usedMs: 0 });
+  expect((await owner.get(settings)).status).toBe(403);
+  expect(
+    (await admin.put(settings, { enabled: true, model: 'unknown', minutes: 60, microUsd: 1, version: null })).status,
+  ).toBe(409);
+  expect((await owner.get(`/api/plugins/managed/${randomUUID()}/accounts/${randomUUID()}/speech`)).status).toBe(404);
+});
+
+it('uses a fresh baseline, scopes a worker, reserves once and retries only the saved result', async () => {
+  const db = yana.db.db;
+  const user = (await owner.get('/api/me')).json.user.id;
+  const installation = randomUUID(),
+    account = randomUUID(),
+    image = `ghcr.io/example/notes@sha256:${'a'.repeat(64)}`;
+  await db.insert(managedPlugins).values({
+    id: installation,
+    userId: user,
+    owner: user,
+    plugin: 'notes',
+    image,
+    state: 'running',
+    policy: { access: 'linked', hostServices: { optional: [SPEECH_SERVICE] } },
+  });
+  await db.insert(plugins).values({
+    id: installation,
+    userId: user,
+    kind: 'server',
+    source: `managed:${installation}`,
+    name: 'Notes',
+    slug: 'notes',
+  });
+  await db.insert(pluginAccounts).values({ id: account, pluginId: installation, signIn: 'private' });
+  const path = `/api/plugins/managed/${installation}/accounts/${account}/speech`;
+  const service = yana.app.get(SpeechService),
+    provider = yana.app.get(SpeechProvider),
+    peer = yana.app.get(ServiceClient);
+  const model = { id: 'local', name: 'Office speech', destination: 'local test', microUsdPerMinute: 50 };
+  vi.spyOn(provider, 'models').mockReturnValue([model]);
+  const transcribe = vi.spyOn(provider, 'transcribe').mockResolvedValue('private transcript');
+  vi.spyOn(peer, 'supports').mockResolvedValue(true);
+  const issue = vi.spyOn(peer, 'issue').mockResolvedValue({
+    access_token: 'private-token',
+    generation: 'token-generation',
+    token_type: 'Bearer',
+    scope: SPEECH_SERVICE,
+  });
+  const revoke = vi.spyOn(peer, 'revoke').mockResolvedValue(undefined);
+  const cancel = vi.spyOn(peer, 'cancel').mockResolvedValue(undefined);
+  const finish = vi
+    .spyOn(peer, 'finish')
+    .mockRejectedValueOnce(new Error('lost acknowledgement'))
+    .mockResolvedValue(true);
+  const pending = vi.spyOn(peer, 'pending').mockResolvedValue({ jobs: [], hasMore: false });
+  const audio = vi.spyOn(peer, 'audio').mockResolvedValue(Buffer.from('synthetic'));
+  expect((await admin.get(path)).status).toBe(404);
+  expect((await owner.get(path)).json.available).toBe(false);
+  const input = { enabled: true, model: model.id, minutes: 1, microUsd: 50, version: null };
+  expect((await admin.put(settings, input)).status).toBe(200);
+  const state = (await owner.get(path)).json;
+  const consent = {
+    revision: 0,
+    version: state.version,
+    generation: null,
+    selection: { mode: 'selected', rooms: ['a'] },
+  };
+  expect((await owner.put(path, consent)).status).toBe(200);
+  expect((await owner.put(path, consent)).status).toBe(409);
+  expect(issue).toHaveBeenCalledTimes(1);
+  const job = {
+    id: '1',
+    sourceId: '1',
+    conversationId: 'a',
+    service: SPEECH_SERVICE,
+    revision: '1',
+    sentAt: Date.now(),
+    durationMs: 60000,
+  } as const;
+  pending.mockResolvedValue({
+    jobs: [{ ...job, conversationId: 'b', id: 'b' }, { ...job, sentAt: 1, id: 'old' }, job],
+    hasMore: false,
+  });
+  const other = new SpeechService(db, service.box, service.managed, peer, provider);
+  const started = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  audio.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+    return Buffer.from('synthetic');
+  });
+  const first = service.sweep();
+  await started.promise;
+  try {
+    await other.sweep();
+  } finally {
+    release.resolve();
+    await first;
+    await other.onApplicationShutdown();
+  }
+  expect(transcribe).toHaveBeenCalledTimes(1);
+  expect(audio).toHaveBeenCalledTimes(1);
+  expect(await db.select().from(speechOutbox)).toHaveLength(1);
+  expect(JSON.stringify(await db.select().from(speechOutbox))).not.toContain('private transcript');
+  // The peer already committed and no longer offers the item after losing the acknowledgement.
+  pending.mockResolvedValue({ jobs: [], hasMore: false });
+  await service.sweep();
+  expect(finish).toHaveBeenCalledTimes(2);
+  expect(await db.select().from(speechOutbox)).toHaveLength(0);
+  expect(await db.select().from(speechJobs)).toMatchObject([{ state: 'done', microUsd: 50 }]);
+  pending.mockResolvedValue({ jobs: [{ ...job, id: '2', sourceId: '2' }], hasMore: true });
+  await service.sweep();
+  await service.sweep();
+  expect(pending).toHaveBeenLastCalledWith(expect.anything(), '2');
+  expect(transcribe).toHaveBeenCalledTimes(1);
+  expect(audio).toHaveBeenCalledTimes(1);
+  const current = (await owner.get(path)).json;
+  expect(current.usedMs).toBe(60000);
+  expect(JSON.stringify(current)).not.toContain('private-token');
+  revoke.mockRejectedValueOnce(new Error('offline'));
+  expect(
+    (await owner.put(path, { ...consent, generation: current.generation, selection: { mode: 'off' } })).status,
+  ).toBe(200);
+  expect((await owner.get(path)).json.mode).toBe('off');
+  await service.sweep();
+  expect(await db.select().from(speechGrants).where(eq(speechGrants.account, account))).toHaveLength(0);
+  const updated = (await admin.put(settings, { ...input, version: state.version, minutes: 6, microUsd: 300 })).json;
+  const manual = async (id: string) => {
+    pending.mockResolvedValue({ jobs: [{ ...job, id, sourceId: id }], hasMore: false });
+    expect(
+      (
+        await owner.put(path, {
+          ...consent,
+          version: updated.version,
+          selection: { mode: 'manual', sourceId: id, revision: '1', durationMs: 60000 },
+        })
+      ).status,
+    ).toBe(200);
+    await service.sweep();
+    expect((await owner.get(path)).json.mode).toBe('off');
+  };
+  audio.mockResolvedValueOnce('unavailable');
+  await manual('gone');
+  expect(finish).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 'unavailable');
+  finish.mockResolvedValueOnce(false);
+  await manual('withdrawn');
+  expect(await db.select().from(speechOutbox)).toHaveLength(0);
+  transcribe.mockRejectedValueOnce(new Error('timeout'));
+  await manual('timeout');
+  expect((await admin.get(settings)).json.uncertain).toBe(1);
+  expect(finish).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 'uncertain');
+  const dispatched = Promise.withResolvers<AbortSignal>();
+  transcribe.mockImplementationOnce(async (_model, _input, signal) => {
+    dispatched.resolve(signal);
+    return new Promise<string>((_, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    );
+  });
+  pending.mockResolvedValue({
+    jobs: [{ ...job, id: 'abort', sourceId: 'abort', sentAt: Date.now() + 1000 }],
+    hasMore: false,
+  });
+  const active = (await owner.put(path, { ...consent, version: updated.version })).json;
+  const processing = service.sweep();
+  const signal = await dispatched.promise;
+  expect(
+    (
+      await owner.put(path, {
+        ...consent,
+        version: updated.version,
+        generation: active.generation,
+        selection: { mode: 'off' },
+      })
+    ).status,
+  ).toBe(200);
+  expect(signal.aborted).toBe(true);
+  await processing;
+  expect(await db.select().from(speechOutbox)).toHaveLength(0);
+  expect((await admin.get(settings)).json.uncertain).toBe(2);
+  issue.mockRejectedValueOnce(new Error('lost after commit'));
+  expect((await owner.put(path, { ...consent, version: updated.version })).status).toBe(409);
+  expect((await owner.get(path)).json.mode).toBe('off');
+  await service.sweep();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect((await owner.get(path)).json.generation).toBeNull();
+});

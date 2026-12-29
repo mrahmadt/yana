@@ -701,6 +701,7 @@ export * from './chat';
 export * from './corner-cards';
 export * from './debug-report';
 export * from './files';
+export * from './host-services';
 export * from './languages';
 export * from './models';
 export * from './payments';

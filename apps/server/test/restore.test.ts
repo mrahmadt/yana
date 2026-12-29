@@ -107,6 +107,18 @@ beforeAll(async () => {
     values ('former','orphan','target',now()+interval '1 day')`);
   await query(`insert into managed_revocations (installation, credential, retry_at)
     select id,'sealed',now()+interval '1 day' from managed_plugins where plugin in ('active','orphan')`);
+  await query(`insert into speech_policy (version,enabled,minutes,micro_usd) values(gen_random_uuid(),true,60,0)`);
+  await query(`insert into speech_jobs(key,account,generation,owner,installation,model,month,duration_ms,micro_usd,state)
+    select 'held',gen_random_uuid(),gen_random_uuid(),owner,id,'local','2026-12',1000,0,'dispatching' from managed_plugins where plugin='active'`);
+  await query(
+    `insert into plugins(id,user_id,kind,name,slug) select installation,owner,'server','Voice','voice' from speech_jobs`,
+  );
+  await query(
+    `insert into plugin_accounts(id,plugin_id,sign_in) select account,installation,'sealed' from speech_jobs`,
+  );
+  await query(`insert into speech_grants(account,owner,installation,image,version,generation,selection,since,credential)
+    select account,owner,installation,'target',version,generation,'{"mode":"all"}',now(),'worker' from speech_jobs cross join speech_policy`);
+  await query(`insert into speech_outbox(key,account,sealed) select key,account,'result' from speech_jobs`);
   key = ((await admin.post('/api/settings/backups/key')).json as RecoveryKey).key;
   await admin.post('/api/settings/backups/on');
   expect((await admin.post('/api/settings/backups/run')).status).toBe(204);
@@ -178,6 +190,10 @@ it('puts back the database and the files, with routines paused, and can be undon
   const planned = "select backups->'schedule'->>'every' as every, backups ? 'next' as next from server_settings";
   expect(await query(planned)).toEqual([{ every: 'day', next: true }]);
   await restore(backup);
+  expect(await query('select enabled from speech_policy')).toEqual([{ enabled: false }]);
+  expect(await query('select account from speech_grants')).toEqual([]);
+  expect(await query('select key from speech_outbox')).toEqual([]);
+  expect(await query('select state from speech_jobs')).toEqual([{ state: 'uncertain' }]);
   fake.managed.length = 0;
   await yana.app.get(ManagedService).tick();
   expect(fake.managed).toEqual([]);

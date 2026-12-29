@@ -14,6 +14,7 @@ import { ManagedRevocations, submit } from './managed-revocations';
 import { statusExchange, supportsStatus } from './managed-status';
 import { readManagedTools } from './mcp';
 import { PluginsService } from './plugins.service';
+import { serviceGrant, supportsSpeech } from './service-client';
 import type { SignedIn } from './sign-in';
 
 // The redirect is inspected inside the tunnel. Neither the browser nor the server visits it.
@@ -45,7 +46,12 @@ async function begin(route: Route, previous: SignedIn | null) {
         redirect_uris: [callback],
         client_name: 'Yana',
         token_endpoint_auth_method: 'client_secret_basic',
-        grant_types: ['authorization_code', 'refresh_token', ...(supportsStatus(metadata) ? [statusExchange] : [])],
+        grant_types: [
+          'authorization_code',
+          'refresh_token',
+          ...(supportsStatus(metadata) ? [statusExchange] : []),
+          ...(supportsSpeech(metadata) ? [serviceGrant] : []),
+        ],
         response_types: ['code'],
       },
     }));
