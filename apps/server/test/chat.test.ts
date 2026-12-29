@@ -4965,6 +4965,8 @@ describe('long chats', () => {
   it('fails plainly when the chat or the message is too long, and never sends again after a tool ran', async () => {
     await windowIs(50_000);
     await countKnown();
+    // Earlier messages to leave out of the retry: the instructions and the tools alone fill most of a short chat's request.
+    await fill(10, 1200);
     ai.refuse = [
       'prompt is too long: 60000 tokens > 50000 maximum',
       'prompt is too long: 30000 tokens > 20000 maximum',
@@ -4973,7 +4975,7 @@ describe('long chats', () => {
       status: 'failed',
       error: 'This chat is too long for test-model. Try again, or choose a model with a larger context window.',
     });
-    await windowIs(2_000);
+    await windowIs(3_000);
     expect((await say('x'.repeat(20_000))).ended).toMatchObject({
       status: 'failed',
       error: 'This message is too long for test-model. Shorten it, or choose a model with a larger context window.',
