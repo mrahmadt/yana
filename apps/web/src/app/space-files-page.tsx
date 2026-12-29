@@ -18,6 +18,10 @@ import { matchingFiles, ownerId } from './space-files';
 // As many tiles as are shown at first, and with each press on Show more.
 const STEP = 60;
 
+// What the person looked for in each space, so that it is still there when they come back from a chat. A reload or
+// signing out forgets it.
+const looked = new Map<string, { search: string; chosen: string | null; limit: number }>();
+
 // The files of all the assistants and groups of a space, to find one without knowing whose it is.
 export function SpaceFilesPage() {
   const { spaceId = '' } = useParams();
@@ -46,9 +50,13 @@ function SpaceFiles({ spaceId }: { spaceId: string }) {
       }),
     [queryClient],
   );
-  const [search, setSearch] = useState('');
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [limit, setLimit] = useState(STEP);
+  const before = looked.get(spaceId);
+  const [search, setSearch] = useState(before?.search ?? '');
+  const [chosen, setChosen] = useState(before?.chosen ?? null);
+  const [limit, setLimit] = useState(before?.limit ?? STEP);
+  useEffect(() => {
+    looked.set(spaceId, { search, chosen, limit });
+  }, [spaceId, search, chosen, limit]);
   const input = useRef<HTMLInputElement>(null);
 
   if (files.isPending || assistants.isPending || groups.isPending)
