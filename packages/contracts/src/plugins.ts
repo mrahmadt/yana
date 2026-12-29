@@ -765,13 +765,14 @@ export const ViewCallSchema = z.object({
   arguments: z.record(z.string(), z.unknown()).default({}),
   pressed: z.boolean().default(false),
   allow: z.enum(['once', 'always']).optional(),
+  configurationVersion: z.string().min(1).max(512).optional(),
 });
 export type ViewCallInput = z.input<typeof ViewCallSchema>;
 // What the call gave; or `ask`: nothing ran, and the person is asked first. `again`: the tool is allowed, but it can
 // change something and nobody pressed; `onlyViews`: no assistant uses it.
 export type ViewCallAnswer =
   | { result: Record<string, unknown> }
-  | { ask: { account?: string; again?: true; onlyViews?: true; onceOnly?: true } };
+  | { ask: { account?: string; again?: true; onlyViews?: true; onceOnly?: true; configurationVersion?: string } };
 
 // The admin's settings for plugins; only what is given changes. `gitHubKey` null removes the key.
 export const PluginSettingsSchema = z.object({

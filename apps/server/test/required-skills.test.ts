@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { SERVER_TOOLS_PER_REPLY, type ToolCall } from '@app/contracts';
+import { type PluginToolRelease, SERVER_TOOLS_PER_REPLY, type ToolCall } from '@app/contracts';
 import type { Client } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { configurationFor } from '../src/plugins/configuration';
 import { PluginsService } from '../src/plugins/plugins.service';
 import { chooseServerTools } from '../src/plugins/server-tools';
 import { PageWatches } from '../src/routines/page-watches';
@@ -46,7 +47,7 @@ let assistantId: string;
 let chatId: string;
 const pluginId = randomUUID();
 const toolId = randomUUID();
-let release: { image: string; credentialRevision?: number } | undefined;
+let release: PluginToolRelease | undefined;
 const account = { id: randomUUID(), label: '', rule: 'ask' as const };
 const guide = { id: '', name: 'forecast-guide', instructions: 'Use degrees Celsius.' };
 let required: (typeof guide)[] | null;
@@ -471,4 +472,41 @@ it.each([false, true])('uses the same gate in a routine (finder: %s)', async (ma
   await allow(first.id);
   await vi.waitFor(async () => expect((await admin.get(runs)).json[0]).toMatchObject({ status: 'complete' }), wait);
   expect(ran).toEqual(['B']);
+});
+
+it('accepts Always for a linked account with the current configuration', async () => {
+  const { pool, db } = yana.db;
+  const label = { en: 'Units', es: 'Unidades', ar: 'الوحدات' };
+  const policy = {
+    access: 'linked',
+    configuration: {
+      units: {
+        scope: 'account',
+        tools: ['forecast0'],
+        label,
+        help: label,
+        required: false,
+        schema: { type: 'string', maxLength: 30, default: 'metric' },
+      },
+    },
+  };
+  await pool.query("update managed_plugins set image='linked', policy=$2 where id=$1", [pluginId, policy]);
+  await pool.query("update plugin_accounts set installation_only=false,sign_in='sealed' where id=$1", [account.id]);
+  await pool.query('delete from plugin_tool_rules where tool_id=$1', [toolId]);
+  const state = await configurationFor(db, {
+    installation: pluginId,
+    account: account.id,
+    assistant: assistantId,
+    tool: 'forecast0',
+    image: 'linked',
+  });
+  if (!state) throw Error('configuration unavailable');
+  required = [];
+  release = { image: 'linked', configuration: { assistant: assistantId, tool: 'forecast0', version: state.version } };
+  script.push([call('Porto')]);
+  const id = await send();
+  const card = await approval();
+  expect((await admin.post(`/api/approvals/${card.id}`, { decision: 'always' })).status).toBe(204);
+  await ended(id);
+  expect(ran).toEqual(['Porto']);
 });

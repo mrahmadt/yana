@@ -16,7 +16,7 @@ import { Agent, fetch as undiciFetch } from 'undici';
 import { type ComputerClient, ComputerServiceError, computerClient } from '../computers/client';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { managedRevocations, plugins, managedPlugins as table } from '../db/schema';
+import { managedRevocations, pluginConfiguration, plugins, managedPlugins as table } from '../db/schema';
 import { ServiceUnavailableException } from '../errors';
 import { noteError } from '../quiet-errors';
 import { revokeEvents } from '../routines/plugin-events';
@@ -177,7 +177,7 @@ export class ManagedService implements OnApplicationShutdown {
     if (!this.configured || this.catalog.managedBlocked(image)) return null;
     const entry = this.catalog.managedPackage(plugin, image);
     if (!entry || entry.hostServices?.required?.length) return null;
-    const policy = entry.access || entry.hostServices ? managedPolicy(entry) : linked;
+    const policy = entry.access || entry.hostServices || entry.configuration ? managedPolicy(entry) : linked;
     return expected && !sameManagedPolicy(expected, policy) ? null : policy;
   }
 
@@ -293,6 +293,7 @@ export class ManagedService implements OnApplicationShutdown {
           deleteData: change.action === 'reset',
         });
         if (change.action === 'reset') {
+          await tx.delete(pluginConfiguration).where(eq(pluginConfiguration.installation, id));
           await revokeEvents(tx, owner, id);
           await tx.delete(managedRevocations).where(eq(managedRevocations.installation, id));
           await tx
@@ -725,6 +726,7 @@ export class ManagedService implements OnApplicationShutdown {
         if (discovery)
           await materializeInstallation(tx, row, this.catalog.managedPackage(plugin, image)?.name ?? plugin, discovery);
         if (state === 'retained') {
+          await tx.delete(pluginConfiguration).where(eq(pluginConfiguration.installation, id));
           await revokeEvents(tx, owner, id);
           await tx
             .delete(plugins)

@@ -767,7 +767,7 @@ export class RoutinesService {
       if (row?.nextCheckAt)
         values.causes = row.causes.filter((cause) => !isPageFailure(cause) && !isToolFailure(cause));
     }
-    // Only the owner's explicit switch may renew an existing list's credential.
+    // Only the owner's explicit switch may renew a list's key or settings.
     // A proposal, a normal edit and a queued run keep their original generation.
     if (
       'enabled' in draft &&
@@ -776,13 +776,21 @@ export class RoutinesService {
       !row.enabled &&
       row.pluginCheck &&
       !row.pluginCheck.delivery &&
-      row.pluginCheck.release?.credentialRevision !== undefined
+      (row.pluginCheck.release?.credentialRevision !== undefined || row.pluginCheck.release?.configuration)
     ) {
       const check = row.pluginCheck;
       const target = await this.checks.listTarget(owner.assistantId, check, tx);
       const release = target?.choice.release;
-      if (!release || release.image !== check.release?.image || release.credentialRevision === undefined) throw stale();
-      if (changedKey(check.release, release)) {
+      if (
+        !release ||
+        release.image !== check.release?.image ||
+        (check.release.credentialRevision !== undefined && release.credentialRevision === undefined)
+      )
+        throw stale();
+      if (
+        changedKey(check.release, release) ||
+        !isDeepStrictEqual(release.configuration, check.release.configuration)
+      ) {
         const [active] = await tx
           .select({ id: routineRuns.id })
           .from(routineRuns)

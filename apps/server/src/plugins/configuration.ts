@@ -11,6 +11,7 @@ import type { Db } from '../db';
 import {
   assistantPluginAccounts as grants,
   managedPlugins as managed,
+  pluginAccounts,
   pluginConfiguration as preferences,
 } from '../db/schema';
 import { BadRequestException, ConflictException, NotFoundException } from '../errors';
@@ -74,8 +75,9 @@ export async function configurationFor(
 ): Promise<{ version: string; values: ConfigurationValues } | null> {
   const { installation, account, assistant, image, tool } = input;
   const rows = await db
-    .select({ release: managed, saved: preferences })
+    .select({ release: managed, saved: preferences, installationOnly: pluginAccounts.installationOnly })
     .from(managed)
+    .innerJoin(pluginAccounts, and(eq(pluginAccounts.id, account), eq(pluginAccounts.pluginId, managed.id)))
     .innerJoin(
       grants,
       and(eq(grants.pluginId, managed.id), eq(grants.assistantId, assistant), eq(grants.accountId, account)),
@@ -92,9 +94,9 @@ export async function configurationFor(
     .where(eq(managed.id, installation));
   const release = rows[0]?.release;
   if (!release || serving(release) !== image) return null;
-  const fields = Object.entries(servingPolicy(release)?.configuration ?? {}).filter(([, field]) =>
-    field.tools.includes(tool),
-  );
+  const policy = servingPolicy(release);
+  if (rows[0]?.installationOnly !== (policy?.access === 'installation')) return null;
+  const fields = Object.entries(policy?.configuration ?? {}).filter(([, field]) => field.tools.includes(tool));
   if (!fields.length) return null;
   const values: ConfigurationValues = {};
   const versions: string[] = [];

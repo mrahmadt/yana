@@ -2,6 +2,7 @@ import type { PluginToolRelease } from '@app/contracts';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { managedPlugins as managed, pluginAccounts } from '../db/schema';
+import { configurationFor } from '../plugins/configuration';
 import { serving } from '../plugins/managed.service';
 
 export const changedKey = (prior?: PluginToolRelease, current?: PluginToolRelease) =>
@@ -20,6 +21,7 @@ export async function releaseFailure(
   if (!accountId) return 'tool_gone';
   const [row] = await tx
     .select({
+      id: managed.id,
       state: managed.state,
       desired: managed.desired,
       image: managed.image,
@@ -29,9 +31,26 @@ export async function releaseFailure(
     })
     .from(managed)
     .innerJoin(pluginAccounts, eq(pluginAccounts.pluginId, managed.id))
-    .where(and(eq(managed.owner, owner), eq(pluginAccounts.id, accountId), eq(pluginAccounts.installationOnly, true)))
+    .where(
+      and(
+        eq(managed.owner, owner),
+        eq(pluginAccounts.id, accountId),
+        release.configuration ? undefined : eq(pluginAccounts.installationOnly, true),
+      ),
+    )
     .for('update', { of: managed });
   if (!row || serving(row) !== release.image) return 'tool_gone';
+  if (release.configuration) {
+    const { assistant, tool, version } = release.configuration;
+    const current = await configurationFor(tx, {
+      installation: row.id,
+      account: accountId,
+      assistant,
+      tool,
+      image: release.image,
+    });
+    if (current?.version !== version) return 'tool_gone';
+  }
   if (
     release.credentialRevision !== undefined &&
     (!row.hasKey || row.credentialRevision !== release.credentialRevision)

@@ -6,6 +6,7 @@ import type { Config } from '../src/config';
 import { createDb, migrateDb } from '../src/db';
 import { managedPlugins, user } from '../src/db/schema';
 import type { PluginCatalogService } from '../src/plugins/catalog';
+import { configuredAccess } from '../src/plugins/configured-access';
 import { eventHash, pollEvents, readEvents, streamEvents } from '../src/plugins/events';
 import { ManagedService } from '../src/plugins/managed.service';
 import { sameCredentialBinding } from '../src/plugins/managed-binding';
@@ -40,6 +41,7 @@ let store: ReturnType<typeof createDb>;
 let managed: ManagedService;
 let id: string;
 const sent: [string, string | null][] = [];
+const requests: Record<string, unknown>[] = [];
 let granted: boolean;
 let respond: (rpcId: number) => Promise<Response | undefined>;
 
@@ -63,6 +65,7 @@ beforeEach(async () => {
   id = row.id;
   granted = true;
   sent.length = 0;
+  requests.length = 0;
   respond = async () => undefined;
   managed = new ManagedService(store.db, {} as Config, {} as PluginCatalogService);
   managed.installationRoute = async () => ({
@@ -72,6 +75,7 @@ beforeEach(async () => {
     plugin: 'sample',
     request: async (_url, init) => {
       const { method, id } = JSON.parse(String(init?.body));
+      requests.push(JSON.parse(String(init?.body)).params);
       sent.push([method, new Headers(init?.headers).get('x-test-key')]);
       if (method === 'tools/call') {
         const response = await respond(id);
@@ -121,6 +125,61 @@ async function open(tool?: string) {
   if (!client) throw new Error('Missing access');
   return client;
 }
+
+it('cancels a held answer when preferences change while the person decides', async () => {
+  let version = 'one';
+  const access = configuredAccess(
+    {
+      headers: {},
+      managed: async (_signal, held) => {
+        expect(await held?.({}, new AbortController().signal)).toEqual({ action: 'cancel' });
+        throw Error('finished');
+      },
+    },
+    'lookup',
+    version,
+    async () => ({ version, values: {} }),
+  );
+  await expect(
+    access.managed?.(new AbortController().signal, async () => {
+      version = 'two';
+      return { action: 'accept' };
+    }),
+  ).rejects.toThrow('finished');
+});
+
+it('delivers scoped preferences only on the bound call and discards a reply after settings change', async () => {
+  expect(await save('secret')).toBe(true);
+  const plain = await access('lookup');
+  if (!plain) throw Error('missing access');
+  let version = 'one';
+  const configured = configuredAccess(plain, 'lookup', 'one', async () => ({
+    version,
+    values: { units: 'metric', include: false },
+  }));
+  const client = await configured.managed?.();
+  if (!client) throw Error('missing client');
+  try {
+    expect(JSON.stringify(requests)).not.toContain('metric');
+    await expect(client.callTool({ name: 'public' })).rejects.toThrow();
+    await client.callTool({ name: 'lookup', arguments: { name: 'City' } });
+    expect(requests.at(-1)).toMatchObject({
+      name: 'lookup',
+      arguments: { name: 'City' },
+      _meta: { 'yana.app/configuration': { units: 'metric', include: false } },
+    });
+    expect(sent.at(-1)).toEqual(['tools/call', 'secret']);
+    respond = async () => {
+      version = 'two';
+      return undefined;
+    };
+    await expect(client.callTool({ name: 'lookup' })).rejects.toThrow();
+    await expect(client.callTool({ name: 'lookup' })).rejects.toThrow();
+    expect(sent.filter(([method]) => method === 'tools/call')).toHaveLength(2);
+  } finally {
+    await client.close();
+  }
+});
 
 it('stores only sealed credentials for the current owner, release, binding and generation', async () => {
   for (const value of ['', 'bad\r\nvalue', 'bad\0value']) expect(await save(value)).toBe(false);

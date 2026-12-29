@@ -6,12 +6,14 @@ import { EventsExtension } from '@modelcontextprotocol/server/ext/events';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { releaseFailure } from '../src/chat/plugin-release';
 import { ComputerServiceError } from '../src/computers/client';
 import {
   plugins as installed,
   managedPlugins,
   managedRevocations,
   pluginAccounts,
+  pluginConfiguration,
   pluginServers,
   pluginSkills,
   pluginToolRules,
@@ -23,6 +25,8 @@ import { ManagedService } from '../src/plugins/managed.service';
 import { ManagedRevocations } from '../src/plugins/managed-revocations';
 import { connect as connectMcp } from '../src/plugins/mcp';
 import { PluginsService } from '../src/plugins/plugins.service';
+import { chooseServerTools } from '../src/plugins/server-tools';
+import { PluginChecks } from '../src/routines/plugin-checks';
 import { createSetupLink } from '../src/setup/links';
 import { SECRET_BOX } from '../src/tokens';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -36,6 +40,8 @@ let admin: ReturnType<Yana['browser']>;
 let owner: typeof admin;
 let service: ManagedService;
 let pin = image;
+let preferences = false;
+const fieldText = { en: 'Folder', es: 'Carpeta', ar: 'المجلد' };
 const command = vi.fn();
 
 beforeAll(async () => {
@@ -55,6 +61,18 @@ beforeAll(async () => {
       plugins: [
         {
           id: 'pages',
+          ...(preferences && {
+            configuration: {
+              folder: {
+                scope: 'account',
+                required: false,
+                label: fieldText,
+                help: fieldText,
+                tools: ['pages'],
+                schema: { type: 'string', maxLength: 48 },
+              },
+            },
+          }),
           name: 'Pages',
           summary: 'Read pages.',
           category: 'Notes',
@@ -94,10 +112,99 @@ beforeEach(async () => {
   await yana.db.db.delete(managedPlugins);
   command.mockReset();
   pin = image;
+  preferences = false;
   await yana.app.get(PluginCatalogService).refresh();
 });
 afterAll(async () => {
   await yana?.close();
+});
+
+it('offers configured tools only on ready targets and refuses stale approvals without saving field values in choices', async () => {
+  const app = yana.app.get(PluginsService);
+  const user = (await owner.get('/api/me')).json.user.id;
+  const assistant = (await owner.post('/api/spaces', { name: 'Preferences', assistantName: 'Main' })).json
+    .mainAssistantId;
+  const db = yana.db.db;
+  const label = { en: 'Units', es: 'Unidades', ar: 'الوحدات' };
+  const [row] = await db
+    .insert(managedPlugins)
+    .values({
+      ...install,
+      owner: user,
+      userId: user,
+      state: 'running',
+      policy: {
+        access: 'installation',
+        configuration: {
+          units: {
+            scope: 'assistant',
+            label,
+            help: label,
+            required: true,
+            tools: ['read'],
+            schema: { type: 'string', maxLength: 32 },
+          },
+        },
+      },
+    })
+    .returning();
+  if (!row) throw Error('missing installation');
+  const { id } = row;
+  await db
+    .insert(installed)
+    .values({ id, userId: user, name: 'Readings', kind: 'server', slug: 'readings', source: `managed:${id}` });
+  await db.insert(pluginServers).values({ pluginId: id, address: `managed:${id}` });
+  const [target] = await db.insert(pluginAccounts).values({ pluginId: id, installationOnly: true }).returning();
+  if (!target) throw Error('missing target');
+  await db.insert(pluginTools).values(
+    ['read', 'public'].map((name) => ({
+      pluginId: id,
+      name,
+      description: name,
+      schema: {},
+      hash: 'known',
+      readOnly: true,
+    })),
+  );
+  expect(
+    (
+      await owner.put(`/api/plugins/${id}/assistants/${assistant}`, {
+        accounts: { [target.id]: {} },
+        installation: { image, skills: [] },
+      })
+    ).status,
+  ).toBe(204);
+  const choices = async () => chooseServerTools(await app.serverTools(assistant)).filter((c) => c.pluginId === id);
+  expect((await choices()).map((c) => c.tool)).toEqual(['public']);
+  const path = `/api/plugins/managed/${id}/configuration/assistant/${assistant}`;
+  const edit = async (units: string) =>
+    owner.put(path, { values: { units }, image, version: (await owner.get(path)).json.version });
+  expect((await edit('metric')).status).toBe(200);
+  const picked = (await choices()).find((c) => c.tool === 'read');
+  const offered = picked?.accounts?.[0];
+  if (!picked || !offered?.release) throw Error('missing configured choice');
+  expect(JSON.stringify(picked)).not.toContain('metric');
+  expect(await app.accountFor(user, assistant, id, target.id, picked, offered)).toBeTruthy();
+  const release = offered.release;
+  const checks = yana.app.get(PluginChecks);
+  const scheduled = await checks.resolve(picked, picked.name, {});
+  expect(scheduled.release).toEqual(release);
+  expect((await checks.listTarget(assistant, scheduled))?.choice.release).toEqual(release);
+  expect(await db.transaction((tx) => releaseFailure(tx, user, target.id, release))).toBeNull();
+  expect((await edit('imperial')).status).toBe(200);
+  await expect(
+    app.setRule(user, id, picked.toolId, target.id, 'allow', {
+      assistant,
+      version: `${image}:${release.configuration?.version}`,
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  await expect(checks.items({ userId: user, assistantId: assistant }, scheduled, true)).rejects.toMatchObject({
+    reason: 'tool_gone',
+  });
+  expect(await app.accountFor(user, assistant, id, target.id, picked, offered)).toBeNull();
+  expect(await db.transaction((tx) => releaseFailure(tx, user, target.id, release))).toBe('tool_gone');
+  expect((await choices()).find((c) => c.tool === 'public')?.accounts?.[0]?.release).toBeUndefined();
+  await db.delete(installed).where(eq(installed.id, id));
 });
 
 it('requires an explicit installation target and limits companion skills to each assignment', async () => {
@@ -288,6 +395,9 @@ it('keeps installation credentials out of owner views and rejects stale, foreign
 });
 
 it('pairs through the private listener, keeps credentials private and rejects stale and foreign handoffs', async () => {
+  preferences = true;
+  await yana.app.get(PluginCatalogService).refresh();
+  const delivered: unknown[] = [];
   const base = 'http://127.0.0.1:8080';
   const events = new EventsExtension();
   const check = vi.fn(async () => ({ events: [], cursor: '0', hasMore: false }));
@@ -388,6 +498,14 @@ it('pairs through the private listener, keeps credentials private and rejects st
         return res.writeHead(200).end();
       case '/mcp':
         if (rejectToken) return res.writeHead(401).end();
+        if (body && JSON.parse(body).params?._meta?.['yana.app/configuration']) {
+          const rpc = JSON.parse(body);
+          delivered.push({
+            method: rpc.method,
+            args: rpc.params.arguments,
+            preferences: rpc.params._meta['yana.app/configuration'],
+          });
+        }
         if (req.headers.authorization?.startsWith('Bearer private-token-'))
           return mcp(req, res, body ? JSON.parse(body) : undefined);
         break;
@@ -499,6 +617,24 @@ it('pairs through the private listener, keeps credentials private and rejects st
     ]);
     expect((await plugins.serverTools(assistant))[0]?.accounts.map((a) => a.label)).toEqual(['Work']);
     expect(await plugins.accountFor(userId, assistant, id, after.server.accounts[1].id)).toBeNull();
+    const folder = async (index: number, value: string) => {
+      const path = `${api}/${id}/configuration/account/${after.server.accounts[index].id}`;
+      expect((await owner.put(path, { image, version: null, values: { folder: value } })).status).toBe(200);
+    };
+    await folder(0, 'Reports');
+    await folder(1, 'Personal');
+    const selected = chooseServerTools(await plugins.serverTools(assistant))[0];
+    const workAccount = selected?.accounts?.[0];
+    if (!selected || !workAccount?.release) throw Error('missing account release');
+    const reached = await plugins.accountFor(userId, assistant, id, workAccount.id, selected, workAccount);
+    if (!reached) throw Error('missing configured account');
+    const configured = await connectMcp(reached.address, reached.access);
+    try {
+      await configured.callTool({ name: 'pages', arguments: {} });
+    } finally {
+      await configured.close();
+    }
+    expect(delivered).toEqual([{ method: 'tools/call', args: {}, preferences: { folder: 'Reports' } }]);
     const discover = (account: number) => plugins.eventsFor(userId, assistant, id, after.server.accounts[account].id);
     expect(await discover(0)).toEqual([]);
     offerEvents = true;
@@ -529,6 +665,7 @@ it('pairs through the private listener, keeps credentials private and rejects st
     expect(await poll(1)).toBeNull();
     expect(check).not.toHaveBeenCalled();
     expect(await poll(0)).toMatchObject({ cursor: '0', events: [] });
+    expect(delivered).toHaveLength(1);
     expect(check).toHaveBeenCalledTimes(1);
     const baseline = (account: number) =>
       plugins.streamFor(
@@ -636,11 +773,17 @@ it('hides releases and refuses to install without restricted networking', async 
 
 it('reuses retained storage on reinstall and rejects a stale delete', async () => {
   const { id, revision } = (await owner.post(api, install)).json;
+  await yana.db.db
+    .insert(pluginConfiguration)
+    .values({ installation: id, image, version: 'retain', values: { units: 'metric' } });
   const path = `${api}/${id}`;
   const removed = await owner.post(path, { action: 'remove', revision, deleteData: false });
   command.mockResolvedValue({ state: 'absent' });
   await service.tick();
   expect((await owner.get(api)).json.installations).toMatchObject([{ id, state: 'retained' }]);
+  expect(
+    await yana.db.db.select().from(pluginConfiguration).where(eq(pluginConfiguration.installation, id)),
+  ).toHaveLength(0);
   expect(command.mock.calls[0]?.[1]).toMatchObject({ action: 'remove', deleteData: false });
   expect((await owner.post(api, install)).json).toMatchObject({ id, state: 'pending' });
   expect((await owner.post(path, { action: 'remove', revision: removed.json.revision, deleteData: true })).status).toBe(
@@ -692,6 +835,9 @@ async function failedUpgrade() {
 it('keeps recovery pending on manager failure and requires fresh confirmation for a reset', async () => {
   const { path, failed } = await failedUpgrade();
   const reset = { action: 'reset', revision: failed.revision, confirmDeleteData: true };
+  await yana.db.db
+    .insert(pluginConfiguration)
+    .values({ installation: failed.id, image, version: 'reset', values: { units: 'metric' } });
   await yana.db.db.insert(managedRevocations).values({ installation: failed.id, credential: 'sealed' });
   expect(
     (await owner.post(path, { action: 'reset', revision: failed.revision, confirmDeleteData: false })).status,
@@ -707,6 +853,9 @@ it('keeps recovery pending on manager failure and requires fresh confirmation fo
   expect((await owner.get(api)).json.installations).toEqual([failed]);
   expect(await yana.db.db.select().from(managedRevocations)).toHaveLength(1);
   expect((await owner.post(path, reset)).json.state).toBe('pending');
+  expect(
+    await yana.db.db.select().from(pluginConfiguration).where(eq(pluginConfiguration.installation, failed.id)),
+  ).toHaveLength(0);
   expect(await yana.db.db.select().from(managedRevocations)).toHaveLength(0);
   expect((await owner.post(path, reset)).status).toBe(409);
   expect(command.mock.calls.map(([, c]) => [c.action, c.deleteData])).toEqual([

@@ -1,6 +1,6 @@
 import { ConfigurationSaveSchema } from '@app/contracts';
 import { Body, Controller, Get, Inject, Param, Put, Req, UseGuards } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db';
 import { assistantPlugins, assistants, managedPlugins, pluginAccounts } from '../db/schema';
@@ -50,12 +50,23 @@ export class ConfigurationAdminController {
       (item) => item.plugin === plugin && item.image.endsWith(`@sha256:${digest}`),
     );
     if (!entry) throw gone();
-    return configurationView(
-      this.db,
-      { plugin, image: entry.image, installation: null, account: null, assistant: null },
-      entry.fields,
-      save,
-    );
+    const target = { plugin, image: entry.image, installation: null, account: null, assistant: null };
+    if (!save) return configurationView(this.db, target, entry.fields);
+    return this.db.transaction(async (tx) => {
+      // Approval and routine commits lock the installation, including before the first admin save.
+      await tx
+        .select({ id: managedPlugins.id })
+        .from(managedPlugins)
+        .where(
+          and(
+            eq(managedPlugins.plugin, plugin),
+            or(eq(managedPlugins.image, entry.image), eq(managedPlugins.previousImage, entry.image)),
+          ),
+        )
+        .orderBy(managedPlugins.id)
+        .for('share');
+      return configurationView(tx, target, entry.fields, save);
+    });
   }
 }
 

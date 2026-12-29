@@ -749,6 +749,7 @@ describe('views of server tools', () => {
 
     // Asks first: nothing runs before the answer.
     expect((await call('move', { pressed: true })).json).toEqual({ ask: { onlyViews: true } });
+    expect((await call('move', { allow: 'once', configurationVersion: 'previous' })).status).toBe(409);
     expect(boards.calls).toEqual([]);
     expect((await call('move', { allow: 'once' })).json.result).toMatchObject({
       content: [{ type: 'text', text: 'Tasks of two' }],

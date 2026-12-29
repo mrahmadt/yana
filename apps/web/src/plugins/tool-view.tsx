@@ -173,7 +173,7 @@ function ViewFrame({
     const refused = new Set<string>();
     let leave = () => {};
     const call = async (tool: string, args: Record<string, unknown>) => {
-      const send = (more: Pick<ViewCallInput, 'allow' | 'pressed'>) =>
+      const send = (more: Pick<ViewCallInput, 'allow' | 'pressed' | 'configurationVersion'>) =>
         api<ViewCallAnswer>('POST', `/api/plugins/views/${id}/call`, { tool, arguments: args, ...more });
       const no = new Error('The person did not allow this.');
       if (ended || refused.has(tool)) throw no;
@@ -190,7 +190,7 @@ function ViewFrame({
           refused.add(tool);
           throw no;
         }
-        answer = await send({ allow });
+        answer = await send({ allow, configurationVersion: wants.configurationVersion });
       }
       if ('ask' in answer) throw no;
       return answer.result;

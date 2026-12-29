@@ -150,6 +150,11 @@ export async function materializeInstallation(
     const keyed = Object.values(policy.settings ?? {})[0]?.tools;
     for (const { id: routineId, check } of checks) {
       if (!check || check.delivery || check.release?.image !== row.previousImage) continue;
+      if (
+        check.release.configuration ||
+        Object.values(policy.configuration ?? {}).some((field) => field.tools.includes(check.tool))
+      )
+        continue;
       const tool = discovery.tools.find((t) => t.name === check.tool);
       if (!tool?.readOnly || tool.callers === 'views' || tool.hash !== check.hash) continue;
       if (check.release.credentialRevision !== (keyed?.includes(tool.name) ? row.credentialRevision : undefined))
