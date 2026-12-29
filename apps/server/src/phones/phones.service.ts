@@ -9,6 +9,7 @@ import {
   type NotificationKind,
   needsYouOf,
   newsOf,
+  type PhoneCaptureSchema,
   type PhoneGlance,
   type PhoneInputSchema,
   type PhoneNews,
@@ -23,11 +24,12 @@ import {
 import { type BeforeApplicationShutdown, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, asc, desc, eq, gt, isNotNull, lt, sql } from 'drizzle-orm';
 import type { z } from 'zod';
+import type { ChatService } from '../chat/chat.service';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, chats, groups, messages, phones, spaces, user } from '../db/schema';
-import { NotFoundException } from '../errors';
+import { ConflictException, NotFoundException } from '../errors';
 import { CONFIG, DB } from '../tokens';
 
 // A phone on which the app was not opened for this long gets no more notifications and its secret no more answers.
@@ -329,14 +331,29 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     await this.db.update(user).set({ quickNotesTo: to }).where(eq(user.id, userId));
   }
 
-  // Whether the note is in a chat of the person already: its sender may not have heard the answer.
-  async captured(userId: string, id: string): Promise<boolean> {
-    const found = await this.db
-      .select({ id: messages.id })
-      .from(messages)
-      .innerJoin(chats, eq(chats.id, messages.chatId))
-      .where(and(eq(messages.id, id), eq(chats.userId, userId)));
-    return found.length > 0;
+  // The phone's shortcuts may name a destination. The Watch can only confirm the current quick notes
+  // assistant. A lost response must not turn into a second note or confirm the wrong conversation.
+  async capture(chat: ChatService, userId: string, note: z.output<typeof PhoneCaptureSchema>, from: 'phone' | 'watch') {
+    const { text, id, at, ...asked } = note;
+    const { assistantId, name } = await this.captureTarget(userId, from === 'phone' ? asked : {});
+    if (from === 'watch' && assistantId !== asked.assistantId) throw new ConflictException('phones.noteChanged');
+    const { chatId } = await chat.open(userId, assistantId);
+    if (id) {
+      const [sent] = await this.db
+        .select({ chatId: messages.chatId, text: messages.text, spokenAt: messages.spokenAt })
+        .from(messages)
+        .innerJoin(chats, eq(chats.id, messages.chatId))
+        .where(and(eq(messages.id, id), eq(chats.userId, userId)));
+      if (sent) {
+        if (from === 'watch' && (sent.chatId !== chatId || sent.text !== text || !sent.spokenAt))
+          throw new ConflictException('phones.noteChanged');
+        return { name };
+      }
+    }
+    // A device's clock can be ahead.
+    const spokenAt = new Date(Math.min(Date.now(), at ? Date.parse(at) : Date.now()));
+    await chat.send(userId, chatId, text, [], undefined, { id, spokenAt });
+    return { name };
   }
 
   // Whether what the reply answers last is a note spoken to the phone.

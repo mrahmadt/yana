@@ -23,6 +23,7 @@ import type {
   SkillInput,
   SpeechModel,
   SpeechSelection,
+  WatchChoice,
 } from '@app/contracts';
 import type { TextValues } from '@app/text';
 import { sql } from 'drizzle-orm';
@@ -85,6 +86,8 @@ export const user = pgTable('user', {
   // The assistant that gets the notes the person speaks to a phone. Null, or one that is deleted: the main one of their
   // first space.
   quickNotesTo: uuid('quick_notes_to'),
+  // In the order chosen in the iPhone app. Deleted routines drop out when the list is read.
+  watchButtons: jsonb('watch_buttons').$type<WatchChoice[]>().notNull().default(sql`'[]'::jsonb`),
   // When their assistants ask before they act.
   approvalMode: text('approval_mode', { enum: ['ask', 'auto', 'never'] })
     .notNull()
@@ -544,6 +547,7 @@ export const routineRuns = pgTable(
     timeZone: text('time_zone').notNull(),
     missed: integer('missed').notNull().default(0),
     manual: boolean('manual').notNull().default(false),
+    watchRequest: uuid('watch_request').unique(),
     // How many requests to the routine's address this run handles.
     events: integer('events').notNull().default(0),
     status: text('status', { enum: ['running', 'complete', 'stopped', 'failed', 'quiet', 'skipped'] })
@@ -1405,6 +1409,10 @@ export const phones = pgTable(
     // The relay's token for the iPhone's widgets; null: there are none, or iOS is older than 26.
     widgetsToken: text('widgets_token'),
     secretHash: text('secret_hash').notNull().unique(),
+    // A paired Watch has its own limited access. Deleting the phone or its sign-in removes both.
+    watchLink: uuid('watch_link'),
+    watchHash: text('watch_hash').unique(),
+    watchUntil: timestamp('watch_until', { withTimezone: true }),
     // Whether the person approves sign-ins elsewhere on it.
     approves: boolean('approves').notNull().default(false),
     // When it last read the places that it watches; null: it never did, as without the person's leave to watch them.
