@@ -657,6 +657,10 @@ describe('asking in the background', () => {
     await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
     // After the restart Travel's turn starts again; as it does, the person writes, and Nora is replying when it ends.
     let week = '';
+    let tell = () => {};
+    const told = new Promise<void>((resolve) => {
+      tell = resolve;
+    });
     let up = () => {};
     const restarted = new Promise<void>((resolve) => {
       up = resolve;
@@ -668,7 +672,8 @@ describe('asking in the background', () => {
       await vi.waitFor(() => expect(ai.held).toBe(false), { timeout: 5000 });
       // The new one asks as soon as it starts.
       script(TRAVEL, { text: 'Two companies at IST from 35 EUR a day.' });
-      script(NORA, { text: 'Here is your week.' }, { text: 'Travel found car hire from 35 EUR a day.' });
+      // Nora writes until Travel's answer is in the chat.
+      script(NORA, { text: 'Here is your week.', after: told }, { text: 'Travel found car hire from 35 EUR a day.' });
       ai.before = async () => {
         await restarted;
         week = (await send(nora, 'What is my week like?')).replyId;
@@ -676,6 +681,9 @@ describe('asking in the background', () => {
     });
     up();
     await vi.waitFor(() => expect(week).not.toBe(''), { timeout: 15_000 });
+    await vi.waitFor(async () => expect(await noticeOf('Car hire at IST')).toBeDefined(), { timeout: 10_000 });
+    expect((await messagesOf(nora)).find((message) => message.id === week)?.status).toBe('streaming');
+    tell();
     expect((await ended(nora, week)).text).toBe('Here is your week.');
     const follow = await followUpAfter('Car hire at IST');
     expect(follow.text).toBe('Travel found car hire from 35 EUR a day.');
@@ -802,10 +810,15 @@ describe('asking in the background', () => {
   });
 
   it('keeps an @ ask working with Answer now too', async () => {
-    script(TRAVEL, { hold: true });
-    script(NORA, { text: 'Travel is still on it.' }, { text: 'Travel could not finish.' });
+    let answer = () => {};
+    const told = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    script(TRAVEL, { text: 'Two hotels near Taksim.', after: told });
+    script(NORA, { text: 'Travel is still on it.' }, { text: 'Travel found two hotels.' });
+    const before = requestsOf(TRAVEL).length;
     const { chatId, replyId } = await send(nora, '@Travel find hotels.');
-    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    await vi.waitFor(() => expect(requestsOf(TRAVEL).length).toBeGreaterThan(before), { timeout: 10_000 });
     await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: 'ask-direct' });
     const reply = await ended(nora, replyId);
     expect(reply.tools[0]).toMatchObject({
@@ -815,8 +828,10 @@ describe('asking in the background', () => {
       ask: { direct: true, background: { state: 'running' } },
     });
     expect(String(requestsOf(NORA).at(-1)?.messages.at(-1)?.content)).toContain('It is still working');
-    ai.drop();
-    expect((await followUpAfter('find hotels.')).text).toBe('Travel could not finish.');
+    answer();
+    expect((await followUpAfter('find hotels.')).text).toBe('Travel found two hotels.');
+    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('Two hotels near Taksim.');
+    expect(requestsOf(TRAVEL).length).toBe(before + 1);
   });
 
   it('does not wait for the line chosen, also one that waits for the ask before it, and asks it no more', async () => {

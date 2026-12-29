@@ -798,7 +798,11 @@ describe('vault: the assistant reads with a key', () => {
     const before = api.requests.length;
     await routine.start();
     const card = await routine.waiting();
+    const asked = ai.requests.length;
     await yana.restart();
+    // The old run, still in this process, looks for the answer every two seconds. It must not go on by itself.
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect(ai.requests).toHaveLength(asked);
     expect((await decide(card.id, 'allow')).status).toBe(204);
     await routine.ended();
     expect(api.requests.slice(before)).toHaveLength(1);
