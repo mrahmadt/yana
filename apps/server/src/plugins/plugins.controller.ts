@@ -77,6 +77,7 @@ import { PluginCatalogService } from './catalog';
 import { type GitHubAddress, GitHubProblem, gitHubAddress, gitHubFetch, previewGitHub, readGitHub } from './github';
 import { ManagedService, managedView } from './managed.service';
 import { ManagedPairing } from './managed-pairing';
+import { checkManagedStatus } from './managed-status';
 import {
   type Access,
   connect,
@@ -539,6 +540,25 @@ export class PluginsController {
   @Get()
   list(@Req() request: AuthedRequest): Promise<PluginView[]> {
     return this.plugins.list(userOf(request));
+  }
+
+  @Post('managed/:id/accounts/:accountId/status')
+  @HttpCode(200)
+  async managedStatus(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+  ) {
+    const owner = userOf(request);
+    const account = () => this.plugins.managedCredential(owner, id, accountId);
+    if (!(await account())) throw new NotFoundException('plugins.accountGone');
+    return checkManagedStatus(
+      this.managed,
+      owner,
+      id,
+      () => this.signIns.monitoringCredential(owner, id, accountId),
+      account,
+    );
   }
 
   @Post('managed/:id/pair')

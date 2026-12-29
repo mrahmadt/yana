@@ -243,6 +243,10 @@ export class ManagedService implements OnApplicationShutdown {
     return this.route(owner, id, true, revision, db);
   }
 
+  monitoring(owner: string, id: string, revision: number) {
+    return this.route(owner, id, false, revision);
+  }
+
   private async route(owner: string, id: string, authorization: boolean, expected?: number, db?: Pick<Db, 'select'>) {
     const client = this.client;
     const row = await this.get(owner, id, db);

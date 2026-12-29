@@ -204,7 +204,7 @@ it('pairs through the private listener, keeps credentials private and rejects st
     const pair = async (input: object) => {
       ready = false;
       const made = await owner.post(start, { revision, ...input });
-      expect(made.status).toBe(201);
+      expect(made.status, made.json.message).toBe(201);
       expect(made.json.expiresAt - Date.now()).toBeGreaterThan(60000);
       expect(JSON.stringify(made.json)).not.toContain('private-');
       const path = `${api}/pair/${made.json.id}`;
@@ -227,6 +227,9 @@ it('pairs through the private listener, keeps credentials private and rejects st
     const plugin = (await owner.get('/api/plugins')).json[0];
     expect(plugin.assistants).toEqual([]);
     expect(plugin.server.accounts).toMatchObject([{ label: 'Work', signIn: true }]);
+    const status = `${api}/${id}/accounts/${plugin.server.accounts[0].id}/status`;
+    expect((await admin.post(status, {})).status).toBe(404);
+    expect((await owner.post(status, {})).json).toEqual({ result: 'unsupported' });
     expect(JSON.stringify(plugin)).not.toContain('private-');
     const space = (await owner.post('/api/spaces', { name: 'Work', assistantName: 'Main' })).json.id;
     const assistant = (

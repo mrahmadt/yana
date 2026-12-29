@@ -11,6 +11,7 @@ import { ConflictException, NotFoundException } from '../errors';
 import { PluginCatalogService } from './catalog';
 import { ManagedService } from './managed.service';
 import { ManagedRevocations, submit } from './managed-revocations';
+import { statusExchange, supportsStatus } from './managed-status';
 import { readTools } from './mcp';
 import { PluginsService } from './plugins.service';
 import type { SignedIn } from './sign-in';
@@ -44,7 +45,7 @@ async function begin(route: Route, previous: SignedIn | null) {
         redirect_uris: [callback],
         client_name: 'Yana',
         token_endpoint_auth_method: 'client_secret_basic',
-        grant_types: ['authorization_code', 'refresh_token'],
+        grant_types: ['authorization_code', 'refresh_token', ...(supportsStatus(metadata) ? [statusExchange] : [])],
         response_types: ['code'],
       },
     }));
