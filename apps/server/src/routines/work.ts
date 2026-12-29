@@ -76,7 +76,9 @@ const QUIET = 'NO_REPORT';
 // A run reads its own reports of these days, so that it does not tell the same news again: the newest first, this many
 // characters of each and of all, less with a small window. The newest two go whatever their age.
 const REPORT_DAYS = 14;
-const REPORT_CHARS = 2_000;
+const REPORT_CHARS = 6_000;
+// The line before each one, about.
+const REPORT_LINE = 130;
 const REPORTS_CHARS = 24_000;
 // The tools whose file goes with the report.
 const GIVES = ['generate_image', 'file_from_computer', 'file_write'];
@@ -379,7 +381,7 @@ export class RoutineWork {
     let left = Math.min(REPORTS_CHARS, Math.floor(roomOf(window, maxOutput) * 0.4));
     const reports: typeof told = [];
     for (const report of told) {
-      left -= report.text.length;
+      left -= report.text.length + REPORT_LINE;
       if (reports.length >= 2 && (left < 0 || report.at.getTime() < since)) break;
       reports.push(report);
     }
@@ -435,7 +437,7 @@ export class RoutineWork {
       // Without this a model may refuse to say what is new, as on the first run.
       remembers &&
         (reports.length
-          ? 'Your previous reports are above. Where the task asks for what is new, whatever they do not tell counts as new.'
+          ? 'Your previous reports are above. Where the task asks for what is new, a story that none of them tells counts as new; the same story in other words or with another detail does not, unless something has changed.'
           : 'There is no previous report of this task. Where it asks for what is new, everything you find counts as new.'),
       received,
       task.nextCheckAt &&
