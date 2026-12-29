@@ -59,6 +59,9 @@ export type PhoneCalls = {
   // answer is their size in points; the event `yana-edges` tells of a change. `right`: also behind the strip on the
   // right where an iPhone Duo has its clock. An app from before keeps the page beside it and does not name it.
   edges: { args: { right: true }; answer: Edges };
+  // The computer's window fills the screen (chat/screen-panel.tsx): the phone may be turned on its side, its signs at the
+  // top go, and what is beside the page is dark. It ends with false, and when the page starts again.
+  'full-screen': { args: boolean; answer: null };
   // true: the clock and the other signs above the page are light, on the dark header under them;
   // false: as the theme has them.
   'light-clock': { args: boolean; answer: null };

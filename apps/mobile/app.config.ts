@@ -69,6 +69,7 @@ const config: ExpoConfig = {
   slug: 'yana',
   scheme: 'yana',
   version: '0.1.0',
+  // Upright; only the computer's window in full screen turns it (src/turn.ts).
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   locales,
@@ -78,7 +79,13 @@ const config: ExpoConfig = {
     appleTeamId: process.env.APPLE_TEAM_ID,
     supportsTablet: true,
     infoPlist: {
-      // An iPad is used either way up, and its windows take any size; an iPhone stays upright (`orientation`).
+      // An iPhone starts upright and may be turned only when the app says so (src/turn.ts).
+      UISupportedInterfaceOrientations: [
+        'UIInterfaceOrientationPortrait',
+        'UIInterfaceOrientationLandscapeLeft',
+        'UIInterfaceOrientationLandscapeRight',
+      ],
+      // An iPad is used either way up, and its windows take any size.
       'UISupportedInterfaceOrientations~ipad': [
         'UIInterfaceOrientationPortrait',
         'UIInterfaceOrientationPortraitUpsideDown',
@@ -185,6 +192,7 @@ const config: ExpoConfig = {
       },
     ],
     ['expo-local-authentication', { faceIDPermission: reasons.faceId }],
+    ['expo-screen-orientation', { initialOrientation: 'PORTRAIT_UP' }],
     'expo-secure-store',
     [
       'expo-splash-screen',
