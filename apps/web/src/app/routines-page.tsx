@@ -1793,7 +1793,11 @@ function Editor({
                 <PluginAsks check={check} />
                 <p className="supporting">{t('routines.plugin.asksHint', { name: assistantName })}</p>
               </div>
-              <OftenField value={checkEvery} busy={busy} onChange={setCheckEvery} />
+              {check.delivery === 'push' ? (
+                <p>{t('routines.plugin.immediate')}</p>
+              ) : (
+                <OftenField value={checkEvery} busy={busy} onChange={setCheckEvery} />
+              )}
             </>
           )}
           {scheduled && scheduleFields}
