@@ -1,8 +1,6 @@
 import { AlertTriangle, CheckCircle2, Eye, EyeOff, Info, Loader2, XCircle } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import compactDark from '../../../../brand/logo/svg/yana-compact-color-dark.svg';
-import compactLight from '../../../../brand/logo/svg/yana-compact-color-light.svg';
 import logoDark from '../../../../brand/logo/svg/yana-horizontal-color-dark.svg';
 import logoLight from '../../../../brand/logo/svg/yana-horizontal-color-light.svg';
 import { dirOf } from '../chat/direction';
@@ -106,14 +104,13 @@ export function Notice({
   );
 }
 
-// `compact`: without the kite's tail, for a header or a menu.
-export function Logo({ className, compact }: { className?: string; compact?: boolean }) {
+export function Logo({ className }: { className?: string }) {
   return (
     <>
       {/* i18next-instrument-ignore: a name, not text */}
-      <img className={`logo logo-light ${className ?? ''}`} src={compact ? compactLight : logoLight} alt="Yana" />
+      <img className={`logo logo-light ${className ?? ''}`} src={logoLight} alt="Yana" />
       {/* i18next-instrument-ignore: a name, not text */}
-      <img className={`logo logo-dark ${className ?? ''}`} src={compact ? compactDark : logoDark} alt="Yana" />
+      <img className={`logo logo-dark ${className ?? ''}`} src={logoDark} alt="Yana" />
     </>
   );
 }

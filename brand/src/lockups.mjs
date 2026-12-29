@@ -29,22 +29,13 @@ export const LOCKUP_FILES = [
       descriptor,
     })),
   ),
-  // The compact lockup: the horizontal one without the tail, so that the name is larger where height is short.
-  ...['color-light', 'color-dark'].map((variant) => ({
-    file: `logo/svg/yana-compact-${variant}.svg`,
-    layout: 'horizontal',
+  // The micro kite has no spars, for 16 px and below.
+  ...VARIANTS.map((variant) => ({
+    file: `logo/svg/yana-kite-micro-${variant}.svg`,
+    layout: 'kite',
     variant,
-    detail: 'small',
+    detail: 'micro',
   })),
-  // The small kite has no tail, for under 32 px, and the micro kite neither spars nor tail, for 16 px and below.
-  ...['small', 'micro'].flatMap((detail) =>
-    VARIANTS.map((variant) => ({
-      file: `logo/svg/yana-kite-${detail}-${variant}.svg`,
-      layout: 'kite',
-      variant,
-      detail,
-    })),
-  ),
 ];
 
 const INK = {
@@ -108,7 +99,7 @@ export function lockup({ layout, variant, descriptor, detail = 'full' }) {
   const word = wordmarkGlyphs();
   const xHeight = word.xHeight;
   const name = descriptor ? `Yana ${descriptor}` : 'Yana';
-  const shown = detail === 'full' ? layout : layout === 'kite' ? `${detail} kite` : 'compact';
+  const shown = detail === 'full' ? layout : `${detail} kite`;
   const title = `${name} logo: ${shown}, ${VARIANT_WORDS[variant]}`;
   const wordItem = runItem(word, ink);
 

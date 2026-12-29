@@ -34,19 +34,6 @@ export function pathPoints(d) {
   return pairs;
 }
 
-export function cubicPoints(p0, p1, p2, p3, steps = 24) {
-  const out = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const u = 1 - t;
-    out.push([
-      u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t ** 3 * p3[0],
-      u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t ** 3 * p3[1],
-    ]);
-  }
-  return out;
-}
-
 export function bounds(list) {
   const xs = list.map(([x]) => x);
   const ys = list.map(([, y]) => y);

@@ -168,7 +168,7 @@ export function Frame({ title, text, children }: { title: string; text?: string;
             source={LOGOS[theme]}
             accessibilityLabel={mobile.logo}
             resizeMode="contain"
-            style={{ height: clarity.space[6], width: '100%' }}
+            style={{ height: clarity.space[5] + clarity.space[1], width: '100%' }}
           />
           <View style={{ gap: clarity.space[1] }}>
             <Words look="page-title" accessibilityRole="header" style={{ textAlign: 'center' }}>

@@ -1,10 +1,9 @@
-// The app icon: the master kite without its tail on deep sky, simplified at small sizes.
+// The app icon: the master kite on deep sky, simplified at small sizes.
 import { masterKite } from './kite.mjs';
 import { CORE } from './palette.mjs';
 import { fmt, svgDocument } from './svg.mjs';
 
-// The icon never has the tail: it is too thin to see at the size of a home screen, and without it the kite is larger.
-export const detailFor = (size) => (size <= 16 ? 'micro' : 'small');
+export const detailFor = (size) => (size <= 16 ? 'micro' : 'full');
 
 const CANVAS = 1024;
 
@@ -16,12 +15,12 @@ const KINDS = {
   // The kite's box keeps every corner inside the central 80% circle.
   maskable: { tile: { x: 0, y: 0, size: CANVAS, radius: 0 }, box: 0.8 / Math.SQRT2 },
   // Android's safe zone is the central 264 of 432.
-  'android-foreground': { box: 0.6, detail: 'small' },
+  'android-foreground': { box: 0.6, detail: 'full' },
   'android-background': { tile: { x: 0, y: 0, size: CANVAS, radius: 0 } },
-  'android-monochrome': { box: 0.6, detail: 'small', variant: 'mono-white' },
+  'android-monochrome': { box: 0.6, detail: 'full', variant: 'mono-white' },
   // Android's status bar and notifications read only the shape, 24 dp large, from a square picture. The spars stay on:
   // without them the shape alone does not look like a kite there.
-  'android-notification': { box: 0.92, detail: 'small', variant: 'mono-white' },
+  'android-notification': { box: 0.92, detail: 'full', variant: 'mono-white' },
   // Browser tabs: the micro kite alone on transparency. A dark tile reads as too dark on a dark tab bar, and Safari
   // then puts a white plate behind it.
   favicon: { box: 1, detail: 'micro' },

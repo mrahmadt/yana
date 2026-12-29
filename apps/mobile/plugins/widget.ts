@@ -7,7 +7,7 @@ import { CAPTURE_SHARED } from './capture.ts';
 import { withExtension } from './extension.ts';
 
 const FONTS = '../../packages/design/fonts';
-const LOGO = '../../brand/logo/png/yana-kite-small';
+const LOGO = '../../brand/logo/png/yana-kite';
 const KITES = '../../brand/assistants/png-small';
 const fonts = [
   'RethinkSans-VF.ttf',

@@ -42,38 +42,38 @@ export const SOCIAL = [
     background: CORE.cloud,
     color: INTERFACE.light.ink,
     body: `<div class="fill" style="flex-direction:column;justify-content:space-between;padding:72px 80px">
-${logo('color-light', 'height:96px;align-self:flex-start')}
+${logo('color-light', 'height:76px;align-self:flex-start')}
 <div><h1 class="display" style="font-size:66px;line-height:1.05;max-width:960px">${LINES.long}</h1>
 <p style="font-size:30px;margin-top:22px;color:${INTERFACE.light['ink-muted']}">${LINES.descriptor}</p></div></div>`,
   })),
   social('readme-banner-light', 1280, 320, () => ({
     background: CORE.cloud,
     color: INTERFACE.light.ink,
-    body: `<div class="fill" style="align-items:center;gap:56px;padding:0 80px">${logo('color-light', 'height:120px')}
+    body: `<div class="fill" style="align-items:center;gap:56px;padding:0 80px">${logo('color-light', 'height:92px')}
 <p style="font-size:30px;font-weight:500;max-width:520px;color:${INTERFACE.light['ink-muted']}">${LINES.descriptor}</p></div>`,
   })),
   social('readme-banner-dark', 1280, 320, () => ({
     background: INTERFACE.dark.canvas,
     color: INTERFACE.dark.ink,
-    body: `<div class="fill" style="align-items:center;gap:56px;padding:0 80px">${logo('color-dark', 'height:120px')}
+    body: `<div class="fill" style="align-items:center;gap:56px;padding:0 80px">${logo('color-dark', 'height:92px')}
 <p style="font-size:30px;font-weight:500;max-width:520px;color:${INTERFACE.dark['ink-muted']}">${LINES.descriptor}</p></div>`,
   })),
   social('social-preview', 1280, 640, () => ({
     background: CORE.deepSky,
     color: CORE.cloud,
     body: `<div class="fill" style="flex-direction:column;align-items:center;justify-content:center;gap:44px">
-${logo('color-dark', 'height:170px')}<h1 class="display" style="font-size:60px">${LINES.brand}</h1></div>`,
+${logo('color-dark', 'height:128px')}<h1 class="display" style="font-size:60px">${LINES.brand}</h1></div>`,
   })),
   social('docs-header', 1600, 400, () => ({
     background: CORE.cloud,
     color: INTERFACE.light.ink,
-    body: `<div class="fill" style="align-items:center;gap:48px;padding:0 96px">${logo('color-light', 'height:120px')}
+    body: `<div class="fill" style="align-items:center;gap:48px;padding:0 96px">${logo('color-light', 'height:92px')}
 <div style="width:2px;height:120px;background:${INTERFACE.light.separator}"></div><h1 class="display" style="font-size:64px;font-weight:700">Documentation</h1></div>`,
   })),
   social('slide-title', 1920, 1080, () => ({
     background: CORE.deepSky,
     color: CORE.cloud,
-    body: `<div class="fill" style="align-items:center;gap:120px;padding:0 180px">${img(kiteSvg(), 'height:700px')}
+    body: `<div class="fill" style="align-items:center;gap:120px;padding:0 180px">${img(kiteSvg(), 'height:560px')}
 <div><h1 class="display" style="font-size:128px;line-height:1">Yana Assistants</h1>
 <p style="font-size:46px;margin-top:36px;color:${INTERFACE.dark['ink-muted']}">${LINES.long}</p></div></div>`,
   })),
