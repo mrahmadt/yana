@@ -18,6 +18,10 @@ overrides:
   "minimatch@>=7.0.0 <11.0.10": 11.0.13
   # Use drizzle-kit's patched esbuild for its legacy schema loader too (GHSA-67mh-4wv8-2f99).
   "@esbuild-kit/core-utils@3.3.2>esbuild": 0.25.12
+  # GHSA-7c32-79xj-j3jp: node-gyp 12 cannot stream headers with tar 8.
+  # Remove these when @electron/rebuild accepts node-gyp 13 and app-builder-lib accepts tar 8.
+  "@electron/rebuild@4.2.1>node-gyp": 13.2.0
+  "app-builder-lib@26.18.1>tar": 8.2.3
 patchedDependencies:
   expo-quick-actions@6.0.2: patches/expo-quick-actions@6.0.2.patch
   react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
