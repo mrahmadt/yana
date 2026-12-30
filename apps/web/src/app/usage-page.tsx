@@ -98,7 +98,7 @@ function Usage({ scope }: { scope: Scope }) {
           <Notice>
             <p>{t('usage.empty')}</p>
           </Notice>
-          <Speech data={data} />
+          <Voice data={data} />
         </>
       ) : (
         <>
@@ -111,7 +111,7 @@ function Usage({ scope }: { scope: Scope }) {
           >
             <Breakdown data={data} view={view} />
           </Tabs>
-          <Speech data={data} />
+          <Voice data={data} />
           <Disclosure label={t('usage.calculation')}>
             <Calculation data={data} />
           </Disclosure>
@@ -199,26 +199,33 @@ function Summary({ data }: { data: Report }) {
   );
 }
 
-// The voice notes that plugins had turned into text: their minutes, as their price is not known.
-function Speech({ data }: { data: Report }) {
+// Voice through the AI providers: its minutes and characters, as its price is not known.
+function Voice({ data }: { data: Report }) {
   const { t } = useTranslation();
-  const speech = 'speech' in data ? data.speech : null;
-  if (!speech) return null;
+  const voice = 'voice' in data ? data.voice : null;
+  if (!voice) return null;
+  const { dictationMs, readAloudCharacters, plugins } = voice;
   const minutes = (ms: number) => formatNumber(ms / 60_000, { maximumFractionDigits: 1 });
   return (
     <section className="card stack-8">
-      <h2 className="usage-heading">{t('usage.speech.title')}</h2>
+      <h2 className="usage-heading">{t('usage.voice.title')}</h2>
       <dl className="usage-lines">
-        <Line label={t(`usage.periods.${data.period}`)}>
-          {t('usage.speech.minutes', { minutes: minutes(speech.ms) })}
+        <Line label={t('usage.voice.dictation')}>{t('usage.voice.minutes', { minutes: minutes(dictationMs) })}</Line>
+        <Line label={t('usage.voice.readAloud')}>
+          {t('usage.voice.characters', { count: readAloudCharacters, amount: formatNumber(readAloudCharacters) })}
         </Line>
-        <Line label={t('usage.speech.month')}>
-          {speech.minutes === null
-            ? t('usage.speech.minutes', { minutes: minutes(speech.monthMs) })
-            : t('usage.speech.limit', { minutes: minutes(speech.monthMs), limit: formatNumber(speech.minutes) })}
-        </Line>
+        {plugins && (
+          <>
+            <Line label={t('usage.voice.plugins')}>{t('usage.voice.minutes', { minutes: minutes(plugins.ms) })}</Line>
+            <Line label={t('usage.voice.month')}>
+              {plugins.minutes === null
+                ? t('usage.voice.minutes', { minutes: minutes(plugins.monthMs) })
+                : t('usage.voice.limit', { minutes: minutes(plugins.monthMs), limit: formatNumber(plugins.minutes) })}
+            </Line>
+          </>
+        )}
       </dl>
-      <p className="supporting">{t('usage.speech.price')}</p>
+      <p className="supporting">{t('usage.voice.price')}</p>
     </section>
   );
 }

@@ -194,10 +194,10 @@ it('uses a fresh baseline, scopes a worker, reserves once and retries only the s
   expect(current.usedMs).toBe(60000);
   expect(JSON.stringify(current)).not.toContain('private-token');
   // The limit is reached, which the Usage page shows. A new limit and a plugin update keep what the person allowed.
-  expect((await admin.get('/api/settings/usage?period=today')).json.speech).toEqual({
-    ms: 60000,
-    monthMs: 60000,
-    minutes: 1,
+  expect((await admin.get('/api/settings/usage?period=today')).json.voice).toEqual({
+    dictationMs: 0,
+    readAloudCharacters: 0,
+    plugins: { ms: 60000, monthMs: 60000, minutes: 1 },
   });
   const raised = (await admin.put(settings, { ...input, version: state.version, minutes: 2 })).json;
   expect(raised).toMatchObject({ version: state.version, minutes: 2 });

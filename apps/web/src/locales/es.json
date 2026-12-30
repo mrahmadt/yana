@@ -3019,12 +3019,18 @@
       }
     },
     "loadFailed": "No se pudo cargar el uso",
-    "speech": {
-      "title": "Transcripción de voz para plugins",
-      "month": "Este mes",
+    "voice": {
+      "title": "Voz",
+      "dictation": "Dictado",
+      "readAloud": "Leer en voz alta",
+      "plugins": "Notas de voz de plugins",
+      "month": "Notas de voz de plugins este mes",
       "minutes": "{{minutes}} min",
       "limit": "{{minutes}} de {{limit}} min",
-      "price": "Es posible que tu proveedor cobre por este audio. No se incluye en el costo estimado."
+      "characters_one": "{{amount}} carácter",
+      "characters_many": "{{amount}} caracteres",
+      "characters_other": "{{amount}} caracteres",
+      "price": "Es posible que tu proveedor cobre por esto. No se incluye en el costo estimado."
     }
   },
   "vault": {

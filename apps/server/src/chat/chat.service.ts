@@ -199,8 +199,10 @@ import {
   sweepEnded,
   waitApproval,
   wakeApproval,
+  wakeJob,
   withSkillContext,
   workflowState,
+  workWorkflowId,
 } from './durable';
 import { ChatEvents } from './events';
 import { type FileBytes, loadFile, notCarried, partOf, wantPages } from './file-content';
@@ -1630,6 +1632,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const vaultHide = await this.vault.hider(assistant.spaceId);
     const secrets = await this.plugins.serverSecrets(row.assistantId);
     const output = hidden(vaultHide(end.output.replaceAll('\0', '').toWellFormed()), secrets).trimEnd();
+    if (row.runId) return this.runJobEnded(row, row.runId, { ...end, output });
     const client = await this.pool.connect();
     let rows: MessageRow[] = [];
     let chat: ChatRow | undefined;
@@ -1670,6 +1673,31 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     if (chat) await this.publishEnded(chat, rows);
     return true;
+  }
+
+  // The job of a routine's run: its end goes to the run that waits for it, and nothing to the chat.
+  private runJobEnded(row: JobRow, runId: string, end: JobEnd): Promise<boolean> {
+    return this.transact(async (tx, client) => {
+      const [ended] = await tx
+        .update(computerJobs)
+        .set({ status: end.status, exitCode: end.exitCode, endedAt: new Date() })
+        .where(and(eq(computerJobs.id, row.id), eq(computerJobs.status, 'running')))
+        .returning({ id: computerJobs.id });
+      if (!ended) return false;
+      const [run] = await tx
+        .select({ attempts: routineRuns.attempts })
+        .from(routineRuns)
+        .where(and(eq(routineRuns.id, runId), eq(routineRuns.status, 'running')));
+      if (!run) return true;
+      await client.query('savepoint wake');
+      try {
+        await wakeJob(client, workWorkflowId(runId, run.attempts), row.id, end);
+      } catch (error) {
+        if (!isMissingWorkflow(error)) throw error;
+        await client.query('rollback to savepoint wake');
+      }
+      return true;
+    });
   }
 
   // Enable was pressed on a plugin's card of a reply, also an older one: the assistant goes on with what was asked, by a

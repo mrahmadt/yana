@@ -4,6 +4,7 @@ import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { enqueueWork, WORK_FLOW, workflowState, workWorkflowId } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
+import { ComputerJobs } from '../computers/jobs';
 import type { Db } from '../db';
 import { aiUsage, assistants, routineRuns, routines } from '../db/schema';
 import { ConflictException } from '../errors';
@@ -42,6 +43,7 @@ export class ManualRuns implements OnModuleDestroy {
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
     @Inject(RoutineAsks) private readonly asks: RoutineAsks,
+    @Inject(ComputerJobs) private readonly jobs: ComputerJobs,
   ) {
     runner = this;
   }
@@ -108,6 +110,7 @@ export class ManualRuns implements OnModuleDestroy {
       this.logger.warn(`Could not cancel routine: ${noteError('routines', error)}`),
     );
     await this.asks.close(runId);
+    await this.jobs.stopLeft();
     await this.startNext(routineId);
   }
 
@@ -322,6 +325,7 @@ export class ManualRuns implements OnModuleDestroy {
       const state = await workflowState(workflowId);
       if (state !== 'PENDING' && state !== 'ENQUEUED') await this.fail(id, attempts, new WorkFailure('interrupted'));
     }
+    await this.jobs.stopLeft();
     const ended = await DBOS.listWorkflows({
       workflowName: WORK_FLOW,
       status: ['SUCCESS', 'ERROR', 'CANCELLED', 'MAX_RECOVERY_ATTEMPTS_EXCEEDED'],

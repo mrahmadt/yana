@@ -897,6 +897,20 @@
       "when": 1798578748096,
       "tag": "0127_speech_minutes",
       "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1798580562466,
+      "tag": "0128_routine_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1798581920968,
+      "tag": "0129_voice_usage",
+      "breakpoints": true
     }
   ]
 }

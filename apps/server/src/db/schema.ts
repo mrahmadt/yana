@@ -394,6 +394,8 @@ export const computerJobs = pgTable(
     // The reply that started it, and the call's line in it.
     replyId: uuid('reply_id').notNull(),
     callId: text('call_id').notNull(),
+    // The routine's run that waits for its end, instead of a reply; `replyId` is then the run too.
+    runId: uuid('run_id'),
     // With the space's vault values taken out.
     command: text('command').notNull(),
     status: text('status', { enum: ['running', 'done', 'failed', 'stopped'] })
@@ -977,6 +979,24 @@ export const aiUsage = pgTable(
       .on(table.workflowId, table.step)
       .where(sql`${table.workflowId} is not null`),
   ],
+);
+
+// What people dictated and had read aloud through an AI provider: how much, never the sound or the words. Apart from
+// `ai_usage`, which counts tokens. The voice notes of plugins are in `speech_jobs`.
+export const voiceUsage = pgTable(
+  'voice_usage',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+    kind: text('kind', { enum: ['dictation', 'read-aloud'] }).notNull(),
+    provider: text('provider').notNull(),
+    // Null when the provider names no model.
+    model: text('model'),
+    // Milliseconds of a dictation, characters of a text read aloud.
+    amount: integer('amount').notNull(),
+  },
+  (table) => [index('voice_usage_created_idx').on(table.createdAt)],
 );
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
