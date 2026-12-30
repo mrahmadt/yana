@@ -371,8 +371,11 @@ describe('conversationOf', () => {
     const note = actedNote([
       call('Sent', { approval: { decision: 'allowed' } }),
       call('Stopped early', { status: 'failed' }),
+      call('Asked', { status: 'failed', approval: { decision: 'expired', question: {} } }),
     ]);
-    expect(note).toContain('done: Sent; not known whether it was done: Mail, Stopped early.');
+    expect(note).toContain(
+      'done: Sent; not known whether it was done: Mail, Stopped early; not known whether it was done: Mail, Asked.',
+    );
   });
 
   it('leaves out a reply that failed or has no text, and joins the messages around it', () => {

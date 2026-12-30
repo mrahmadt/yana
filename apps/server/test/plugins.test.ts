@@ -922,7 +922,7 @@ describe('rules of server tools', () => {
       expect(failed.status).toBe('failed');
       return failed;
     };
-    const NOTE = 'broke off, but these actions of it had run: done: Used add_note of Notes Service with ';
+    const NOTE = 'broke off, but these actions of it had run: done: Used add_note of Notes Service with input ';
     await breaks('one');
     await chat.say('And?');
     const next = JSON.stringify(ai.requests.at(-1)?.messages);

@@ -2082,8 +2082,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you
             // or for a plugin, which waits until the person answers it.
             // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for, and a
-            // video goes on. What a plugin's tool did, such as an email it sent, stays done.
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or t ? 'skillSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done') or (t ? 'plugin' and not (t->'plugin') ? 'reads' and coalesce(t->'approval'->>'decision', 'allowed') in ('allowed', 'always'))), '[]'::jsonb)`,
+            // video goes on. What a plugin's tool did, such as an email it sent, stays done (as `actedNote`).
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or t ? 'skillSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done') or (t ? 'plugin' and not (t->'plugin') ? 'reads' and (t->'approval' ? 'question' or coalesce(t->'approval'->>'decision', 'allowed') in ('allowed', 'always')))), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -4343,14 +4343,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 ]
               : [],
           );
-          if ((row.status !== 'complete' && row.status !== 'stopped') || (!row.text.trim() && asks.length === 0))
-            return [];
+          // One that failed says nothing, but what it did with plugins stays done.
+          const broke = row.status !== 'complete' && row.status !== 'stopped';
+          const said = broke ? (row.status === 'failed' ? actedNote(row.tools) : '') : row.text;
+          if (!said.trim() && asks.length === 0) return [];
           return [
             {
               ...row,
               role: 'user' as const,
               said: true as const,
-              text: [saidInGroup(memberName(row.assistantId), row.text), ...asks].join('\n'),
+              text: [saidInGroup(memberName(row.assistantId), said), ...asks].join('\n'),
               tools: [],
               sources: [],
               continuation: null,
