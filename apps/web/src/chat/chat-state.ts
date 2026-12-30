@@ -54,12 +54,17 @@ export const emptyChat: ChatState = {
 };
 
 // Whether a reply being written is at its assistant's computer: its newest call is one of the computer's, also while the
-// model thinks about the next one.
+// model thinks about the next one. Not while that call waits for the person.
 export function usesComputer(messages: ChatMessage[]): boolean {
-  return messages.some(
-    ({ status, tools }) =>
-      status === 'streaming' && /^(computer|screen|browser)_(?!offer$)/.test(tools.at(-1)?.name ?? ''),
-  );
+  return messages.some(({ status, tools }) => {
+    const call = tools.at(-1);
+    return (
+      status === 'streaming' &&
+      call !== undefined &&
+      call.status !== 'waiting' &&
+      /^(computer|screen|browser)_(?!offer$)/.test(call.name)
+    );
+  });
 }
 
 // The messages with `incoming` merged in. The files of a person's message come from the newest copy that has them: a

@@ -384,6 +384,11 @@ describe('a computer in use', () => {
     expect(at('complete', 'browser_open')).toBe(false);
   });
 
+  it('is not a call that waits for the person', () => {
+    const call = { status: 'waiting' as const, id: 'c', name: 'browser_act', offset: 0, summary: '' };
+    expect(usesComputer([reply({ tools: [call] })])).toBe(false);
+  });
+
   it('is not the offer to turn the computer on', () => {
     expect(at('streaming', 'computer_offer')).toBe(false);
   });
