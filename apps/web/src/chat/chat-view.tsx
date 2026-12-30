@@ -182,6 +182,7 @@ import { reminderTime, replyTime } from './reply-time';
 import { RoutineCard } from './routine-card';
 import { SaveSecretDialog, SecretCaught } from './secret-catch';
 import { SkillCard, SkillRemovalCard } from './skill-card';
+import { backgroundOf, foldSteps, hasFailed, wasRefused } from './steps';
 import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
 import { useVoiceTyping, VoiceBar } from './voice-typing';
@@ -1634,6 +1635,39 @@ export function Reply({
   const why = message.error
     ? saidText({ message: message.error, textKey: message.errorKey, textValues: message.errorValues })
     : t('chat.failed');
+  const picturesOf = (call: ToolCall) => (shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none');
+  const showsPictures = (call: ToolCall) => picturesOf(call) === 'open';
+  const callLine = (call: ToolCall) =>
+    call.aboutYou ? (
+      <AboutYouCard key={call.aboutYou.id} card={call.aboutYou} />
+    ) : call.pluginSuggestion && chatAssistant ? (
+      <PluginCard
+        key={call.pluginSuggestion.id}
+        card={call.pluginSuggestion}
+        assistantId={chatAssistant}
+        run={message.routine?.kind === 'work'}
+        went={wentOn?.has(call.pluginSuggestion.id)}
+      />
+    ) : call.skillSuggestion && chatAssistant ? (
+      <SkillCard key={call.skillSuggestion.id} card={call.skillSuggestion} assistantId={chatAssistant} />
+    ) : call.skillRemoval ? (
+      <SkillRemovalCard key={call.skillRemoval.id} card={call.skillRemoval} messageId={message.id} />
+    ) : call.ask?.question ? (
+      // Stopped or failed, the reply asked no one.
+      message.status === 'stopped' || message.status === 'failed' ? null : (
+        <MemberAsk key={call.id} name={name} ask={call.ask} />
+      )
+    ) : call.proposal && message.status !== 'streaming' ? (
+      <RoutineCard
+        key={call.proposal.id}
+        proposal={call.proposal}
+        name={name}
+        replyId={message.id}
+        active={current && message.status === 'complete' && !message.continuable}
+      />
+    ) : (
+      <ToolLine key={call.id} call={call} shot={shots.get(call.id)} writer={name} pictures={picturesOf(call)} />
+    );
   return (
     <>
       {message.routine?.kind === 'ask' && (
@@ -1741,42 +1775,20 @@ export function Reply({
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: as above.
           <ul key={index} className="tool-lines">
-            {piece.calls.map((call) =>
-              call.aboutYou ? (
-                <AboutYouCard key={call.aboutYou.id} card={call.aboutYou} />
-              ) : call.pluginSuggestion && chatAssistant ? (
-                <PluginCard
-                  key={call.pluginSuggestion.id}
-                  card={call.pluginSuggestion}
-                  assistantId={chatAssistant}
-                  run={message.routine?.kind === 'work'}
-                  went={wentOn?.has(call.pluginSuggestion.id)}
-                />
-              ) : call.skillSuggestion && chatAssistant ? (
-                <SkillCard key={call.skillSuggestion.id} card={call.skillSuggestion} assistantId={chatAssistant} />
-              ) : call.skillRemoval ? (
-                <SkillRemovalCard key={call.skillRemoval.id} card={call.skillRemoval} messageId={message.id} />
-              ) : call.ask?.question ? (
-                // Stopped or failed, the reply asked no one.
-                message.status === 'stopped' || message.status === 'failed' ? null : (
-                  <MemberAsk key={call.id} name={name} ask={call.ask} />
-                )
-              ) : call.proposal && message.status !== 'streaming' ? (
-                <RoutineCard
-                  key={call.proposal.id}
-                  proposal={call.proposal}
-                  name={name}
-                  replyId={message.id}
-                  active={current && message.status === 'complete' && !message.continuable}
+            {foldSteps(piece.calls, showsPictures).map((calls, at, groups) =>
+              calls.length > 1 ? (
+                <Steps
+                  key={`steps-${calls[0]?.id}`}
+                  calls={calls}
+                  live={
+                    message.status === 'streaming' &&
+                    ((index === pieces.length - 1 && at === groups.length - 1) ||
+                      calls.some((call) => call.status === 'running'))
+                  }
+                  line={callLine}
                 />
               ) : (
-                <ToolLine
-                  key={call.id}
-                  call={call}
-                  shot={shots.get(call.id)}
-                  writer={name}
-                  pictures={shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none'}
-                />
+                calls.map(callLine)
               ),
             )}
           </ul>
@@ -2678,6 +2690,81 @@ function JobTime({ since }: { since: string }) {
   );
 }
 
+// The sign of how a call went: a muted one for a call that was not allowed.
+function CallIcon({ call }: { call: ToolCall }) {
+  const refused = wasRefused(call);
+  if (call.plugin && call.status === 'done' && !refused) return <OwnPluginIcon plugin={call.plugin} />;
+  const running = call.status === 'running' || backgroundOf(call)?.state === 'running';
+  const Icon = refused
+    ? Ban
+    : running
+      ? Loader2
+      : hasFailed(call)
+        ? CircleAlert
+        : call.status === 'waiting'
+          ? Hand
+          : (TOOL_ICONS[call.name] ?? Check);
+  return <Icon size={16} className={running ? 'spinner' : undefined} aria-hidden="true" />;
+}
+
+// Several tool calls in a row, on one line that opens to a line for each. While the reply is written (`live`), it says
+// what the assistant does now; afterwards, the plugin when they all used the same one, and what did not go well.
+function Steps({ calls, live, line }: { calls: ToolCall[]; live: boolean; line: (call: ToolCall) => ReactNode }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const now = live ? (calls.findLast((call) => call.status === 'running') ?? calls.at(-1)) : undefined;
+  const failed = calls.filter(hasFailed).length;
+  const refused = calls.filter(wasRefused).length;
+  const first = calls[0]?.plugin;
+  const plugin = first && calls.every((call) => call.plugin?.id === first.id) ? first : undefined;
+  return (
+    <li className={`tool-line ${now ? now.status : failed ? 'failed' : refused ? 'refused' : 'done'}`}>
+      <span className="tool-line-head">
+        {now ? (
+          <CallIcon call={now} />
+        ) : failed ? (
+          <CircleAlert size={16} aria-hidden="true" />
+        ) : refused ? (
+          <Ban size={16} aria-hidden="true" />
+        ) : plugin ? (
+          <OwnPluginIcon plugin={plugin} />
+        ) : (
+          <Check size={16} aria-hidden="true" />
+        )}
+        <span>
+          {now ? (
+            <>
+              <span dir="auto">
+                {now.name.startsWith('computer_') ? <WithCode text={lineText(now)} /> : lineText(now)}
+              </span>
+              {' · '}
+            </>
+          ) : (
+            plugin && (
+              <>
+                <Trans i18nKey="chat.steps.used" values={{ name: plugin.name }} components={{ name: <bdi /> }} />
+                {' · '}
+              </>
+            )
+          )}
+          {failed > 0 && `${t('chat.steps.failed', { count: failed })} · `}
+          {refused > 0 && `${t('chat.steps.refused', { count: refused })} · `}
+          <TextToggle
+            label={t('chat.steps.count', { count: calls.length })}
+            expanded={open}
+            controls={id}
+            onClick={() => setOpen(!open)}
+          />
+        </span>
+      </span>
+      <ul id={id} hidden={!open} className="tool-lines tool-steps">
+        {open && calls.map(line)}
+      </ul>
+    </li>
+  );
+}
+
 function CallLine({
   call,
   pictures: picturesShown = 'open',
@@ -2686,37 +2773,16 @@ function CallLine({
   pictures?: 'open' | 'folded' | 'none';
 }) {
   const { t } = useTranslation();
-  // A call that was not allowed (denied, stopped, replaced by a message, expired) is not an error: a muted sign says so.
-  // So is an assistant that the person chose not to wait for. A server may finish its call though the person declined
-  // its question.
   const job = call.computer?.job;
-  const background = call.ask?.background ?? job ?? call.video;
-  const refused = Boolean(
-    (call.approval?.decision &&
-      !(call.approval.question && call.status === 'done') &&
-      call.approval.decision !== 'allowed' &&
-      call.approval.decision !== 'always') ||
-      call.ask?.left ||
-      background?.state === 'stopped',
-  );
-  // A command that ran but did not succeed is marked as a failure, though the reply goes on.
+  const background = backgroundOf(call);
+  const refused = wasRefused(call);
   const command = call.status === 'running' ? undefined : call.computer;
-  const commandFailed = Boolean(command && !job && (command.exitCode !== 0 || command.ended));
   // A file the assistant wrote or edited on its computer opens to what changed.
   const changed = call.status === 'done' ? call.computerFile : undefined;
   // A screen tool's picture: under the line for a look, behind Screen for actions.
   const shot = call.status === 'done' ? call.screenPicture : undefined;
   const lookShot = call.name === 'screen_look' ? shot : undefined;
   const actShot = call.name === 'screen_look' ? undefined : shot;
-  const Icon = refused
-    ? Ban
-    : call.status === 'running' || background?.state === 'running'
-      ? Loader2
-      : call.status === 'failed' || commandFailed
-        ? CircleAlert
-        : call.status === 'waiting'
-          ? Hand
-          : (TOOL_ICONS[call.name] ?? Check);
   const links = call.links ?? [];
   const openFile = useContext(OpenFile);
   // A change of open work that went through links to the assistant's Open work page.
@@ -2797,15 +2863,7 @@ function CallLine({
         </span>
       )}
       <span className="tool-line-head">
-        {call.plugin && call.status === 'done' && !refused ? (
-          <OwnPluginIcon plugin={call.plugin} />
-        ) : (
-          <Icon
-            size={16}
-            className={call.status === 'running' || background?.state === 'running' ? 'spinner' : undefined}
-            aria-hidden="true"
-          />
-        )}
+        <CallIcon call={call} />
         <span>
           {page ? (
             <WebLink title={lineText(call)} url={page.url} />
