@@ -445,6 +445,17 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(await front(browser)).toBe(true);
   });
 
+  // Before the next test, which opens a window on this computer.
+  it('shows its background while no app is open', async () => {
+    await service.ensure(b, spec);
+    const corner = 'DISPLAY=:1 scrot -o /tmp/s.png && convert /tmp/s.png -format "%[hex:p{2,2}]" info:';
+    await expect
+      .poll(async () => (await api.exec(computerName(b), ['sh', '-c', corner], { user: 'yana' })).output, {
+        timeout: 15_000,
+      })
+      .toMatch(/^0F2E4D/);
+  });
+
   it('pictures the screen, and types on it, Arabic too', async () => {
     await service.ensure(a, spec);
     const look = await service.screenAct(a, { actions: [] });
