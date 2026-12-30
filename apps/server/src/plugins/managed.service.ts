@@ -182,6 +182,11 @@ export class ManagedService implements OnApplicationShutdown {
     return expected && !sameManagedPolicy(expected, policy) ? null : policy;
   }
 
+  // A release that left the catalog, mostly for a newer one, stays usable where it is installed until it is blocked.
+  private kept(plugin: string, image: string) {
+    return this.configured && !this.catalog.managedBlocked(image) && !this.catalog.managedPackage(plugin, image);
+  }
+
   async preview(plugin: string, image: string) {
     const policy = this.approved(plugin, image);
     if (!policy) return null;
@@ -326,7 +331,8 @@ export class ManagedService implements OnApplicationShutdown {
             : old.desired;
     const staged = change.action === 'upgrade' ? await this.stage(old.plugin, image, change.reviewed) : null;
     if (change.action === 'upgrade' && (!staged || !compatible(old, image, staged.policy))) return null;
-    if (change.action === 'enable' && !this.approved(old.plugin, image, old.policy)) return null;
+    if (change.action === 'enable' && !this.approved(old.plugin, image, old.policy) && !this.kept(old.plugin, image))
+      return null;
     if (desired === old.desired && image === old.image && old.state !== 'failed' && old.state !== 'blocked') return old;
     const previousImage = nextPreviousImage(old, change);
     // Restore can discard the old container pin. Keep its policy until we
@@ -648,7 +654,9 @@ export class ManagedService implements OnApplicationShutdown {
             if (status.health === 'healthy' || (state === 'running' && row.state === 'running')) previousImage = null;
           }
         } else {
-          if (!this.approved(plugin, image, row.policy)) throw new ComputerServiceError('image', 'unlisted');
+          const installed = status.state === 'stopped' && status.image === image;
+          if (!this.approved(plugin, image, row.policy) && !(installed && this.kept(plugin, image)))
+            throw new ComputerServiceError('image', 'unlisted');
           if (row.state === 'starting' || row.state === 'running') throw new ComputerServiceError('asleep', 'exited');
           if ((await this.get(owner, id))?.revision !== row.revision) return;
           try {
