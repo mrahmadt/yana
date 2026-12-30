@@ -148,12 +148,19 @@ export function placesTools(
       pending: 'Saving the place…',
       // After outside material was read, the person sees the place first.
       approval: (raw, call) => {
+        asked.delete(call?.id ?? '');
         const { data } = SaveInput.safeParse(raw);
         if (!data || !call?.id || restriction(true)) return null;
+        const point = data.lat !== undefined && data.lng !== undefined ? at({ lat: data.lat, lng: data.lng }) : null;
+        // A link does not say on the card where it goes: it stays refused.
+        if (call.outside && !point && (!data.where || /^https?:/i.test(data.where))) return null;
         asked.add(call.id);
         if (!call.outside) return null;
-        const point = data.lat !== undefined && data.lng !== undefined ? at({ lat: data.lat, lng: data.lng }) : null;
-        const detail = [data.address, point ?? data.where, `${data.radiusM ?? PLACE_RADIUS_MIN} m`];
+        const detail = [
+          point ?? data.where,
+          point && data.address && `Described as: ${data.address}`,
+          `${data.radiusM ?? PLACE_RADIUS_MIN} m around it`,
+        ];
         return {
           action: `save the place “${data.name}”`,
           detail: detail.filter(Boolean).join('\n'),

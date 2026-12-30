@@ -970,7 +970,7 @@ describe('rules of server tools', () => {
     const id = await chat.send('Read my notes, save the cabin and remind me there');
     const place = await waitingCard(assistantId);
     expect(place.approval).toMatchObject({ action: 'save the place “Cabin”', saves: true });
-    expect(place.approval.detail).toBe('1.00000, 2.00000\n150 m');
+    expect(place.approval.detail).toBe('1.00000, 2.00000\n150 m around it');
     expect(place.approval.always).toBeUndefined();
     await admin.post(`/api/approvals/${place.approval.id}`, { decision: 'allow' });
     const card = await vi.waitFor(
@@ -983,7 +983,7 @@ describe('rules of server tools', () => {
     );
     expect(card.approval).toMatchObject({
       action: 'save this reminder',
-      detail: 'Pack\nOn arrival at “Cabin”, once',
+      detail: 'On arrival at “Cabin”, once\nPack',
       saves: true,
     });
     expect(await reminders()).toEqual(['Early']);
@@ -994,10 +994,29 @@ describe('rules of server tools', () => {
     ai.script.push(reading, { calls: [save('Never', { minutes: 5 })] }, { text: 'Not saved.' });
     const denied = await chat.send('Read my notes and remind me');
     const last = await waitingCard(assistantId);
-    expect(last.approval.detail).toMatch(/^Never\n\d{4}-\d\d-\d\d \d\d:\d\d \(Asia\/Riyadh\)$/);
+    expect(last.approval.detail).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d \(Asia\/Riyadh\)\nNever$/);
     await admin.post(`/api/approvals/${last.approval.id}`, { decision: 'deny' });
     await chat.ended(denied);
-    // Any other change is refused, without a card.
+    // A change of a reminder that is there, a place by a link, and any other change: refused, without a card.
+    const [there] = (await admin.get(`/api/assistants/${assistantId}/routines`)).json.routines;
+    const link = { name: 'Link', where: 'https://maps.app.goo.gl/x' };
+    ai.script.push(
+      reading,
+      {
+        calls: [
+          save('Early', { id: there.id, minutes: 5 }),
+          save('Early', { item: 'abcdefgh', minutes: 5 }),
+          { name: 'place_save', args: link },
+        ],
+      },
+      { text: 'Not changed.' },
+    );
+    expect((await chat.say('Read my notes and change it')).tools.map((call) => call.status)).toEqual([
+      'done',
+      'failed',
+      'failed',
+      'failed',
+    ]);
     ai.script.push(reading, {
       calls: [{ name: 'routine', args: { action: 'propose', message: 'Look', time: '09:00' } }],
     });

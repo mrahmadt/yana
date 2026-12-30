@@ -156,7 +156,8 @@ export function reminderWhen(command: RoutineCommand, sentAt: Date, timeZone: st
     }[repeat.kind];
   const at = minutes
     ? localMinute(new Date(sentAt.getTime() + minutes * 60_000), timeZone)
-    : [date, time].filter(Boolean).join(' ');
+    : // A repeat with no hour is saved at 09:00.
+      [date, time ?? (repeat && repeat.kind !== 'interval' ? '09:00' : undefined)].filter(Boolean).join(' ');
   if (!at && !every) return null;
   return `${[at, every].filter(Boolean).join(', ')} (${timeZone})`;
 }
@@ -185,18 +186,21 @@ export function routineTool(
       return (await servers?.own[data.tool]?.beforeApproval?.(data.input ?? {}, callId, step)) ?? null;
     },
     approval: (raw, call) => {
+      asked.delete(call?.id ?? '');
       const { data } = input.safeParse(raw);
       if (data?.action === 'propose' && data.tool && !restriction())
         return trial?.(data.tool, data.input ?? {}, call) ?? null;
       // A new reminder: once outside material was read, the person sees its words and time first. A call of the same
       // step as the first reading was written before it.
-      if (data?.action !== 'save' || data.id || !data.message?.trim() || !call?.id || restriction(true)) return null;
+      // One with an id, or of an open item, may change a reminder that is there: it stays refused.
+      if (data?.action !== 'save' || data.id || data.item || !data.message?.trim() || !call?.id || restriction(true))
+        return null;
       const when = reminderWhen(data, context.sentAt, context.timeZone);
       if (call.outside && !when) return null;
       asked.add(call.id);
-      return call.outside
-        ? { action: 'save this reminder', detail: `${data.message.trim()}\n${when}`, onceOnly: true, saves: true }
-        : null;
+      if (!call.outside) return null;
+      const detail = [when, data.name?.trim(), data.message.trim()].filter(Boolean).join('\n');
+      return { action: 'save this reminder', detail, onceOnly: true, saves: true };
     },
     async run(raw, { signal, callId, step }) {
       const command = input.parse(raw);

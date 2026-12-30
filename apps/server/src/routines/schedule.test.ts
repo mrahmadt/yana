@@ -108,6 +108,7 @@ describe('reminderWhen', () => {
     expect(when({ time: '09:00', repeat: { kind: 'weekly', days: [0, 2] } })).toBe(
       '09:00, every Sunday, Tuesday (Asia/Riyadh)',
     );
+    expect(when({ repeat: { kind: 'daily' } })).toBe('09:00, every day (Asia/Riyadh)');
     expect(when({ repeat: { kind: 'interval', every: 2, unit: 'hours' } })).toBe('every 2 hours (Asia/Riyadh)');
     expect(when({ place: 'Home', event: 'leave' })).toBe('On leaving “Home”, every time');
     expect(when({ place: 'Home' })).toBeNull();
