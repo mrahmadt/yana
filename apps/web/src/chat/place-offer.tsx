@@ -10,7 +10,8 @@ import { AskEnd, AskShell } from './ask-shell';
 
 // Under the chat's newest reply, when its work needs a place that the person has not saved: a button that opens the
 // window to add it. Once it is added, a message of the person tells the assistant to go on.
-export function PlaceOffer({ place, name }: { place: string; name: string }) {
+// `reply`: the one that offers it, when it has words to answer.
+export function PlaceOffer({ place, name, reply }: { place: string; name: string; reply?: string }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const chat = useContext(Approvals);
@@ -39,7 +40,7 @@ export function PlaceOffer({ place, name }: { place: string; name: string }) {
         preset={place}
         onClose={() => setOpen(false)}
         onDone={(added) => {
-          void chat?.say?.(t('chat.placeOffer.added', { place: added }));
+          void chat?.say?.(t('chat.placeOffer.added', { place: added }), reply);
           void queryClient.invalidateQueries({ queryKey: ['places'] });
         }}
       />
