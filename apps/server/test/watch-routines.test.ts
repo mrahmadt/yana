@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { WatchChoice } from '@app/contracts';
+import { defaultKite, type WatchChoice } from '@app/contracts';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { RoutineWork } from '../src/routines/work';
 import { createSetupLink } from '../src/setup/links';
@@ -14,11 +14,13 @@ let link: string;
 
 async function routine(browser: typeof phone, assistantName: string, draft: object) {
   const space = await browser.post('/api/spaces', { name: assistantName, assistantName });
-  const assistant = `/api/assistants/${space.json.mainAssistantId}`;
+  const assistantId: string = space.json.mainAssistantId;
+  const assistant = `/api/assistants/${assistantId}`;
   const path = `${assistant}/routines`;
   const result = await browser.post(path, draft);
   expect(result.status).toBe(201);
-  return { id: result.json.id as string, item: `${path}/${result.json.id}`, path, chat: `${assistant}/chat` };
+  const id: string = result.json.id;
+  return { id, assistantId, item: `${path}/${id}`, path, chat: `${assistant}/chat` };
 }
 
 const save = (...buttons: WatchChoice[]) => phone.put(settings, { buttons });
@@ -53,6 +55,8 @@ it('keeps the chosen order across assistants and rejects missing, duplicate and 
   const foreign = await routine(other, 'Leo', reminder);
   const first = await routine(phone, 'Zoe', reminder);
   const second = await routine(phone, 'Ada', { kind: 'work', name: 'News', message: 'Read the headlines.' });
+  const artwork = { kite: 'sled-red', photo: 'data:image/webp;base64,cGhvdG8=' };
+  expect((await phone.patch(`/api/assistants/${second.assistantId}`, artwork)).status).toBe(200);
   const a = { id: first.id, confirm: true };
   const b = { id: second.id, confirm: false };
   const saved = await save(a, b);
@@ -61,8 +65,8 @@ it('keeps the chosen order across assistants and rejects missing, duplicate and 
   expect(saved.json.routines).toContainEqual({ id: second.id, assistant: 'Ada', name: 'News' });
   expect(saved.json.routines).not.toContainEqual(expect.objectContaining({ id: foreign.id }));
   expect(await buttons()).toEqual([
-    { ...a, assistant: 'Zoe', name: 'Water the plants' },
-    { ...b, assistant: 'Ada', name: 'News' },
+    { ...a, assistant: 'Zoe', name: 'Water the plants', kite: defaultKite(first.assistantId) },
+    { ...b, assistant: 'Ada', name: 'News', kite: 'sled-red' },
   ]);
   expect((await save(b, a)).status).toBe(200);
   expect((await save(a, a)).status).toBe(400);

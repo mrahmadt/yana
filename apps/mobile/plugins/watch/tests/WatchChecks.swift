@@ -49,12 +49,36 @@ private final class Fixture: WatchStore {
 struct WatchChecks {
   static func main() async throws {
     try await access()
+    try artwork()
     try await notes()
     try await reconnect()
     try await actions()
     try await uncertainRun()
     try await rejected()
     print("Watch checks passed")
+  }
+
+  // Artwork is display data. A refresh may change it without invalidating a draft
+  // or a visible confirmation, but changes to the actual action must still matter.
+  static func artwork() throws {
+    func read(_ json: String) throws -> WatchHome {
+      try JSONDecoder().decode(WatchHome.self, from: Data(json.utf8))
+    }
+    let old = try read(Fixture().home)
+    let response = """
+      {"target":{"assistantId":"A","name":"Nora","kite":"delta-sky"},
+       "buttons":[{"id":"2","name":"Read","assistant":"Nora","confirm":true,"kite":"delta-sky"}],
+       "pending":[{"id":"4","assistant":"Nora","approval":"5","text":"Save\\nfile: A","kite":"delta-sky"}],
+       "replies":[{"id":"6","assistant":"Nora","text":"Ready","at":"2026-01-01T00:00:00.000Z","kite":"delta-sky"}]}
+      """
+    let now = try read(response)
+    assert(old.target?.kite == nil && now.target?.kite == "delta-sky")
+    assert(now.buttons[0].kite == "delta-sky" && now.pending[0].kite == "delta-sky" && now.replies[0].kite == "delta-sky")
+    assert(old.target == now.target && Set(old.buttons).contains(now.buttons[0]))
+    assert(Set(old.pending).contains(now.pending[0]))
+    let changed = try read(response.replacingOccurrences(of: "true", with: "false")
+      .replacingOccurrences(of: "file: A", with: "file: B"))
+    assert(!now.buttons.contains(changed.buttons[0]) && !now.pending.contains(changed.pending[0]))
   }
 
   // A clear from an earlier pairing must never unlink its replacement.

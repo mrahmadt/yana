@@ -1,4 +1,4 @@
-import type { WatchChoice, WatchRoutine, WatchRun } from '@app/contracts';
+import { defaultKite, type WatchChoice, type WatchHome, type WatchRoutine, type WatchRun } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db';
@@ -36,7 +36,7 @@ export class WatchRoutines {
     const name = sql<string>`coalesce(${routines.name}, ${routines.message})`;
     const ids = choices?.map((button) => button.id);
     return this.db
-      .select({ id: routines.id, name, assistant: assistants.name })
+      .select({ id: routines.id, name, assistant: assistants.name, assistantId: assistants.id, kite: assistants.kite })
       .from(routines)
       .innerJoin(assistants, eq(assistants.id, routines.assistantId))
       .where(and(owned(userId), active, ids && inArray(routines.id, ids)))
@@ -44,7 +44,8 @@ export class WatchRoutines {
   }
 
   async settings(userId: string): Promise<{ buttons: WatchChoice[]; routines: WatchRoutine[] }> {
-    const [buttons, routines] = await Promise.all([this.choices(userId), this.list(userId)]);
+    const [buttons, rows] = await Promise.all([this.choices(userId), this.list(userId)]);
+    const routines = rows.map(({ id, name, assistant }) => ({ id, name, assistant }));
     const ids = new Set(routines.map((row) => row.id));
     return { buttons: buttons.filter((button) => ids.has(button.id)), routines };
   }
@@ -67,14 +68,16 @@ export class WatchRoutines {
     await this.db.update(user).set({ watchButtons: next }).where(eq(user.id, userId));
   }
 
-  async buttons(userId: string): Promise<(WatchChoice & WatchRoutine)[]> {
+  async buttons(userId: string): Promise<WatchHome['buttons']> {
     const choices = await this.choices(userId);
     if (!choices.length) return [];
     const rows = await this.list(userId, choices);
     const byId = new Map(rows.map((row) => [row.id, row]));
     return choices.flatMap(({ id, confirm }) => {
       const row = byId.get(id);
-      return row ? [{ ...row, confirm }] : [];
+      if (!row) return [];
+      const { name, assistant, assistantId, kite } = row;
+      return [{ id, name, assistant, confirm, kite: kite ?? defaultKite(assistantId) }];
     });
   }
 

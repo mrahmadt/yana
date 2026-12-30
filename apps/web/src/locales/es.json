@@ -4616,6 +4616,13 @@
   "mobile": {
     "watch": {
       "title": "Yana",
+      "shortcut": "Abre Yana para dictar o escribir una nota.",
+      "reviewButton": "Revisar",
+      "repliesButton": "Respuestas",
+      "noRequests": "No hay solicitudes para revisar.",
+      "noRoutines": "Elige rutinas en Yana en tu iPhone, en Configuración › App móvil.",
+      "confirmHint": "Pide confirmación antes de ejecutarse.",
+      "runHint": "Se ejecuta de inmediato.",
       "setup": "En tu iPhone, abre Yana, ve a Configuración › App móvil y conecta tu Apple Watch.",
       "expired": "Tu Apple Watch ya no tiene acceso. Vuelve a conectarlo en Yana en tu iPhone.",
       "locked": "Desbloquea tu Apple Watch y vuelve a intentarlo.",
@@ -4645,7 +4652,6 @@
       "hourlyLimit": "Esta rutina alcanzó su límite por hora. Inténtalo más tarde.",
       "runEnded": "La rutina no terminó. Revisa su historial en el iPhone.",
       "runUnknown": "No se pudo confirmar si la rutina se inició. Revisa el chat antes de ejecutarla de nuevo.",
-      "needsYou": "Te necesita",
       "review": "Revisar solicitud",
       "phone": "Abre Yana en tu iPhone para revisar esta solicitud.",
       "allow": "Permitir una vez",
@@ -4653,7 +4659,6 @@
       "answered": "Respuesta enviada",
       "answerChanged": "Esta solicitud cambió o ya terminó. Revisa el chat en tu iPhone.",
       "answerUnknown": "No se pudo confirmar tu respuesta. Revisa el chat en tu iPhone.",
-      "replies": "Respuestas recientes",
       "noReplies": "No hay respuestas recientes."
     },
     "connect": {

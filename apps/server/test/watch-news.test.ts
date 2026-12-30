@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { WatchHome } from '@app/contracts';
+import { defaultKite, type WatchHome } from '@app/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { approvals, messages, routineRuns, routines } from '../src/db/schema';
+import { PhonesService } from '../src/phones/phones.service';
 import { deliver } from '../src/routines/delivery';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -55,6 +56,7 @@ async function read(token = mine): Promise<WatchHome> {
   return home.json;
 }
 const answer = (body: object, token = mine) => yana.browser().post('/api/watch/answer', body, bearer(token));
+const nora = () => ({ assistant: 'Nora', kite: defaultKite(assistantId) });
 
 // Store both sides of a request as chat does: the card in the reply and the record that is answered once.
 async function ask(run?: { runId: string; routineId: string }) {
@@ -84,9 +86,32 @@ async function ask(run?: { runId: string; routineId: string }) {
   return { id, approval: approval.id, text: 'Delete your saved place “Gym”' };
 }
 
+it('shows the chosen kite even with a photo and keeps the phone recipient unchanged', async () => {
+  const target = { assistantId, name: 'Nora' };
+  expect((await read()).target).toEqual({ ...target, kite: defaultKite(assistantId) });
+  expect((await read(theirs)).target).toBeNull();
+  const request = await ask();
+  const id = randomUUID();
+  await yana.db.db.insert(messages).values({ id, chatId, role: 'assistant', text: 'Ready.' });
+  const kite = defaultKite(assistantId) === 'delta-sky' ? 'sled-red' : 'delta-sky';
+  const path = `/api/assistants/${assistantId}`;
+  expect((await owner.patch(path, { kite, photo: 'data:image/webp;base64,cGhvdG8=' })).status).toBe(200);
+  try {
+    expect(await yana.app.get(PhonesService).captureTarget(userId)).toEqual(target);
+    expect(await read()).toEqual({
+      target: { ...target, kite },
+      buttons: [],
+      pending: [{ ...request, assistant: 'Nora', kite }],
+      replies: [{ id, assistant: 'Nora', kite, text: 'Ready.', at: expect.any(String) }],
+    });
+  } finally {
+    await owner.patch(path, { kite: null, photo: null });
+  }
+});
+
 it.each(['allow', 'deny'])('accepts %s once from the owner for exactly what the Watch showed', async (decision) => {
   const request = await ask();
-  expect((await read()).pending).toEqual([{ ...request, assistant: 'Nora' }]);
+  expect((await read()).pending).toEqual([{ ...request, ...nora() }]);
   expect((await read(theirs)).pending).toEqual([]);
   const body = { ...request, decision };
   expect((await answer(body, theirs)).status).toBe(404);
@@ -106,7 +131,7 @@ it('rechecks changed and expired requests even when the saved chat card still sa
   expect((await read()).pending[0]?.approval).toBe(request.approval);
   const which = eq(approvals.id, request.approval);
   await yana.db.db.update(approvals).set({ detail: 'Different details' }).where(which);
-  expect((await read()).pending).toEqual([{ id: request.id, assistant: 'Nora', text: null, approval: null }]);
+  expect((await read()).pending).toEqual([{ id: request.id, ...nora(), text: null, approval: null }]);
   expect((await answer({ ...request, decision: 'allow' })).status).toBe(404);
   await yana.db.db
     .update(approvals)
@@ -142,7 +167,7 @@ it('shows a routine’s credential request only as a referral to the phone and d
     .set({ tool: call.name, action, vaultUse: 'login', vaultItemId: randomUUID() })
     .where(eq(approvals.id, approval));
   const home = await read();
-  expect(home.pending).toEqual([{ id, assistant: 'Nora', approval: null, text: null }]);
+  expect(home.pending).toEqual([{ id, ...nora(), approval: null, text: null }]);
   expect(home.replies).toEqual([]);
   expect((await answer({ id, approval, text: 'Sign in to private.example', decision: 'allow' })).status).toBe(404);
   await yana.db.db.update(routineRuns).set({ status: 'stopped' }).where(eq(routineRuns.id, runId));
@@ -186,9 +211,9 @@ it('returns finished replies, reports and reminders even after reading, excludin
     { chatId, role: 'assistant', text: '' },
   ]);
   expect((await read()).replies).toEqual([
-    { id: reminder.message.id, assistant: 'Nora', text: 'Call Mira.', at: reminder.message.createdAt },
-    { id: report.message.id, assistant: 'Nora', text: 'The price dropped to $449.', at: report.message.createdAt },
-    { id: reply.id, assistant: 'Nora', text: 'The parcel arrived.', at: reply.createdAt.toISOString() },
+    { id: reminder.message.id, ...nora(), text: 'Call Mira.', at: reminder.message.createdAt },
+    { id: report.message.id, ...nora(), text: 'The price dropped to $449.', at: report.message.createdAt },
+    { id: reply.id, ...nora(), text: 'The parcel arrived.', at: reply.createdAt.toISOString() },
   ]);
   expect((await read(theirs)).replies).toEqual([]);
 });

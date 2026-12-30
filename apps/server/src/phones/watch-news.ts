@@ -1,4 +1,5 @@
 import {
+  defaultKite,
   looksLikeSecret,
   preview,
   type ToolCall,
@@ -15,6 +16,7 @@ import { NotFoundException } from '../errors';
 import { DB } from '../tokens';
 import { watchRequest } from './watch-news-review';
 
+const writer = { assistant: assistants.name, assistantId: assistants.id, kite: assistants.kite };
 const owned = (userId: string) =>
   and(
     eq(chats.userId, userId),
@@ -36,7 +38,7 @@ export class WatchNews {
     const [pending, rows] = await Promise.all([
       this.pending(userId),
       this.db
-        .select({ id: messages.id, assistant: assistants.name, text: messages.text, at: messages.createdAt })
+        .select({ id: messages.id, ...writer, text: messages.text, at: messages.createdAt })
         .from(messages)
         .innerJoin(chats, eq(chats.id, messages.chatId))
         .innerJoin(assistants, eq(assistants.id, writerId))
@@ -53,7 +55,13 @@ export class WatchNews {
     ]);
     const replies = rows
       .filter(({ text }) => !looksLikeSecret(text))
-      .map(({ at, text, ...reply }) => ({ ...reply, text: preview(text, 500), at: at.toISOString() }))
+      .map(({ id, assistant, assistantId, kite, at, text }) => ({
+        id,
+        assistant,
+        kite: kite ?? defaultKite(assistantId),
+        text: preview(text, 500),
+        at: at.toISOString(),
+      }))
       .filter(({ text }) => text.length > 0);
     return { pending, replies };
   }
@@ -71,7 +79,7 @@ export class WatchNews {
     const rows = await this.db
       .select({
         id: messages.id,
-        assistant: assistants.name,
+        ...writer,
         tools: messages.tools,
         saved: {
           id: approvals.id,
@@ -108,9 +116,15 @@ export class WatchNews {
       )
       .orderBy(desc(messages.seq));
     const pending = new Map<string, WatchDecision>();
-    for (const { id, assistant, tools, saved } of rows) {
+    for (const { id, assistant, assistantId, kite, tools, saved } of rows) {
       const request = pending.has(id) ? null : watchRequest(tools as ToolCall[], saved);
-      pending.set(id, { id, assistant, approval: request?.id ?? null, text: request?.text ?? null });
+      pending.set(id, {
+        id,
+        assistant,
+        kite: kite ?? defaultKite(assistantId),
+        approval: request?.id ?? null,
+        text: request?.text ?? null,
+      });
     }
     return [...pending.values()];
   }

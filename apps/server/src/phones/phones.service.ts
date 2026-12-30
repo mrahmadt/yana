@@ -47,6 +47,7 @@ const RETRY_MS = [5_000, 30_000];
 
 type Phone = typeof phones.$inferSelect;
 type Push = { kind: string; id?: string; thread?: string; badge?: number; ids?: Record<string, string> };
+type NoteTarget = { assistantId?: string; spaceId?: string };
 
 const hash = (secret: string) => createHash('sha256').update(secret).digest('hex');
 
@@ -274,13 +275,10 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
 
   // Who gets a note that the person spoke to the phone: whom its button names, while they are there; else whom the
   // person chose for all; else the main assistant of their first space.
-  async captureTarget(
-    userId: string,
-    { assistantId, spaceId }: { assistantId?: string; spaceId?: string } = {},
-  ): Promise<{ assistantId: string; name: string }> {
+  private async noteRecipient(userId: string, { assistantId, spaceId }: NoteTarget = {}) {
     const isMain = sql`(${assistants.id} is not distinct from ${spaces.mainAssistantId})`;
     const [found] = await this.db
-      .select({ assistantId: assistants.id, name: assistants.name })
+      .select({ assistantId: assistants.id, name: assistants.name, kite: assistants.kite })
       .from(assistants)
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .innerJoin(user, eq(user.id, assistants.userId))
@@ -294,8 +292,20 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
         asc(spaces.id),
       )
       .limit(1);
-    if (!found) throw new NotFoundException('assistants.gone');
     return found;
+  }
+
+  async captureTarget(userId: string, asked?: NoteTarget): Promise<{ assistantId: string; name: string }> {
+    const found = await this.noteRecipient(userId, asked);
+    if (!found) throw new NotFoundException('assistants.gone');
+    return { assistantId: found.assistantId, name: found.name };
+  }
+
+  async watchTarget(userId: string) {
+    const found = await this.noteRecipient(userId);
+    if (!found) return null;
+    const { assistantId, name, kite } = found;
+    return { assistantId, name, kite: kite ?? defaultKite(assistantId) };
   }
 
   async quickNotes(userId: string): Promise<QuickNotes> {

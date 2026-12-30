@@ -174,10 +174,7 @@ export class WatchController {
   @Header('Cache-Control', 'no-store')
   async home(@Req() { watchUser }: WatchRequest): Promise<WatchHome> {
     const [target, buttons, news] = await Promise.all([
-      this.phones.captureTarget(watchUser).catch((error) => {
-        if (error instanceof NotFoundException) return null;
-        throw error;
-      }),
+      this.phones.watchTarget(watchUser),
       this.routines.buttons(watchUser),
       this.news.read(watchUser),
     ]);

@@ -45,9 +45,16 @@ struct WatchHome: Decodable {
   let replies: [WatchReply]
 }
 
+// The server can change artwork without changing the recipient or an action under review.
 struct WatchTarget: Codable, Hashable {
   let assistantId: String
   let name: String
+  let kite: String?
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.assistantId == rhs.assistantId && lhs.name == rhs.name
+  }
+  func hash(into hasher: inout Hasher) { hasher.combine(assistantId) }
 }
 
 struct WatchRoutine: Decodable, Identifiable, Hashable {
@@ -55,6 +62,12 @@ struct WatchRoutine: Decodable, Identifiable, Hashable {
   let name: String
   let assistant: String
   let confirm: Bool
+  let kite: String?
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.id == rhs.id && lhs.name == rhs.name && lhs.assistant == rhs.assistant && lhs.confirm == rhs.confirm
+  }
+  func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 struct WatchDecision: Decodable, Identifiable, Hashable {
@@ -62,6 +75,12 @@ struct WatchDecision: Decodable, Identifiable, Hashable {
   let assistant: String
   let approval: String?
   let text: String?
+  let kite: String?
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.id == rhs.id && lhs.assistant == rhs.assistant && lhs.approval == rhs.approval && lhs.text == rhs.text
+  }
+  func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
   // The server withholds the approval ID for anything that must be reviewed on the phone.
   var reviewable: Bool {
@@ -76,6 +95,7 @@ struct WatchReply: Decodable, Identifiable {
   let assistant: String
   let text: String
   let at: String
+  let kite: String?
 }
 
 struct PendingNote: Codable {
