@@ -173,6 +173,7 @@ export class RoutineWork {
     const hide = (text: string) => hidden(text, secrets);
     const { tools, close } = serverRunTools({
       choices,
+      writes: { secret: this.config.SECRETS_KEY, scope: assistantId },
       definitions: await this.plugins.toolDefinitions(choices.map((each) => each.toolId)),
       account: (...args) => this.plugins.accountFor(userId, assistantId, ...args),
       program: ({ program, access }, name, options) => {
@@ -232,6 +233,7 @@ export class RoutineWork {
     const room = roomOf(window, maxOutput);
     const multiplier = await this.ai.multiplierOn(ref);
     const { assistant, person, space, aboutYou, spaceAboutYou } = await this.ownerOf(task);
+    const { choices, size } = await this.serverChoices(task, room, multiplier);
     const system = instructionsFor({
       assistant: {
         name: assistant.name,
@@ -248,10 +250,10 @@ export class RoutineWork {
       asks: true,
       web: true,
       vault: true,
+      connected: choices.length > 0,
       suggestPlugins: assistant.suggestions,
     });
     const content = [stampOf(clock.now, clock.timeZone), message, checkStart(check, [])].join('\n\n');
-    const { choices, size } = await this.serverChoices(task, room, multiplier);
     const estimate = rawTokens(system) + rawMessage(content) + size;
     if (
       window < OPEN_WORK_MIN_WINDOW ||
@@ -325,6 +327,8 @@ export class RoutineWork {
     const readFiles = mayRead && (await this.files.any(task.userId, filesOf(task.assistantId, group)));
     const noFiles = readFiles || !vault ? undefined : mayRead ? 'empty' : 'off';
     const suggestPlugins = assistant.suggestions && window >= OPEN_WORK_MIN_WINDOW;
+    const servers =
+      asks && vault ? (await this.serverChoices(task, roomOf(window, maxOutput), multiplier)).choices : [];
     const [chat] = group ? await this.db.select({ name: groups.name }).from(groups).where(eq(groups.id, group)) : [];
     const system = (web: boolean) =>
       instructionsFor({
@@ -350,6 +354,7 @@ export class RoutineWork {
         writeFiles: web && computer,
         files: web && readFiles && (group ? 'group' : true),
         noFiles,
+        connected: web && servers.length > 0,
         suggestPlugins: web && suggestPlugins,
         computerRestricted: this.computers.restricted,
         computerWaits: waits,
@@ -475,7 +480,7 @@ export class RoutineWork {
       suggestPlugins,
       vaultAllows: vault ? await this.vault.allows(assistant.id) : [],
       outside: deliveries.length > 0,
-      servers: asks && vault ? (await this.serverChoices(task, roomOf(window, maxOutput), multiplier)).choices : [],
+      servers,
       spaceId: assistant.spaceId,
       assistantName: assistant.name,
       content,
@@ -855,10 +860,9 @@ export class RoutineWork {
           if (!part.own) called = true;
         } else if (part.type === 'tool-result') {
           pending.delete(part.id);
-          const outcome = outcomes.get(part.id);
-          await gate.ended(part.id, outcome);
           // A run that goes on after a restart has the saved result only here.
-          const given = outcome ?? (part.output as ToolOutcome | undefined);
+          const given = outcomes.get(part.id) ?? (part.output as ToolOutcome | undefined);
+          await gate.ended(part.id, given);
           const name = giving.get(part.id);
           if (name && given?.status === 'done' && given.file)
             made.push({

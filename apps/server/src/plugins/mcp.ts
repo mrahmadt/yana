@@ -258,7 +258,7 @@ export type ServerTool = {
 };
 
 // JSON with its keys in order, for a hash that does not depend on how a server orders them.
-const canonical = (value: unknown): string =>
+export const canonical = (value: unknown): string =>
   Array.isArray(value)
     ? `[${value.map(canonical).join(',')}]`
     : value && typeof value === 'object'

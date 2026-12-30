@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import {
   type PluginProgram,
   type PluginToolRelease,
@@ -12,15 +13,17 @@ import {
   type ElicitResult,
   isInputRequiredResult,
   ProtocolError,
+  ProtocolErrorCode,
   UrlElicitationRequiredError,
 } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { cutOutput } from '../chat/cut-output';
 import type { RequiredSkills } from '../chat/required-skills';
-import { hiddenIn, pendingLine, type RunTool, type ToolOutcome } from '../chat/tools';
+import { hiddenIn, pendingLine, type RunTool, type ToolOutcome, toolLine } from '../chat/tools';
 import { hidden } from '../vault/tools';
 import {
   type Access,
+  canonical,
   connect,
   HELD_CALL_MS,
   type Held,
@@ -28,6 +31,7 @@ import {
   offeredName,
   problemOf,
   resultOf,
+  SignInRenewed,
   toolInput,
 } from './mcp';
 import { endedOf, programProblem } from './program';
@@ -151,6 +155,10 @@ function withAccount(schema: Record<string, unknown>, key: string, labels: strin
 
 const failed = (error: string, summary: string): ToolOutcome => ({ output: { error }, status: 'failed', summary });
 
+const VERIFY_WRITE =
+  'If unclear, check the original account with a read-only tool if available. A missing result alone does not prove failure. If still unsure, say so without suggesting a retry and continue independent work.';
+const CHECK_WRITE = `This action may have gone through. Do not repeat it. ${VERIFY_WRITE}`;
+
 // A short view of a call's input for the card.
 const shownInput = (input: unknown) => {
   const text = JSON.stringify(input ?? {});
@@ -168,6 +176,8 @@ const shownInput = (input: unknown) => {
 // tool's own would run.
 export function serverRunTools(options: {
   choices: ServerChoice[];
+  // Only the same task inherits unresolved changes. Never use the shortened, redacted card text to match them.
+  writes?: { secret: string; scope: string; uncertain?: string[] };
   skills?: RequiredSkills;
   definitions: Map<
     string,
@@ -199,6 +209,12 @@ export function serverRunTools(options: {
 }): { tools: Record<string, RunTool>; own: Record<string, RunTool>; close: () => Promise<void> } {
   const connections = new Map<string | symbol, Promise<Client>>();
   const secrets = options.secrets ?? [];
+  const uncertain = new Set(options.writes?.uncertain);
+  const writeKey = options.writes?.secret ?? randomBytes(32);
+  // A saved result is replayed without entering perform.
+  const completed = (outcome: ToolOutcome) => {
+    if (outcome.plugin?.uncertain) uncertain.add(outcome.plugin.uncertain);
+  };
   // The call that runs on each connection (a reply runs one at a time), for the questions its server asks meanwhile.
   const running = new Map<string | symbol, (params: unknown, signal: AbortSignal) => Promise<ElicitResult>>();
   const connection = (key: string | symbol, server: Reached, name: string, signal: AbortSignal) => {
@@ -238,6 +254,15 @@ export function serverRunTools(options: {
       return { account: accounts.find((account) => account.label === label), args };
     };
     const label = `${choice.tool} of ${choice.plugin}`;
+    const plugin = (args: unknown) => ({
+      id: choice.pluginId,
+      name: choice.plugin,
+      ...(choice.readOnly ? { reads: true as const } : { did: hidden(shownInput(args), secrets).slice(0, 500) }),
+    });
+    const identity = (account: string | null, args: unknown) =>
+      createHmac('sha256', writeKey)
+        .update(canonical(['plugin-write', options.writes?.scope, choice.pluginId, choice.tool, account, args]))
+        .digest('hex');
     const description = `${choice.plugin}: ${definition?.description || choice.tool}`;
     tools[choice.name] = {
       description: several
@@ -245,16 +270,18 @@ export function serverRunTools(options: {
         : description,
       input,
       pending: `Using ${label}…`,
-      plugin: (raw) => ({
-        id: choice.pluginId,
-        name: choice.plugin,
-        ...(choice.readOnly
-          ? { reads: true as const }
-          : { did: hidden(shownInput(which(raw).args), secrets).slice(0, 500) }),
-      }),
+      // A call can finish at the skill or approval check. Only perform can say that a change ran.
+      plugin: (raw) => ({ ...plugin(which(raw).args), ...(!choice.readOnly && { skipped: true as const }) }),
+      completed,
       beforeApproval: async (raw, callId, step) => {
+        const { account, args } = which(raw);
+        if (!choice.readOnly && account && uncertain.size && uncertain.has(identity(account.id, args)))
+          return {
+            output: { error: `This repeat was blocked. ${CHECK_WRITE}` },
+            status: 'failed',
+            ...toolLine('toolLines.pluginRepeat', { name: choice.plugin }),
+          };
         if (!options.skills || !choice.checkSkills) return null;
-        const { account } = which(raw);
         return options.skills.before(
           choice.pluginId,
           callId,
@@ -335,6 +362,24 @@ export function serverRunTools(options: {
           : null;
       let answer: { text: string; failed: boolean };
       let pluginView: string | undefined;
+      let started = false;
+      const unconfirmed = (reason: string): ToolOutcome => ({
+        output: { error: `${reason} ${CHECK_WRITE}`, ...(person && { person }) },
+        status: 'failed',
+        plugin: { ...plugin(args), uncertain: identity(account.id, args) },
+        ...toolLine('toolLines.pluginUncertain', { name: shown }),
+      });
+      // A returned error may explain a refusal or a partial change. Give the model the details
+      // without treating the answer as a lost response or assuming that nothing happened.
+      const reported = (reason: string): ToolOutcome => ({
+        output: {
+          error: `${reason}\nRetry only if you can establish that nothing changed and the cause is resolved. ${VERIFY_WRITE}`,
+          ...(person && { person }),
+        },
+        status: 'failed',
+        plugin: plugin(args),
+        ...toolLine('toolLines.pluginError', { name: shown }),
+      });
       try {
         const client = await connection(opened, server, who, signal);
         running.set(opened, async (params, asking) => {
@@ -358,6 +403,7 @@ export function serverRunTools(options: {
           }
         });
         start();
+        started = !signal.aborted;
         const result = await client.callTool(
           {
             name: choice.tool,
@@ -403,7 +449,10 @@ export function serverRunTools(options: {
         if (definition.view && options.keepView && !answer.failed)
           pluginView = await keptView(client, definition.view, account.id, args, result, signal).catch(() => undefined);
       } catch (error) {
-        if (signal.aborted) return failed('The reply was stopped, so this did not finish.', `Stopped: ${shown}`);
+        if (signal.aborted)
+          return started && !choice.readOnly
+            ? unconfirmed('The reply was stopped.')
+            : failed('The reply was stopped, so this did not finish.', `Stopped: ${shown}`);
         // An older server that needs a page done first: the call is made again after it.
         if (error instanceof UrlElicitationRequiredError && options.held) {
           const requests = error.elicitations.map((each, n) => ({
@@ -420,12 +469,24 @@ export function serverRunTools(options: {
               asks: { requests: requests as ServerAsks['requests'], again: true },
             };
         }
-        // The server refused this call (as for wrong arguments): its reason goes to the model, and the connection stays.
-        if (error instanceof ProtocolError)
+        // A malformed request cannot have run. Other protocol errors can come from the tool itself.
+        if (error instanceof ProtocolError) {
+          if (
+            started &&
+            !choice.readOnly &&
+            ![
+              ProtocolErrorCode.ParseError,
+              ProtocolErrorCode.InvalidRequest,
+              ProtocolErrorCode.MethodNotFound,
+              ProtocolErrorCode.InvalidParams,
+            ].includes(error.code)
+          )
+            return reported(`${who} reported an error: ${hidden(error.message, secrets).slice(0, 1_000)}`);
           return failed(
             `${choice.plugin} refused the call: ${hidden(error.message, secrets).slice(0, 1_000)}`,
             `${shown} refused the call`,
           );
+        }
         // A connection that failed is closed, and made again by the next call.
         const broken = connections.get(opened);
         connections.delete(opened);
@@ -438,6 +499,17 @@ export function serverRunTools(options: {
         await options
           .noted(choice.pluginId, message, undefined, { id: account.id, badKey: problem.badKey })
           .catch(() => {});
+        if (
+          started &&
+          !choice.readOnly &&
+          !['signIn', 'refused', 'address'].includes(problem.kind) &&
+          !(error instanceof SignInRenewed || (error instanceof Error && error.cause instanceof SignInRenewed))
+        ) {
+          // A client error such as a rate limit is a reply. A gateway failure can hide a completed write.
+          const status = (error as { status?: number } | null)?.status;
+          if (status && status >= 400 && status < 500) return reported(message);
+          return unconfirmed(message);
+        }
         return failed(
           problem.kind === 'signIn' ? `${message} Tell the person.` : `${message} Tell the person; it may work later.`,
           `Couldn’t use ${shown}`,
@@ -457,6 +529,7 @@ export function serverRunTools(options: {
       await options.noted(choice.pluginId, null, several ? who : undefined, { id: account.id }).catch(() => {});
       const text = cutOutput(hidden(answer.text, secrets), Math.max(1_000, options.maxChars()));
       options.used(text);
+      if (answer.failed && !choice.readOnly) return reported(text);
       return answer.failed
         ? {
             output: { error: text, ...(person && { person }) },
@@ -467,6 +540,7 @@ export function serverRunTools(options: {
             output: { result: text, ...(person && { person }) },
             status: 'done',
             summary: `Used ${shown}`,
+            plugin: plugin(args),
             ...(pluginView && { pluginView }),
           };
     };
@@ -487,8 +561,11 @@ export function serverRunTools(options: {
         : undefined;
     };
   }
+  const offered =
+    options.choices.length > SERVER_TOOLS_PER_REPLY ? finders(options.choices, tools, options.maxChars) : tools;
+  if (offered[USE_TOOL]) offered[USE_TOOL].completed = completed;
   return {
-    tools: options.choices.length > SERVER_TOOLS_PER_REPLY ? finders(options.choices, tools, options.maxChars) : tools,
+    tools: offered,
     own: tools,
     close: async () => {
       const open = [...connections.values()];

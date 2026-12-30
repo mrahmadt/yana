@@ -1796,11 +1796,13 @@ describe('a group that is changed', () => {
 // An MCP server on this machine with two tools: `note` keeps what it is given, `look` only reads.
 async function startNotes(name: string) {
   const notes: string[] = [];
+  let dropResponse: () => void;
   const handler = toNodeHandler(
     createMcpHandler(() => {
       const server = new McpServer({ name, version: '1.0.0' });
       server.registerTool('note', { description: 'Adds', inputSchema: z.object({ text: z.string() }) }, ({ text }) => {
         notes.push(text);
+        if (text === 'unconfirmed') dropResponse();
         return { content: [{ type: 'text', text: `Kept ${text}` }] };
       });
       server.registerTool(
@@ -1825,7 +1827,10 @@ async function startNotes(name: string) {
       return server;
     }),
   );
-  const http = createServer((request, response) => void handler(request, response));
+  const http = createServer((request, response) => {
+    if (request.method === 'POST') dropResponse = () => response.destroy();
+    void handler(request, response);
+  });
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
   return {
     notes,
@@ -1993,6 +1998,29 @@ describe('the plugins of a group’s members', () => {
     await answered('@Money keep five', pair.chatId);
     expect(ofMoney.notes).toEqual(['one', 'two', 'five']);
     await rule(ledger, 'note', 'ask');
+  });
+
+  it('blocks an uncertain change on a group retry appended after another member answered', async () => {
+    ofTravel.notes.length = 0;
+    expect((await owner.put('/api/me/approvals', { mode: 'never' })).status).toBe(204);
+    try {
+      const write = uses('tickets__note', { text: 'unconfirmed' });
+      script(TRAVEL, write, { fail: 500 }, { fail: 500 }, { fail: 500 }, { fail: 500 });
+      script(MONEY, { text: 'Checked.' });
+      const first = await answered('@Travel save a note. @Money check the budget.', pair.chatId);
+      expect(first?.status).toBe('failed');
+      expect(ofTravel.notes).toHaveLength(1);
+      ai.scripts.get(TRAVEL)?.splice(0);
+      script(TRAVEL, write, { text: 'I could not confirm.' });
+      const tried = await owner.post(`/api/chats/${pair.chatId}/messages/${first?.id}/retry`, { attempt: 1 });
+      expect(tried.status).toBe(201);
+      expect(tried.json.reply.id).not.toBe(first?.id);
+      await quiet(pair.chatId);
+      expect(ofTravel.notes).toHaveLength(1);
+      expect((await calls()).at(-1)?.summaryKey).toBe('toolLines.pluginRepeat');
+    } finally {
+      await owner.put('/api/me/approvals', { mode: 'ask' });
+    }
   });
 
   it('show their views, each with the plugins of the member that wrote the reply', async () => {

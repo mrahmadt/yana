@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { rawTokens } from './size';
-import { chunksOf } from './summary';
+import { chunksOf, summarySystem } from './summary';
 
 const cost = (text: string) => rawTokens(text) * 2;
+
+it('keeps the limits of the evidence and the remaining work when summarizing corrections', () => {
+  for (const group of [undefined, 'Team']) {
+    const text = summarySystem('Kite', 'Sam', 2000, group);
+    expect(text).toContain('unconfirmed actions');
+    expect(text).toContain('constraints that still apply');
+    expect(text).toContain('calendar dates');
+  }
+});
 
 describe('chunksOf', () => {
   it('fills each piece as far as it goes, and never cuts a character in two', () => {
