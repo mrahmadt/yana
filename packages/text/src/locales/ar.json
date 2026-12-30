@@ -371,6 +371,8 @@
     "commandFailed": "فشل `{{command}}` (رمز الخروج {{code}})",
     "commandNotRun": "لم يُشغَّل `{{command}}`: {{reason}}.",
     "cutShort": "توقف قبل أن يكتمل.",
+    "pluginUncertain": "تعذّر التأكد من أن {{name}} نفّذ الإجراء.",
+    "pluginRepeat": "تخطّيت تكرار الإجراء لأن {{name}} ربما نفّذه بالفعل.",
     "requiredSkillsLoaded": "تم تحميل تعليمات الإضافة المطلوبة",
     "requiredSkillsWithheld": "تم تخطّي هذا الاستدعاء أثناء تحميل تعليمات الإضافة",
     "requiredSkillsUnavailable": "تعذّر استخدام تعليمات الإضافة المطلوبة",

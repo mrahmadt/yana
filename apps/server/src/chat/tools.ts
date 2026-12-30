@@ -52,6 +52,7 @@ export type ToolOutcome = {
   placeOffer?: string;
   computerNote?: ToolCall['computerNote'];
   screenPicture?: ToolCall['screenPicture'];
+  plugin?: ToolCall['plugin'];
   pluginView?: ToolCall['pluginView'];
   ask?: ToolCall['ask'];
   video?: ToolCall['video'];

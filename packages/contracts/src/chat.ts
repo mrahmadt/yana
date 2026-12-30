@@ -211,7 +211,8 @@ export type ToolCall = {
   screenPicture?: string;
   // The person's plugin whose tool this is, for its logo. Calls from before 28 December 2026 have none. `reads`: the
   // tool only reads, by its server's word; `did`: the start of what one that may change something was given.
-  plugin?: { id: string; name: string; reads?: true; did?: string };
+  // `skipped`: the tool never ran. `uncertain`: an opaque match for a change the server may have made.
+  plugin?: { id: string; name: string; reads?: true; did?: string; skipped?: true; uncertain?: string };
   // The view of a server's tool, by its id (GET /api/plugins/views/:id): the server's own page with what the call gave.
   pluginView?: string;
   // A video that is being made (`generate_video`): its id, for Stop, and how far it is. It comes in a message of its own.

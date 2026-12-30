@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/client';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
@@ -64,6 +65,99 @@ it('pins only the chosen account settings in direct and searched approvals', () 
 });
 
 describe('server tools', () => {
+  it('matches a replayed change across direct and discovered tools by account and full ordered input', async () => {
+    const choices = Array.from({ length: 25 }, (_, i) => ({
+      name: `p__save${i}`,
+      toolId: `id${i}`,
+      pluginId: 'p',
+      plugin: 'Pages',
+      tool: `save${i}`,
+      hash: 'h',
+      readOnly: false,
+      accounts: ['Work', 'Home'].map((label) => ({ id: label, label, rule: 'ask' as const })),
+    }));
+    const options = {
+      writes: { secret: 'test', scope: 'chat' },
+      definitions: new Map(
+        choices.map((c) => [
+          c.toolId,
+          {
+            description: 'Save',
+            schema: { type: 'object', properties: { page: { type: 'object' } } },
+          },
+        ]),
+      ),
+      account: async () => ({
+        address: 'managed:pages',
+        access: {
+          headers: {},
+          managed: async () =>
+            ({
+              callTool: async () => ({ isError: true, content: [{ type: 'text', text: 'Lost the response' }] }),
+              close: async () => {},
+            }) as unknown as Awaited<ReturnType<typeof connect>>,
+        },
+      }),
+      noted: async () => {},
+      allowLoopback: false,
+      maxChars: () => 10000,
+      used: () => {},
+    };
+    const direct = serverRunTools({ ...options, choices: choices.slice(0, 1) }).tools.p__save0;
+    const saved = await direct?.run(
+      { account: 'Work', page: { title: 'Trip', tags: [1, 2] } },
+      { signal: new AbortController().signal },
+    );
+    expect(saved?.plugin?.uncertain).toBeTruthy();
+    const tools = serverRunTools({ ...options, choices }).tools;
+    if (saved) tools[USE_TOOL]?.completed?.(saved);
+    const check = (account: string, tags = [1, 2], name = 'p__save0') =>
+      tools[USE_TOOL]?.beforeApproval?.({ name, arguments: { page: { tags, title: 'Trip' }, account } }, 'call', 2);
+    expect(await check('Work')).toMatchObject({ summaryKey: 'toolLines.pluginRepeat' });
+    expect(await check('Home')).toBeNull();
+    expect(await check('Work', [2, 1])).toBeNull();
+    expect(await check('Work', [1, 2], 'p__save1')).toBeNull();
+  });
+
+  it('leaves a write available after connection, sign-in and argument refusals', async () => {
+    let failure = 'connect';
+    const { tools } = serverRunTools({
+      choices: [
+        { name: 'p__save', toolId: 'id', pluginId: 'p', plugin: 'Pages', tool: 'save', hash: 'h', readOnly: false },
+      ],
+      definitions: new Map([['id', { description: 'Save', schema: { type: 'object' } }]]),
+      account: async () => ({
+        address: 'managed:pages',
+        access: {
+          headers: {},
+          managed: async () => {
+            if (failure === 'connect') throw new Error('fetch failed');
+            return {
+              callTool: async () => {
+                if (failure === 'sign-in') throw Object.assign(new Error('refused'), { status: 401 });
+                if (failure === 'arguments') throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Missing title');
+                return { content: [{ type: 'text', text: 'Saved' }] };
+              },
+              close: async () => {},
+            } as unknown as Awaited<ReturnType<typeof connect>>;
+          },
+        },
+      }),
+      noted: async () => {},
+      allowLoopback: false,
+      maxChars: () => 10000,
+      used: () => {},
+    });
+    const save = tools.p__save;
+    for (failure of ['connect', 'sign-in', 'arguments', 'none']) {
+      expect(await save?.beforeApproval?.({}, 'call', 1)).toBeNull();
+      const result = await save?.run({}, { signal: new AbortController().signal });
+      expect(result?.status).toBe(failure === 'none' ? 'done' : 'failed');
+      expect(result?.plugin?.uncertain).toBeUndefined();
+      if (result) save?.completed?.(result);
+    }
+  });
+
   it('skips tools/list for a managed event source without tool support', async () => {
     const calls: string[] = [];
     const client = {

@@ -234,6 +234,7 @@ import {
   skillsGuide,
   spokenNote,
   stampOf,
+  uncertainNote,
   webReferences,
 } from './instructions';
 import { messageEvent, messageView } from './message-view';
@@ -623,7 +624,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   status: outcome.status,
   summary: outcome.summary,
   ...(outcome.summaryKey && { summaryKey: outcome.summaryKey, summaryValues: outcome.summaryValues }),
-  ...(call.plugin && { plugin: call.plugin }),
+  ...((outcome.plugin || call.plugin) && { plugin: outcome.plugin ?? call.plugin }),
   ...(outcome.links?.length && { links: outcome.links }),
   ...(outcome.query && { query: outcome.query }),
   ...(outcome.queries && { queries: outcome.queries }),
@@ -2084,7 +2085,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             // or for a plugin, which waits until the person answers it.
             // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for, and a
             // video goes on. What a plugin's tool did, such as an email it sent, stays done (as `actedNote`).
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or t ? 'skillSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done') or (t ? 'plugin' and not (t->'plugin') ? 'reads' and (t->'approval' ? 'question' or coalesce(t->'approval'->>'decision', 'allowed') in ('allowed', 'always')))), '[]'::jsonb)`,
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or t ? 'skillSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done') or (t ? 'plugin' and not (t->'plugin') ? 'reads' and not (t->'plugin') ? 'skipped' and (t->'approval' ? 'question' or coalesce(t->'approval'->>'decision', 'allowed') in ('allowed', 'always')))), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -2640,10 +2641,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const from = found.row.continuation as Continuation | null;
     run.from = from;
     run.text = from?.text ? `${from.text}\n\n` : '';
+    // A retry may already have inherited plugin changes. Keep them until the saved choices identify
+    // which calls belong to this attempt and will be replayed from their own steps.
     run.tools = from
       ? [...from.tools]
       : (found.row.tools as ToolCall[]).filter(
-          (call) => call.reminder || call.aboutYou || call.pluginSuggestion || call.skillSuggestion,
+          (call) =>
+            call.reminder ||
+            call.aboutYou ||
+            call.pluginSuggestion ||
+            call.skillSuggestion ||
+            (call.plugin && !call.plugin.reads && !call.plugin.skipped),
         );
     run.sources = [...(from?.sources ?? [])];
     const [row] = await this.db
@@ -4347,7 +4355,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           );
           // One that failed says nothing, but what it did with plugins stays done.
           const broke = row.status !== 'complete' && row.status !== 'stopped';
-          const said = broke ? (row.status === 'failed' ? actedNote(row.tools) : '') : row.text;
+          const said = broke
+            ? row.status === 'failed'
+              ? actedNote(row.tools)
+              : ''
+            : [row.text, uncertainNote(row.tools)].filter(Boolean).join('\n\n');
           if (!said.trim() && asks.length === 0) return [];
           return [
             {
@@ -4539,6 +4551,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // A recovered reply may already show a reminder from its own saved steps. It gets the same ID
     // on replay. Only Try again inherits changes that the model must not make a second time.
     const initialCallIds = run.choices.initialCallIds ?? run.tools.map((call) => call.id);
+    run.tools = run.tools.filter((call) => !call.plugin || initialCallIds.includes(call.id));
     const committed = run.from ? [] : run.tools.filter((call) => call.reminder && initialCallIds.includes(call.id));
     const triedBefore = run.from ? [] : run.tools.filter((call) => initialCallIds.includes(call.id));
     // An earlier try's calls are in its note only: what they read is not in this reply.
@@ -4639,10 +4652,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       hide,
       save: savedOnce,
     });
+    // In a group, Try again can append a new reply after another member spoke. The failed
+    // attempt stays in the conversation, so its tools are not in run.tools.
+    const groupRetry =
+      group && asked
+        ? before.filter((row) => row.seq > asked.seq && row.assistantId === run.assistantId && row.status === 'failed')
+        : [];
     const servers =
       run.choices.servers?.length &&
       serverRunTools({
         choices: run.choices.servers,
+        writes: {
+          secret: this.config.SECRETS_KEY,
+          scope: run.chatId,
+          uncertain: [...run.tools, ...groupRetry.flatMap((row) => row.tools)].flatMap(
+            (call) => call.plugin?.uncertain ?? [],
+          ),
+        },
         skills: required,
         definitions: await this.plugins.toolDefinitions(run.choices.servers.map((each) => each.toolId)),
         account: (...args) => this.plugins.accountFor(person.id, assistant.id, ...args),
@@ -5222,7 +5248,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             })),
           }),
         });
-      going.push({ role: 'user', content: KEEP_GOING });
+      // The step with the missing response can be too old to fit. Keep its warning beside the request to resume.
+      going.push({ role: 'user', content: [uncertainNote(run.from.tools), KEEP_GOING].filter(Boolean).join('\n') });
     }
     // First fit without chat_search: the tool should not itself push the first message out of view.
     const base = cost(instructions(true, ''));

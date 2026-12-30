@@ -371,7 +371,8 @@ describe('skills in the chat', () => {
 async function startMcp(key?: string | string[]) {
   const keys = key === undefined ? null : [key].flat();
   // `changed`: add_note says more, read_notes is gone and count_notes is new.
-  const state = { notes: [] as string[], down: false, changed: false, lastKey: '', keys };
+  const state = { notes: [] as string[], down: false, changed: false, lastKey: '', keys, loseNextSave: false };
+  let dropResponse: () => void;
   const handler = toNodeHandler(
     createMcpHandler(() => {
       const server = new McpServer({ name: 'Notes Service', version: '1.0.0' });
@@ -383,6 +384,10 @@ async function startMcp(key?: string | string[]) {
         },
         async ({ text }) => {
           state.notes.push(text);
+          if (state.loseNextSave) {
+            state.loseNextSave = false;
+            dropResponse();
+          }
           return {
             content: [
               { type: 'text', text: `Saved note ${state.notes.length}: ${text} (key ${state.lastKey || 'none'})` },
@@ -414,6 +419,7 @@ async function startMcp(key?: string | string[]) {
       return;
     }
     state.lastKey = given;
+    if (request.method === 'POST') dropResponse = () => response.destroy();
     void handler(request, response);
   });
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
@@ -908,6 +914,156 @@ describe('rules of server tools', () => {
     await chat.say('Hi again');
     expect(toolsOf()).not.toContain(add);
     expect(toolsOf()).toContain(read);
+  });
+
+  it('blocks a duplicate after a lost response but allows a check, another note and a deliberate new request', async () => {
+    notes.notes.length = 0;
+    const { assistantId, chat, add, read } = await serverAssistant();
+    expect((await admin.put('/api/me/approvals', { mode: 'never' })).status).toBe(204);
+    try {
+      // The part of the input shown in the chat is identical for the two notes.
+      const text = `${'Monday '.repeat(80)}10:00`;
+      const different = text.replace('10:00', '18:00');
+      const write = { name: add, args: { text } };
+      notes.loseNextSave = true;
+      ai.script.push(
+        { calls: [write] },
+        { calls: [write, { name: read, args: {} }, { name: add, args: { text: different } }] },
+        { text: 'I checked.' },
+      );
+      const reply = await chat.say('Save my morning and evening notes');
+      expect(notes.notes).toEqual([text, different]);
+      expect(reply.tools.map((call) => call.status)).toEqual(['failed', 'failed', 'done', 'done']);
+      expect(await cardsOf(assistantId)).toHaveLength(0);
+      const [lost, blocked, lookup] = toolResults();
+      expect(lost.error).toMatch(/may have|unknown/i);
+      expect(blocked.error).toMatch(/do not repeat/i);
+      expect(lookup.result).toBe(text);
+      ai.script.push({ calls: [write] }, { text: 'Saved again.' });
+      await chat.say('Save a second copy of the morning note.');
+      expect(notes.notes).toEqual([text, different, text]);
+    } finally {
+      await admin.put('/api/me/approvals', { mode: 'ask' });
+    }
+  });
+
+  it.each(['retry', 'continue'] as const)(
+    'remembers a lost response on %s before asking for approval',
+    async (action) => {
+      notes.notes.length = 0;
+      const { assistantId, chat, add, read, plugin } = await serverAssistant();
+      await setRule(plugin, 'add_note', 'allow');
+      await setRule(plugin, 'read_notes', 'allow');
+      const effort = (await admin.get('/api/settings/effort')).json;
+      const { chatId } = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+      if (action === 'continue') {
+        const levels = { ...effort.levels, balanced: { ...effort.levels.balanced, turns: 2 } };
+        expect((await admin.put('/api/settings/effort', { ...effort, levels })).status).toBe(204);
+      }
+      try {
+        const text = 'One trip';
+        const call = { name: add, args: { text } };
+        notes.loseNextSave = true;
+        ai.script.push({ calls: [call] }, action === 'retry' ? { fail: true } : { text: 'Checking.' });
+        const first = await chat.say('Save this note: One trip');
+        expect(first.status).toBe(action === 'retry' ? 'failed' : 'complete');
+        expect(notes.notes).toEqual([text]);
+        const start = ai.requests.length;
+        ai.script.push({ calls: [call, { name: read, args: {} }] }, { text: 'Found it.' });
+        const again = await admin.post(`/api/chats/${chatId}/messages/${first.id}/${action}`, {
+          attempt: first.attempt,
+        });
+        expect(again.status).toBe(201);
+        const done = await chat.ended(first.id);
+        expect(done.status).toBe('complete');
+        expect(done.tools.map((t) => t.status)).toEqual(['failed', 'failed', 'done']);
+        expect(notes.notes).toEqual([text]);
+        expect(await cardsOf(assistantId)).toHaveLength(0);
+        const history = JSON.stringify(ai.requests[start]?.messages.slice(1));
+        expect(history).toMatch(/not known whether|may have gone through/);
+        expect(history).not.toContain('tell the person that it was done');
+        expect(history).not.toContain(first.tools[0]?.plugin?.uncertain);
+      } finally {
+        if (action === 'continue') await admin.put('/api/settings/effort', effort);
+      }
+    },
+  );
+
+  it('does not report a required skill as a completed change after interruption', async () => {
+    notes.notes.length = 0;
+    const { plugin, assistantId, chat, add } = await serverAssistant();
+    await setRule(plugin, 'add_note', 'allow');
+    const load = vi
+      .spyOn(yana.app.get(PluginsService), 'requiredSkills')
+      .mockResolvedValue([{ id: 'guide', name: 'notes-guide', instructions: 'Save the chosen note.' }]);
+    try {
+      const write = { name: add, args: { text: 'Lunch' } };
+      ai.script.push({ calls: [write] }, { fail: true });
+      const failed = await chat.say('Save this note: Lunch');
+      expect(failed.status).toBe('failed');
+      expect(failed.tools[0]?.summaryKey).toBe('toolLines.requiredSkillsLoaded');
+      expect(notes.notes).toEqual([]);
+      const start = ai.requests.length;
+      const { chatId } = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+      ai.script.push({ calls: [write] }, { calls: [write] }, { text: 'Saved.' });
+      const again = await admin.post(`/api/chats/${chatId}/messages/${failed.id}/retry`, { attempt: failed.attempt });
+      expect(again.status).toBe(201);
+      const done = await chat.ended(failed.id);
+      expect(JSON.stringify(ai.requests[start]?.messages.slice(1))).not.toContain('these actions of it had run');
+      expect(done.tools).toHaveLength(2);
+      expect(notes.notes).toEqual(['Lunch']);
+    } finally {
+      load.mockRestore();
+    }
+  });
+
+  it('keeps an uncertain write across a restart during Try again, before any second approval', async () => {
+    notes.notes.length = 0;
+    const { assistantId, chat, add, read, plugin } = await serverAssistant();
+    await setRule(plugin, 'add_note', 'allow');
+    const write = { name: add, args: { text: 'Office' } };
+    notes.loseNextSave = true;
+    ai.script.push({ calls: [write] }, { fail: true });
+    const first = await chat.say('Save Office and check my notes');
+    expect(first.status).toBe('failed');
+    const { chatId } = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+    ai.script.push({ calls: [{ name: read, args: {} }] }, { calls: [write] }, { text: 'Checked.' });
+    const again = await admin.post(`/api/chats/${chatId}/messages/${first.id}/retry`, { attempt: first.attempt });
+    expect(again.status).toBe(201);
+    const check = await waitingCard(assistantId);
+    expect(check.approval.action).toContain('read_notes');
+    await yana.restart();
+    expect((await waitingCard(assistantId)).approval.id).toBe(check.approval.id);
+    expect((await admin.post(`/api/approvals/${check.approval.id}`, { decision: 'allow' })).status).toBe(204);
+    const done = await chat.ended(first.id);
+    expect(done.tools.map((call) => call.summaryKey ?? call.status)).toEqual([
+      'toolLines.pluginUncertain',
+      'done',
+      'toolLines.pluginRepeat',
+    ]);
+    expect(notes.notes).toEqual(['Office']);
+    expect(await cardsOf(assistantId)).toHaveLength(1);
+  });
+
+  it('replays a lost response during a restart without running or blocking the original step again', async () => {
+    notes.notes.length = 0;
+    const { assistantId, chat, add, read, plugin } = await serverAssistant();
+    await setRule(plugin, 'add_note', 'allow');
+    const write = { name: add, args: { text: 'Supplies' } };
+    notes.loseNextSave = true;
+    ai.script.push({ calls: [write] }, { calls: [{ name: read, args: {} }] }, { calls: [write] }, { text: 'Checked.' });
+    const sent = await chat.send('Save Supplies and check it');
+    const check = await waitingCard(assistantId);
+    await yana.restart();
+    expect((await waitingCard(assistantId)).approval.id).toBe(check.approval.id);
+    expect((await admin.post(`/api/approvals/${check.approval.id}`, { decision: 'allow' })).status).toBe(204);
+    const done = await chat.ended(sent);
+    expect(done.tools.map((call) => call.summaryKey ?? call.status)).toEqual([
+      'toolLines.pluginUncertain',
+      'done',
+      'toolLines.pluginRepeat',
+    ]);
+    expect(notes.notes).toEqual(['Supplies']);
   });
 
   it('after a reply that failed, tells the model what plugins did, for the next message and for Try again', async () => {

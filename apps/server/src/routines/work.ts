@@ -173,6 +173,7 @@ export class RoutineWork {
     const hide = (text: string) => hidden(text, secrets);
     const { tools, close } = serverRunTools({
       choices,
+      writes: { secret: this.config.SECRETS_KEY, scope: assistantId },
       definitions: await this.plugins.toolDefinitions(choices.map((each) => each.toolId)),
       account: (...args) => this.plugins.accountFor(userId, assistantId, ...args),
       program: ({ program, access }, name, options) => {

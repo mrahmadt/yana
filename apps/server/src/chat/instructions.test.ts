@@ -370,6 +370,7 @@ describe('conversationOf', () => {
     expect(
       actedNote([
         call('Read', { plugin: { ...plugin, reads: true } }),
+        call('Required instructions', { plugin: { ...plugin, skipped: true } }),
         call('Denied', { status: 'failed', approval: { decision: 'denied' } }),
         { status: 'done', summary: 'Searched the web' },
       ]),
@@ -382,7 +383,34 @@ describe('conversationOf', () => {
     expect(note).toContain(
       'done: Sent; not known whether it was done: Mail, Stopped early; not known whether it was done: Mail, Asked.',
     );
+    expect(note).not.toContain('tell the person that it was done');
+    expect(note).toContain('read-only');
   });
+
+  it.each(['complete', 'stopped', 'failed'])(
+    'keeps a warning after a %s reply even without the original tool',
+    (status) => {
+      const prior = {
+        ...message('assistant', '', '09:01', status),
+        tools: [
+          {
+            name: 'mail__send',
+            status: 'failed',
+            summary: 'Send via Work',
+            plugin: { id: 'p', name: 'Mail', uncertain: 'private-match' },
+          },
+        ],
+      };
+      const turns = conversationOf(
+        [message('user', 'Send it', '09:00'), prior, message('user', 'Did it send?', '09:02')],
+        'UTC',
+        2000,
+      );
+      expect(turns[1]?.content).toContain('Send via Work');
+      expect(turns[1]?.content).toMatch(/uncertain|not known whether/);
+      expect(JSON.stringify(turns)).not.toContain('private-match');
+    },
+  );
 
   it('leaves out a reply that failed or has no text, and joins the messages around it', () => {
     const turns = conversationOf(
