@@ -107,13 +107,20 @@ describe('instructionsFor', () => {
     expect(chat).toContain('approval card');
     expect(chat).toContain('only the fields needed');
     expect(chat).toContain('only the stage confirmed');
+    expect(chat).toContain('Did you send it?');
+    expect(chat).toContain('Call completed');
     expect(chat).not.toContain('plugin_suggest');
     const work = instructionsFor({ ...input, connected: true, work: true, asks: true });
     expect(work).toContain('Connected services:');
     expect(work).toContain('do only what the task asks for');
     expect(work).not.toContain('draft in chat');
-    for (const context of [{ suggestPlugins: true }, { work: true }, { asked: { by: 'Nora' } }])
-      expect(instructionsFor({ ...input, ...context })).not.toContain('Connected services:');
+    expect(work).not.toContain('Did you send it?');
+    for (const guide of [chat, work]) expect(guide).toContain('original sender and thread');
+    for (const context of [{ suggestPlugins: true }, { work: true }, { asked: { by: 'Nora' } }]) {
+      const guide = instructionsFor({ ...input, ...context });
+      expect(guide).not.toContain('Connected services:');
+      expect(guide).not.toContain('Call completed');
+    }
   });
 
   it('checks sources only where there are lookups and keeps follow-through in ordinary chat', () => {
@@ -451,6 +458,40 @@ describe('conversationOf', () => {
     );
     expect(note).not.toContain('tell the person that it was done');
     expect(note).toContain('read-only');
+  });
+
+  it('identifies a successful plugin write in the next turn without replaying its inputs', () => {
+    const plugin = { id: 'p', name: 'Mail', did: 'private input' };
+    const send = { name: 'mail__send', status: 'done', summary: 'Used send of Mail', plugin };
+    const prior = {
+      ...message('assistant', 'I tried.', '09:01'),
+      tools: [
+        { ...send, name: 'mail__read', summary: 'Read mail', plugin: { ...plugin, reads: true as const } },
+        { ...send, summary: 'Loaded instructions', summaryKey: 'toolLines.requiredSkillsLoaded' },
+        { ...send, summary: 'Skipped', plugin: { ...plugin, skipped: true as const } },
+        { ...send, status: 'failed', summary: 'Denied', approval: { decision: 'denied' as const } },
+        { ...send, status: 'failed', summary: 'Service error', summaryKey: 'toolLines.pluginError' },
+        { ...send, status: 'failed', summary: 'No confirmation', plugin: { ...plugin, uncertain: 'private match' } },
+        send,
+      ],
+    };
+    const turns = conversationOf(
+      [message('user', 'Send it', '09:00'), prior, message('user', 'Did you send it?', '09:02')],
+      'UTC',
+      2000,
+      new Set(['mail__read', 'mail__send']),
+    );
+    const reply = turns[1];
+    expect(reply?.role === 'assistant' && reply.tools?.map((call) => call.result)).toEqual([
+      'Read mail',
+      'Loaded instructions',
+      'Skipped',
+      'Denied',
+      'Service error',
+      'No confirmation',
+      'Call completed: Used send of Mail',
+    ]);
+    expect(JSON.stringify(turns)).not.toMatch(/private input|private match/);
   });
 
   it.each(['complete', 'stopped', 'failed'])(
