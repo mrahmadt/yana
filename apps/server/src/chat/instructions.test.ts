@@ -88,6 +88,12 @@ describe('instructionsFor', () => {
     expect(open).not.toContain('search result');
   });
 
+  it('does not deny what a tool can do, such as sending email', () => {
+    expect(instructionsFor({ ...input, web: true, files: true })).toMatch(
+      /You cannot [^.]*send anything to other people or services[^.]*, unless one of your tools does it\./,
+    );
+  });
+
   it('tells an asked assistant that its answer goes to the main assistant, and that it saves nothing', () => {
     const text = instructionsFor({
       ...input,
