@@ -1775,7 +1775,7 @@ export function Reply({
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: as above.
           <ul key={index} className="tool-lines">
-            {foldSteps(piece.calls, showsPictures).map((calls, at, groups) =>
+            {foldSteps(piece.calls, showsPictures).flatMap((calls, at, groups) =>
               calls.length > 1 ? (
                 <Steps
                   key={`steps-${calls[0]?.id}`}
@@ -2719,7 +2719,9 @@ function Steps({ calls, live, line }: { calls: ToolCall[]; live: boolean; line: 
   const first = calls[0]?.plugin;
   const plugin = first && calls.every((call) => call.plugin?.id === first.id) ? first : undefined;
   return (
-    <li className={`tool-line ${now ? now.status : failed ? 'failed' : refused ? 'refused' : 'done'}`}>
+    <li
+      className={`tool-line ${now ? (wasRefused(now) ? 'refused' : now.status) : failed ? 'failed' : refused ? 'refused' : 'done'}`}
+    >
       <span className="tool-line-head">
         {now ? (
           <CallIcon call={now} />

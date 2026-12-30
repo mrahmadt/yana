@@ -1577,7 +1577,7 @@
     "searches_many": "{{count}} búsquedas",
     "searches_other": "{{count}} búsquedas",
     "steps": {
-      "used": "Usó <name>{{name}}</name>",
+      "used": "Se usó <name>{{name}}</name>",
       "count_one": "{{count}} paso",
       "count_many": "{{count}} pasos",
       "count_other": "{{count}} pasos",

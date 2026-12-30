@@ -1682,7 +1682,7 @@
     "searches_many": "{{count}} عملية بحث",
     "searches_other": "{{count}} عملية بحث",
     "steps": {
-      "used": "استخدم <name>{{name}}</name>",
+      "used": "تم استخدام <name>{{name}}</name>",
       "count_zero": "لا خطوات",
       "count_one": "خطوة واحدة",
       "count_two": "خطوتان",
