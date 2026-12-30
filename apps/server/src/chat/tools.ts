@@ -49,6 +49,7 @@ export type ToolOutcome = {
   computer?: ToolCall['computer'];
   computerFile?: ToolCall['computerFile'];
   computerOffer?: true;
+  placeOffer?: string;
   computerNote?: ToolCall['computerNote'];
   screenPicture?: ToolCall['screenPicture'];
   pluginView?: ToolCall['pluginView'];
@@ -100,7 +101,7 @@ export type RunTool = {
   // this call; `call.always`: what the person chose "Always allow" for earlier in the reply, as `<tool>:<account id>`.
   approval?: (
     input: unknown,
-    call?: { outside: boolean; always: ReadonlySet<string> },
+    call?: { outside: boolean; always: ReadonlySet<string>; id?: string },
   ) => {
     action: string;
     detail?: string;
@@ -117,6 +118,8 @@ export type RunTool = {
     pluginRelease?: PluginToolRelease;
     onceOnly?: true;
     again?: true;
+    // The card's button says Save.
+    saves?: true;
     // A use of a vault item that "Always allow" can cover, with `again` as above; in `call.always` as `allowKey` gives it.
     vault?: { itemId: string; use: VaultUse };
     // The action in full for Auto's safety check, when `detail` may be cut or leave something out.

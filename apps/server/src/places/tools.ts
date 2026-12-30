@@ -118,10 +118,11 @@ async function pointOf(
 export function placesTools(
   places: PlacesService,
   userId: string,
-  restriction: () => string | null,
+  restriction: (asked?: boolean) => string | null,
 ): Record<string, RunTool> {
-  const refused = () => {
-    const reason = restriction();
+  const asked = new Set<string>();
+  const refused = (callId?: string) => {
+    const reason = restriction(callId !== undefined && asked.has(callId));
     return reason ? failed(reason, 'Couldn’t change places.') : null;
   };
   return {
@@ -145,9 +146,31 @@ export function placesTools(
         'Save a place the person asks to save, with a short name. Give where (their address, Google Maps link or coordinates, as written) or lat and lng that they or a lookup gave. Never guess coordinates.',
       input: SaveInput,
       pending: 'Saving the place…',
-      run: async (raw) => {
+      // After outside material was read, the person sees the place first.
+      approval: (raw, call) => {
+        asked.delete(call?.id ?? '');
+        const { data } = SaveInput.safeParse(raw);
+        if (!data || !call?.id || restriction(true)) return null;
+        const point = data.lat !== undefined && data.lng !== undefined ? at({ lat: data.lat, lng: data.lng }) : null;
+        // A link does not say on the card where it goes: it stays refused.
+        if (call.outside && !point && (!data.where || /^https?:/i.test(data.where))) return null;
+        asked.add(call.id);
+        if (!call.outside) return null;
+        const detail = [
+          point ?? data.where,
+          point && data.address && `Described as: ${data.address}`,
+          `${data.radiusM ?? PLACE_RADIUS_MIN} m around it`,
+        ];
+        return {
+          action: `save the place “${data.name}”`,
+          detail: detail.filter(Boolean).join('\n'),
+          onceOnly: true,
+          saves: true,
+        };
+      },
+      run: async (raw, { callId }) => {
         const input = SaveInput.parse(raw);
-        const no = refused();
+        const no = refused(callId);
         if (no) return no;
         const at = await pointOf(places, input);
         if (!at) return failed('Give where, or lat and lng, to save a place.', 'Couldn’t save the place.');
@@ -164,6 +187,25 @@ export function placesTools(
         } catch (error) {
           return failed(errorText(error), 'Couldn’t save the place.');
         }
+      },
+    },
+    place_offer: {
+      description:
+        'Show the person a card to add a place that their request needs (such as Home) and that is not saved, when they did not say where it is. They search the address or use their current location there, and then write to you to go on.',
+      input: z.object({ name: name.describe('The name to save it with, as the person calls it.') }),
+      pending: 'Offering to add the place…',
+      run: async (raw) => {
+        const input = z.object({ name }).parse(raw);
+        if (await places.named(userId, input.name))
+          return failed(`“${input.name}” is saved already.`, 'That place is saved already.');
+        return {
+          output: {
+            shown: 'A card under your reply. Say in one line what it is for. Do not ask for the address in words too.',
+          },
+          status: 'done',
+          summary: `Offered to add the place “${input.name}”`,
+          placeOffer: input.name,
+        };
       },
     },
     place_update: {

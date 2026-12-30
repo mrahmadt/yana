@@ -14,6 +14,8 @@ export const Approvals = createContext<{
   reload: () => void;
   // Puts a message as the server answered it into the chat (an answered About you card).
   merge?: (message: ChatMessage) => void;
+  // Sends a message of the person; false when it was not sent. `to`: in a group, the reply that it answers.
+  say?: (text: string, to?: string) => Promise<boolean>;
 } | null>(null);
 
 // Answers a request for approval: 204, or the server's line ("This request was already answered.").
@@ -136,7 +138,7 @@ export function ApprovalCard({
             disabled={busy !== null}
             onClick={() => void answer('allow')}
           >
-            {t(certAsk ? 'chat.certAsk.allow' : 'chat.approval.allow')}
+            {t(certAsk ? 'chat.certAsk.allow' : call.approval.saves ? 'common.save' : 'chat.approval.allow')}
           </Button>
           {call.approval.always && (
             <Button busy={busy === 'always'} disabled={busy !== null} onClick={() => void answer('always')}>
