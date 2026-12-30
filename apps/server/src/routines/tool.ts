@@ -21,7 +21,7 @@ const input = z.object({
     .string()
     .optional()
     .describe(
-      'Reminder for an open work item: its 8-character id from <open_work>, not a reminder id. Message optional.',
+      'Reminder for an open work item: its 8-character id from <open_work>, not a reminder id. Message optional. Leave out with place.',
     ),
   onlyWhenNeeded: z.boolean().optional().describe('Propose: stay silent without a match or news.'),
   endAfterReport: z.boolean().optional().describe('Propose: end a repeat after the first match.'),
