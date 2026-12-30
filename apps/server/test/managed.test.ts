@@ -281,6 +281,44 @@ it('persists restart backoff, checks upgrades and holds explicitly blocked relea
   expect((await service.get('alice', a.id))?.state).toBe('blocked');
 });
 
+it('starts and resumes an installed release that left the catalog, but never installs it anew or starts a blocked one', async () => {
+  const service = manager();
+  const a = await service.install('alice', 'test', image);
+  if (!a) throw new Error('install failed');
+  command.mockResolvedValue({ state: 'running', image, port: '8080', health: 'healthy' });
+  await service.tick();
+  const due = () => db.db.update(managedPlugins).set({ retryAt: null }).where(eq(managedPlugins.id, a.id));
+  const ensure = { action: 'ensure', owner: 'alice', plugin: 'test', image };
+  approved.mockImplementation(() => undefined);
+  const blocked = vi.spyOn(catalog, 'managedBlocked');
+  try {
+    // The host was restarted.
+    command.mockClear().mockResolvedValue({ state: 'stopped', image });
+    await service.tick();
+    await due();
+    await service.tick();
+    expect(command).toHaveBeenCalledWith(a.id, ensure);
+    await service.change('alice', a.id, { action: 'pause' });
+    await service.tick();
+    expect((await service.change('alice', a.id, { action: 'enable' }))?.desired).toBe('running');
+    command.mockClear();
+    await service.tick();
+    expect(command).toHaveBeenCalledWith(a.id, ensure);
+    command.mockClear().mockResolvedValue({ state: 'absent' });
+    await service.tick();
+    await due();
+    await service.tick();
+    expect(command).not.toHaveBeenCalledWith(a.id, ensure);
+    await service.change('alice', a.id, { action: 'pause' });
+    await service.tick();
+    blocked.mockReturnValue(true);
+    expect(await service.change('alice', a.id, { action: 'enable' })).toBeNull();
+  } finally {
+    blocked.mockRestore();
+    approved.mockImplementation((plugin, pin) => (plugin === 'test' && [image, next].includes(pin) ? {} : undefined));
+  }
+});
+
 async function upgrading() {
   const service = manager();
   const a = await service.install('alice', 'test', image);

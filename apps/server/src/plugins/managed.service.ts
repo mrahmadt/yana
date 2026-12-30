@@ -138,6 +138,8 @@ export class ManagedService implements OnApplicationShutdown {
   private timer?: NodeJS.Timeout;
   private soon?: NodeJS.Timeout;
   private checking?: Promise<void>;
+  // Called after each check of the timer.
+  checked?: () => void;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -149,16 +151,21 @@ export class ManagedService implements OnApplicationShutdown {
 
   start() {
     if (!this.client || this.timer) return;
-    const check = () => void this.tick().catch((error) => noteError('plugins', error));
-    this.timer = setInterval(check, minute);
+    this.timer = setInterval(() => this.checkNow(), minute);
     this.timer.unref();
-    check();
+    this.checkNow();
   }
   async onApplicationShutdown() {
     clearInterval(this.timer);
     this.timer = undefined;
     clearTimeout(this.soon);
     await this.checking;
+  }
+
+  private checkNow() {
+    void this.tick()
+      .then(() => this.checked?.())
+      .catch((error) => noteError('plugins', error));
   }
 
   private wake(delay = 0) {
@@ -168,7 +175,7 @@ export class ManagedService implements OnApplicationShutdown {
     this.soon = setTimeout(() => {
       this.soon = undefined;
       if (this.checking) this.wake(1000);
-      else void this.tick().catch((error) => noteError('plugins', error));
+      else this.checkNow();
     }, delay);
     this.soon.unref();
   }
@@ -180,6 +187,11 @@ export class ManagedService implements OnApplicationShutdown {
     const policy =
       entry.access || entry.hostServices || entry.configuration || entry.pairingWarning ? managedPolicy(entry) : linked;
     return expected && !sameManagedPolicy(expected, policy) ? null : policy;
+  }
+
+  // A release that left the catalog, mostly for a newer one, stays usable where it is installed until it is blocked.
+  private kept(plugin: string, image: string) {
+    return this.configured && !this.catalog.managedBlocked(image) && !this.catalog.managedPackage(plugin, image);
   }
 
   async preview(plugin: string, image: string) {
@@ -326,7 +338,8 @@ export class ManagedService implements OnApplicationShutdown {
             : old.desired;
     const staged = change.action === 'upgrade' ? await this.stage(old.plugin, image, change.reviewed) : null;
     if (change.action === 'upgrade' && (!staged || !compatible(old, image, staged.policy))) return null;
-    if (change.action === 'enable' && !this.approved(old.plugin, image, old.policy)) return null;
+    if (change.action === 'enable' && !this.approved(old.plugin, image, old.policy) && !this.kept(old.plugin, image))
+      return null;
     if (desired === old.desired && image === old.image && old.state !== 'failed' && old.state !== 'blocked') return old;
     const previousImage = nextPreviousImage(old, change);
     // Restore can discard the old container pin. Keep its policy until we
@@ -648,7 +661,9 @@ export class ManagedService implements OnApplicationShutdown {
             if (status.health === 'healthy' || (state === 'running' && row.state === 'running')) previousImage = null;
           }
         } else {
-          if (!this.approved(plugin, image, row.policy)) throw new ComputerServiceError('image', 'unlisted');
+          const installed = status.state === 'stopped' && status.image === image;
+          if (!this.approved(plugin, image, row.policy) && !(installed && this.kept(plugin, image)))
+            throw new ComputerServiceError('image', 'unlisted');
           if (row.state === 'starting' || row.state === 'running') throw new ComputerServiceError('asleep', 'exited');
           if ((await this.get(owner, id))?.revision !== row.revision) return;
           try {

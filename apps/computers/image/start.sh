@@ -41,6 +41,8 @@ printf '%s\n%s\n' "$CONTROL" "$VIEW" | sudo -u yana bash -c 'vncpasswd -f > ~/.c
 sudo -u yana Xvnc :1 -geometry 1280x800 -depth 24 -rfbport 5900 -localhost -rfbauth /home/yana/.config/tigervnc/passwd \
   -SecurityTypes VncAuth -AlwaysShared &
 for _ in $(seq 1 50); do [ -e /tmp/.X11-unix/X1 ] && break; sleep 0.1; done
+# The background (made by brand/scripts/build.mjs): drawn once, then the program ends.
+sudo -u yana -E display -window root /usr/local/lib/yana/background.png &
 sudo -u yana -E openbox &
 : > /tmp/browser.log && chown yana:yana /tmp/browser.log
 [ -e /tmp/.X11-unix/X1 ] && touch /tmp/.yana-ready

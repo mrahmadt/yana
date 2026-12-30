@@ -57,7 +57,7 @@ export function managedActions(row: ManagedInstallation | undefined, image: stri
   if (row.state === 'blocked') return update ? ['upgrade', 'remove'] : ['remove'];
   const choices: Action[] = [];
   if (row.desired === 'running') choices.push('pause');
-  else if (image === row.image) choices.push('enable');
+  else choices.push('enable');
   if (update) choices.push('upgrade');
   return [...choices, 'remove'];
 }

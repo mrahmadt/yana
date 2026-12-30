@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const DEFAULT_ORDER = ['tokens', 'logo', 'icons', 'assistants', 'motion', 'social', 'book'];
+export const DEFAULT_ORDER = ['tokens', 'logo', 'icons', 'assistants', 'motion', 'social', 'computer', 'book'];
 export const STEPS = ['outlines', ...DEFAULT_ORDER];
 
 const kitDir = fileURLToPath(new URL('..', import.meta.url));

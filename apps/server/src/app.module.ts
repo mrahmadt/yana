@@ -56,6 +56,7 @@ import { ConfigurationAdminController, ConfigurationController } from './plugins
 import { ManagedService } from './plugins/managed.service';
 import { ManagedPairing } from './plugins/managed-pairing';
 import { ManagedRevocations } from './plugins/managed-revocations';
+import { ManagedTools } from './plugins/managed-tools';
 import { PluginsController, SignInBackController } from './plugins/plugins.controller';
 import { PluginsService } from './plugins/plugins.service';
 import { ProgramsService } from './plugins/programs.service';
@@ -225,6 +226,7 @@ export class AppModule {
         ServiceClient,
         SpeechService,
         ManagedPairing,
+        ManagedTools,
         ManagedRevocations,
         PluginSuggestions,
         SkillSuggestions,

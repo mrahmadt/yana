@@ -1576,6 +1576,18 @@
     "searches_one": "{{count}} búsqueda",
     "searches_many": "{{count}} búsquedas",
     "searches_other": "{{count}} búsquedas",
+    "steps": {
+      "used": "Se usó <name>{{name}}</name>",
+      "count_one": "{{count}} paso",
+      "count_many": "{{count}} pasos",
+      "count_other": "{{count}} pasos",
+      "failed_one": "{{count}} falló",
+      "failed_many": "{{count}} fallaron",
+      "failed_other": "{{count}} fallaron",
+      "refused_one": "{{count}} sin hacer",
+      "refused_many": "{{count}} sin hacer",
+      "refused_other": "{{count}} sin hacer"
+    },
     "wholeSearch": "Búsqueda completa",
     "commandDetails": "Detalles",
     "exitCode": "Código de salida {{code}}",
@@ -4419,6 +4431,7 @@
   },
   "screen": {
     "open": "Computadora",
+    "openInUse": "Computadora, en uso ahora",
     "title": "Computadora de {{name}}",
     "watching": "Mirando",
     "controlling": "Tienes el control",

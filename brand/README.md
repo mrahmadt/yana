@@ -30,6 +30,7 @@ A4 landscape, for sharing.
 | The line around an assistant while it works | `motion/working-outline.svg`, and `motion/working-outline-still.svg` for less motion: drawn 1.24 times the avatar's size, centred on its kite tile or photo |
 | A link preview | `social/og-image.png` (1200 × 630), and `social/social-preview.png` (1280 × 640) for GitHub |
 | A README | `social/readme-banner-light.png` and `social/readme-banner-dark.png` (1280 × 320) |
+| The background of an assistant's computer | `../apps/computers/image/background.png` (1280 × 800), drawn by `src/computer-background.mjs` |
 | Docs and talks | `social/docs-header.png` (1600 × 400) and `social/slide-title.png` (1920 × 1080) |
 | Brand colours and type in brand materials | `tokens/tokens.css` or `tokens/tokens.json`; screens use `packages/design` |
 
@@ -76,8 +77,9 @@ node brand/scripts/build.mjs logo icons   # some steps only
 pnpm --filter @app/brand test             # check the result
 ```
 
-The steps run in this order: `tokens`, `logo`, `icons`, `assistants`, `motion`, `social` and `book`. A colour lives
-only in `src/palette.mjs` (screen colours come from `packages/design`), and a test refuses one written anywhere else.
+The steps run in this order: `tokens`, `logo`, `icons`, `assistants`, `motion`, `social`, `computer` and `book`. A colour
+lives only in `src/palette.mjs` (screen colours come from `packages/design`), and a test refuses one written anywhere
+else.
 
 The build needs Node 24 and the repository's dependencies (`pnpm install`): it renders with the Chromium of
 Playwright, which `pnpm --filter @app/brand exec playwright install chromium` fetches once per machine. The `icons`
