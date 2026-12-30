@@ -31,13 +31,13 @@ pnpm install --frozen-lockfile
 pnpm exec turbo run build --filter=@app/desktop
 cd apps/desktop
 rm -rf release
+pnpm exec electron-builder --win --x64 --publish never
 APPLE_KEYCHAIN_PROFILE=yana-notary pnpm exec electron-builder --mac --arm64 --x64 --publish never \
   -c.forceCodeSigning=true -c.mac.notarize=true
 for app in release/mac*/Yana.app; do
   codesign --verify --deep --strict "$app"
   xcrun stapler validate "$app"
 done
-pnpm exec electron-builder --win --x64 --publish never
 
 if [ -z "${DRY_RUN:-}" ]; then
   # A plain tag: those of the server start with server-. The installed apps read latest-mac.yml (Windows: latest.yml) of the

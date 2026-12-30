@@ -10,7 +10,7 @@
 </p>
 
 Yana gives you a team of AI assistants on your own server. Each one can have a computer of its own, remembers what
-matters and keeps working while you are away. You use them in a browser, on your phone or on your Mac.
+matters and keeps working while you are away. You use them in a browser, on your phone, or in an app for Mac and Windows.
 
 [Install](#install) · [Install guide](docs/install.md) ·
 [Report a problem](https://github.com/mrahmadt/yana/issues/new/choose) · [Security](SECURITY.md)
@@ -75,7 +75,7 @@ To use a packaged release when available:
 2. Run the install command from its notes in a terminal, on a network you trust.
 3. Open the link that the installer shows, and finish the setup in your browser.
 
-Look for **Yana Desktop** on the same page for Mac releases.
+Look for **Yana Desktop** on the same page for Mac and Windows releases.
 
 **Good to know first:** the installer turns on the assistants' computers when it can. The service that runs them controls
 Docker, which can give it full access to the machine. To run Yana without them,
@@ -103,7 +103,7 @@ See [Contributing](CONTRIBUTING.md) for focused tests and pull request guideline
 | --- | --- |
 | `apps/server` | The server |
 | `apps/web` | The web app, which the desktop and phone apps show too |
-| `apps/desktop`, `apps/mobile` | The apps for Mac, iPhone, iPad and Android |
+| `apps/desktop`, `apps/mobile` | The apps for Mac, Windows, iPhone, iPad and Android |
 | `apps/computers` | The service that runs the assistants' computers |
 | `packages` | Code that the apps share |
 | `docs` | The install guide, the design standard and the translation guide |
