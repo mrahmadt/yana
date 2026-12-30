@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Makes a release of Yana Desktop for macOS from the present commit:  scripts/release-desktop.sh <file with the notes>
+# Makes a release of Yana Desktop for macOS and Windows from the present commit:
+#   scripts/release-desktop.sh <file with the notes>
 # Run it in a Terminal window on a Mac: signing needs the keychain of the person who is signed in. The version is that of
 # apps/desktop/package.json. The release on GitHub stays a draft until somebody publishes it there. Needs `gh`, a
 # "Developer ID Application" certificate, and Apple's notary password, stored once in the keychain with
 #   xcrun notarytool store-credentials yana-notary --apple-id <address> --team-id <team>
+# The Windows installer is not signed.
 #   DRY_RUN=1   builds, signs and notarizes, and makes nothing on GitHub
 set -euo pipefail
 
@@ -35,11 +37,14 @@ for app in release/mac*/Yana.app; do
   codesign --verify --deep --strict "$app"
   xcrun stapler validate "$app"
 done
+pnpm exec electron-builder --win --x64 --publish never
 
 if [ -z "${DRY_RUN:-}" ]; then
-  # A plain tag: those of the server start with server-. The installed apps read latest-mac.yml of the latest release.
+  # A plain tag: those of the server start with server-. The installed apps read latest-mac.yml (Windows: latest.yml) of the
+  # latest release.
   gh release create "v$version" --draft --target "$(git rev-parse HEAD)" --title "Yana Desktop $version" \
-    --notes-file "$notes" release/Yana-"$version"-mac-*.{dmg,zip,zip.blockmap} release/latest-mac.yml
+    --notes-file "$notes" release/Yana-"$version"-mac-*.{dmg,zip,zip.blockmap} release/latest-mac.yml \
+    release/Yana-"$version"-win-x64.exe{,.blockmap} release/latest.yml
   printf 'To publish it:  gh release edit v%s --draft=false --latest\n' "$version"
 fi
 printf 'Yana Desktop %s is ready in apps/desktop/release/.\n' "$version"

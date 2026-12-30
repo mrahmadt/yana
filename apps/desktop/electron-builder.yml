@@ -30,3 +30,8 @@ mac:
   extendInfo:
     # The other languages: after-pack.mjs.
     NSLocalNetworkUsageDescription: Yana connects to your Yana server on your network.
+win:
+  icon: ../../brand/app-icons/windows/yana.ico
+  # Not signed: Windows warns at the first install. The updater checks the file against the checksum of the release.
+  target: [nsis]
+  artifactName: Yana-${version}-win-${arch}.${ext}
