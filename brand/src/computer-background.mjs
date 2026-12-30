@@ -1,7 +1,7 @@
 // The background of an assistant's computer: fine lines like the strings of kites, one of them saffron, and the logo's
 // kite in the middle. As large as the computer's screen (apps/computers/image/start.sh).
 import { masterKite } from './kite.mjs';
-import { CORE } from './palette.mjs';
+import { CORE, MONO } from './palette.mjs';
 import { fmt, svgDocument } from './svg.mjs';
 
 const width = 1280;
@@ -21,7 +21,7 @@ function line(index) {
   const points = Array.from({ length: width / 10 + 1 }, (_, step) => point(step * 10)).join(' ');
   return index === bright
     ? `<polyline points="${points}" stroke="${CORE.saffron}" stroke-opacity="0.75" stroke-width="1.6"/>`
-    : `<polyline points="${points}" stroke="white" stroke-opacity="0.1" stroke-width="1.1"/>`;
+    : `<polyline points="${points}" stroke="${MONO.white}" stroke-opacity="0.1" stroke-width="1.1"/>`;
 }
 
 export function computerBackground() {
