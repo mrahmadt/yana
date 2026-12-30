@@ -732,3 +732,4 @@ export * from './updates';
 export * from './usage';
 export * from './vault';
 export * from './vault-import';
+export * from './watch';

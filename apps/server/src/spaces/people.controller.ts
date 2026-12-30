@@ -28,7 +28,7 @@ import type { Auth } from '../auth';
 import { ChatService } from '../chat/chat.service';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
-import { user } from '../db/schema';
+import { user, watchGrants } from '../db/schema';
 import { BadRequestException, NotFoundException } from '../errors';
 import { AdminGuard, type AuthedRequest } from '../guards';
 import { parseBody } from '../http';
@@ -119,6 +119,7 @@ export class PeopleController {
     await this.auth.api.setUserPassword({ body: { userId: id, newPassword: password }, headers }).catch(authProblem);
     if (id !== request.user?.id)
       await this.auth.api.revokeUserSessions({ body: { userId: id }, headers }).catch(authProblem);
+    await this.db.delete(watchGrants).where(eq(watchGrants.userId, id));
   }
 
   // Deleting a person removes their spaces, assistants and everything else of theirs.

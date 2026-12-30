@@ -9,6 +9,7 @@ import { withFold } from './plugins/fold.ts';
 import { withHiddenRecents } from './plugins/hide-recents.ts';
 import { withLicenses } from './plugins/licenses.ts';
 import { withNotificationService } from './plugins/notification-service.ts';
+import { withWatch } from './plugins/watch.ts';
 import { withWidget } from './plugins/widget.ts';
 import { captureWords, pushWords, widgetWords } from './src/news-words.ts';
 
@@ -211,4 +212,4 @@ const widgets = withWidget(withFold(withHiddenRecents(withNotificationService(co
   apns,
 });
 
-export default withLicenses(withCapture(widgets, { phrases }));
+export default withWatch(withLicenses(withCapture(widgets, { phrases })), { texts });

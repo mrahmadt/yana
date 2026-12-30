@@ -9,6 +9,7 @@ import {
   type NotificationKind,
   needsYouOf,
   newsOf,
+  type PhoneCaptureSchema,
   type PhoneGlance,
   type PhoneInputSchema,
   type PhoneNews,
@@ -23,11 +24,12 @@ import {
 import { type BeforeApplicationShutdown, Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, asc, desc, eq, gt, isNotNull, lt, sql } from 'drizzle-orm';
 import type { z } from 'zod';
+import type { ChatService } from '../chat/chat.service';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, chats, groups, messages, phones, spaces, user } from '../db/schema';
-import { NotFoundException } from '../errors';
+import { assistants, chats, groups, messages, phones, session, spaces, user, watchGrants } from '../db/schema';
+import { ConflictException, NotFoundException } from '../errors';
 import { CONFIG, DB } from '../tokens';
 
 // A phone on which the app was not opened for this long gets no more notifications and its secret no more answers.
@@ -45,6 +47,7 @@ const RETRY_MS = [5_000, 30_000];
 
 type Phone = typeof phones.$inferSelect;
 type Push = { kind: string; id?: string; thread?: string; badge?: number; ids?: Record<string, string> };
+type NoteTarget = { assistantId?: string; spaceId?: string };
 
 const hash = (secret: string) => createHash('sha256').update(secret).digest('hex');
 
@@ -81,7 +84,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   async register(
     userId: string,
     sessionId: string,
-    { platform, relayToken }: z.output<typeof PhoneInputSchema>,
+    { platform, relayToken, watchLink }: z.output<typeof PhoneInputSchema>,
   ): Promise<PhoneRegistered> {
     const secret = randomBytes(32).toString('base64url');
     const values = { userId, platform, relayToken, secretHash: hash(secret), seenAt: new Date() };
@@ -89,6 +92,22 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       .insert(phones)
       .values({ sessionId, ...values })
       .onConflictDoUpdate({ target: phones.sessionId, set: values });
+    // A returning iPhone can manage its existing grant even when its old cookie
+    // expired without a final request. Never take over another live registration.
+    if (platform === 'ios' && watchLink) {
+      await this.db
+        .update(watchGrants)
+        .set({ sessionId })
+        .where(
+          and(
+            eq(watchGrants.link, watchLink),
+            eq(watchGrants.userId, userId),
+            sql`${watchGrants.pendingUntil} is null`,
+            sql`not exists (select 1 from ${session} where ${session.id} = ${watchGrants.sessionId} and ${session.expiresAt} > now())`,
+            sql`not exists (select 1 from ${watchGrants} existing where existing.session_id = ${sessionId})`,
+          ),
+        );
+    }
     this.later(`badge ${userId}`, () => this.tellBadge(userId));
     return { secret, person: userId };
   }
@@ -181,7 +200,10 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   async remove(id: string): Promise<void> {
-    await this.db.delete(phones).where(eq(phones.id, id));
+    await this.db.transaction(async (tx) => {
+      const [phone] = await tx.delete(phones).where(eq(phones.id, id)).returning({ sessionId: phones.sessionId });
+      if (phone) await tx.delete(watchGrants).where(eq(watchGrants.sessionId, phone.sessionId));
+    });
     this.badges.delete(id);
     this.glances.delete(id);
   }
@@ -272,13 +294,10 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
 
   // Who gets a note that the person spoke to the phone: whom its button names, while they are there; else whom the
   // person chose for all; else the main assistant of their first space.
-  async captureTarget(
-    userId: string,
-    { assistantId, spaceId }: { assistantId?: string; spaceId?: string } = {},
-  ): Promise<{ assistantId: string; name: string }> {
+  private async noteRecipient(userId: string, { assistantId, spaceId }: NoteTarget = {}) {
     const isMain = sql`(${assistants.id} is not distinct from ${spaces.mainAssistantId})`;
     const [found] = await this.db
-      .select({ assistantId: assistants.id, name: assistants.name })
+      .select({ assistantId: assistants.id, name: assistants.name, kite: assistants.kite })
       .from(assistants)
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .innerJoin(user, eq(user.id, assistants.userId))
@@ -292,8 +311,20 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
         asc(spaces.id),
       )
       .limit(1);
-    if (!found) throw new NotFoundException('assistants.gone');
     return found;
+  }
+
+  async captureTarget(userId: string, asked?: NoteTarget): Promise<{ assistantId: string; name: string }> {
+    const found = await this.noteRecipient(userId, asked);
+    if (!found) throw new NotFoundException('assistants.gone');
+    return { assistantId: found.assistantId, name: found.name };
+  }
+
+  async watchTarget(userId: string) {
+    const found = await this.noteRecipient(userId);
+    if (!found) return null;
+    const { assistantId, name, kite } = found;
+    return { assistantId, name, kite: kite ?? defaultKite(assistantId) };
   }
 
   async quickNotes(userId: string): Promise<QuickNotes> {
@@ -329,14 +360,29 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     await this.db.update(user).set({ quickNotesTo: to }).where(eq(user.id, userId));
   }
 
-  // Whether the note is in a chat of the person already: its sender may not have heard the answer.
-  async captured(userId: string, id: string): Promise<boolean> {
-    const found = await this.db
-      .select({ id: messages.id })
-      .from(messages)
-      .innerJoin(chats, eq(chats.id, messages.chatId))
-      .where(and(eq(messages.id, id), eq(chats.userId, userId)));
-    return found.length > 0;
+  // The phone's shortcuts may name a destination. The Watch can only confirm the current quick notes
+  // assistant. A lost response must not turn into a second note or confirm the wrong conversation.
+  async capture(chat: ChatService, userId: string, note: z.output<typeof PhoneCaptureSchema>, from: 'phone' | 'watch') {
+    const { text, id, at, ...asked } = note;
+    const { assistantId, name } = await this.captureTarget(userId, from === 'phone' ? asked : {});
+    if (from === 'watch' && assistantId !== asked.assistantId) throw new ConflictException('phones.noteChanged');
+    const { chatId } = await chat.open(userId, assistantId);
+    if (id) {
+      const [sent] = await this.db
+        .select({ chatId: messages.chatId, text: messages.text, spokenAt: messages.spokenAt })
+        .from(messages)
+        .innerJoin(chats, eq(chats.id, messages.chatId))
+        .where(and(eq(messages.id, id), eq(chats.userId, userId)));
+      if (sent) {
+        if (from === 'watch' && (sent.chatId !== chatId || sent.text !== text || !sent.spokenAt))
+          throw new ConflictException('phones.noteChanged');
+        return { name };
+      }
+    }
+    // A device's clock can be ahead.
+    const spokenAt = new Date(Math.min(Date.now(), at ? Date.parse(at) : Date.now()));
+    await chat.send(userId, chatId, text, [], undefined, { id, spokenAt });
+    return { name };
   }
 
   // Whether what the reply answers last is a note spoken to the phone.

@@ -21,6 +21,7 @@ import { OutLink } from '../i18n/links';
 import { BigNumber } from '../pages/sign-in';
 import { AiPermissionChoice } from '../phone/ai-permission';
 import { type PhoneBridge, usePhone } from '../phone/bridge';
+import { WatchSettingsSection } from '../phone/watch-settings';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
 
@@ -40,6 +41,7 @@ export function PhonePage() {
         <>
           <VoiceTypingChoice phone={phone} />
           <QuickNotesChoice />
+          {phone.platform === 'ios' && <WatchSettingsSection key={me.user.id} phone={phone} userId={me.user.id} />}
           <AiPermissionChoice me={me} />
           <ApproveSignIns phone={phone} />
           <AppLock phone={phone} />

@@ -188,6 +188,7 @@
     "twoStepFirst": "Turn on two-step sign-in for your own account first"
   },
   "phones": {
+    "noteChanged": "This note or its assistant has changed. Check the chat before sending it again.",
     "notConnected": "This device is not connected yet. Close Yana, open it again, then try again.",
     "openAgain": "Open Yana on this device to sign in again",
     "signInEnded": "This sign-in has ended. Start again.",

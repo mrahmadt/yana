@@ -32,7 +32,7 @@ pnpm exec turbo run build --filter=@app/desktop
 cd apps/desktop
 rm -rf release
 pnpm exec electron-builder --win --x64 --publish never
-APPLE_KEYCHAIN_PROFILE=yana-notary pnpm exec electron-builder --mac --arm64 --x64 --publish never \
+APPLE_KEYCHAIN_PROFILE=yana-notary pnpm exec electron-builder --mac --publish never \
   -c.forceCodeSigning=true -c.mac.notarize=true
 for app in release/mac*/Yana.app; do
   codesign --verify --deep --strict "$app"
@@ -43,7 +43,8 @@ if [ -z "${DRY_RUN:-}" ]; then
   # A plain tag: those of the server start with server-. The installed apps read latest-mac.yml (Windows: latest.yml) of the
   # latest release.
   gh release create "v$version" --draft --target "$(git rev-parse HEAD)" --title "Yana Desktop $version" \
-    --notes-file "$notes" release/Yana-"$version"-mac-*.{dmg,zip,zip.blockmap} release/latest-mac.yml \
+    --notes-file "$notes" release/Yana-"$version"-mac-universal.dmg \
+    release/Yana-"$version"-mac-{arm64,x64}.zip{,.blockmap} release/latest-mac.yml \
     release/Yana-"$version"-win-x64.exe{,.blockmap} release/latest.yml
   printf 'To publish it:  gh release edit v%s --draft=false --latest\n' "$version"
 fi

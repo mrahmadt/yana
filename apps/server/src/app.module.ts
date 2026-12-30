@@ -46,6 +46,9 @@ import { PhoneController } from './phones/phones.controller';
 import { PhonesService } from './phones/phones.service';
 import { SignIns } from './phones/sign-ins';
 import { PhoneLinksController, SignInsController } from './phones/sign-ins.controller';
+import { WatchController, WatchSettingsController } from './phones/watch.controller';
+import { WatchNews } from './phones/watch-news';
+import { WatchRoutines } from './phones/watch-routines';
 import { LocationAsks } from './places/location-asks';
 import { PlaceRoutinesController, PlacesController, PlacesSettingsController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
@@ -148,6 +151,8 @@ export class AppModule {
         DownloadLinksController,
         ComputersController,
         PhoneController,
+        WatchSettingsController,
+        WatchController,
         SignInsController,
         PhoneLinksController,
         PlacesController,
@@ -213,6 +218,8 @@ export class AppModule {
         MemoryService,
         OpenWorkService,
         PhonesService,
+        WatchRoutines,
+        WatchNews,
         SignIns,
         PlacesService,
         LocationAsks,
