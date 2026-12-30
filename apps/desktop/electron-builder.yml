@@ -27,8 +27,13 @@ publish:
 mac:
   icon: ../../brand/app-icons/macos/yana.icns
   category: public.app-category.productivity
-  # The dmg is for the first install; the updater takes the zip.
-  target: [dmg, zip]
+  # The dmg is for the first install, one for every Mac. The updater takes the zip, which is of one kind of chip, so half
+  # the size. mac-arm64 in its name is how the updater finds that of an Apple chip.
+  target:
+    - target: dmg
+      arch: universal
+    - target: zip
+      arch: [arm64, x64]
   artifactName: Yana-${version}-mac-${arch}.${ext}
   extendInfo:
     # The other languages: after-pack.mjs.
