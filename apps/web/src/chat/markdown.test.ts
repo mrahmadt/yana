@@ -29,6 +29,19 @@ describe('Markdown directions', () => {
   });
 });
 
+describe('Markdown phone numbers', () => {
+  it('keeps a phone number left to right beside a name', () => {
+    for (const number of ['+966500000000', '+966 50 000 0000', '+1 (555) 010-0000'])
+      for (const name of ['سارة', '**Sara**'])
+        expect(render(`1. ${name} (${number}), 2`)).toContain(` (<bdi dir="ltr">${number}</bdi>), 2`);
+  });
+
+  it('leaves other numbers and code as they are', () => {
+    const text = 'On 2026-12-30: 2 + 3, a+1234567, +5 to +10, 0500000000, 1,234,567 and `+966500000000`';
+    expect(render(text)).not.toContain('<bdi');
+  });
+});
+
 describe('Markdown links', () => {
   it('shows the site after words that do not show it', () => {
     const html = render('See [the full comparison](https://www.evil.example/c?d=1).');
