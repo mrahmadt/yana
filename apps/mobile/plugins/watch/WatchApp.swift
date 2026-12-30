@@ -8,7 +8,6 @@ struct YanaWatchApp: App {
   var body: some Scene {
     WindowGroup {
       WatchView(session: session)
-        .id(session.link)
         .onAppear { if phase != .active { session.listen() } }
         .onChange(of: phase, initial: true) {
           if phase == .active {
@@ -92,6 +91,12 @@ private struct WatchView: View {
     }
     .environment(\.layoutDirection, language == "ar" ? .rightToLeft : .leftToRight)
     .environment(\.locale, locale)
+    // Replacing the stack while the saved link loads can give watchOS two bars for one navigation item.
+    .onChange(of: session.link) {
+      page = nil
+      draft = nil
+      deleting = false
+    }
     .onChange(of: session.result) { if session.result != nil { page = nil } }
     // Keep the system text input alive during dictation, but never show private content at rest.
     .privacySensitive()
@@ -188,7 +193,9 @@ private struct WatchView: View {
   }
 
   private func input(for target: WatchTarget) -> Binding<String> {
-    Binding(get: { draft?.text ?? "" }, set: { text in
+    let link = session.link
+    return Binding(get: { draft?.text ?? "" }, set: { text in
+      guard session.link == link else { return }
       if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = nil }
       else if draft == nil { draft = Draft(target: target, text: text) }
       else { draft?.text = text }
