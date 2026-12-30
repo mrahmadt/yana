@@ -49,7 +49,7 @@ export type { ModelKind } from './list-models';
 export { modelKey, PICTURE_MODELS, TRUSTED_JUDGE_MODELS, VIDEO_MODELS } from './model-key';
 export { type MadePicture, makePicture, PICTURE_SHAPES, type PictureShape } from './pictures';
 export { PROVIDERS } from './providers';
-export { listVoices, SPEECH_PROVIDERS, speak, type Voice } from './speech';
+export { listVoices, SPEECH_PROVIDERS, speak, speechModelOf, type Voice } from './speech';
 export { transcribe } from './transcribe';
 export type {
   AiOptions,

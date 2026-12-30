@@ -3190,12 +3190,21 @@
       }
     },
     "loadFailed": "تعذّر تحميل الاستخدام",
-    "speech": {
-      "title": "تحويل الصوت إلى نص للإضافات",
-      "month": "هذا الشهر",
+    "voice": {
+      "title": "الصوت",
+      "dictation": "الإملاء",
+      "readAloud": "القراءة بصوت عالٍ",
+      "plugins": "الرسائل الصوتية للإضافات",
+      "month": "الرسائل الصوتية للإضافات هذا الشهر",
       "minutes": "{{minutes}} د",
       "limit": "{{minutes}} من {{limit}} د",
-      "price": "قد يفرض مزوّدك رسومًا على هذا الصوت، ولا تشملها التكلفة التقديرية."
+      "characters_zero": "{{amount}} حرف",
+      "characters_one": "{{amount}} حرف",
+      "characters_two": "{{amount}} حرف",
+      "characters_few": "{{amount}} أحرف",
+      "characters_many": "{{amount}} حرفًا",
+      "characters_other": "{{amount}} حرف",
+      "price": "قد يفرض مزوّدك رسومًا على هذا، ولا تشملها التكلفة التقديرية."
     }
   },
   "vault": {

@@ -21,10 +21,11 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
-import { AdminGuard } from '../guards';
+import { AdminGuard, type AuthedRequest } from '../guards';
 import { parseBody } from '../http';
 import { ManualRuns } from '../routines/run';
 import { AiService } from './ai.service';
@@ -115,9 +116,9 @@ export class AiController {
 
   // The sample as base64, which the browser plays from a data address.
   @Post('voice/sample')
-  async voiceSample(@Body() body: unknown) {
+  async voiceSample(@Req() request: AuthedRequest, @Body() body: unknown) {
     const { connectionId, voice } = parseBody(VoiceSampleSchema, body);
-    const { audio, mimeType } = await this.ai.voiceSample(connectionId, voice);
+    const { audio, mimeType } = await this.ai.voiceSample(connectionId, voice, request.user?.id ?? '');
     return { mimeType, data: Buffer.from(audio).toString('base64') };
   }
 
