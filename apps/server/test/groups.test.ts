@@ -2924,9 +2924,18 @@ describe('the reminders and routines of a group’s members', () => {
     await vi.waitFor(async () => expect((await came('work')).text).toBe('Fares went down.'), { timeout: 15_000 });
     expect(JSON.stringify(requestsOf(TRAVEL).at(-1)?.messages)).toContain('Fares went up.');
 
-    // The person's next message: another member reads the report as outside material, so nothing saved is changed.
+    // The person's next message: another member reads the report as outside material, so a new reminder needs a press.
     script(MONEY, uses({ action: 'save', message: 'From the report', ...soon }), { text: 'No.' });
-    await answered('@Money and now?', pair.chatId);
+    const asking = answered('@Money and now?', pair.chatId);
+    const approval = await vi.waitFor(async () => {
+      const chat = (await owner.get(`/api/groups/${pair.id}/chat`)).json;
+      const replies: ChatMessage[] = [...chat.messages, ...(chat.activeReply ? [chat.activeReply] : [])];
+      const waiting = replies.flatMap((each) => each.tools ?? []).find((call) => call.status === 'waiting')?.approval;
+      if (!waiting) throw new Error('No card yet');
+      return waiting;
+    }, 8000);
+    expect((await owner.post(`/api/approvals/${approval.id}`, { decision: 'deny' })).status).toBe(204);
+    await asking;
     expect(readBy(MONEY)).toContain('Fares went down.');
     expect((await all()).at(-1)?.tools).toMatchObject([{ status: 'failed' }]);
     // One message later it is no longer what the request is about.
