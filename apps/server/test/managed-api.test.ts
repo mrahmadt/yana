@@ -753,7 +753,12 @@ it('pairs through the private listener, keeps credentials private and rejects st
     await yana.db.db.insert(pluginToolRules).values({ toolId: pages?.id ?? '', accountId, rule: 'block' });
     updated = false;
     await release(image);
+    // The older account must sign in again: the other one is used.
+    const waits = (needsSignIn: boolean) =>
+      yana.db.db.update(pluginAccounts).set({ needsSignIn }).where(eq(pluginAccounts.id, accountId));
+    await waits(true);
     await tools.refresh();
+    await waits(false);
     expect(await saved()).toEqual(['index: Read the index, block', 'pages: List pages, block']);
     const work = await plugins.accountFor(userId, assistant, id, after.server.accounts[0].id);
     if (!work) throw new Error('Missing account');

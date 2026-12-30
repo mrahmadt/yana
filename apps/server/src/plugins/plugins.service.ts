@@ -951,6 +951,8 @@ export class PluginsService {
           select 1 from ${grants} g join ${assistants} s on s.id = g.assistant_id
           where g.account_id = ${pluginAccounts.id} and s.user_id = ${userId} and s.computer
         )) desc`,
+        // One that must sign in again only when there is no other.
+        asc(pluginAccounts.needsSignIn),
         asc(pluginAccounts.createdAt),
         asc(pluginAccounts.id),
       )
