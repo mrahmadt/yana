@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { startI18n } from '../i18n';
-import { Reply } from './chat-view';
+import { Reply, replySteps } from './chat-view';
 import { foldSteps } from './steps';
 
 beforeAll(() => startI18n(['en']));
@@ -62,6 +62,16 @@ describe('foldSteps', () => {
 });
 
 describe('the steps of a reply', () => {
+  it('have the moving mark while the assistant works, not while it writes, asks the person or is done', () => {
+    const moves = (tools: ToolCall[], text = '', status: ChatMessage['status'] = 'streaming') =>
+      replySteps({ text, tools, status } as ChatMessage).moves;
+    expect(moves([])).toBe(true);
+    expect(moves([call('a', { status: 'running' })])).toBe(true);
+    expect(moves([call('a')], 'Here is')).toBe(false);
+    expect(moves([call('a', { status: 'waiting' })])).toBe(false);
+    expect(moves([call('a')], '', 'complete')).toBe(false);
+  });
+
   it('are one closed line that names the plugin they all used', () => {
     const page = html([call('contacts'), call('groups'), call('send_text')]);
     expect(page).toContain('Used <bdi>WhatsApp (Personal)</bdi>');

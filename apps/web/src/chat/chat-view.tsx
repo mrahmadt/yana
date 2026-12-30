@@ -1014,7 +1014,11 @@ export function ChatView({
                                                       key={member.id}
                                                       assistant={{
                                                         ...member,
-                                                        newest: message.status === 'streaming' ? message : null,
+                                                        // Still while the reply's live line has the moving mark.
+                                                        newest:
+                                                          message.status === 'streaming' && !replySteps(message).moves
+                                                            ? message
+                                                            : null,
                                                       }}
                                                       size="small"
                                                     />
@@ -1421,6 +1425,28 @@ export function ChatView({
 
 type Writer = Pick<AssistantView, 'id' | 'kite' | 'photo'>;
 
+// A reply in its pieces, with the steps of each and the line that says what the assistant does now.
+export function replySteps(message: ChatMessage) {
+  const kind = message.routine?.kind;
+  const pieces =
+    kind === 'answered' || kind === 'job' ? [] : replyPieces(message.text, kind === 'video' ? [] : message.tools);
+  const { shownWith, folded } = pictureGalleries(message);
+  const picturesOf = (call: ToolCall) => (shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none');
+  const showsPictures = (call: ToolCall) => picturesOf(call) === 'open';
+  const writing = message.status === 'streaming';
+  const steps = pieces.map((piece) => (piece.kind === 'tools' ? foldSteps(piece.calls, showsPictures, writing) : []));
+  // The one line that says what the assistant does now.
+  const live = writing ? liveSteps(steps, showsPictures) : undefined;
+  // Still writing, with nothing that shows it: no text since the last call, and no call running or waiting for the
+  // person.
+  const waiting =
+    writing &&
+    pieces.at(-1)?.kind !== 'text' &&
+    !message.tools.some((call) => call.status === 'running' || call.status === 'waiting');
+  // `moves`: a line of the reply shows the assistant's moving mark.
+  return { pieces, steps, live, waiting, picturesOf, moves: Boolean(live) || waiting };
+}
+
 // What the assistant wrote, and how it ended. `onRetry`: this reply can be tried again now.
 export function Reply({
   message,
@@ -1465,8 +1491,7 @@ export function Reply({
   const job = message.routine?.kind === 'job' ? message.routine : null;
   // A video that ended: what it shows and the video, or why there is none. Its call is no line of its own.
   const video = message.routine?.kind === 'video' ? message.routine : null;
-  const pieces = answered || job ? [] : replyPieces(message.text, video ? [] : message.tools);
-  const { shownWith, folded } = pictureGalleries(message);
+  const { pieces, steps, live, waiting, picturesOf } = replySteps(message);
   // For a Needs you card: the newest picture of the screen that the reply took before it.
   const shots = new Map<string, string>();
   let lastShot: string | undefined;
@@ -1641,21 +1666,9 @@ export function Reply({
       </>
     );
   }
-  // Still writing, with nothing that shows it: no text since the last call, and no call running or waiting for the
-  // person.
-  const waiting =
-    message.status === 'streaming' &&
-    pieces.at(-1)?.kind !== 'text' &&
-    !message.tools.some((call) => call.status === 'running' || call.status === 'waiting');
   const why = message.error
     ? saidText({ message: message.error, textKey: message.errorKey, textValues: message.errorValues })
     : t('chat.failed');
-  const picturesOf = (call: ToolCall) => (shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none');
-  const showsPictures = (call: ToolCall) => picturesOf(call) === 'open';
-  const writing = message.status === 'streaming';
-  const steps = pieces.map((piece) => (piece.kind === 'tools' ? foldSteps(piece.calls, showsPictures, writing) : []));
-  // The one line that says what the assistant does now.
-  const live = writing ? liveSteps(steps, showsPictures) : undefined;
   const mark = writer ? (
     // Only its look and this reply: a routine of the assistant that waits for the person is not what the line is about.
     <AssistantMark
