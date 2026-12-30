@@ -136,6 +136,8 @@ export type ToolCall = {
     again?: true;
     // The same on a card for an item of the vault: what Always allow would cover.
     vaultUse?: VaultUse;
+    // A reminder or a place to save, which the card shows in full: the button says Save.
+    saves?: true;
     // Auto's safety check did not let it run, so the person decides.
     unsure?: true;
     // A routine's card: when the run stops waiting. A message in the chat is no answer to it.

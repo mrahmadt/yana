@@ -3555,7 +3555,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Outside material read before this call: the model's own search, an outside call of an earlier step, or the task's.
     const outside =
       call.ownRead || (run.outsideFrom ?? Number.POSITIVE_INFINITY) <= call.step || (run.outsideBefore?.() ?? false);
-    const ask = tool.approval?.(input, { outside, always: run.alwaysTools ?? new Set() }) ?? null;
+    const ask = tool.approval?.(input, { outside, always: run.alwaysTools ?? new Set(), id: call.id }) ?? null;
     // An outside call that runs: what it gives counts from the next step.
     const runs = () => {
       if (outsideCall(name)) run.outsideFrom = Math.min(run.outsideFrom ?? Number.POSITIVE_INFINITY, call.step + 1);
@@ -3617,6 +3617,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...((ask.pluginToolId || ask.vault) && !ask.again && !ask.onceOnly && { always: true as const }),
       ...(ask.vault && { vaultUse: ask.vault.use }),
       ...(ask.again && { again: true as const }),
+      ...(ask.saves && { saves: true as const }),
       ...(opened.unsure && { unsure: true as const }),
     };
     // The card: waiting, or answered with how it was decided (also when a recovered reply draws it again).
@@ -4615,15 +4616,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.direct = { ...mention, outcome: await this.askDirect(run, askContext, mention) };
     if (run.direct) askTool?.completed?.(run.direct.outcome);
     // Why the person's saved things (routines, places) may not be changed now: after outside material was read.
-    const changeRestriction = () =>
+    // `asked`: a new reminder or place that the person saved on its card, or that was written before any was read.
+    const changeRestriction = (asked = false) =>
       retry ??
-      (taskHasAttachment ||
-      earlierRead ||
-      run.outsideRead ||
-      run.sources.length ||
-      run.tools.some((call) => outside(call) && !inherited.has(call.id))
-        ? 'Ask the person to request this change separately, without reading outside material.'
-        : null);
+      (asked
+        ? null
+        : taskHasAttachment ||
+            earlierRead ||
+            run.outsideRead ||
+            run.sources.length ||
+            run.tools.some((call) => outside(call) && !inherited.has(call.id))
+          ? 'Ask the person to request this change separately, without reading outside material.'
+          : null);
     await run.closeServers?.();
     const required = new RequiredSkills({
       load: (id) => this.plugins.requiredSkills(person.id, assistant.id, id),
@@ -4747,6 +4751,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             replyId: run.id,
             workflowId: run.workflowId,
             sentAt: new Date(run.choices.reminderAt),
+            timeZone: zone,
             listBudget: () => pageRoom,
             pluginTool,
             ...(this.config.WEB_ADDRESS_RULE !== 'off' && {

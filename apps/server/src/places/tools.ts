@@ -118,10 +118,11 @@ async function pointOf(
 export function placesTools(
   places: PlacesService,
   userId: string,
-  restriction: () => string | null,
+  restriction: (asked?: boolean) => string | null,
 ): Record<string, RunTool> {
-  const refused = () => {
-    const reason = restriction();
+  const asked = new Set<string>();
+  const refused = (callId?: string) => {
+    const reason = restriction(callId !== undefined && asked.has(callId));
     return reason ? failed(reason, 'Couldn’t change places.') : null;
   };
   return {
@@ -145,9 +146,24 @@ export function placesTools(
         'Save a place the person asks to save, with a short name. Give where (their address, Google Maps link or coordinates, as written) or lat and lng that they or a lookup gave. Never guess coordinates.',
       input: SaveInput,
       pending: 'Saving the place…',
-      run: async (raw) => {
+      // After outside material was read, the person sees the place first.
+      approval: (raw, call) => {
+        const { data } = SaveInput.safeParse(raw);
+        if (!data || !call?.id || restriction(true)) return null;
+        asked.add(call.id);
+        if (!call.outside) return null;
+        const point = data.lat !== undefined && data.lng !== undefined ? at({ lat: data.lat, lng: data.lng }) : null;
+        const detail = [data.address, point ?? data.where, `${data.radiusM ?? PLACE_RADIUS_MIN} m`];
+        return {
+          action: `save the place “${data.name}”`,
+          detail: detail.filter(Boolean).join('\n'),
+          onceOnly: true,
+          saves: true,
+        };
+      },
+      run: async (raw, { callId }) => {
         const input = SaveInput.parse(raw);
-        const no = refused();
+        const no = refused(callId);
         if (no) return no;
         const at = await pointOf(places, input);
         if (!at) return failed('Give where, or lat and lng, to save a place.', 'Couldn’t save the place.');

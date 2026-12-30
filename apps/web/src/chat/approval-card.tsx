@@ -136,7 +136,7 @@ export function ApprovalCard({
             disabled={busy !== null}
             onClick={() => void answer('allow')}
           >
-            {t(certAsk ? 'chat.certAsk.allow' : 'chat.approval.allow')}
+            {t(certAsk ? 'chat.certAsk.allow' : call.approval.saves ? 'common.save' : 'chat.approval.allow')}
           </Button>
           {call.approval.always && (
             <Button busy={busy === 'always'} disabled={busy !== null} onClick={() => void answer('always')}>
