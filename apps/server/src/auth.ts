@@ -7,6 +7,7 @@ import { setSessionCookie } from 'better-auth/cookies';
 import { fromNodeHeaders } from 'better-auth/node';
 import { admin } from 'better-auth/plugins/admin';
 import { twoFactor } from 'better-auth/plugins/two-factor';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Db } from './db';
@@ -66,6 +67,22 @@ export function createAuth(opts: {
     },
     rateLimit: { enabled: process.env.NODE_ENV !== 'test', storage: 'database' },
     databaseHooks: {
+      session: {
+        delete: {
+          before: async (session, ctx) => {
+            // A session check can clean up an idle login inside another request.
+            // Deliberate sign-out and targeted revocation still cascade to the Watch.
+            if (session.expiresAt > new Date() || ctx?.path === '/sign-out' || ctx?.path === '/revoke-session') return;
+            const grants = schema.watchGrants;
+            await db
+              .update(grants)
+              .set({ sessionId: null })
+              .where(
+                and(eq(grants.sessionId, session.id), eq(grants.userId, session.userId), isNull(grants.pendingUntil)),
+              );
+          },
+        },
+      },
       user: {
         create: {
           // The first account is the admin.
@@ -88,6 +105,18 @@ export function createAuth(opts: {
       }),
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path === '/sign-up/email' && ctx.context.newSession) await consumeSetupLinks(db);
+        // Account-wide actions also cover Watches whose original sign-ins already expired.
+        const result = ctx.context.returned;
+        const revoked =
+          (ctx.path === '/revoke-other-sessions' || ctx.path === '/revoke-sessions') &&
+          typeof result === 'object' &&
+          result !== null &&
+          'status' in result &&
+          result.status === true;
+        const changed = ctx.path === '/change-password' && ctx.body?.revokeOtherSessions && ctx.context.newSession;
+        const owner = ctx.context.session?.user.id ?? ctx.context.newSession?.user.id;
+        if (owner && (revoked || changed))
+          await db.delete(schema.watchGrants).where(eq(schema.watchGrants.userId, owner));
       }),
     },
     // The admin plugin is used from the server only (People in Settings); its HTTP routes are closed in app.ts.

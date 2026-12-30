@@ -191,6 +191,7 @@ export default interface Resources {
     },
     "phones": {
       "notConnected": "This device is not connected yet. Close Yana, open it again, then try again.",
+      "noteChanged": "This note or its assistant has changed. Check the chat before sending it again.",
       "openAgain": "Open Yana on this device to sign in again",
       "signInEnded": "This sign-in has ended. Start again.",
       "twoStepFirst": "Turn on two-step sign-in first."

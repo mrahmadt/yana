@@ -1,6 +1,7 @@
-import type { Location, PhoneInput, PhoneRegistered } from '@app/contracts';
+import type { Location, PhoneInput, PhoneRegistered, WatchGrant } from '@app/contracts';
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from '../api';
+import { useSession } from '../hooks';
 import { useLook } from '../look';
 import { startTouch } from './touch';
 
@@ -26,6 +27,11 @@ export type PhoneCalls = {
   // What this server needs to know the phone; asks the person once whether Yana may send notifications.
   register: { args: undefined; answer: PhoneInput };
   registered: { args: PhoneRegistered; answer: null };
+  // iPhone: only the Watch's own grant crosses to the Watch. Pairing succeeds after it acknowledges the grant.
+  'watch-status': { args: undefined; answer: 'available' | 'insecure' | 'unsupported' };
+  'watch-pair': { args: WatchGrant; answer: boolean };
+  'watch-link': { args: string; answer: string | null | false };
+  'watch-clear': { args: { link: string; revoked: boolean }; answer: null };
   // Whether the phone notices arrivals at saved places while the app is closed; `places-allow` asks the person first.
   'places-status': { args: undefined; answer: PlacesStatus };
   'places-allow': { args: undefined; answer: PlacesStatus };
@@ -107,6 +113,7 @@ declare global {
     yanaPhone?: PhoneBridge;
   }
   interface WindowEventMap {
+    'yana-watch': Event;
     'yana-voice': CustomEvent<VoiceNews>;
     'yana-keyboard': CustomEvent<KeyboardNews>;
     'yana-text-size': Event;
@@ -186,25 +193,69 @@ const AGAIN_MS = 60 * 60_000;
 // once the person is let in.
 export function PhoneRegistration() {
   const phone = usePhone();
+  const userId = useSession().user?.id;
   useEffect(() => {
-    if (!phone) return;
-    let last = 0;
-    const opened = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - last < AGAIN_MS) return;
-      last = Date.now();
-      // Without it Yana works as before, only without notifications and arrivals; the next time tries again.
-      register(phone).catch(() => {
-        last = 0;
-      });
-    };
-    opened();
-    document.addEventListener('visibilitychange', opened);
-    return () => document.removeEventListener('visibilitychange', opened);
-  }, [phone]);
+    if (phone && userId) return startPhoneRegistration(phone, userId);
+  }, [phone, userId]);
   return null;
 }
 
-async function register(phone: PhoneBridge) {
-  const input = await phone.call('register');
-  await phone.call('registered', await api<PhoneRegistered>('PUT', '/api/phone', input));
+// Settings can be the first page after sign-in. Join its registration or try again if that failed.
+let ensureRegistered: (() => Promise<void>) | undefined;
+export const phoneReady = () => ensureRegistered?.();
+
+export function startPhoneRegistration(phone: PhoneBridge, userId: string) {
+  let last = 0;
+  let missedLink = false;
+  let registering: Promise<void> | undefined;
+  let stopped = false;
+  const visible = () => !stopped && document.visibilityState === 'visible';
+
+  const register = async () => {
+    const input = await phone.call('register');
+    // A fresh login restores management using only this account's saved link.
+    const link =
+      !stopped && phone.platform === 'ios' && window.location.protocol === 'https:'
+        ? await phone.call('watch-link', userId).catch(() => null)
+        : null;
+    if (stopped) return;
+    // A locked phone can register for notifications. Only a recovered link warrants a second PUT.
+    if (last && !link) {
+      missedLink = link === false;
+      return;
+    }
+    const result = await api<PhoneRegistered>('PUT', '/api/phone', link ? { ...input, watchLink: link } : input);
+    if (stopped || result.person !== userId) return;
+    await phone.call('registered', result);
+    missedLink = link === false;
+    last = Date.now();
+  };
+  const ready = async () => {
+    if (registering) return registering;
+    if (!visible() || (last && !missedLink)) return;
+    // Without it Yana works as before, only without notifications and arrivals; the next time tries again.
+    registering = register().catch(() => {});
+    await registering;
+    registering = undefined;
+  };
+  const opened = () => {
+    if (!visible() || (last && Date.now() - last < AGAIN_MS)) return;
+    last = 0;
+    void ready();
+  };
+  ensureRegistered = async () => {
+    // Settings may open on unlock while the notification registration is still in flight.
+    if (registering) {
+      await registering;
+      if (!missedLink) return;
+    }
+    await ready();
+  };
+  opened();
+  document.addEventListener('visibilitychange', opened);
+  return () => {
+    stopped = true;
+    ensureRegistered = undefined;
+    document.removeEventListener('visibilitychange', opened);
+  };
 }

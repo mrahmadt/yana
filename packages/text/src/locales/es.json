@@ -189,6 +189,7 @@
     "twoStepFirst": "Primero activa la verificación en dos pasos en tu propia cuenta"
   },
   "phones": {
+    "noteChanged": "La nota o el asistente que la recibe ha cambiado. Revisa el chat antes de volver a enviarla.",
     "notConnected": "Este dispositivo aún no está conectado. Cierra Yana, ábrela otra vez e inténtalo de nuevo.",
     "openAgain": "Abre Yana en este dispositivo para volver a iniciar sesión",
     "signInEnded": "Este inicio de sesión terminó. Empieza de nuevo.",

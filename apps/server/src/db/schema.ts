@@ -23,6 +23,7 @@ import type {
   SkillInput,
   SpeechModel,
   SpeechSelection,
+  WatchChoice,
 } from '@app/contracts';
 import type { TextValues } from '@app/text';
 import { sql } from 'drizzle-orm';
@@ -85,6 +86,8 @@ export const user = pgTable('user', {
   // The assistant that gets the notes the person speaks to a phone. Null, or one that is deleted: the main one of their
   // first space.
   quickNotesTo: uuid('quick_notes_to'),
+  // In the order chosen in the iPhone app. Deleted routines drop out when the list is read.
+  watchButtons: jsonb('watch_buttons').$type<WatchChoice[]>().notNull().default(sql`'[]'::jsonb`),
   // When their assistants ask before they act.
   approvalMode: text('approval_mode', { enum: ['ask', 'auto', 'never'] })
     .notNull()
@@ -544,6 +547,7 @@ export const routineRuns = pgTable(
     timeZone: text('time_zone').notNull(),
     missed: integer('missed').notNull().default(0),
     manual: boolean('manual').notNull().default(false),
+    watchRequest: uuid('watch_request').unique(),
     // How many requests to the routine's address this run handles.
     events: integer('events').notNull().default(0),
     status: text('status', { enum: ['running', 'complete', 'stopped', 'failed', 'quiet', 'skipped'] })
@@ -1431,6 +1435,22 @@ export const phones = pgTable(
   },
   (table) => [index('phones_user_idx').on(table.userId)],
 );
+
+// The phone's sign-in owns setup and removal. On ordinary expiry the confirmed grant
+// detaches before cleanup. Explicit sign-out and revocation still cascade.
+export const watchGrants = pgTable('watch_grants', {
+  link: uuid('link').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  sessionId: text('session_id')
+    .unique()
+    .references(() => session.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  removalHash: text('removal_hash').notNull(),
+  // Only an acknowledged handoff has no deadline.
+  pendingUntil: timestamp('pending_until', { withTimezone: true }),
+});
 
 // What the person gave on a card that asked for an API key: the key saved, or chosen from the vault. The reply's call
 // reads it once the card is answered.

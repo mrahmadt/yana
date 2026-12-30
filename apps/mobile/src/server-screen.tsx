@@ -18,7 +18,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { LANGUAGES, type Language } from '../../../packages/contracts/src/languages';
-import { linkTarget } from '../../desktop/src/rules';
+import { linkTarget, serverOrigin } from '../../desktop/src/rules';
 import { speechLanguages, useDictation } from './dictation';
 import { acceptHome, onNetwork } from './home-direct';
 import { offerActions, onAction } from './icon-actions';
@@ -34,6 +34,7 @@ import { recentPhoto, recentPhotos } from './recent-photos';
 import { endShare, isShared, newShare, readShared, SHARE_PATH, sharedFile } from './shares';
 import { unlock } from './sign-in-screen';
 import { Downloading } from './ui';
+import { isWatchCall, watchBridge } from './watch-link';
 import { onWidget, reloadWidgets } from './widget';
 
 const ANSWER_MS = 10_000;
@@ -53,6 +54,7 @@ export function ServerScreen({
   lock,
   onLock,
   locked,
+  watchClosed,
   onLanguage,
   makesRoom,
   onMakesRoom,
@@ -77,6 +79,8 @@ export function ServerScreen({
   onLock: (on: boolean) => void;
   // The lock stands over the page now.
   locked: boolean;
+  // Also while a sign-in request or the privacy cover stands over the page.
+  watchClosed: boolean;
   onLanguage: (language: Language) => void;
   // iPhone: the page makes room for the keyboard by itself. A page from before that does not say so.
   makesRoom: boolean;
@@ -89,6 +93,16 @@ export function ServerScreen({
 }) {
   const { colors } = useLook();
   const web = useRef<WebView<object>>(null);
+  const watch = useMemo(() => watchBridge(server), [server]);
+  const page = useRef(0);
+  useEffect(() => {
+    if (!watch || watchClosed) return;
+    return watch.open(() => {
+      web.current?.injectJavaScript(
+        `if (location.origin === ${JSON.stringify(server)}) window.dispatchEvent(new Event('yana-watch')); true;`,
+      );
+    });
+  }, [watch, watchClosed, server]);
   const canGoBack = useRef(false);
   const [arriving, setArriving] = useState(0);
   const [backSwipe, setBackSwipe] = useState(true);
@@ -257,10 +271,11 @@ export function ServerScreen({
     if (linkTarget(address, server) !== 'refuse') void Linking.openURL(address).catch(() => {});
   };
 
-  const answer = (id: number | null, ok: boolean, value: unknown) => {
-    if (id === null) return;
+  const answer = (id: number | null, ok: boolean, value: unknown, watchPage: number | null) => {
+    if (id === null || (watchPage !== null && watchPage !== page.current)) return;
+    const guard = watchPage === null ? '' : `location.origin === ${JSON.stringify(server)} && `;
     const json = JSON.stringify(value ?? null);
-    web.current?.injectJavaScript(`window.yanaPhone && window.yanaPhone.answer(${id}, ${ok}, ${json}); true;`);
+    web.current?.injectJavaScript(`${guard}window.yanaPhone && window.yanaPhone.answer(${id}, ${ok}, ${json}); true;`);
   };
 
   const run = async (name: string, args: unknown): Promise<unknown> => {
@@ -290,6 +305,7 @@ export function ServerScreen({
         return { platform: Platform.OS, relayToken: await pushToken(server) };
       case 'registered': {
         const { secret, person } = args as { secret: string; person?: string };
+        watch?.registered(person);
         await savePhone({ server, secret, person });
         void followPlaces().catch(() => {});
         return null;
@@ -333,6 +349,8 @@ export function ServerScreen({
       // The page starts again: what it was listening to is over, and it asks for the edge and the clock again. Not from
       // onLoadStart, which Android also sends for each step inside the page.
       case 'started':
+        page.current++;
+        watch?.started();
         setBackSwipe(true);
         onLightClock(false);
         onFull(false);
@@ -359,11 +377,16 @@ export function ServerScreen({
         return recentPhoto(args);
       case 'settings':
         return Linking.openSettings();
-      case 'leave':
-        return leaveNotes();
+      case 'leave': {
+        const before = page.current;
+        if (!(await leaveNotes())) return false;
+        if (before === page.current) watch?.leave();
+        return true;
+      }
       case 'change-server':
         return onChangeServer();
       default:
+        if (watch && isWatchCall(name)) return watch.call(name, args);
         throw new Error(`This version of the app does not know ${name}`);
     }
   };
@@ -383,9 +406,13 @@ export function ServerScreen({
           const message = readMessage(event.nativeEvent.data, key);
           if (!message) return;
           arrive();
+          // A new page starts counting calls from one again.
+          const watchPage = watch && isWatchCall(message.name) ? page.current : null;
+          if (watchPage !== null && serverOrigin(event.nativeEvent.url) !== server) return;
           run(message.name, message.args).then(
-            (value) => answer(message.id, true, value),
-            (error: unknown) => answer(message.id, false, error instanceof Error ? error.message : String(error)),
+            (value) => answer(message.id, true, value, watchPage),
+            (error: unknown) =>
+              answer(message.id, false, error instanceof Error ? error.message : String(error), watchPage),
           );
         }}
         // Also after an error, which then has a code: nothing arrived, and the page to open is still wanted.

@@ -192,15 +192,7 @@ export class PhoneController {
   @HttpCode(200)
   @UseGuards(PhoneGuard)
   async capture(@Req() request: PhoneRequest, @Body() body: unknown): Promise<PhoneCaptured> {
-    const { text, id, at, ...asked } = parseBody(PhoneCaptureSchema, body);
-    const userId = request.phone?.userId ?? '';
-    const { assistantId, name } = await this.phones.captureTarget(userId, asked);
-    const { chatId } = await this.chat.open(userId, assistantId);
-    if (id && (await this.phones.captured(userId, id))) return { name };
-    // A phone's clock can be ahead.
-    const spokenAt = new Date(Math.min(Date.now(), at ? Date.parse(at) : Date.now()));
-    await this.chat.send(userId, chatId, text, [], undefined, { id, spokenAt });
-    return { name };
+    return this.phones.capture(this.chat, request.phone?.userId ?? '', parseBody(PhoneCaptureSchema, body), 'phone');
   }
 
   @Post('news/:id/snooze')

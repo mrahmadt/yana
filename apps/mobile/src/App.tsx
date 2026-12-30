@@ -28,6 +28,7 @@ import { ServerScreen } from './server-screen';
 import { readSaved, type Saved, save } from './settings';
 import { SignInScreen, useSignInAsk } from './sign-in-screen';
 import { allowTurning } from './turn';
+import { forgetWatch } from './watch-link';
 import { startWidget, tellWidgets } from './widget';
 
 // The app shows the server's own web screens. Its own screens are only for choosing the server.
@@ -197,6 +198,7 @@ function Shell({
               lock={saved.lock}
               onLock={(lock) => onSave({ lock })}
               locked={locked}
+              watchClosed={locked || covered || !!ask}
               onLanguage={(language) => {
                 if (language !== saved.language) onSave({ language });
               }}
@@ -217,6 +219,7 @@ function Shell({
             onConnect={async (next, page) => {
               if (next !== server) {
                 if (!(await leaveNotes())) return;
+                forgetWatch();
                 void forgetPhone();
                 void forgetPlaces().catch(() => {});
                 void offerActions([]);

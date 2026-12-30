@@ -7,6 +7,7 @@ import type { NotificationKind } from './index';
 export const PhoneInputSchema = z.strictObject({
   platform: z.enum(['ios', 'android']),
   relayToken: z.string().min(1).max(4096).nullable(),
+  watchLink: z.uuid().optional(),
 });
 export type PhoneInput = z.output<typeof PhoneInputSchema>;
 // PUT /api/phone/widgets, from the iPhone's widgets themselves: the relay's token for pushes that make them ask again;

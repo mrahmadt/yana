@@ -54,7 +54,7 @@ export class ManualRuns implements OnModuleDestroy {
 
   // Use one PostgreSQL transaction for the run and its durable queue entry, as for joined replies.
   // A plain reminder needs no queue: deliver an extra copy without touching the scheduled occurrence.
-  async start(owner: RoutineOwner, routineId: string) {
+  async start(owner: RoutineOwner, routineId: string, watch?: { requestId: string; check(tx: Db): Promise<void> }) {
     const { run, event } = await runTransaction(this.db, async (tx, client) => {
       const [row] = await tx
         .select()
@@ -62,6 +62,15 @@ export class ManualRuns implements OnModuleDestroy {
         .where(and(mine(owner), eq(routines.id, routineId)))
         .for('update');
       if (!row) throw missing();
+      if (watch) {
+        // The routine lock serializes taps. Recheck access even for a repeat, before counting a new start.
+        await watch.check(tx);
+        const [previous] = await tx
+          .select({ id: routineRuns.id, status: routineRuns.status })
+          .from(routineRuns)
+          .where(and(eq(routineRuns.routineId, routineId), eq(routineRuns.watchRequest, watch.requestId)));
+        if (previous) return { run: previous, event: null };
+      }
       await this.hooks.checkManual(tx, row);
       const { now, timeZone } = await this.definitions.clock(tx, owner);
       const [run] = await tx
@@ -69,6 +78,7 @@ export class ManualRuns implements OnModuleDestroy {
         .values({
           id: randomUUID(),
           routineId,
+          watchRequest: watch?.requestId,
           manual: true,
           dueAt: now,
           firedAt: now,
