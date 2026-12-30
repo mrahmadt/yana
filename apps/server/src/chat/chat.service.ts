@@ -211,6 +211,7 @@ import { askedBy, askMemberTool, type GroupReply, groupQueue, groupRoom, type Sa
 import { imageTool } from './image-tool';
 import {
   ABOUT_YOU_GUIDE,
+  actedNote,
   answersNotice,
   askedInGroup,
   conversationOf,
@@ -2081,8 +2082,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you
             // or for a plugin, which waits until the person answers it.
             // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for, and a
-            // video goes on.
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or t ? 'skillSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done')), '[]'::jsonb)`,
+            // video goes on. What a plugin's tool did, such as an email it sent, stays done.
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or t ? 'skillSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done') or (t ? 'plugin' and not (t->'plugin') ? 'reads' and coalesce(t->'approval'->>'decision', 'allowed') in ('allowed', 'always'))), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -4536,6 +4537,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const initialCallIds = run.choices.initialCallIds ?? run.tools.map((call) => call.id);
     const committed = run.from ? [] : run.tools.filter((call) => call.reminder && initialCallIds.includes(call.id));
     const triedBefore = run.from ? [] : run.tools.filter((call) => initialCallIds.includes(call.id));
+    // An earlier try's calls are in its note only: what they read is not in this reply.
+    const inherited = new Set(triedBefore.map((call) => call.id));
     const askedBefore = triedBefore.filter((call) => call.ask?.background);
     const jobsBefore = triedBefore.filter((call) => call.computer?.job);
     const videosBefore = triedBefore.filter((call) => call.video);
@@ -4554,6 +4557,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           `Videos from the earlier attempt (do not start them again): ${videosBefore.map(outcome).join('; ')}.`,
         madeBefore.length &&
           `Pictures from the earlier attempt, which show under this answer (do not make them again, only what is still missing): ${madeBefore.map(outcome).join('; ')}.`,
+        actedNote(triedBefore),
       ]
         .filter(Boolean)
         .join(' ') || null;
@@ -4611,7 +4615,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Why the person's saved things (routines, places) may not be changed now: after outside material was read.
     const changeRestriction = () =>
       retry ??
-      (taskHasAttachment || earlierRead || run.outsideRead || run.sources.length || run.tools.some(outside)
+      (taskHasAttachment ||
+      earlierRead ||
+      run.outsideRead ||
+      run.sources.length ||
+      run.tools.some((call) => outside(call) && !inherited.has(call.id))
         ? 'Ask the person to request this change separately, without reading outside material.'
         : null);
     await run.closeServers?.();

@@ -204,8 +204,9 @@ export type ToolCall = {
   computerNote?: 'rebuilt' | 'updated' | 'restored';
   // A screen tool's picture of the screen after the call, by its id (GET /api/screen-pictures/:id).
   screenPicture?: string;
-  // The person's plugin whose tool this is, for its logo. Calls from before 28 December 2026 have none.
-  plugin?: { id: string; name: string };
+  // The person's plugin whose tool this is, for its logo. Calls from before 28 December 2026 have none. `reads`: the
+  // tool only reads, by its server's word; `did`: the start of what one that may change something was given.
+  plugin?: { id: string; name: string; reads?: true; did?: string };
   // The view of a server's tool, by its id (GET /api/plugins/views/:id): the server's own page with what the call gave.
   pluginView?: string;
   // A video that is being made (`generate_video`): its id, for Stop, and how far it is. It comes in a message of its own.
