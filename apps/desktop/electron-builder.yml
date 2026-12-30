@@ -1,6 +1,9 @@
 # How Yana Desktop is packaged. The updater of the installed app reads the releases that `publish` names.
 appId: app.yana.desktop
 productName: Yana
+# Windows installs into a folder of this name; without it, that of the workspace package (@appdesktop).
+extraMetadata:
+  name: yana
 directories:
   output: release
 files:
