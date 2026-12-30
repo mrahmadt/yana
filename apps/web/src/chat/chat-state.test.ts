@@ -1,6 +1,6 @@
 import type { ChatEvent, ChatMessage, SummaryMark } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { emptyChat, reduceChat } from './chat-state';
+import { emptyChat, reduceChat, usesComputer } from './chat-state';
 
 const reply = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   id: 'r1',
@@ -363,5 +363,28 @@ describe('what the page knows of the model', () => {
       messages: [reply({ status: 'complete', text: 'done' })],
     });
     expect(ended.stale).toBe(false);
+  });
+});
+
+describe('a computer in use', () => {
+  const at = (status: ChatMessage['status'], ...names: string[]) =>
+    usesComputer([
+      reply({
+        status,
+        tools: names.map((name, i) => ({ status: 'done' as const, id: String(i), name, offset: 0, summary: '' })),
+      }),
+    ]);
+
+  it('shows from a call of the computer until the reply goes on to something else or ends', () => {
+    expect(at('streaming')).toBe(false);
+    expect(at('streaming', 'web_search', 'browser_open')).toBe(true);
+    expect(at('streaming', 'computer_run')).toBe(true);
+    expect(at('streaming', 'screen_act')).toBe(true);
+    expect(at('streaming', 'browser_open', 'web_search')).toBe(false);
+    expect(at('complete', 'browser_open')).toBe(false);
+  });
+
+  it('is not the offer to turn the computer on', () => {
+    expect(at('streaming', 'computer_offer')).toBe(false);
   });
 });

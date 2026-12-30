@@ -4326,6 +4326,7 @@
   },
   "screen": {
     "open": "Computer",
+    "openInUse": "Computer, in use now",
     "title": "{{name}}’s computer",
     "watching": "Watching",
     "controlling": "You have control",

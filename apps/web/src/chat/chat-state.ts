@@ -53,6 +53,15 @@ export const emptyChat: ChatState = {
   summary: null,
 };
 
+// Whether a reply being written is at its assistant's computer: its newest call is one of the computer's, also while the
+// model thinks about the next one.
+export function usesComputer(messages: ChatMessage[]): boolean {
+  return messages.some(
+    ({ status, tools }) =>
+      status === 'streaming' && /^(computer|screen|browser)_(?!offer$)/.test(tools.at(-1)?.name ?? ''),
+  );
+}
+
 // The messages with `incoming` merged in. The files of a person's message come from the newest copy that has them: a
 // message that the server sends again only for its other fields leaves them out, and the page keeps the cards it has.
 export function mergeWithFiles(messages: ChatMessage[], incoming: ChatMessage[], outsidePage?: string): ChatMessage[] {
