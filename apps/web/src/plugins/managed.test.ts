@@ -72,12 +72,12 @@ it('offers a replacement instead of retrying or resetting a withdrawn release', 
   expect(managedActions(failed, 'old')).toEqual(['retry', 'reset', 'remove']);
   expect(managedActions(failed, undefined)).toEqual(['remove']);
 });
-it('can pause or remove a delisted plugin but cannot reinstall or resume it', () => {
+it('can pause, resume or remove a delisted plugin', () => {
   expect(managedActions(row, undefined)).toEqual(['pause', 'remove']);
   const paused = { ...row, state: 'paused' as const, desired: 'paused' as const };
-  expect(managedActions(paused, undefined)).toEqual(['remove']);
+  expect(managedActions(paused, undefined)).toEqual(['enable', 'remove']);
   expect(managedActions(paused, 'old')).toEqual(['enable', 'remove']);
-  expect(managedActions(paused, 'new')).toEqual(['upgrade', 'remove']);
+  expect(managedActions(paused, 'new')).toEqual(['enable', 'upgrade', 'remove']);
 });
 it('waits for removal before offering reinstall or permanent deletion', () => {
   const removing = { ...row, desired: 'retain' as const, state: 'pending' as const };

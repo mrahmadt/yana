@@ -3578,11 +3578,11 @@ html[data-move="back"]::view-transition-new(root) {
   overflow-wrap: anywhere;
 }
 
-.tool-line.done .tool-line-head > svg {
+.tool-line.done > .tool-line-head > svg {
   color: var(--color-success);
 }
 
-.tool-line.failed .tool-line-head > svg {
+.tool-line.failed > .tool-line-head > svg {
   color: var(--color-danger);
 }
 
@@ -3603,6 +3603,11 @@ html[data-move="back"]::view-transition-new(root) {
   margin: 0;
   padding-inline-start: calc(var(--space-16) + var(--space-8));
   overflow-wrap: anywhere;
+}
+
+/* The steps of a reply that one line folds, under it. */
+.tool-steps {
+  padding-inline-start: calc(var(--space-16) + var(--space-8));
 }
 
 /* A command in its line: at the line's size; the server cuts it to 80 characters. */

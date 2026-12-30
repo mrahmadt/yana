@@ -610,6 +610,15 @@ export default interface Resources {
       "showPictures_other": "Show {{count}} pictures",
       "soundFailed": "The sound could not be played",
       "sources": "Sources",
+      "steps": {
+        "count_one": "{{count}} step",
+        "count_other": "{{count}} steps",
+        "failed_one": "{{count}} failed",
+        "failed_other": "{{count}} failed",
+        "refused_one": "{{count}} not done",
+        "refused_other": "{{count}} not done",
+        "used": "Used <name>{{name}}</name>"
+      },
       "stop": "Stop",
       "stopHint": "Stop (Esc)",
       "stopReading": "Stop reading",

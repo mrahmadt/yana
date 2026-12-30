@@ -1541,6 +1541,15 @@
     "results_other": "{{count}} results",
     "searches_one": "{{count}} search",
     "searches_other": "{{count}} searches",
+    "steps": {
+      "used": "Used <name>{{name}}</name>",
+      "count_one": "{{count}} step",
+      "count_other": "{{count}} steps",
+      "failed_one": "{{count}} failed",
+      "failed_other": "{{count}} failed",
+      "refused_one": "{{count}} not done",
+      "refused_other": "{{count}} not done"
+    },
     "wholeSearch": "Full search",
     "commandDetails": "Details",
     "exitCode": "Exit code {{code}}",
