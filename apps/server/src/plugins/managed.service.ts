@@ -138,6 +138,8 @@ export class ManagedService implements OnApplicationShutdown {
   private timer?: NodeJS.Timeout;
   private soon?: NodeJS.Timeout;
   private checking?: Promise<void>;
+  // Called after each check of the timer.
+  checked?: () => void;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -149,16 +151,21 @@ export class ManagedService implements OnApplicationShutdown {
 
   start() {
     if (!this.client || this.timer) return;
-    const check = () => void this.tick().catch((error) => noteError('plugins', error));
-    this.timer = setInterval(check, minute);
+    this.timer = setInterval(() => this.checkNow(), minute);
     this.timer.unref();
-    check();
+    this.checkNow();
   }
   async onApplicationShutdown() {
     clearInterval(this.timer);
     this.timer = undefined;
     clearTimeout(this.soon);
     await this.checking;
+  }
+
+  private checkNow() {
+    void this.tick()
+      .then(() => this.checked?.())
+      .catch((error) => noteError('plugins', error));
   }
 
   private wake(delay = 0) {
@@ -168,7 +175,7 @@ export class ManagedService implements OnApplicationShutdown {
     this.soon = setTimeout(() => {
       this.soon = undefined;
       if (this.checking) this.wake(1000);
-      else void this.tick().catch((error) => noteError('plugins', error));
+      else this.checkNow();
     }, delay);
     this.soon.unref();
   }

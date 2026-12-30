@@ -23,6 +23,7 @@ import { PluginCatalogService } from '../src/plugins/catalog';
 import { eventHash } from '../src/plugins/events';
 import { ManagedService } from '../src/plugins/managed.service';
 import { ManagedRevocations } from '../src/plugins/managed-revocations';
+import { ManagedTools } from '../src/plugins/managed-tools';
 import { connect as connectMcp } from '../src/plugins/mcp';
 import { PluginsService } from '../src/plugins/plugins.service';
 import { chooseServerTools } from '../src/plugins/server-tools';
@@ -408,12 +409,14 @@ it('pairs through the private listener, keeps credentials private and rejects st
     check,
   });
   let offerEvents = false;
+  let updated = false;
   const mcp = toNodeHandler(
     createMcpHandler(() => {
       const server = new McpServer({ name: 'Pages', version: '1' }, offerEvents ? { extensions: [events] } : {});
-      server.registerTool('pages', { description: 'List pages' }, async () => ({
-        content: [{ type: 'text', text: 'ok' }],
-      }));
+      const ok = async () => ({ content: [{ type: 'text' as const, text: 'ok' }] });
+      server.registerTool('pages', { description: updated ? 'List all pages' : 'List pages' }, ok);
+      server.registerTool('index', { description: 'Read the index' }, ok);
+      if (updated) server.registerTool('find', { description: 'Find a page' }, ok);
       return server;
     }),
   );
@@ -515,9 +518,8 @@ it('pairs through the private listener, keeps credentials private and rejects st
   });
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
   if (!service.client) throw new Error('Missing manager');
-  const tunnel = vi
-    .spyOn(service.client, 'managedStream')
-    .mockImplementation(async () => connect((http.address() as AddressInfo).port, '127.0.0.1'));
+  const listener = async () => connect((http.address() as AddressInfo).port, '127.0.0.1');
+  const tunnel = vi.spyOn(service.client, 'managedStream').mockImplementation(listener);
   try {
     const { id } = (await owner.post(api, install)).json;
     command.mockResolvedValue({ state: 'running', image, port: '8080' });
@@ -637,7 +639,7 @@ it('pairs through the private listener, keeps credentials private and rejects st
     };
     await folder(0, 'Reports');
     await folder(1, 'Personal');
-    const selected = chooseServerTools(await plugins.serverTools(assistant))[0];
+    const selected = chooseServerTools(await plugins.serverTools(assistant)).find((c) => c.tool === 'pages');
     const workAccount = selected?.accounts?.[0];
     if (!selected || !workAccount?.release) throw Error('missing account release');
     const reached = await plugins.accountFor(userId, assistant, id, workAccount.id, selected, workAccount);
@@ -705,6 +707,54 @@ it('pairs through the private listener, keeps credentials private and rejects st
     await service.tick();
     expect(await discover(0)).toMatchObject([{ name: 'page.created' }]);
     expect(await baseline(0)).toBe('0');
+    // An update brings its tools by itself: a changed one asks again, a block and the others' rules stay.
+    const tools = yana.app.get(ManagedTools);
+    const saved = async () =>
+      (
+        await yana.db.db
+          .select({ name: pluginTools.name, description: pluginTools.description, rule: pluginToolRules.rule })
+          .from(pluginTools)
+          .leftJoin(pluginToolRules, eq(pluginToolRules.toolId, pluginTools.id))
+          .where(eq(pluginTools.pluginId, id))
+      )
+        .map(({ name, description, rule }) => `${name}: ${description}, ${rule}`)
+        .sort();
+    const allow = async () => {
+      for (const tool of await yana.db.db.select().from(pluginTools).where(eq(pluginTools.pluginId, id)))
+        await yana.db.db
+          .insert(pluginToolRules)
+          .values({ toolId: tool.id, accountId, rule: 'allow' })
+          .onConflictDoNothing();
+    };
+    await tools.refresh();
+    await allow();
+    const kept = ['index: Read the index, allow', 'pages: List pages, allow'];
+    expect(await saved()).toEqual(kept);
+    const release = async (pinned: string) => {
+      await yana.db.db.update(managedPlugins).set({ image: pinned }).where(eq(managedPlugins.id, id));
+      command.mockResolvedValue({ state: 'running', image: pinned, port: '8080' });
+    };
+    updated = true;
+    await tools.refresh();
+    expect(await saved()).toEqual(kept);
+    await release(next);
+    tunnel.mockRejectedValue(new Error('not ready'));
+    await tools.refresh();
+    expect(await saved()).toEqual(kept);
+    tunnel.mockImplementation(listener);
+    await tools.refresh();
+    expect(await saved()).toEqual([
+      'find: Find a page, null',
+      'index: Read the index, allow',
+      'pages: List all pages, null',
+    ]);
+    await yana.db.db.update(pluginToolRules).set({ rule: 'block' });
+    const [pages] = await yana.db.db.select().from(pluginTools).where(eq(pluginTools.name, 'pages'));
+    await yana.db.db.insert(pluginToolRules).values({ toolId: pages?.id ?? '', accountId, rule: 'block' });
+    updated = false;
+    await release(image);
+    await tools.refresh();
+    expect(await saved()).toEqual(['index: Read the index, block', 'pages: List pages, block']);
     const work = await plugins.accountFor(userId, assistant, id, after.server.accounts[0].id);
     if (!work) throw new Error('Missing account');
     const client = await connectMcp(work.address, work.access);

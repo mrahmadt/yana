@@ -1252,12 +1252,7 @@ export class PluginsService {
           )
           .for('share');
         const image = row && serving(row);
-        if (
-          !row ||
-          image !== read.release.image ||
-          servingPolicy(row)?.access !== 'installation' ||
-          this.catalog.managedBlocked(image)
-        )
+        if (!row || image !== read.release.image || !servingPolicy(row) || this.catalog.managedBlocked(image))
           throw new ConflictException('plugins.managedChanged');
       }
       const [owned] = await tx
