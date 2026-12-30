@@ -88,10 +88,9 @@ export const user = pgTable('user', {
   quickNotesTo: uuid('quick_notes_to'),
   // In the order chosen in the iPhone app. Deleted routines drop out when the list is read.
   watchButtons: jsonb('watch_buttons').$type<WatchChoice[]>().notNull().default(sql`'[]'::jsonb`),
-  // When their assistants ask before they act.
-  approvalMode: text('approval_mode', { enum: ['ask', 'auto', 'never'] })
-    .notNull()
-    .default('ask'),
+  // When their assistants ask before they act. Null: the person never chose. Then it is Auto while the server has a
+  // model for the safety check, and Ask when it has none (`AiService.approvalMode`).
+  approvalMode: text('approval_mode', { enum: ['ask', 'auto', 'never'] }),
   // The outside AI companies that the person lets their messages go to from the phone app (`Me.ai`).
   aiAllowed: jsonb('ai_allowed').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   // The corner cards: the new version whose card this admin closed. For the one that asks to support Yana: when the

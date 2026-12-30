@@ -242,7 +242,7 @@ import { messageEvent, messageView } from './message-view';
 import { releaseFailure } from './plugin-release';
 import { practiceTools } from './practice-tool';
 import { RequiredSkills } from './required-skills';
-import { allowsAction, CHECK_MESSAGES } from './safety-check';
+import { allowsAction, CHECK_MESSAGES, checkRequest, wroteOf } from './safety-check';
 import { chosenIn, SELECTOR_HISTORY, selectorRequest } from './selector';
 import {
   GO_ON,
@@ -3853,31 +3853,28 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(chats)
       .innerJoin(user, eq(user.id, chats.userId))
       .where(eq(chats.id, run.chatId));
-    if (chat?.mode !== 'auto') return null;
+    if (!chat || (await this.ai.approvalMode(chat.mode)) !== 'auto') return null;
     try {
-      const words = await this.db
-        .select({ text: messages.text })
+      const wrote = await this.db
+        .select({ text: messages.text, delivery: messages.delivery })
         .from(messages)
         .where(
           and(
             eq(messages.chatId, run.chatId),
             eq(messages.role, 'user'),
             isNull(messages.routine),
-            ne(messages.text, ''),
             sql`${messages.delivery} is distinct from 'waiting'`,
           ),
         )
         .orderBy(desc(messages.seq))
         .limit(CHECK_MESSAGES);
-      return await allowsAction(
-        this.ai,
-        words
-          .map((row) => row.text)
-          .filter((text) => !looksLikeSecret(text))
-          .reverse(),
-        wholeOf(ask),
-        { kind: 'judge', userId: chat.userId, assistantId: run.assistantId, chatId: run.chatId, messageId: run.id },
-      );
+      return await allowsAction(this.ai, checkRequest(wroteOf(wrote), wholeOf(ask)), {
+        kind: 'judge',
+        userId: chat.userId,
+        assistantId: run.assistantId,
+        chatId: run.chatId,
+        messageId: run.id,
+      });
     } catch (error) {
       this.logger.warn(`The safety check of an action failed: ${noteError('chat', error)}`);
       return false;
@@ -3905,8 +3902,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(chats)
       .innerJoin(user, eq(user.id, chats.userId))
       .where(eq(chats.id, run.chatId));
-    if (person?.mode === 'auto') return checked ? 'auto' : null;
-    if (person?.mode !== 'never') return null;
+    if (!person) return null;
+    // A person who never chose a mode has Auto while its check is there: only then was the call checked.
+    const mode = person.mode ?? (checked === null ? 'ask' : 'auto');
+    if (mode === 'auto') return checked ? 'auto' : null;
+    if (mode !== 'never') return null;
     const pays = ask.payAsk || ask.cardAsk;
     return pays && !(person.limit && ask.payAsk?.total !== null) ? null : 'never';
   }

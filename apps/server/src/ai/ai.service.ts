@@ -49,6 +49,7 @@ import {
   type AddConnection,
   type AiDefaults,
   type AiDefaultsView,
+  type ApprovalMode,
   type Connection,
   type CopilotPoll,
   isLocalSite,
@@ -457,6 +458,12 @@ export class AiService implements OnApplicationBootstrap {
     const { judgeModel } = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
     if (!judgeModel) return this.recommendedJudge();
     return (await this.offersModel(judgeModel)) ? judgeModel : null;
+  }
+
+  // The approval mode in use for a person: the one they chose, or with none Auto while there is a model for its check,
+  // and Ask when there is none.
+  async approvalMode(chosen: ApprovalMode | null | undefined): Promise<ApprovalMode> {
+    return chosen ?? ((await this.judge()) ? 'auto' : 'ask');
   }
 
   async saveDefaults(input: AiDefaults): Promise<void> {

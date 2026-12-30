@@ -70,7 +70,7 @@ export class ApprovalsController {
         .orderBy(asc(spaces.name), asc(vaultItems.title), asc(assistants.name), asc(vaultItemAllows.use)),
     ]);
     return {
-      mode: row?.mode ?? 'ask',
+      mode: await this.ai.approvalMode(row?.mode),
       check: judge && (await this.ai.modelName(judge)),
       always: [
         ...tools.map(({ account, several, ...tool }) => ({

@@ -328,7 +328,9 @@ describe('approvals', () => {
       const ran = await chat.ended(first);
       expect(ran.tools[0]).toMatchObject({ status: 'done' });
       expect(ran.tools[0]).not.toHaveProperty('approval');
-      expect(ai.checks.at(-1)).toContain('- Run the practice action, please');
+      expect(ai.checks.at(-1)).toContain(
+        '<newest_messages>\n<message>\nRun the practice action, please\n</message>\n</newest_messages>',
+      );
       expect(ai.checks.at(-1)).toContain('run a practice action');
       const row = await yana.db.pool.query('select state, how from approvals where message_id = $1', [first]);
       expect(row.rows).toEqual([{ state: 'allowed', how: 'auto' }]);
@@ -340,12 +342,99 @@ describe('approvals', () => {
         const id = await chat.say('What is the weather?');
         const card = await chat.card(id);
         expect(card.approval).toMatchObject({ unsure: true });
+        // What was answered before is shown as earlier: only the newest message asks for an action.
+        expect(ai.checks.at(-1)).toContain(
+          '<earlier_messages>\n<message>\nRun the practice action, please\n</message>',
+        );
+        expect(ai.checks.at(-1)).toContain(
+          '<newest_messages>\n<message>\nWhat is the weather?\n</message>\n</newest_messages>',
+        );
         expect((await answer(card.approval.id, 'deny')).status).toBe(204);
         await chat.ended(id);
       }
+
+      // A message without words, as one that only brings a file, is the newest all the same: no message before it
+      // takes its place, so the check is not asked and the person decides.
+      const file = await admin.upload(`/api/assistants/${chat.assistantId}/files`, 'notes.txt', Buffer.from('Notes.'));
+      expect(file.status).toBe(201);
+      ai.verdict = 'yes';
+      const checks = ai.checks.length;
+      ai.script.push({ calls: [PRACTICE] }, { text: 'Asked.' });
+      const sent = await admin.post(`/api/chats/${chat.chatId}/messages`, { text: '', files: [file.json.id] });
+      expect(sent.status).toBe(201);
+      const wordless = await chat.card(sent.json.reply.id);
+      expect(wordless.approval).toMatchObject({ unsure: true });
+      expect(ai.checks).toHaveLength(checks);
+      expect((await answer(wordless.approval.id, 'deny')).status).toBe(204);
+      await chat.ended(sent.json.reply.id);
     } finally {
+      ai.verdict = 'no';
       await mode('ask');
       await admin.put('/api/ai/defaults', kept);
+    }
+  });
+
+  it('uses Auto for a person who never chose a mode while the server has a model for the check, and Ask without one', async () => {
+    const chat = await newChat();
+    const saved = async (email: string) =>
+      (await yana.db.pool.query('select approval_mode from "user" where email = $1', [email])).rows[0].approval_mode;
+    // A new account has no mode of its own. The tests before chose for the admin: as new again.
+    expect(await saved('sara@example.com')).toBeNull();
+    await yana.db.pool.query(`update "user" set approval_mode = null where email = 'admin@example.com'`);
+    const approvals = async () => (await admin.get('/api/me/approvals')).json;
+    const me = async () => (await admin.get('/api/me')).json.user.approvalMode;
+    const defaults = (await admin.get('/api/ai/defaults')).json.defaults;
+    try {
+      // No model for the check: Ask, with a plain card and no check.
+      expect(await approvals()).toMatchObject({ mode: 'ask', check: null });
+      expect(await me()).toBe('ask');
+      const checks = ai.checks.length;
+      ai.script.push({ calls: [PRACTICE] }, { text: 'Not run.' });
+      const asked = await chat.say('Run the practice action, please');
+      const plain = await chat.card(asked);
+      expect(plain.approval).not.toHaveProperty('unsure');
+      expect((await answer(plain.approval.id, 'deny')).status).toBe(204);
+      await chat.ended(asked);
+      expect(ai.checks).toHaveLength(checks);
+
+      // With one: Auto, and still nothing saved.
+      await admin.put('/api/ai/defaults', { ...defaults, judgeModel: defaults.assistantModel });
+      expect(await approvals()).toMatchObject({ mode: 'auto', check: expect.any(String) });
+      expect(await me()).toBe('auto');
+      expect(await saved('admin@example.com')).toBeNull();
+      ai.verdict = 'yes';
+      ai.script.push({ calls: [PRACTICE] }, { text: 'I ran it.' });
+      const first = await chat.say('Run the practice action again, please');
+      const ran = await chat.ended(first);
+      expect(ran.tools[0]).toMatchObject({ status: 'done' });
+      expect(ran.tools[0]).not.toHaveProperty('approval');
+      const row = await yana.db.pool.query('select state, how from approvals where message_id = $1', [first]);
+      expect(row.rows).toEqual([{ state: 'allowed', how: 'auto' }]);
+      ai.verdict = 'no';
+      ai.script.push({ calls: [PRACTICE] }, { text: 'Not run.' });
+      const unsure = await chat.say('What is the weather?');
+      const card = await chat.card(unsure);
+      expect(card.approval).toMatchObject({ unsure: true });
+      expect((await answer(card.approval.id, 'deny')).status).toBe(204);
+      await chat.ended(unsure);
+
+      // A chosen mode is saved, and it stays while the server has the model.
+      expect((await admin.put('/api/me/approvals', { mode: 'ask' })).status).toBe(204);
+      expect(await saved('admin@example.com')).toBe('ask');
+      expect(await approvals()).toMatchObject({ mode: 'ask', check: expect.any(String) });
+      expect(await me()).toBe('ask');
+      const before = ai.checks.length;
+      ai.script.push({ calls: [PRACTICE] }, { text: 'Not run.' });
+      const again = await chat.say('Run it once more');
+      const kept = await chat.card(again);
+      expect(kept.approval).not.toHaveProperty('unsure');
+      expect((await answer(kept.approval.id, 'deny')).status).toBe(204);
+      await chat.ended(again);
+      expect(ai.checks).toHaveLength(before);
+    } finally {
+      ai.verdict = 'no';
+      await admin.put('/api/me/approvals', { mode: 'ask' });
+      await admin.put('/api/ai/defaults', defaults);
     }
   });
 
