@@ -1,11 +1,11 @@
-import type { ChatMessage, ToolCall } from '@app/contracts';
+import { type ChatMessage, stateOf, type ToolCall } from '@app/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { startI18n } from '../i18n';
-import { Reply, replySteps } from './chat-view';
+import { markAbove, Reply, replySteps } from './chat-view';
 import { foldSteps } from './steps';
 
 beforeAll(() => startI18n(['en']));
@@ -70,6 +70,17 @@ describe('the steps of a reply', () => {
     expect(moves([call('a')], 'Here is')).toBe(false);
     expect(moves([call('a', { status: 'waiting' })])).toBe(false);
     expect(moves([call('a')], '', 'complete')).toBe(false);
+  });
+
+  it('leave the mark above a group’s reply still while they move, and Needs you while the person is asked', () => {
+    const above = (tools: ToolCall[], text = '', status: ChatMessage['status'] = 'streaming') =>
+      stateOf(markAbove({ text, tools, status } as ChatMessage));
+    const asks = call('w', { status: 'waiting', approval: { id: 'x', action: 'send' } });
+    expect(above([call('a', { status: 'running' })])).toBe('ready');
+    expect(above([call('a')], 'Here is')).toBe('working');
+    expect(above([asks])).toBe('needs-you');
+    expect(above([asks, call('a', { status: 'running' })])).toBe('needs-you');
+    expect(above([call('a')], 'Done', 'complete')).toBe('ready');
   });
 
   it('are one closed line that names the plugin they all used', () => {

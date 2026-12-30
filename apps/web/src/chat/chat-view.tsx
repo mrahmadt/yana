@@ -14,6 +14,7 @@ import {
   MESSAGE_IMAGES_MAX,
   type MessageFile,
   type MessageQuote,
+  needsYouOf,
   QUOTE_MAX,
   type ReadMark,
   type ReplyCost,
@@ -1014,11 +1015,7 @@ export function ChatView({
                                                       key={member.id}
                                                       assistant={{
                                                         ...member,
-                                                        // Still while the reply's live line has the moving mark.
-                                                        newest:
-                                                          message.status === 'streaming' && !replySteps(message).moves
-                                                            ? message
-                                                            : null,
+                                                        newest: markAbove(message),
                                                       }}
                                                       size="small"
                                                     />
@@ -1445,6 +1442,13 @@ export function replySteps(message: ChatMessage) {
     !message.tools.some((call) => call.status === 'running' || call.status === 'waiting');
   // `moves`: a line of the reply shows the assistant's moving mark.
   return { pieces, steps, live, waiting, picturesOf, moves: Boolean(live) || waiting };
+}
+
+// What the mark above a group's reply shows: Needs you while a call waits for the person; else Working, but still while
+// the reply's live line has the moving mark.
+export function markAbove(message: ChatMessage) {
+  const needsYou = needsYouOf(message);
+  return message.status === 'streaming' && (needsYou || !replySteps(message).moves) ? { ...message, needsYou } : null;
 }
 
 // What the assistant wrote, and how it ended. `onRetry`: this reply can be tried again now.
