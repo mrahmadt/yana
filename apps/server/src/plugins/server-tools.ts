@@ -245,7 +245,13 @@ export function serverRunTools(options: {
         : description,
       input,
       pending: `Using ${label}…`,
-      plugin: () => ({ id: choice.pluginId, name: choice.plugin }),
+      plugin: (raw) => ({
+        id: choice.pluginId,
+        name: choice.plugin,
+        ...(choice.readOnly
+          ? { reads: true as const }
+          : { did: hidden(shownInput(which(raw).args), secrets).slice(0, 500) }),
+      }),
       beforeApproval: async (raw, callId, step) => {
         if (!options.skills || !choice.checkSkills) return null;
         const { account } = which(raw);
@@ -628,8 +634,8 @@ function finders(
         return (found.tool && pendingLine(found.tool, found.args ?? {})) || 'Using a server tool…';
       },
       plugin: (raw) => {
-        const { choice } = target(raw);
-        return choice && { id: choice.pluginId, name: choice.plugin };
+        const { tool, args } = target(raw);
+        return tool?.plugin?.(args ?? {});
       },
       beforeApproval: async (raw, callId, step) => {
         const found = target(raw);

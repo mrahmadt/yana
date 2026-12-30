@@ -951,6 +951,8 @@ export class PluginsService {
           select 1 from ${grants} g join ${assistants} s on s.id = g.assistant_id
           where g.account_id = ${pluginAccounts.id} and s.user_id = ${userId} and s.computer
         )) desc`,
+        // One that must sign in again only when there is no other.
+        asc(pluginAccounts.needsSignIn),
         asc(pluginAccounts.createdAt),
         asc(pluginAccounts.id),
       )
@@ -1252,12 +1254,7 @@ export class PluginsService {
           )
           .for('share');
         const image = row && serving(row);
-        if (
-          !row ||
-          image !== read.release.image ||
-          servingPolicy(row)?.access !== 'installation' ||
-          this.catalog.managedBlocked(image)
-        )
+        if (!row || image !== read.release.image || !servingPolicy(row) || this.catalog.managedBlocked(image))
           throw new ConflictException('plugins.managedChanged');
       }
       const [owned] = await tx

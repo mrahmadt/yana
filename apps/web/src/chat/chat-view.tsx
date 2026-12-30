@@ -57,6 +57,7 @@ import {
   ListChecks,
   ListPlus,
   Loader2,
+  MapPin,
   MessagesSquare,
   Mic,
   Monitor,
@@ -175,6 +176,7 @@ import { MessageBox, type MessageBoxHandle } from './message-box';
 import { type ComputerTab, NeedsYouCard, OpenScreen, type ScreenFor } from './needs-you-card';
 import { readPaste } from './paste';
 import { PayAskCard } from './pay-ask-card';
+import { PlaceOffer } from './place-offer';
 import { PluginCard } from './plugin-card';
 import { QuestionCard } from './question-card';
 import { replyPieces } from './reply-pieces';
@@ -423,8 +425,13 @@ export function ChatView({
   const pictures = useMemo(() => new Set(pictureList ? pictureList.split('\n') : []), [pictureList]);
   // What an approval card needs from the chat: whose request it is, and reading the chat again after an answer.
   const approvals = useMemo(
-    () => ({ name: ownerName, reload: chat.reload, merge: chat.take }),
-    [ownerName, chat.reload, chat.take],
+    () => ({
+      name: ownerName,
+      reload: chat.reload,
+      merge: chat.take,
+      say: (text: string, to?: string) => chat.send(text, [], group ? to : undefined),
+    }),
+    [ownerName, chat.reload, chat.take, chat.send, group],
   );
   const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending : null;
   // In a group, the last reply that the person's newest message gets: a line under it says so.
@@ -1825,6 +1832,13 @@ export function Reply({
           })}
         </div>
       )}
+      {current && offeredPlace(message) && (
+        <PlaceOffer
+          place={offeredPlace(message) ?? ''}
+          name={name}
+          reply={message.text.trim() ? message.id : undefined}
+        />
+      )}
       {current && offersComputer(message) && chatAssistant && <ComputerOffer assistantId={chatAssistant} name={name} />}
       {message.status !== 'streaming' && message.sources.length > 0 && <Sources sources={message.sources} />}
       {message.status === 'complete' && message.error && (
@@ -2329,6 +2343,10 @@ const GIVES = ['file_share', 'file_write', 'file_edit', 'file_from_computer', ..
 export const offersComputer = (message: ChatMessage) =>
   message.status !== 'streaming' && message.tools.some((call) => call.computerOffer);
 
+// The place that a reply which has ended offers to add, by its name.
+export const offeredPlace = (message: ChatMessage) =>
+  message.status === 'streaming' ? undefined : message.tools.findLast((call) => call.placeOffer)?.placeOffer;
+
 export function sharedFiles(message: ChatMessage): MessageFile[] {
   const given = new Map<string, MessageFile>();
   // One that was deleted since has no id: its card stays, as removed.
@@ -2395,6 +2413,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   browser_tabs: PanelsTopLeft,
   computer_needs_you: Monitor,
   computer_offer: Monitor,
+  place_offer: MapPin,
   plugin_find: Plug,
   plugin_suggest: Plug,
   computer_read: FileText,

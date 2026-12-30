@@ -264,6 +264,28 @@ function mentionChips(team: Mentionable[]) {
   return () => visit;
 }
 
+// A phone number with its country code: 7 to 15 digits, together or in groups.
+const PHONE = /(?<![\p{L}\p{N}+])(\+\d(?:[ \u00a0().-]{0,2}\d){6,14})(?!\d)/u;
+
+// Keeps a phone number left to right: beside Arabic, its groups would change places. Not in code, which already is.
+function phoneNumbers() {
+  const visit = (node: TreeNode) => {
+    if (node.tagName === 'code' || node.tagName === 'pre') return;
+    node.children = node.children?.flatMap((child): TreeNode[] => {
+      if (child.type !== 'text') {
+        visit(child);
+        return [child];
+      }
+      // The numbers are at the odd places.
+      return (child.value ?? '').split(PHONE).map((value, index) => {
+        const words = { type: 'text', value };
+        return index % 2 ? { type: 'element', tagName: 'bdi', properties: { dir: 'ltr' }, children: [words] } : words;
+      });
+    });
+  };
+  return visit;
+}
+
 function Mention({ member, children }: { member?: string; children?: ReactNode }) {
   const named = useContext(Mentionables).find((one) => one.id === member);
   return named ? <MentionChip member={named} /> : children;
@@ -277,7 +299,7 @@ const remarkPlugins = [remarkGfm];
 // `PictureAddresses`.
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const team = useContext(Mentionables);
-  const rehypePlugins = useMemo(() => [linkedImageLabels, directBlocks, mentionChips(team)], [team]);
+  const rehypePlugins = useMemo(() => [linkedImageLabels, directBlocks, mentionChips(team), phoneNumbers], [team]);
   return (
     <div className="markdown">
       <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>

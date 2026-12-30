@@ -211,6 +211,7 @@ import { askedBy, askMemberTool, type GroupReply, groupQueue, groupRoom, type Sa
 import { imageTool } from './image-tool';
 import {
   ABOUT_YOU_GUIDE,
+  actedNote,
   answersNotice,
   askedInGroup,
   conversationOf,
@@ -636,6 +637,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
   ...(outcome.computerOffer && { computerOffer: outcome.computerOffer }),
+  ...(outcome.placeOffer && { placeOffer: outcome.placeOffer }),
   ...(outcome.computerNote && { computerNote: outcome.computerNote }),
   ...(outcome.screenPicture && { screenPicture: outcome.screenPicture }),
   ...(outcome.pluginView && { pluginView: outcome.pluginView }),
@@ -2081,8 +2083,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you
             // or for a plugin, which waits until the person answers it.
             // An ask or a job that runs in the background goes on too, with its line and its Stop. A picture was paid for, and a
-            // video goes on.
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or t ? 'skillSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done')), '[]'::jsonb)`,
+            // video goes on. What a plugin's tool did, such as an email it sent, stays done (as `actedNote`).
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or t ? 'pluginSuggestion' or t ? 'skillSuggestion' or (t->'ask') ? 'background' or (t->'computer') ? 'job' or t ? 'video' or (t->>'name' = 'generate_image' and t->>'status' = 'done') or (t ? 'plugin' and not (t->'plugin') ? 'reads' and (t->'approval' ? 'question' or coalesce(t->'approval'->>'decision', 'allowed') in ('allowed', 'always')))), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -3554,7 +3556,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Outside material read before this call: the model's own search, an outside call of an earlier step, or the task's.
     const outside =
       call.ownRead || (run.outsideFrom ?? Number.POSITIVE_INFINITY) <= call.step || (run.outsideBefore?.() ?? false);
-    const ask = tool.approval?.(input, { outside, always: run.alwaysTools ?? new Set() }) ?? null;
+    const ask = tool.approval?.(input, { outside, always: run.alwaysTools ?? new Set(), id: call.id }) ?? null;
     // An outside call that runs: what it gives counts from the next step.
     const runs = () => {
       if (outsideCall(name)) run.outsideFrom = Math.min(run.outsideFrom ?? Number.POSITIVE_INFINITY, call.step + 1);
@@ -3616,6 +3618,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...((ask.pluginToolId || ask.vault) && !ask.again && !ask.onceOnly && { always: true as const }),
       ...(ask.vault && { vaultUse: ask.vault.use }),
       ...(ask.again && { again: true as const }),
+      ...(ask.saves && { saves: true as const }),
       ...(opened.unsure && { unsure: true as const }),
     };
     // The card: waiting, or answered with how it was decided (also when a recovered reply draws it again).
@@ -4342,14 +4345,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 ]
               : [],
           );
-          if ((row.status !== 'complete' && row.status !== 'stopped') || (!row.text.trim() && asks.length === 0))
-            return [];
+          // One that failed says nothing, but what it did with plugins stays done.
+          const broke = row.status !== 'complete' && row.status !== 'stopped';
+          const said = broke ? (row.status === 'failed' ? actedNote(row.tools) : '') : row.text;
+          if (!said.trim() && asks.length === 0) return [];
           return [
             {
               ...row,
               role: 'user' as const,
               said: true as const,
-              text: [saidInGroup(memberName(row.assistantId), row.text), ...asks].join('\n'),
+              text: [saidInGroup(memberName(row.assistantId), said), ...asks].join('\n'),
               tools: [],
               sources: [],
               continuation: null,
@@ -4536,6 +4541,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const initialCallIds = run.choices.initialCallIds ?? run.tools.map((call) => call.id);
     const committed = run.from ? [] : run.tools.filter((call) => call.reminder && initialCallIds.includes(call.id));
     const triedBefore = run.from ? [] : run.tools.filter((call) => initialCallIds.includes(call.id));
+    // An earlier try's calls are in its note only: what they read is not in this reply.
+    const inherited = new Set(triedBefore.map((call) => call.id));
     const askedBefore = triedBefore.filter((call) => call.ask?.background);
     const jobsBefore = triedBefore.filter((call) => call.computer?.job);
     const videosBefore = triedBefore.filter((call) => call.video);
@@ -4554,6 +4561,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           `Videos from the earlier attempt (do not start them again): ${videosBefore.map(outcome).join('; ')}.`,
         madeBefore.length &&
           `Pictures from the earlier attempt, which show under this answer (do not make them again, only what is still missing): ${madeBefore.map(outcome).join('; ')}.`,
+        actedNote(triedBefore),
       ]
         .filter(Boolean)
         .join(' ') || null;
@@ -4609,11 +4617,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.direct = { ...mention, outcome: await this.askDirect(run, askContext, mention) };
     if (run.direct) askTool?.completed?.(run.direct.outcome);
     // Why the person's saved things (routines, places) may not be changed now: after outside material was read.
-    const changeRestriction = () =>
+    // `asked`: a new reminder or place that the person saved on its card, or that was written before any was read.
+    const changeRestriction = (asked = false) =>
       retry ??
-      (taskHasAttachment || earlierRead || run.outsideRead || run.sources.length || run.tools.some(outside)
-        ? 'Ask the person to request this change separately, without reading outside material.'
-        : null);
+      (asked
+        ? null
+        : taskHasAttachment ||
+            earlierRead ||
+            run.outsideRead ||
+            run.sources.length ||
+            run.tools.some((call) => outside(call) && !inherited.has(call.id))
+          ? 'Ask the person to request this change separately, without reading outside material.'
+          : null);
     await run.closeServers?.();
     const required = new RequiredSkills({
       load: (id) => this.plugins.requiredSkills(person.id, assistant.id, id),
@@ -4737,6 +4752,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             replyId: run.id,
             workflowId: run.workflowId,
             sentAt: new Date(run.choices.reminderAt),
+            timeZone: zone,
             listBudget: () => pageRoom,
             pluginTool,
             ...(this.config.WEB_ADDRESS_RULE !== 'off' && {

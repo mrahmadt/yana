@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  actedNote,
   conversationOf,
   fitConversation,
   instructionsFor,
@@ -85,6 +86,12 @@ describe('instructionsFor', () => {
     const open = instructionsFor({ ...input, web: true, search: false, addressRule: false });
     expect(open).not.toContain('web_search');
     expect(open).not.toContain('search result');
+  });
+
+  it('does not deny what a tool can do, such as sending email', () => {
+    expect(instructionsFor({ ...input, web: true, files: true })).toMatch(
+      /You cannot [^.]*send anything to other people or services[^.]*, unless one of your tools does it\./,
+    );
   });
 
   it('tells an asked assistant that its answer goes to the main assistant, and that it saves nothing', () => {
@@ -355,6 +362,26 @@ describe('conversationOf', () => {
       { role: 'user', content: '[Tue 2026-12-08 09:00]\nHi' },
       { role: 'assistant', content: 'Hello' },
     ]);
+  });
+
+  it('names what a failed reply did with plugins: not what only read, nor what the person did not allow', () => {
+    const plugin = { id: 'p', name: 'Mail' };
+    const call = (summary: string, more = {}) => ({ status: 'done', summary, plugin, ...more });
+    expect(
+      actedNote([
+        call('Read', { plugin: { ...plugin, reads: true } }),
+        call('Denied', { status: 'failed', approval: { decision: 'denied' } }),
+        { status: 'done', summary: 'Searched the web' },
+      ]),
+    ).toBe('');
+    const note = actedNote([
+      call('Sent', { approval: { decision: 'allowed' } }),
+      call('Stopped early', { status: 'failed' }),
+      call('Asked', { status: 'failed', approval: { decision: 'expired', question: {} } }),
+    ]);
+    expect(note).toContain(
+      'done: Sent; not known whether it was done: Mail, Stopped early; not known whether it was done: Mail, Asked.',
+    );
   });
 
   it('leaves out a reply that failed or has no text, and joins the messages around it', () => {

@@ -136,6 +136,8 @@ export type ToolCall = {
     again?: true;
     // The same on a card for an item of the vault: what Always allow would cover.
     vaultUse?: VaultUse;
+    // A reminder or a place to save, which the card shows in full: the button says Save.
+    saves?: true;
     // Auto's safety check did not let it run, so the person decides.
     unsure?: true;
     // A routine's card: when the run stops waiting. A message in the chat is no answer to it.
@@ -200,12 +202,16 @@ export type ToolCall = {
   // The work needs the assistant's computer, which the person turned off in its settings: the page offers, under the
   // reply, to turn it on.
   computerOffer?: true;
+  // The work needs a place that the person has not saved, by the name to give it: the page offers, under the reply, to
+  // add it.
+  placeOffer?: string;
   // The assistant's computer was rebuilt or updated (a new system) just before this call; shown once, above it.
   computerNote?: 'rebuilt' | 'updated' | 'restored';
   // A screen tool's picture of the screen after the call, by its id (GET /api/screen-pictures/:id).
   screenPicture?: string;
-  // The person's plugin whose tool this is, for its logo. Calls from before 28 December 2026 have none.
-  plugin?: { id: string; name: string };
+  // The person's plugin whose tool this is, for its logo. Calls from before 28 December 2026 have none. `reads`: the
+  // tool only reads, by its server's word; `did`: the start of what one that may change something was given.
+  plugin?: { id: string; name: string; reads?: true; did?: string };
   // The view of a server's tool, by its id (GET /api/plugins/views/:id): the server's own page with what the call gave.
   pluginView?: string;
   // A video that is being made (`generate_video`): its id, for Stop, and how far it is. It comes in a message of its own.

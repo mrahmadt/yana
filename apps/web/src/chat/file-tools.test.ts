@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { OpenFile } from '../files/files';
 import { startI18n } from '../i18n';
 import { emptyChat, reduceChat } from './chat-state';
-import { offersComputer, Reply, sharedFiles, ToolLine } from './chat-view';
+import { offeredPlace, offersComputer, Reply, sharedFiles, ToolLine } from './chat-view';
 import { fileRemoved, onFileRemoved } from './removed-files';
 
 beforeAll(() => startI18n(['en']));
@@ -184,6 +184,15 @@ describe('a file deleted on this page', () => {
     stop();
     fileRemoved('f2');
     expect(heard).toEqual(['f1']);
+  });
+});
+
+describe('the offer to add a place', () => {
+  it('names the place of a reply that has ended', () => {
+    const asked = call({ name: 'place_offer', file: undefined, placeOffer: 'Home' });
+    expect(offeredPlace(reply([asked]))).toBe('Home');
+    expect(offeredPlace(reply([asked], { status: 'streaming' }))).toBeUndefined();
+    expect(offeredPlace(reply([call({})]))).toBeUndefined();
   });
 });
 

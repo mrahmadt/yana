@@ -1,6 +1,7 @@
 import type { Repeat } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import { intervalStart, schedule } from './schedule';
+import { type RoutineCommand, reminderWhen } from './tool';
 
 const at = (date: string, time = '09:00') => ({ date, time });
 const interval = { kind: 'interval', every: 30, unit: 'minutes' } as const;
@@ -94,5 +95,23 @@ describe('repeat schedules', () => {
     expect(next(at('2026-03-08', '01:30'), rule, '2026-03-08T06:30Z', zone)[0]).toBe('2026-03-15T05:30');
     expect(next(at('2026-03-08', '02:15'), rule, '2026-03-08T05:30Z', zone)[0]).toBe('2026-03-15T06:15');
     expect(schedule(start, seven, zone, new Date('2026-03-08T07:15Z'), start).missed).toBe(2);
+  });
+});
+
+describe('reminderWhen', () => {
+  it('says on the card when a new reminder comes', () => {
+    const sent = new Date('2026-12-30T21:30:00Z');
+    const when = (command: Partial<RoutineCommand>) =>
+      reminderWhen({ action: 'save', ...command } as RoutineCommand, sent, 'Asia/Riyadh');
+    expect(when({ minutes: 45 })).toBe('2026-12-31 01:15 (Asia/Riyadh)');
+    expect(when({ date: '2027-01-02', time: '09:00' })).toBe('2027-01-02 09:00 (Asia/Riyadh)');
+    expect(when({ time: '09:00', repeat: { kind: 'weekly', days: [0, 2] } })).toBe(
+      '09:00, every Sunday, Tuesday (Asia/Riyadh)',
+    );
+    expect(when({ repeat: { kind: 'daily' } })).toBe('09:00, every day (Asia/Riyadh)');
+    expect(when({ repeat: { kind: 'interval', every: 2, unit: 'hours' } })).toBe('every 2 hours (Asia/Riyadh)');
+    expect(when({ place: 'Home', event: 'leave' })).toBe('On leaving “Home”, every time');
+    expect(when({ place: 'Home' })).toBeNull();
+    expect(when({})).toBeNull();
   });
 });

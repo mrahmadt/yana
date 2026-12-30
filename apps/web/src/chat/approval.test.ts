@@ -292,6 +292,12 @@ describe('the approval card', () => {
     expect(again).toContain('It asks again because this reply has read outside material');
   });
 
+  it('says Save for a reminder or a place that the card shows in full', () => {
+    const html = card({ call: { ...waiting, approval: { ...approval, saves: true } } });
+    expect(html).toMatch(/class="button primary[^"]*"[^>]*>Save<\/button>/);
+    expect(html).not.toContain('Allow once');
+  });
+
   it('says when Auto’s safety check left it to the person', () => {
     const html = card({ call: { ...waiting, approval: { ...approval, unsure: true } } });
     expect(html).toContain('The safety check wasn’t sure');

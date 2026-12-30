@@ -129,14 +129,17 @@ export function PlacesPage() {
   );
 }
 
-function PlaceDialog({
+// `preset`: the name that a new place starts with.
+export function PlaceDialog({
   place,
+  preset = '',
   onClose,
   onDone,
 }: {
   place: Place | 'new' | null;
+  preset?: string;
   onClose: () => void;
-  onDone: () => void;
+  onDone: (name: string) => void;
 }) {
   const { t } = useTranslation();
   const adding = place === 'new';
@@ -155,14 +158,14 @@ function PlaceDialog({
 
   useEffect(() => {
     const current = place && place !== 'new' ? place : null;
-    setName(current?.name ?? '');
+    setName(current?.name ?? preset);
     setWhere('');
     setPoint(current ? { lat: current.lat, lng: current.lng, address: current.address } : null);
     setMatches([]);
     setIsHere(false);
     setRadius(String(current?.radiusM ?? PLACE_RADIUS_MIN));
     setError(null);
-  }, [place]);
+  }, [place, preset]);
 
   const meters = Number(radius);
   const radiusBad = !Number.isInteger(meters) || meters < PLACE_RADIUS_MIN || meters > PLACE_RADIUS_MAX;
@@ -246,7 +249,7 @@ function PlaceDialog({
     try {
       if (adding) await api('POST', '/api/places', body);
       else if (place) await api('PATCH', `/api/places/${place.id}`, body);
-      onDone();
+      onDone(body.name);
       onClose();
     } catch (cause) {
       setError(errorText(cause));

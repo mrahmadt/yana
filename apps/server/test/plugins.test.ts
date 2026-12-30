@@ -28,11 +28,11 @@ const INSTRUCTIONS = 'Help me with skills.';
 type Request = { messages: { role: string; content: string }[]; tools?: { function: { name: string } }[] };
 
 // A model server that speaks the OpenAI chat API. A reply's request takes the next answer of `script`: tool calls, or
-// text; when it is empty, "Done.". Other requests get "ok". `holdNext`: the next reply request waits for `release`.
+// text, or a refusal; when it is empty, "Done.". Other requests get "ok". `holdNext`: the next reply request waits for `release`.
 // `refuseTools`: a request with tools is refused, as a model server without tools does.
 async function startFakeAi() {
   const state = {
-    script: [] as ({ calls: { name: string; args: Record<string, unknown> }[] } | { text: string })[],
+    script: [] as ({ calls: { name: string; args: Record<string, unknown> }[] } | { text: string } | { fail: true })[],
     requests: [] as Request[],
     holdNext: false,
     release: () => {},
@@ -59,6 +59,12 @@ async function startFakeAi() {
         response.statusCode = 400;
         response.setHeader('content-type', 'application/json');
         response.end(JSON.stringify({ error: { message: 'This model does not support tools.' } }));
+        return;
+      }
+      if (reply && state.script[0] && 'fail' in state.script[0]) {
+        state.script.shift();
+        response.statusCode = 400;
+        response.end('{}');
         return;
       }
       response.setHeader('content-type', 'text/event-stream');
@@ -519,7 +525,7 @@ describe('servers by address', () => {
     expect(card.approval.action).toBe('use add_note of Notes Service');
     expect(card.approval.detail).toBe('{"text":"milk"}');
     // The card and the line name the plugin, for its logo.
-    expect(card.plugin).toEqual({ id: plugin.id, name: plugin.name });
+    expect(card.plugin).toMatchObject({ id: plugin.id, name: plugin.name });
     expect((await admin.post(`/api/approvals/${card.approval.id}`, { decision: 'deny' })).status).toBe(204);
     await chat.ended(denied);
     expect(keyed.notes).toEqual([]);
@@ -904,6 +910,136 @@ describe('rules of server tools', () => {
     expect(toolsOf()).toContain(read);
   });
 
+  it('after a reply that failed, tells the model what plugins did, for the next message and for Try again', async () => {
+    notes.notes.length = 0;
+    const { plugin, assistantId, chat, add, read } = await serverAssistant();
+    await setRule(plugin, 'add_note', 'allow');
+    await setRule(plugin, 'read_notes', 'allow');
+    const breaks = async (text: string) => {
+      ai.script.push({ calls: [{ name: add, args: { text } }] }, { calls: [{ name: read, args: {} }] }, { fail: true });
+      const id = await chat.send(`Note ${text}`);
+      const failed = await chat.ended(id);
+      expect(failed.status).toBe('failed');
+      return failed;
+    };
+    const NOTE = 'broke off, but these actions of it had run: done: Used add_note of Notes Service with input ';
+    await breaks('one');
+    await chat.say('And?');
+    const next = JSON.stringify(ai.requests.at(-1)?.messages);
+    expect(next).toContain(NOTE);
+    expect(next).toMatch(/text[\\":]+one/);
+    expect(next).not.toContain('read_notes of');
+
+    const failed = await breaks('two');
+    const { chatId } = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+    // The earlier try's reading is not in this one, so it may set a reminder.
+    ai.script.push({ calls: [{ name: 'routine', args: { action: 'save', message: 'Call', minutes: 60 } }] });
+    const before = ai.requests.length;
+    const again = await admin.post(`/api/chats/${chatId}/messages/${failed.id}/retry`, { attempt: failed.attempt });
+    expect(again.status).toBe(201);
+    const done = await chat.ended(failed.id);
+    expect(JSON.stringify(ai.requests[before]?.messages).split(NOTE)).toHaveLength(3);
+    expect(done.tools.map((call) => [call.name, call.status])).toEqual([
+      [add, 'done'],
+      ['routine', 'done'],
+    ]);
+    expect(notes.notes).toEqual(['one', 'two']);
+  });
+
+  it('after outside material, saves a new reminder or place only when the person presses Save on its card', async () => {
+    const { plugin, assistantId, chat, read } = await serverAssistant();
+    await setRule(plugin, 'read_notes', 'allow');
+    const reminders = async () => {
+      const listed = (await admin.get(`/api/assistants/${assistantId}/routines`)).json;
+      return [...listed.routines, ...listed.atPlaces].map((each: { message: string }) => each.message);
+    };
+    const save = (message: string, more = {}) => ({ name: 'routine', args: { action: 'save', message, ...more } });
+    const reading = { calls: [{ name: read, args: {} }] };
+
+    // Written in the same step as the first reading: nothing had been read, so no card.
+    ai.script.push({ calls: [save('Early', { minutes: 60 }), { name: read, args: {} }] }, { text: 'Done.' });
+    expect((await chat.say('Remind me, and read my notes')).tools.map((call) => call.status)).toEqual(['done', 'done']);
+    expect(await reminders()).toEqual(['Early']);
+
+    ai.script.push(
+      reading,
+      { calls: [{ name: 'place_save', args: { name: 'Cabin', lat: 1, lng: 2 } }] },
+      { calls: [save('Pack', { place: 'Cabin', event: 'arrive', once: true })] },
+      { text: 'Done.' },
+    );
+    const id = await chat.send('Read my notes, save the cabin and remind me there');
+    const place = await waitingCard(assistantId);
+    expect(place.approval).toMatchObject({ action: 'save the place “Cabin”', saves: true });
+    expect(place.approval.detail).toBe('1.00000, 2.00000\n150 m around it');
+    expect(place.approval.always).toBeUndefined();
+    await admin.post(`/api/approvals/${place.approval.id}`, { decision: 'allow' });
+    const card = await vi.waitFor(
+      async () => {
+        const next = await waitingCard(assistantId);
+        expect(next.name).toBe('routine');
+        return next;
+      },
+      { timeout: 15_000 },
+    );
+    expect(card.approval).toMatchObject({
+      action: 'save this reminder',
+      detail: 'On arrival at “Cabin”, once\nPack',
+      saves: true,
+    });
+    expect(await reminders()).toEqual(['Early']);
+    await admin.post(`/api/approvals/${card.approval.id}`, { decision: 'allow' });
+    await chat.ended(id);
+    expect(await reminders()).toEqual(['Early', 'Pack']);
+
+    // A place that is not saved: a card to add it, also after outside material; none for a saved one.
+    ai.script.push(
+      reading,
+      {
+        calls: [
+          { name: 'place_offer', args: { name: 'Home' } },
+          { name: 'place_offer', args: { name: 'cabin' } },
+        ],
+      },
+      { text: 'Add it.' },
+    );
+    expect((await chat.say('Read my notes and remind me at home')).tools.slice(1)).toMatchObject([
+      { status: 'done', placeOffer: 'Home', summary: 'Offered to add the place “Home”' },
+      { status: 'failed' },
+    ]);
+
+    ai.script.push(reading, { calls: [save('Never', { minutes: 5 })] }, { text: 'Not saved.' });
+    const denied = await chat.send('Read my notes and remind me');
+    const last = await waitingCard(assistantId);
+    expect(last.approval.detail).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d \(Asia\/Riyadh\)\nNever$/);
+    await admin.post(`/api/approvals/${last.approval.id}`, { decision: 'deny' });
+    await chat.ended(denied);
+    // A change of a reminder that is there, a place by a link, and any other change: refused, without a card.
+    const [there] = (await admin.get(`/api/assistants/${assistantId}/routines`)).json.routines;
+    const link = { name: 'Link', where: 'https://maps.app.goo.gl/x' };
+    ai.script.push(
+      reading,
+      {
+        calls: [
+          save('Early', { id: there.id, minutes: 5 }),
+          save('Early', { item: 'abcdefgh', minutes: 5 }),
+          { name: 'place_save', args: link },
+        ],
+      },
+      { text: 'Not changed.' },
+    );
+    expect((await chat.say('Read my notes and change it')).tools.map((call) => call.status)).toEqual([
+      'done',
+      'failed',
+      'failed',
+      'failed',
+    ]);
+    ai.script.push(reading, {
+      calls: [{ name: 'routine', args: { action: 'propose', message: 'Look', time: '09:00' } }],
+    });
+    expect((await chat.say('Read my notes and plan it')).tools.at(-1)?.status).toBe('failed');
+    expect(await reminders()).toEqual(['Early', 'Pack']);
+  });
+
   it('works in a routine by the same rules: asks, Always allow, outside material, Block', async () => {
     notes.notes.length = 0;
     const { plugin, assistantId, add, read } = await serverAssistant();
@@ -926,7 +1062,7 @@ describe('rules of server tools', () => {
     await start();
     const first = await waitingCard(assistantId);
     expect(first.approval).toMatchObject({ always: true, detail: '{"text":"a"}' });
-    expect(first.plugin).toEqual({ id: plugin.id, name: plugin.name });
+    expect(first.plugin).toMatchObject({ id: plugin.id, name: plugin.name });
     expect(notes.notes).toEqual([]);
     await admin.post(`/api/approvals/${first.approval.id}`, { decision: 'always' });
     // The answers of the server are outside material, so the allowed tool asks again.
@@ -937,7 +1073,7 @@ describe('rules of server tools', () => {
     await admin.post(`/api/approvals/${(await waitingCard(assistantId)).approval.id}`, { decision: 'allow' });
     await ended();
     expect(notes.notes).toEqual(['a', 'b']);
-    expect((await cardsOf(assistantId)).at(-1)?.plugin).toEqual({ id: plugin.id, name: plugin.name });
+    expect((await cardsOf(assistantId)).at(-1)?.plugin).toMatchObject({ id: plugin.id, name: plugin.name });
 
     ai.script.push({ calls: [{ name: add, args: { text: 'c' } }] }, { text: 'Added.' });
     const cards = (await cardsOf(assistantId)).length;
@@ -1810,7 +1946,7 @@ describe('a server with more than 20 tools', () => {
     const card = await waitingCard(assistantId);
     expect(card.approval?.action).toBe('use create_page of Pages');
     expect(card.approval?.always).toBe(true);
-    expect(card.plugin).toEqual({ id: plugin.id, name: plugin.name });
+    expect(card.plugin).toMatchObject({ id: plugin.id, name: plugin.name });
     await admin.post(`/api/approvals/${card.approval?.id}`, { decision: 'always' });
     // After that first result (outside material), the allowed tool asks again, as a direct one does.
     const again = await vi.waitFor(

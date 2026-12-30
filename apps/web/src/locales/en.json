@@ -1718,6 +1718,11 @@
       "noteHint": "only you can see it",
       "placeholder": "[saved in the vault as “{{title}}”]"
     },
+    "placeOffer": {
+      "title": "Add <place>{{place}}</place>?",
+      "text": "<name>{{name}}</name> needs to know where it is, then goes on with your request.",
+      "added": "I added “{{place}}” to my places. Please go on."
+    },
     "computerOffer": {
       "title": "Turn on <name>{{name}}</name>’s computer?",
       "off": "<name>{{name}}</name> needs it for this. Then ask again.",

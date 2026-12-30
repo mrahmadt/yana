@@ -1581,7 +1581,11 @@ export class RoutinesService {
   ): Promise<ToolOutcome> {
     if (before?.kind === 'work') throw missing();
     if (input.item)
-      throw new BadRequestException(untranslated('A reminder for an open item needs a time, not a place.'));
+      throw new BadRequestException(
+        untranslated(
+          'A reminder at a place cannot be linked to an open item. Save it again now with the same place and without item.',
+        ),
+      );
     if (input.id && !before)
       throw new BadRequestException(
         untranslated(
