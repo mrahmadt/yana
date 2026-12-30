@@ -1,11 +1,12 @@
 import type { WatchChoice, WatchSettings } from '@app/contracts';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { Loading } from '../components/loading';
-import { ConfirmDialog, RowMenu } from '../components/overlay';
-import { Button, Field, Notice, Switch } from '../components/ui';
+import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
+import { Button, Notice, Switch } from '../components/ui';
 import { isolate } from '../i18n/format';
 import type { PhoneBridge } from './bridge';
 import { connectWatch, disconnectWatch, readWatch, saveWatchButtons, watchButtons } from './watch';
@@ -79,10 +80,20 @@ export function WatchSettingsSection({ phone, userId }: { phone: PhoneBridge; us
       {data?.status === 'insecure' && <p className="supporting">{t('settings.watch.insecure')}</p>}
       {data && (link || data.status === 'available') && (
         <>
-          <div className="stack-4">
-            <p className="supporting">{t('settings.watch.access')}</p>
-            <p>{t(link ? 'settings.watch.renew' : 'settings.watch.setup')}</p>
-          </div>
+          {link ? (
+            <>
+              <RoutineButtons settings={data} busy={busy} onChange={(buttons) => apply({ buttons })} />
+              <Disclosure label={t('settings.watch.details')}>
+                <p>{t('settings.watch.access')}</p>
+                <p>{t('settings.watch.recovery')}</p>
+              </Disclosure>
+            </>
+          ) : (
+            <div className="stack-8">
+              <p className="supporting">{t('settings.watch.access')}</p>
+              <p>{t('settings.watch.setup')}</p>
+            </div>
+          )}
           <div>
             <Button
               variant={link ? 'danger-outline' : 'primary'}
@@ -93,7 +104,6 @@ export function WatchSettingsSection({ phone, userId }: { phone: PhoneBridge; us
               {t(link ? 'settings.watch.disconnect' : 'settings.watch.connect')}
             </Button>
           </div>
-          {link && <RoutineButtons settings={data} busy={busy} onChange={(buttons) => apply({ buttons })} />}
         </>
       )}
       <ConfirmDialog
@@ -121,17 +131,43 @@ function RoutineButtons({
   onChange: (buttons: WatchChoice[]) => void;
 }) {
   const { t } = useTranslation();
+  const [choosing, setChoosing] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  // Saving disables the opener. The last addition or a removal can also remove it.
+  useEffect(() => {
+    const target = returnTo.current;
+    if (busy || !target) return;
+    returnTo.current = null;
+    if (document.activeElement === document.body) (target.isConnected ? target : heading.current)?.focus();
+  }, [busy]);
   const available = routines.filter((routine) => !buttons.some((button) => button.id === routine.id));
   return (
     <div className="stack-8" aria-busy={busy || undefined}>
-      <h3 className="label">{t('settings.watch.buttons')}</h3>
-      {routines.length === 0 && <p className="supporting">{t('settings.watch.empty')}</p>}
+      <div className="row spread">
+        <h3 className="label" ref={heading} tabIndex={-1}>
+          {t('settings.watch.buttons')}
+        </h3>
+        {available.length > 0 && (
+          <Button ref={add} variant="tonal" disabled={busy} onClick={() => setChoosing(true)} aria-haspopup="dialog">
+            <Plus aria-hidden="true" />
+            {t('settings.watch.add')}
+          </Button>
+        )}
+      </div>
+      {!buttons.length && (
+        <p className="supporting">{t(routines.length ? 'settings.watch.noneChosen' : 'settings.watch.empty')}</p>
+      )}
       {buttons.length > 0 && (
-        <ol className="list">
+        <ol className="card list" style={{ paddingInline: 'var(--space-16)' }}>
           {buttons.map(({ id, confirm }, index) => {
             const routine = routines.find((row) => row.id === id);
             if (!routine) return null;
-            const edit = (change: 'up' | 'down' | 'remove' | boolean) => onChange(watchButtons(buttons, id, change));
+            const edit = (change: 'up' | 'down' | 'remove' | boolean) => {
+              returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+              onChange(watchButtons(buttons, id, change));
+            };
             return (
               <li key={id}>
                 <fieldset className="plain-fieldset grow stack-4" aria-labelledby={`watch-routine-${id}`}>
@@ -168,27 +204,31 @@ function RoutineButtons({
           })}
         </ol>
       )}
-      {available.length > 0 && (
-        <Field label={t('settings.watch.add')}>
-          {(props) => (
-            <select
-              {...props}
-              className="select"
-              value=""
-              disabled={busy}
-              onChange={(event) => onChange(watchButtons(buttons, event.target.value, 'add'))}
-            >
-              <option value="" disabled>
-                {t('settings.watch.choose')}
-              </option>
-              {available.map(({ id, name, assistant }) => (
-                <option key={id} value={id}>
-                  {t('settings.watch.routine', { name: isolate(name), assistant: isolate(assistant) })}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+      {choosing && (
+        <Dialog open title={t('settings.watch.choose')} onClose={() => setChoosing(false)} className="sheet">
+          <ul className="card row-card">
+            {available.map(({ id, name, assistant }) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  className="row-card-row"
+                  disabled={busy}
+                  onClick={() => {
+                    returnTo.current = add.current;
+                    setChoosing(false);
+                    onChange(watchButtons(buttons, id, 'add'));
+                  }}
+                >
+                  <span className="grow stack-4" style={{ overflowWrap: 'anywhere' }}>
+                    <bdi className="label">{name}</bdi>
+                    <bdi className="supporting">{assistant}</bdi>
+                  </span>
+                  <Plus aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Dialog>
       )}
     </div>
   );

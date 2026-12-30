@@ -96,7 +96,7 @@ struct WatchChecks {
     f.locked = false
     assert(app.receive(f.pairing)["ok"] as? Bool == true)
     let first = f.pairing["link"]!
-    assert(app.receive(["action": "link"])["link"] as? String == first)
+    assert(app.link == first && app.receive(["action": "link"]).isEmpty)
     f.responses = [(200, f.home)]
     app.open()
     await app.work?.value
@@ -113,7 +113,7 @@ struct WatchChecks {
     assert(f.saved?.link == f.pairing["link"])
     f.locked = true
     app.receive(["action": "clear", "link": f.pairing["link"]!])
-    assert(app.receive(["action": "link"]).isEmpty)
+    assert(app.locked && app.link == nil)
     f.locked = false
     app.open()
     assert(f.saved == nil && app.home == nil)
@@ -122,7 +122,7 @@ struct WatchChecks {
     await app.work?.value
     assert(f.requests.count == 2, "A cancelled pairing still sent a request")
     assert(f.saved == nil && app.home == nil && app.pending == nil)
-    assert(app.result == .expired && app.receive(["action": "link"]).isEmpty)
+    assert(app.result == .expired && app.link == nil)
   }
 
   // Lost responses, a restart and a new quick-notes destination cannot change a note's address or ID.
@@ -196,7 +196,7 @@ struct WatchChecks {
     assert(!String(decoding: saved, as: UTF8.self).contains("watch-only"))
     let next = f.session()
     next.open()
-    assert(next.work == nil && next.pending == nil && next.receive(["action":"link"]).isEmpty)
+    assert(next.work == nil && next.pending == nil && next.link == nil)
     f.pairing["link"] = UUID().uuidString
     f.responses = [(200, f.home)]
     next.receive(f.pairing)

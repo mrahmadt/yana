@@ -27,11 +27,11 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, eq, gt, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { ChatService } from '../chat/chat.service';
 import type { Db } from '../db';
-import { phones, session, user } from '../db/schema';
-import { BadRequestException, NotFoundException, UnauthorizedException } from '../errors';
+import { phones, user, watchGrants } from '../db/schema';
+import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { SettingsStore } from '../settings/settings-store';
@@ -42,13 +42,25 @@ import { WatchNews } from './watch-news';
 import { WatchRoutines } from './watch-routines';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
-const until = sql`now() + interval '14 days'`;
-const valid = gt(phones.watchUntil, sql`now()`);
+const pending = gt(watchGrants.pendingUntil, sql`now()`);
+const confirmed = isNull(watchGrants.pendingUntil);
 
-// Only the signed-in page on this iPhone can replace or renew its Watch's access. A late
-// acknowledgement or removal for an older link cannot affect a newer pairing.
+// The removal key can authenticate only DELETE for the one link whose hash matches.
+// This lets the iPhone finish signing out even after the old login has gone.
+type SettingsRequest = AuthedRequest & { removalHash?: string };
+@Injectable()
+class WatchSettingsGuard extends SignedInGuard {
+  override async canActivate(context: ExecutionContext) {
+    const request = context.switchToHttp().getRequest<SettingsRequest>();
+    const key = /^Bearer ([\w-]{43})$/.exec(request.headers.authorization ?? '')?.[1];
+    if (request.method !== 'DELETE' || !key) return super.canActivate(context);
+    request.removalHash = hash(key);
+    return true;
+  }
+}
+
 @Controller('api/phone/watch')
-@UseGuards(SignedInGuard)
+@UseGuards(WatchSettingsGuard)
 export class WatchSettingsController {
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -60,11 +72,15 @@ export class WatchSettingsController {
     const sessionId = await this.sessions.sessionId(request);
     const [phone] = await this.db
       .select({
-        id: phones.id,
+        sessionId: phones.sessionId,
         userId: phones.userId,
-        link: sql<string | null>`case when ${valid} then ${phones.watchLink} end`,
+        link: watchGrants.link,
       })
       .from(phones)
+      .leftJoin(
+        watchGrants,
+        and(eq(watchGrants.sessionId, phones.sessionId), eq(watchGrants.userId, phones.userId), confirmed),
+      )
       .where(
         and(eq(phones.sessionId, sessionId), eq(phones.userId, request.user?.id ?? ''), eq(phones.platform, 'ios')),
       );
@@ -90,39 +106,48 @@ export class WatchSettingsController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   async pair(@Req() request: AuthedRequest): Promise<WatchGrant> {
-    const { id, userId } = await this.phone(request);
+    const { sessionId, userId } = await this.phone(request);
     const token = randomBytes(32).toString('base64url');
+    const removalKey = randomBytes(32).toString('base64url');
     const link = randomUUID();
-    const [paired] = await this.db
-      .update(phones)
-      .set({ watchLink: link, watchHash: hash(token), watchUntil: until })
-      .where(eq(phones.id, id))
-      .returning({ id: phones.id });
-    if (!paired) throw new BadRequestException('phones.notConnected');
-    return { token, link, person: userId };
+    const grant = {
+      link,
+      userId,
+      sessionId,
+      tokenHash: hash(token),
+      removalHash: hash(removalKey),
+      pendingUntil: sql`now() + interval '1 minute'`,
+    };
+    await this.db.insert(watchGrants).values(grant).onConflictDoUpdate({ target: watchGrants.sessionId, set: grant });
+    return { token, removalKey, link, person: userId };
   }
 
-  @Post('renew')
+  @Post('confirm')
   @HttpCode(204)
-  async renew(@Req() request: AuthedRequest, @Body() body: unknown) {
+  async confirm(@Req() request: AuthedRequest, @Body() body: unknown) {
     const { link } = parseBody(WatchLinkSchema, body);
-    const { id } = await this.phone(request);
-    const [renewed] = await this.db
-      .update(phones)
-      .set({ watchUntil: until })
-      .where(and(eq(phones.id, id), eq(phones.watchLink, link), valid))
-      .returning({ id: phones.id });
-    if (!renewed) throw new NotFoundException('phones.notConnected');
+    const { sessionId } = await this.phone(request);
+    const [saved] = await this.db
+      .update(watchGrants)
+      .set({ pendingUntil: null })
+      .where(and(eq(watchGrants.sessionId, sessionId), eq(watchGrants.link, link), pending))
+      .returning({ link: watchGrants.link });
+    if (!saved) throw new NotFoundException('phones.notConnected');
   }
 
   @Delete(':link')
   @HttpCode(204)
-  async remove(@Req() request: AuthedRequest, @Param('link', ParseUUIDPipe) link: string) {
-    const { id } = await this.phone(request);
-    await this.db
-      .update(phones)
-      .set({ watchLink: null, watchHash: null, watchUntil: null })
-      .where(and(eq(phones.id, id), eq(phones.watchLink, link)));
+  async remove(@Req() request: SettingsRequest, @Param('link', ParseUUIDPipe) link: string) {
+    const authorized = request.removalHash
+      ? eq(watchGrants.removalHash, request.removalHash)
+      : eq(watchGrants.sessionId, (await this.phone(request)).sessionId);
+    const matches = eq(watchGrants.link, link);
+    const [removed] = await this.db
+      .delete(watchGrants)
+      .where(and(matches, authorized))
+      .returning({ link: watchGrants.link });
+    // A retry after a lost reply succeeds only if this link is already gone.
+    if (!removed && (await this.db.$count(watchGrants, matches))) throw new NotFoundException('phones.notConnected');
   }
 }
 
@@ -140,21 +165,15 @@ export class WatchGuard implements CanActivate {
     const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
     if (!token) throw new UnauthorizedException('phones.openAgain');
     const [found] = await this.db
-      .select({ id: user.id, banned: user.banned, mfa: user.twoFactorEnabled })
-      .from(phones)
-      .innerJoin(session, eq(session.id, phones.sessionId))
-      .innerJoin(user, eq(user.id, session.userId))
-      .where(
-        and(
-          eq(phones.watchHash, hash(token)),
-          eq(phones.platform, 'ios'),
-          valid,
-          eq(user.id, phones.userId),
-          gt(session.expiresAt, sql`now()`),
-        ),
-      );
+      .select({ id: user.id, banned: user.banned, mfa: user.twoFactorEnabled, pendingUntil: watchGrants.pendingUntil })
+      .from(watchGrants)
+      .innerJoin(user, eq(user.id, watchGrants.userId))
+      // The Watch fetches Home as it saves the handoff, before the iPhone receives its reply.
+      .where(and(eq(watchGrants.tokenHash, hash(token)), or(confirmed, pending)));
     if (!found || found.banned || (!found.mfa && (await this.settings.get()).mfaRequired))
       throw new UnauthorizedException('phones.openAgain');
+    // Refuse actions until confirmation without telling the Watch to erase a valid handoff.
+    if (found.pendingUntil && request.method !== 'GET') throw new ForbiddenException('phones.notConnected');
     request.watchUser = found.id;
     return true;
   }

@@ -30,8 +30,8 @@ export type PhoneCalls = {
   // iPhone: only the Watch's own grant crosses to the Watch. Pairing succeeds after it acknowledges the grant.
   'watch-status': { args: undefined; answer: 'available' | 'insecure' | 'unsupported' };
   'watch-pair': { args: WatchGrant; answer: boolean };
-  'watch-link': { args: undefined; answer: string | null };
-  'watch-clear': { args: string; answer: null };
+  'watch-link': { args: string; answer: string | null | false };
+  'watch-clear': { args: { link: string; revoked: boolean }; answer: null };
   // Whether the phone notices arrivals at saved places while the app is closed; `places-allow` asks the person first.
   'places-status': { args: undefined; answer: PlacesStatus };
   'places-allow': { args: undefined; answer: PlacesStatus };
@@ -206,59 +206,56 @@ export const phoneReady = () => ensureRegistered?.();
 
 export function startPhoneRegistration(phone: PhoneBridge, userId: string) {
   let last = 0;
+  let missedLink = false;
   let registering: Promise<void> | undefined;
   let stopped = false;
-  let checking = false;
-  let again = false;
   const visible = () => !stopped && document.visibilityState === 'visible';
 
-  // The Watch may come into reach while the phone stays open. Its check never rotates the phone's secret.
-  const renew = async () => {
-    if (!visible() || !last || registering || phone.platform !== 'ios' || window.location.protocol !== 'https:') return;
-    if (checking) {
-      again = true;
-      return;
-    }
-    checking = true;
-    do {
-      again = false;
-      // An older app does not know the call. A missing or replaced link never starts a new connection.
-      const link = await phone.call('watch-link').catch(() => null);
-      if (link && visible()) await api('POST', '/api/phone/watch/renew', { link }).catch(() => {});
-    } while (again && visible());
-    checking = false;
-  };
   const register = async () => {
     const input = await phone.call('register');
+    // A fresh login restores management using only this account's saved link.
+    const link =
+      !stopped && phone.platform === 'ios' && window.location.protocol === 'https:'
+        ? await phone.call('watch-link', userId).catch(() => null)
+        : null;
     if (stopped) return;
-    const result = await api<PhoneRegistered>('PUT', '/api/phone', input);
+    // A locked phone can register for notifications. Only a recovered link warrants a second PUT.
+    if (last && !link) {
+      missedLink = link === false;
+      return;
+    }
+    const result = await api<PhoneRegistered>('PUT', '/api/phone', link ? { ...input, watchLink: link } : input);
     if (stopped || result.person !== userId) return;
     await phone.call('registered', result);
+    missedLink = link === false;
     last = Date.now();
   };
   const ready = async () => {
     if (registering) return registering;
-    if (!visible() || last) return;
+    if (!visible() || (last && !missedLink)) return;
     // Without it Yana works as before, only without notifications and arrivals; the next time tries again.
     registering = register().catch(() => {});
     await registering;
     registering = undefined;
-    void renew();
   };
   const opened = () => {
-    if (!visible()) return;
-    if (Date.now() - last >= AGAIN_MS) last = 0;
-    if (last) void renew();
-    else void ready();
+    if (!visible() || (last && Date.now() - last < AGAIN_MS)) return;
+    last = 0;
+    void ready();
   };
-  ensureRegistered = ready;
+  ensureRegistered = async () => {
+    // Settings may open on unlock while the notification registration is still in flight.
+    if (registering) {
+      await registering;
+      if (!missedLink) return;
+    }
+    await ready();
+  };
   opened();
   document.addEventListener('visibilitychange', opened);
-  window.addEventListener('yana-watch', renew);
   return () => {
     stopped = true;
     ensureRegistered = undefined;
     document.removeEventListener('visibilitychange', opened);
-    window.removeEventListener('yana-watch', renew);
   };
 }

@@ -5,7 +5,12 @@ import { type PhoneBridge, startPhoneRegistration } from './bridge';
 import { connectWatch, disconnectWatch, readWatch, saveWatchButtons, watchButtons } from './watch';
 
 const path = '/api/phone/watch';
-const grant = { link: '738e0d71-c5c5-4a4f-805f-fae350c7498a', person: 'sam', token: 'watch-only' };
+const grant = {
+  link: '738e0d71-c5c5-4a4f-805f-fae350c7498a',
+  person: 'sam',
+  token: 'watch-only',
+  removalKey: 'remove-only',
+};
 const settings: WatchSettings = { link: null, buttons: [], routines: [] };
 const here = () => true;
 const sent: unknown[] = [];
@@ -112,12 +117,15 @@ it('hides the section on older apps and refuses to transfer a grant over HTTP', 
 it('hands the Watch grant to the phone and only returns the acknowledged link for display', async () => {
   await expect(connectWatch(phone, 'sam', here)).resolves.toBe(grant.link);
   expect(sent).toContainEqual(['POST', path, {}]);
-  expect(sent.at(-1)).toEqual(['watch-pair', grant]);
+  expect(sent.slice(-2)).toEqual([
+    ['watch-pair', grant],
+    ['POST', `${path}/confirm`, { link: grant.link }],
+  ]);
 });
 
 const revoked = [
   ['DELETE', `${path}/${grant.link}`, undefined],
-  ['watch-clear', grant.link],
+  ['watch-clear', { link: grant.link, revoked: true }],
 ];
 it.each(['false', 'rejected', 'timeout'])('revokes just this grant without an acknowledgement (%s)', async (how) => {
   pair = async () => {
@@ -129,6 +137,18 @@ it.each(['false', 'rejected', 'timeout'])('revokes just this grant without an ac
     expect(connectWatch(phone, 'sam', here)).rejects.toThrow(/watch/i),
     vi.advanceTimersByTimeAsync(60_000),
   ]);
+  expect(sent.slice(-2)).toEqual(revoked);
+  expect(sent).not.toContainEqual(['POST', `${path}/confirm`, { link: grant.link }]);
+});
+
+it('clears an acknowledged link if the server cannot confirm the handoff', async () => {
+  vi.stubGlobal('fetch', async (url: string, { method }: RequestInit) => {
+    if (url === path) return Response.json(grant);
+    if (url === `${path}/confirm`) return new Response(null, { status: 503 });
+    sent.push([method, url, undefined]);
+    return new Response(null, { status: 204 });
+  });
+  await expect(connectWatch(phone, 'sam', here)).rejects.toThrow(/watch/i);
   expect(sent.slice(-2)).toEqual(revoked);
 });
 
@@ -148,6 +168,18 @@ it('releases a grant if the page left during pairing', async () => {
   expect(sent.slice(-2)).toEqual(revoked);
 });
 
+it('revokes a link if the page closed while the server was confirming it', async () => {
+  let current = true;
+  vi.stubGlobal('fetch', async (url: string, { method }: RequestInit) => {
+    if (url === path) return Response.json(grant);
+    if (url === `${path}/confirm`) current = false;
+    sent.push([method, url, undefined]);
+    return new Response(null, { status: 204 });
+  });
+  await expect(connectWatch(phone, 'sam', () => current)).rejects.toThrow();
+  expect(sent.slice(-2)).toEqual(revoked);
+});
+
 it('disconnects on the server even if the Watch is unreachable', async () => {
   await disconnectWatch(phone, grant.link);
   expect(sent).toEqual(revoked);
@@ -158,8 +190,8 @@ it('warns that access may remain if cleanup fails and still asks the phone to cl
   vi.stubGlobal('fetch', async (_url: string, { method }: RequestInit) =>
     method === 'POST' ? Response.json(grant) : new Response(null, { status: 503 }),
   );
-  await expect(connectWatch(phone, 'sam', here)).rejects.toThrow(/may still have access/);
-  expect(sent.at(-1)).toEqual(['watch-clear', grant.link]);
+  await expect(connectWatch(phone, 'sam', here)).rejects.toThrow(/may still have access.*reopen Yana.*retry removal/i);
+  expect(sent.at(-1)).toEqual(['watch-clear', { link: grant.link, revoked: false }]);
 });
 
 it('keeps removal available for an existing link after the Watch is unpaired', async () => {

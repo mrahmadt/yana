@@ -22,13 +22,19 @@ const buttons = [
   { id: 'a', confirm: false },
 ];
 
-function page(status: string, link: string | null = null, platform = 'ios', userId = 'sam') {
+function page(
+  status: string,
+  link: string | null = null,
+  platform = 'ios',
+  userId = 'sam',
+  choices = { buttons, routines },
+) {
   vi.stubGlobal('window', { location: { origin: 'https://example.test', protocol: 'https:' } });
   vi.spyOn(bridge, 'usePhone').mockReturnValue(
     platform === 'browser' ? undefined : ({ platform, version: '1', call: vi.fn() } as bridge.PhoneBridge),
   );
   const client = new QueryClient();
-  client.setQueryData(['phone-watch', 'sam'], { status, link, buttons, routines });
+  client.setQueryData(['phone-watch', 'sam'], { status, link, ...choices });
   const me = { user: { id: userId }, ai: { companies: [] } };
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
@@ -47,6 +53,8 @@ it('explains separate access before connecting and requires a secure address', (
   const setup = page('available');
   expect(setup).toContain('Apple Watch');
   expect(setup).toContain('without your iPhone');
+  expect(setup).toContain('until you disconnect');
+  expect(setup).not.toContain('Ask before running');
   expect(setup).toContain('>Connect<');
   const insecure = page('insecure');
   expect(insecure).toContain('HTTPS');
@@ -55,8 +63,19 @@ it('explains separate access before connecting and requires a secure address', (
 
 it('offers removal even when the Watch is unavailable', () => {
   const connected = page('unsupported', 'active');
-  expect(connected).toContain('>Disconnect<');
-  expect(connected).toContain('14 days');
+  expect(connected).toContain('>Disconnect Apple Watch<');
+  expect(connected).toContain('Access enabled');
+  expect(connected).not.toContain('14 days');
+  expect(connected).not.toContain('unlocked');
+});
+
+it('shows how to add the first routine or create one when there are none', () => {
+  const available = page('available', 'active', 'ios', 'sam', { buttons: [], routines });
+  expect(available).toContain('Add a routine to run it from your Watch.');
+  expect(available).toContain('Add</button>');
+  const empty = page('available', 'active', 'ios', 'sam', { buttons: [], routines: [] });
+  expect(empty).toContain('Create a routine with an assistant');
+  expect(empty).not.toContain('Add</button>');
 });
 
 it('shows buttons in saved order with the assistant and confirmation choice, offering just the remaining routines', () => {
@@ -67,8 +86,13 @@ it('shows buttons in saved order with the assistant and confirmation choice, off
   expect(text).toContain('aria-checked="true"');
   expect(text).toContain('aria-checked="false"');
   expect(text).toContain('More actions for Morning brief');
-  expect(text).toContain('<option value="c">');
-  expect(text).not.toContain('<option value="b">');
+  expect(text).toContain('>Routines<');
+  expect(text).toContain('Add</button>');
+  expect(text.indexOf('Morning brief')).toBeLessThan(text.indexOf('What your Watch can do'));
+  expect(text.indexOf('What your Watch can do')).toBeLessThan(text.indexOf('>Disconnect Apple Watch<'));
+  expect(text).toContain('aria-expanded="false"');
+  expect(text).toContain('Sign out of other devices');
+  expect(text).not.toContain('Review inbox');
 });
 
 it('keeps Watch settings out of browsers, Android and another person’s page', () => {
@@ -83,7 +107,7 @@ it('keeps assistant names separate from Arabic text', async () => {
     const text = page('available', 'active');
     expect(text).toContain('<bdi>Omar</bdi>');
     expect(text).toContain('تأكيد');
-    expect(text).toContain('\u2068Review inbox\u2069');
+    expect(text).toContain('إضافة');
   } finally {
     await showLanguage('en');
   }

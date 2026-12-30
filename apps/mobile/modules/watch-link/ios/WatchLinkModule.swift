@@ -13,17 +13,13 @@ public final class WatchLinkModule: Module {
       MainActor.assumeIsolated { self.watch.state(promise) }
     }.runOnQueue(.main)
 
-    AsyncFunction("link") { (promise: Promise) in
-      MainActor.assumeIsolated { self.watch.ask(["action": "link"], promise) }
-    }.runOnQueue(.main)
-
     AsyncFunction("pair") { (server: String, language: String, link: String, token: String, person: String, promise: Promise) in
       guard let url = URLComponents(string: server), url.scheme == "https", url.host?.isEmpty == false,
         url.user == nil, url.password == nil, url.path.isEmpty, url.query == nil, url.fragment == nil,
         UUID(uuidString: link) != nil, !token.isEmpty, !person.isEmpty
       else { return promise.resolve(false) }
       MainActor.assumeIsolated {
-        self.watch.ask([
+        self.watch.pair([
           "action": "pair", "server": server, "language": language, "link": link, "token": token, "person": person,
         ], promise)
       }
@@ -70,19 +66,16 @@ private final class WatchSession: NSObject, WCSessionDelegate {
     }
   }
 
-  func ask(_ message: [String: String], _ promise: Promise) {
-    let pairing = message["action"] == "pair"
-    guard let session, status == "reachable" else { return promise.resolve(pairing ? false : nil) }
+  func pair(_ message: [String: String], _ promise: Promise) {
+    guard let session, status == "reachable" else { return promise.resolve(false) }
     let sent = generation
     session.sendMessage(message, replyHandler: { [weak self] reply in
       let ok = reply["ok"] as? Bool == true
-      let link = reply["link"] as? String
       DispatchQueue.main.async {
         let current = self?.generation == sent && self?.status == "reachable"
-        if pairing { promise.resolve(current && ok) }
-        else { promise.resolve(current ? link : nil) }
+        promise.resolve(current && ok)
       }
-    }, errorHandler: { _ in promise.resolve(pairing ? false : nil) })
+    }, errorHandler: { _ in promise.resolve(false) })
   }
 
   func clear(_ link: String) {

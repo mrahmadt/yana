@@ -2,13 +2,18 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { forgetWatch, watchBridge } from './watch-link';
 
 const server = 'https://yana.example:8443';
-const grant = { person: 'one', link: 'ec8c29e3-9aac-4313-bc50-7391c95ea3cc', token: 'watch-only' };
+const grant = {
+  person: 'one',
+  link: 'ec8c29e3-9aac-4313-bc50-7391c95ea3cc',
+  token: 'watch-only',
+  removalKey: 'r'.repeat(43),
+};
 const other = '0a8fb09a-7768-496d-a471-1180bd25eb52';
-const { device, platform, app, kept } = vi.hoisted(() => ({
+const { device, platform, app, kept, remove } = vi.hoisted(() => ({
+  remove: vi.fn(async () => ({ status: 204 })),
   device: {
     state: vi.fn(async () => 'reachable'),
     pair: vi.fn(async () => true),
-    link: vi.fn(async (): Promise<string | null> => grant.link),
     clear: vi.fn(async () => {}),
     addListener: vi.fn((_event: string, _tell: () => void) => ({ remove() {} })),
   },
@@ -20,6 +25,7 @@ const { device, platform, app, kept } = vi.hoisted(() => ({
   kept: new Map<string, string>(),
 }));
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => device }));
+vi.mock('expo/fetch', () => ({ fetch: remove }));
 vi.mock('react-native', () => ({ Platform: platform, AppState: app }));
 vi.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
@@ -74,6 +80,8 @@ it('hands only this account’s Watch grant, configured origin and language to t
     { ...grant, link: 'x' },
     { ...grant, person: 'two' },
     { ...grant, token: 'phone-only' },
+    { ...grant, removalKey: undefined },
+    { ...grant, removalKey: 'phone-only' },
     { ...grant, token: 'bad token' },
   ]) {
     expect(await watch.call('watch-pair', args)).toBe(false);
@@ -88,26 +96,27 @@ it('hands only this account’s Watch grant, configured origin and language to t
     secret: 'phone-only',
   });
   await vi.waitFor(() => expect(device.pair).toHaveBeenCalledWith(server, 'ar', grant.link, grant.token, grant.person));
-  expect(await watch.call('watch-link')).toBeNull();
+  expect(await watch.call('watch-link', 'one')).toBeNull();
   ack.resolve(true);
   expect(await result).toBe(true);
-  expect([...kept.values()].map((data) => JSON.parse(data))).toEqual([{ server, person: 'one', link: grant.link }]);
-  expect(await watch.call('watch-link')).toBe(grant.link);
-  device.link.mockResolvedValueOnce(null).mockResolvedValueOnce(other);
-  expect(await watch.call('watch-link')).toBeNull();
-  expect(await watch.call('watch-link')).toBeNull();
+  expect([...kept.values()].map((data) => JSON.parse(data))).toEqual([
+    { server, person: 'one', link: grant.link, removalKey: grant.removalKey },
+  ]);
+  expect(await watch.call('watch-link', 'one')).toBe(grant.link);
+  expect(await watch.call('watch-link', 'two')).toBeNull();
 });
 
 it('keeps a link through re-registration but clears only that link on disconnect, sign-out or a change of server', async () => {
   const { watch } = phone();
   await watch.call('watch-pair', grant);
   watch.registered('one');
-  expect(await watch.call('watch-clear', other)).toBeNull();
+  expect(await watch.call('watch-clear', { link: other, revoked: true })).toBeNull();
   expect(device.clear).not.toHaveBeenCalled();
-  expect(await watch.call('watch-link')).toBe(grant.link);
-  expect(await watch.call('watch-clear', grant.link)).toBeNull();
+  expect(await watch.call('watch-link', 'one')).toBe(grant.link);
+  expect(await watch.call('watch-clear', { link: grant.link, revoked: true })).toBeNull();
+  expect(remove).not.toHaveBeenCalled();
   expect(device.clear).toHaveBeenCalledWith(grant.link);
-  expect(await watch.call('watch-link')).toBeNull();
+  expect(await watch.call('watch-link', 'one')).toBeNull();
   await watch.call('watch-pair', grant);
   watch.leave();
   expect(device.clear).toHaveBeenCalledTimes(2);
@@ -116,22 +125,74 @@ it('keeps a link through re-registration but clears only that link on disconnect
   await watch.call('watch-pair', grant);
   forgetWatch();
   expect(device.clear).toHaveBeenCalledTimes(3);
-  expect(await watch.call('watch-link')).toBeNull();
+  expect(await watch.call('watch-link', 'one')).toBeNull();
 });
 
-it('clears a previous account after restarting and drops a late reply after an account change', async () => {
+it('recovers only the same account’s link before registration, even with the Watch out of range', async () => {
   const first = phone();
   await first.watch.call('watch-pair', grant);
   first.close();
+  device.state.mockResolvedValue('none');
   const { watch } = phone();
-  const reply = Promise.withResolvers<string>();
-  device.link.mockReturnValueOnce(reply.promise);
-  const link = watch.call('watch-link');
+  watch.started();
+  expect(await watch.call('watch-link', 'one')).toBe(grant.link);
+  expect(await watch.call('watch-link', 'two')).toBeNull();
   watch.registered('two');
-  reply.resolve(grant.link);
-  expect(await link).toBeNull();
+  expect(await watch.call('watch-link', 'one')).toBeNull();
   expect(device.clear).toHaveBeenCalledWith(grant.link);
+  expect(remove).toHaveBeenCalledOnce();
   expect(await watch.call('watch-pair', grant)).toBe(false);
+});
+
+it('retries offline sign-out after restart only at the saved HTTPS origin without cookies or redirects', async () => {
+  const first = phone();
+  await first.watch.call('watch-pair', grant);
+  remove.mockRejectedValueOnce(new Error('Offline'));
+  first.watch.leave();
+  first.close();
+  await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce());
+  expect(await first.watch.call('watch-link', 'one')).toBe(false);
+  phone('https://new.example');
+  await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
+  for (const call of remove.mock.calls)
+    expect(call).toEqual([
+      `${server}/api/phone/watch/${grant.link}`,
+      expect.objectContaining({
+        method: 'DELETE',
+        credentials: 'omit',
+        redirect: 'error',
+        headers: { authorization: `Bearer ${grant.removalKey}` },
+      }),
+    ]);
+  expect([...kept.values()].join('')).not.toContain(grant.removalKey);
+});
+
+it('keeps an unsuccessful Disconnect for retry without removing a later pairing', async () => {
+  const { watch, close } = phone();
+  await watch.call('watch-pair', grant);
+  remove.mockResolvedValueOnce({ status: 503 });
+  await watch.call('watch-clear', { link: grant.link, revoked: false });
+  expect(await watch.call('watch-link', 'one')).toBeNull();
+  expect(await watch.call('watch-pair', { ...grant, link: other, removalKey: 's'.repeat(43) })).toBe(true);
+  close();
+  const fresh = phone();
+  expect(await fresh.watch.call('watch-link', 'one')).toBe(other);
+  expect(remove).toHaveBeenCalledTimes(2);
+  expect(remove).toHaveBeenLastCalledWith(`${server}/api/phone/watch/${grant.link}`, expect.anything());
+  expect(device.clear).toHaveBeenCalledExactlyOnceWith(grant.link);
+});
+
+it('revokes the previous pairing by its own key when the iPhone receives a replacement', async () => {
+  const { watch } = phone();
+  await watch.call('watch-pair', grant);
+  expect(await watch.call('watch-pair', { ...grant, link: other, removalKey: 's'.repeat(43) })).toBe(true);
+  expect(remove).toHaveBeenCalledExactlyOnceWith(
+    `${server}/api/phone/watch/${grant.link}`,
+    expect.objectContaining({
+      headers: { authorization: `Bearer ${grant.removalKey}` },
+    }),
+  );
+  expect(await watch.call('watch-link', 'one')).toBe(other);
 });
 
 it('cannot restore a cancelled pairing with a late acknowledgement', async () => {
@@ -145,7 +206,7 @@ it('cannot restore a cancelled pairing with a late acknowledgement', async () =>
   ack.resolve(true);
   expect(await paired).toBe(false);
   watch.registered('one');
-  expect(await watch.call('watch-link')).toBeNull();
+  expect(await watch.call('watch-link', 'one')).toBeNull();
 });
 
 it('does not deliver a revoked grant even if the Watch becomes reachable after cancellation', async () => {
@@ -153,7 +214,7 @@ it('does not deliver a revoked grant even if the Watch becomes reachable after c
   const state = Promise.withResolvers<string>();
   device.state.mockReturnValueOnce(state.promise);
   const pairing = watch.call('watch-pair', grant);
-  await watch.call('watch-clear', grant.link);
+  await watch.call('watch-clear', { link: grant.link, revoked: true });
   state.resolve('reachable');
   expect(await pairing).toBe(false);
   expect(device.pair).not.toHaveBeenCalled();
@@ -165,29 +226,26 @@ it('can reconnect after a timeout without letting a late acknowledgement replace
   device.pair.mockReturnValueOnce(ack.promise);
   const first = watch.call('watch-pair', grant);
   await vi.waitFor(() => expect(device.pair).toHaveBeenCalledOnce());
-  await watch.call('watch-clear', grant.link);
+  await watch.call('watch-clear', { link: grant.link, revoked: true });
   expect(await watch.call('watch-pair', { ...grant, link: other, token: 'new' })).toBe(true);
   ack.resolve(true);
   expect(await first).toBe(false);
-  device.link.mockResolvedValueOnce(other);
-  expect(await watch.call('watch-link')).toBe(other);
+  expect(await watch.call('watch-link', 'one')).toBe(other);
   expect(device.clear).toHaveBeenCalledExactlyOnceWith(grant.link);
 });
 
-it('does not renew across a page reload or a trip to the background, even after reopening', async () => {
+it('allows the same account to recover management across reload and background without re-pairing', async () => {
   const { watch } = phone();
   await watch.call('watch-pair', grant);
-  const request = watch.call('watch-link');
   watch.started();
-  expect(await request).toBeNull();
   expect(await watch.call('watch-pair', grant)).toBe(false);
   watch.registered('one');
-  const next = watch.call('watch-link');
   const change = app.addEventListener.mock.calls[0]?.[1];
   change?.('background');
   change?.('active');
-  expect(await next).toBeNull();
-  expect(await watch.call('watch-link')).toBe(grant.link);
+  expect(await watch.call('watch-link', 'one')).toBe(grant.link);
+  expect(device.pair).toHaveBeenCalledOnce();
+  expect(remove).not.toHaveBeenCalled();
 });
 
 it('clears an uncertain delivery and never returns an error or a token to the page', async () => {
@@ -195,13 +253,12 @@ it('clears an uncertain delivery and never returns an error or a token to the pa
   device.pair.mockRejectedValueOnce(new Error('Missing acknowledgement'));
   expect(await watch.call('watch-pair', grant)).toBe(false);
   expect(device.clear).toHaveBeenCalledWith(grant.link);
-  expect(await watch.call('watch-link')).toBeNull();
+  expect(await watch.call('watch-link', 'one')).toBeNull();
   expect(await watch.call('watch-pair', grant)).toBe(true);
-  device.link.mockRejectedValueOnce(new Error('Lost reachability'));
-  expect(await watch.call('watch-link')).toBeNull();
+  expect(await watch.call('watch-link', 'one')).toBe(grant.link);
 });
 
-it('does not pair, renew, or notify under the lock or in the background, and tells the page on unlock', async () => {
+it('does not pair, return a link or notify under the lock or in the background, and tells the page on unlock', async () => {
   const { watch, notify, close } = phone();
   await watch.call('watch-pair', grant);
   const reachable = device.addListener.mock.calls[0]?.[1];
@@ -209,12 +266,12 @@ it('does not pair, renew, or notify under the lock or in the background, and tel
   app.currentState = 'background';
   reachable?.();
   expect(await watch.call('watch-pair', grant)).toBe(false);
-  expect(await watch.call('watch-link')).toBeNull();
+  expect(await watch.call('watch-link', 'one')).toBe(false);
   close();
   app.currentState = 'active';
   reachable?.();
   expect(await watch.call('watch-pair', grant)).toBe(false);
-  expect(await watch.call('watch-link')).toBeNull();
+  expect(await watch.call('watch-link', 'one')).toBe(false);
   expect(notify).not.toHaveBeenCalled();
   watch.open(notify);
   await vi.waitFor(() => expect(notify).toHaveBeenCalledOnce());
@@ -222,5 +279,16 @@ it('does not pair, renew, or notify under the lock or in the background, and tel
   device.addListener.mock.calls.at(-1)?.[1]();
   expect(notify).toHaveBeenCalledTimes(2);
   expect(device.pair).toHaveBeenCalledOnce();
-  expect(device.link).not.toHaveBeenCalled();
+});
+
+it('notifies an already open Settings page on unlock after missing registration, even out of range', async () => {
+  const { watch, close } = phone();
+  await watch.call('watch-pair', grant);
+  close();
+  device.state.mockResolvedValue('none');
+  expect(await watch.call('watch-link', 'one')).toBe(false);
+  const notify = vi.fn();
+  watch.open(notify);
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledOnce());
+  expect(await watch.call('watch-link', 'one')).toBe(grant.link);
 });

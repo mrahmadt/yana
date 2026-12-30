@@ -42,6 +42,7 @@ beforeAll(async () => {
   const grant = await phone.post(settings, {});
   expect(grant.status).toBe(200);
   link = grant.json.link;
+  expect((await phone.post(`${settings}/confirm`, { link })).status).toBe(204);
   watch = { authorization: `Bearer ${grant.json.token}` };
 });
 

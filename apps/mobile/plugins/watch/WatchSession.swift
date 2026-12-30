@@ -41,7 +41,7 @@ final class WatchSession: NSObject, ObservableObject {
 
   func pause() { active = false }
 
-  // A clear can arrive while the keychain is locked. Apply it before returning a link or using it again.
+  // A clear can arrive while the keychain is locked. Apply it before using the account again.
   private func read() throws -> WatchAccount? {
     var account = try store.read()
     if let link = account?.link, toClear.contains(link) {
@@ -73,8 +73,6 @@ final class WatchSession: NSObject, ObservableObject {
         reset(account)
         if active { refresh() }
         return ["ok": true]
-      case "link":
-        if let account = try read(), account.token != nil { return ["link": account.link] }
       case "clear":
         if let removed = message["link"] as? String {
           toClear.insert(removed)

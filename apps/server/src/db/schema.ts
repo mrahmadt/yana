@@ -1427,10 +1427,6 @@ export const phones = pgTable(
     // The relay's token for the iPhone's widgets; null: there are none, or iOS is older than 26.
     widgetsToken: text('widgets_token'),
     secretHash: text('secret_hash').notNull().unique(),
-    // A paired Watch has its own limited access. Deleting the phone or its sign-in removes both.
-    watchLink: uuid('watch_link'),
-    watchHash: text('watch_hash').unique(),
-    watchUntil: timestamp('watch_until', { withTimezone: true }),
     // Whether the person approves sign-ins elsewhere on it.
     approves: boolean('approves').notNull().default(false),
     // When it last read the places that it watches; null: it never did, as without the person's leave to watch them.
@@ -1439,6 +1435,22 @@ export const phones = pgTable(
   },
   (table) => [index('phones_user_idx').on(table.userId)],
 );
+
+// The phone's sign-in owns setup and removal. On ordinary expiry the confirmed grant
+// detaches before cleanup. Explicit sign-out and revocation still cascade.
+export const watchGrants = pgTable('watch_grants', {
+  link: uuid('link').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  sessionId: text('session_id')
+    .unique()
+    .references(() => session.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  removalHash: text('removal_hash').notNull(),
+  // Only an acknowledged handoff has no deadline.
+  pendingUntil: timestamp('pending_until', { withTimezone: true }),
+});
 
 // What the person gave on a card that asked for an API key: the key saved, or chosen from the vault. The reply's call
 // reads it once the card is answered.

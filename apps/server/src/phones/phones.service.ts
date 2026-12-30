@@ -28,7 +28,7 @@ import type { ChatService } from '../chat/chat.service';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, chats, groups, messages, phones, spaces, user } from '../db/schema';
+import { assistants, chats, groups, messages, phones, session, spaces, user, watchGrants } from '../db/schema';
 import { ConflictException, NotFoundException } from '../errors';
 import { CONFIG, DB } from '../tokens';
 
@@ -84,7 +84,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   async register(
     userId: string,
     sessionId: string,
-    { platform, relayToken }: z.output<typeof PhoneInputSchema>,
+    { platform, relayToken, watchLink }: z.output<typeof PhoneInputSchema>,
   ): Promise<PhoneRegistered> {
     const secret = randomBytes(32).toString('base64url');
     const values = { userId, platform, relayToken, secretHash: hash(secret), seenAt: new Date() };
@@ -92,6 +92,22 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       .insert(phones)
       .values({ sessionId, ...values })
       .onConflictDoUpdate({ target: phones.sessionId, set: values });
+    // A returning iPhone can manage its existing grant even when its old cookie
+    // expired without a final request. Never take over another live registration.
+    if (platform === 'ios' && watchLink) {
+      await this.db
+        .update(watchGrants)
+        .set({ sessionId })
+        .where(
+          and(
+            eq(watchGrants.link, watchLink),
+            eq(watchGrants.userId, userId),
+            sql`${watchGrants.pendingUntil} is null`,
+            sql`not exists (select 1 from ${session} where ${session.id} = ${watchGrants.sessionId} and ${session.expiresAt} > now())`,
+            sql`not exists (select 1 from ${watchGrants} existing where existing.session_id = ${sessionId})`,
+          ),
+        );
+    }
     this.later(`badge ${userId}`, () => this.tellBadge(userId));
     return { secret, person: userId };
   }
@@ -184,7 +200,10 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   async remove(id: string): Promise<void> {
-    await this.db.delete(phones).where(eq(phones.id, id));
+    await this.db.transaction(async (tx) => {
+      const [phone] = await tx.delete(phones).where(eq(phones.id, id)).returning({ sessionId: phones.sessionId });
+      if (phone) await tx.delete(watchGrants).where(eq(watchGrants.sessionId, phone.sessionId));
+    });
     this.badges.delete(id);
     this.glances.delete(id);
   }

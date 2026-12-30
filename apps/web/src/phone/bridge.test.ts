@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { type PhoneBridge, startPhoneRegistration } from './bridge';
+import { type PhoneBridge, phoneReady, startPhoneRegistration } from './bridge';
 
 const link = '738e0d71-c5c5-4a4f-805f-fae350c7498a';
 const input = { platform: 'ios', relayToken: null };
@@ -8,7 +8,11 @@ const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
 const tick = () => vi.advanceTimersByTimeAsync(0);
 let stop: () => void;
 
-function open(reachable: () => Promise<string | null>, platform: PhoneBridge['platform'] = 'ios', userId = 'sam') {
+function open(
+  reachable: () => Promise<string | null | false>,
+  platform: PhoneBridge['platform'] = 'ios',
+  userId = 'sam',
+) {
   const sent: unknown[] = [];
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     sent.push([method, path, JSON.parse(String(body))]);
@@ -37,18 +41,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const renew = ['POST', '/api/phone/watch/renew', { link }];
-
-it('finishes registering the signed-in phone first and renews a reachable Watch even within the same hour', async () => {
+it('registers the signed-in phone with its saved link once without renewing on Watch reachability', async () => {
   const sent = open(async () => link);
   window.dispatchEvent(new Event('yana-watch'));
   await tick();
   expect(sent).toEqual([
     ['register', undefined],
-    ['PUT', '/api/phone', input],
+    ['watch-link', 'sam'],
+    ['PUT', '/api/phone', { ...input, watchLink: link }],
     ['registered', registered],
-    ['watch-link', undefined],
-    renew,
   ]);
   sent.length = 0;
   page.visibilityState = 'hidden';
@@ -59,27 +60,56 @@ it('finishes registering the signed-in phone first and renews a reachable Watch 
   page.visibilityState = 'visible';
   page.dispatchEvent(new Event('visibilitychange'));
   await tick();
-  expect(sent).toEqual([['watch-link', undefined], renew]);
+  expect(sent).toEqual([]);
 });
 
-it('checks again when the Watch becomes reachable during a check, and ignores an answer after sign-out', async () => {
-  const first = Promise.withResolvers<null>();
+it('ignores an answer after sign-out', async () => {
   const last = Promise.withResolvers<string>();
-  const read = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(link).mockReturnValue(last.promise);
-  const sent = open(read);
-  await tick();
-  window.dispatchEvent(new Event('yana-watch'));
-  first.resolve(null);
-  await tick();
-  expect(sent.slice(3)).toEqual([['watch-link', undefined], ['watch-link', undefined], renew]);
-  window.dispatchEvent(new Event('yana-watch'));
+  const sent = open(() => last.promise);
   await tick();
   stop();
   last.resolve(link);
   window.dispatchEvent(new Event('yana-watch'));
   page.dispatchEvent(new Event('visibilitychange'));
   await tick();
-  expect(sent.slice(6)).toEqual([['watch-link', undefined]]);
+  expect(sent).toEqual([
+    ['register', undefined],
+    ['watch-link', 'sam'],
+  ]);
+});
+
+it('recovers a saved link when Settings opens after a locked registration', async () => {
+  const saved = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(link);
+  const sent = open(saved);
+  await tick();
+  expect(sent).toContainEqual(['PUT', '/api/phone', input]);
+  await phoneReady();
+  await phoneReady();
+  expect(saved).toHaveBeenCalledTimes(2);
+  expect(sent).toContainEqual(['PUT', '/api/phone', { ...input, watchLink: link }]);
+});
+
+it('does not replace a working phone secret on each foreground or Settings check under the lock', async () => {
+  const saved = vi.fn().mockResolvedValue(false);
+  const sent = open(saved);
+  await tick();
+  page.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  await phoneReady();
+  saved.mockResolvedValue(null);
+  await phoneReady();
+  expect(sent.filter((entry) => Array.isArray(entry) && entry[0] === 'PUT')).toHaveLength(1);
+});
+
+it('checks the saved link after Settings joins an unfinished locked registration', async () => {
+  const locked = Promise.withResolvers<false>();
+  const saved = vi.fn().mockReturnValueOnce(locked.promise).mockResolvedValue(link);
+  const sent = open(saved);
+  await tick();
+  const settings = phoneReady();
+  locked.resolve(false);
+  await settings;
+  expect(sent).toContainEqual(['PUT', '/api/phone', { ...input, watchLink: link }]);
 });
 
 it('does not rotate the phone secret on an older app when the Watch call fails', async () => {
@@ -90,14 +120,15 @@ it('does not rotate the phone secret on an older app when the Watch call fails',
   page.dispatchEvent(new Event('visibilitychange'));
   await tick();
   expect(sent.filter((entry) => Array.isArray(entry) && entry[0] === 'PUT')).toHaveLength(1);
-  expect(sent).not.toContainEqual(renew);
+  expect(sent).toContainEqual(['PUT', '/api/phone', input]);
 });
 
-it('does not hand a different signed-in person’s registration to the phone or renew their Watch', async () => {
-  const sent = open(async () => link, 'ios', 'other');
+it('does not hand a different signed-in person’s registration to the phone', async () => {
+  const sent = open(async () => null, 'ios', 'other');
   await tick();
   expect(sent).toEqual([
     ['register', undefined],
+    ['watch-link', 'other'],
     ['PUT', '/api/phone', input],
   ]);
 });

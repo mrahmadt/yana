@@ -4,7 +4,8 @@ import { PhoneApprovalSchema, PhoneCaptureSchema } from './phones';
 // A signed-in iPhone configures the Watch. Only the Watch's own credential goes to it.
 const id = z.uuid().toLowerCase();
 export const WatchLinkSchema = z.strictObject({ link: id });
-export type WatchGrant = { link: string; token: string; person: string };
+// The removal key stays on the iPhone. It can only revoke this particular grant.
+export type WatchGrant = { link: string; token: string; person: string; removalKey: string };
 const choice = z.strictObject({ id, confirm: z.boolean() });
 export const WatchButtonsSchema = z.strictObject({
   buttons: z

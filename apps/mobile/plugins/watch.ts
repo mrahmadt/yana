@@ -39,7 +39,7 @@ enum WatchStyle {
   static let metadata: CGFloat = ${clarity.text.metadata.fontSize}
   static let badge: CGFloat = ${clarity.text.label.lineHeight}
   static let rowText: CGFloat = ${clarity.space[6] + clarity.space[4]}
-  static let mic: CGFloat = ${clarity.space[6] + clarity.space[1]}
+  static let mic: CGFloat = ${clarity.space[6]}
   static let symbol: CGFloat = ${clarity.space[5]}
   static let inset: CGFloat = ${clarity.space[0]}
   static let heading: CGFloat = ${clarity.text['section-title'].fontSize}

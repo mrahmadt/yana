@@ -20,6 +20,7 @@ async function pair(phone: typeof owner) {
   expect((await phone.put('/api/phone', { platform: 'ios', relayToken: null })).status).toBe(200);
   const grant = await phone.post('/api/phone/watch', {});
   expect(grant.status).toBe(200);
+  expect((await phone.post('/api/phone/watch/confirm', { link: grant.json.link })).status).toBe(204);
   return grant.json.token as string;
 }
 

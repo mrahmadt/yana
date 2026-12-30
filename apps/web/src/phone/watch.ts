@@ -42,21 +42,29 @@ async function acknowledged(phone: PhoneBridge, grant: WatchGrant) {
 // Do not put the credential in component state or the query cache. Only the link identifies a removal.
 export async function connectWatch(phone: PhoneBridge, userId: string, current: () => boolean) {
   if ((await watchStatus(phone)) !== 'available' || !current()) throw new Error(i18n.t('settings.watch.failed'));
-  const { link, token, person } = await api<WatchGrant>('POST', path, {});
-  if (person === userId && current() && (await acknowledged(phone, { link, token, person })) && current()) return link;
-  try {
-    await disconnectWatch(phone, link);
-  } catch {
-    throw new Error(i18n.t('settings.watch.cleanup'));
+  const grant = await api<WatchGrant>('POST', path, {});
+  const { link, person } = grant;
+  if (person === userId && current() && (await acknowledged(phone, grant)) && current()) {
+    try {
+      await api('POST', `${path}/confirm`, { link });
+      if (current()) return link;
+    } catch {
+      // A lost reply might mean the server already confirmed. Revoke the exact link below.
+    }
   }
+  await disconnectWatch(phone, link);
   throw new Error(i18n.t('settings.watch.failed'));
 }
 
 export async function disconnectWatch(phone: PhoneBridge, link: string) {
+  let revoked = false;
   try {
     await api('DELETE', `${path}/${link}`);
+    revoked = true;
+  } catch {
+    throw new Error(i18n.t('settings.watch.cleanup'));
   } finally {
-    void phone.call('watch-clear', link).catch(() => {});
+    void phone.call('watch-clear', { link, revoked }).catch(() => {});
   }
 }
 

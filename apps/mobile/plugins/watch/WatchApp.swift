@@ -75,7 +75,7 @@ private struct WatchView: View {
   var body: some View {
     let hidden = phase != .active || dimmed
     NavigationStack(path: $path) {
-      screen {
+      screen(topInset: 0) {
         if let result = session.result {
           outcome(result)
         } else if let home = session.home {
@@ -130,7 +130,7 @@ private struct WatchView: View {
     homePosition.scrollTo(edge: .top)
   }
 
-  private func screen<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+  private func screen<Content: View>(topInset: CGFloat = WatchStyle.inset, @ViewBuilder content: () -> Content) -> some View {
     ScrollView {
       VStack(alignment: .leading, spacing: WatchStyle.gap) {
         if session.work != nil {
@@ -143,7 +143,7 @@ private struct WatchView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, WatchStyle.gutter)
-      .padding(.top, WatchStyle.inset)
+      .padding(.top, topInset)
       .padding(.bottom, WatchStyle.gap)
       .font(font(WatchStyle.size))
       .foregroundStyle(WatchStyle.ink)
@@ -232,7 +232,7 @@ private struct WatchView: View {
       .fixedSize()
     return Button(action: action) {
       if compact {
-        VStack(spacing: WatchStyle.inset) {
+        VStack(spacing: 0) {
           mark
             .frame(width: WatchStyle.touch, height: WatchStyle.touch)
             .background(fill, in: Circle())
@@ -283,7 +283,7 @@ private struct WatchView: View {
     // Capture the binding (including the link) before presenting system input.
     let field = input(for: target)
     return TextFieldLink(prompt: Text(verbatim: t("tell"))) {
-      VStack(spacing: WatchStyle.inset) {
+      VStack(spacing: 0) {
         symbol("Mic", size: WatchStyle.symbol)
           .foregroundStyle(WatchStyle.onAction)
           .frame(width: WatchStyle.mic, height: WatchStyle.mic)

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { resetPassword } from '../src/reset-password';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -69,14 +70,27 @@ afterAll(async () => {
   await yana?.close();
 });
 
-async function pair() {
+async function pair(account = login) {
   const phone = yana.browser();
-  expect((await phone.post('/api/auth/sign-in/email', login)).status).toBe(200);
+  expect((await phone.post('/api/auth/sign-in/email', account)).status).toBe(200);
   const registered = await phone.put('/api/phone', ios);
   const issued = await phone.post(path);
   expect(issued.status).toBe(200);
   expect(issued.json.person).toBe(registered.json.person);
-  return { phone, secret: registered.json.secret, token: issued.json.token, link: issued.json.link };
+  const { token, link, removalKey, person } = issued.json;
+  expect((await phone.post(`${path}/confirm`, { link })).status).toBe(204);
+  return { phone, secret: registered.json.secret, token, link, removalKey, person };
+}
+
+async function idle(phone: typeof owner) {
+  const { session } = (await phone.get('/api/auth/get-session')).json;
+  await yana.db.pool.query("update session set expires_at = now() - interval '180 days' where id = $1", [session.id]);
+}
+
+async function rejected(token: string) {
+  expect((await read(token)).status).toBe(401);
+  for (const action of ['capture', 'run', 'answer'])
+    expect((await yana.browser().post(`/api/watch/${action}`, {}, bearer(token))).status).toBe(401);
 }
 
 it('requires a signed-in iOS registration and keeps the phone and Watch credentials separate', async () => {
@@ -95,33 +109,41 @@ it('requires a signed-in iOS registration and keeps the phone and Watch credenti
   expect((await yana.browser().post(path, {}, bearer(token))).status).toBe(401);
 });
 
-it('renews only the matching link, survives phone registration and disconnects without revoking the phone', async () => {
+it('survives phone registration and disconnects without revoking another phone or the phone itself', async () => {
   const { phone, token, link } = await pair();
   const second = await pair();
   const { secret } = (await phone.put('/api/phone', ios)).json;
-  await yana.db.pool.query("update phones set watch_until = now() + interval '1 minute' where watch_link = $1", [link]);
-  expect((await second.phone.post(`${path}/renew`, { link })).status).toBe(404);
-  expect((await phone.post(`${path}/renew`, { link })).status).toBe(204);
-  const { rows } = await yana.db.pool.query(
-    "select watch_until > now() + interval '1 day' as renewed from phones where watch_link = $1",
-    [link],
-  );
-  expect(rows).toEqual([{ renewed: true }]);
+  expect((await second.phone.request('DELETE', `${path}/${link}`)).status).toBe(404);
   expect((await read(token)).status).toBe(200);
   expect((await phone.request('DELETE', `${path}/${link}`)).status).toBe(204);
   expect((await read(token)).status).toBe(401);
-  expect((await phone.post(`${path}/renew`, { link })).status).toBe(404);
+  expect((await phone.post(`${path}/confirm`, { link })).status).toBe(404);
   expect((await read(second.token)).status).toBe(200);
   expect((await yana.browser().get('/api/phone/targets', bearer(secret))).status).toBe(200);
 });
 
-it('rejects expired, replaced and signed-out access', async () => {
-  const { phone, token, link } = await pair();
-  await yana.db.pool.query("update phones set watch_until = now() - interval '1 second' where watch_link = $1", [link]);
-  expect((await read(token)).status).toBe(401);
-  expect((await phone.post(`${path}/renew`, { link })).status).toBe(404);
+it('expires abandoned handoffs and only accepts confirmation from the phone that paired', async () => {
+  const { phone } = await pair();
+  const second = await pair();
+  const { link, token } = (await phone.post(path)).json;
+  expect((await phone.get(path)).json.link).toBeNull();
+  expect((await read(token)).status).toBe(200);
+  // A 401 makes the Watch erase its credentials. This handoff is still in progress.
+  for (const action of ['capture', 'run', 'answer'])
+    expect((await yana.browser().post(`/api/watch/${action}`, {}, bearer(token))).status).toBe(403);
+  expect((await second.phone.post(`${path}/confirm`, { link })).status).toBe(404);
+  await yana.db.pool.query("update watch_grants set pending_until = now() - interval '1 second' where link = $1", [
+    link,
+  ]);
+  await rejected(token);
+  expect((await phone.post(`${path}/confirm`, { link })).status).toBe(404);
+});
+
+it('rejects replaced and signed-out access even after a late removal', async () => {
+  const { phone } = await pair();
   const old = (await phone.post(path)).json;
   const current = (await phone.post(path)).json;
+  expect((await phone.post(`${path}/confirm`, { link: current.link })).status).toBe(204);
   expect((await read(old.token)).status).toBe(401);
   await phone.request('DELETE', `${path}/${old.link}`);
   expect((await read(current.token)).status).toBe(200);
@@ -135,22 +157,140 @@ it('respects a new two-step sign-in requirement on reads and actions', async () 
   try {
     expect((await read(token)).status).toBe(401);
     expect((await yana.browser().post('/api/watch/capture', {}, bearer(token))).status).toBe(401);
-    expect((await phone.post(`${path}/renew`, { link })).status).toBe(403);
+    expect((await phone.post(`${path}/confirm`, { link })).status).toBe(403);
   } finally {
     await yana.db.pool.query('update server_settings set mfa_required = false');
   }
 });
 
-it('rejects a live Watch token immediately when the parent session expires or is revoked', async () => {
-  const { token, link } = await pair();
-  await yana.db.pool.query(
-    'update session set expires_at = now() where id = (select session_id from phones where watch_link = $1)',
-    [link],
-  );
-  expect((await read(token)).status).toBe(401);
+it.each(['/api/me', '/api/auth/get-session'])(
+  'survives 180 idle days and cleanup via %s, ending at sign-out',
+  async (route) => {
+    const { phone, token, link } = await pair();
+    await idle(phone);
+    expect((await read(token)).status).toBe(200);
+    const expired = await phone.get(route);
+    if (route === '/api/me') expect(expired.status).toBe(401);
+    else expect(expired.json).toBeNull();
+    expect((await yana.db.pool.query('select session_id from watch_grants where link = $1', [link])).rows).toEqual([
+      { session_id: null },
+    ]);
+    expect((await read(token)).status).toBe(200);
+    expect((await phone.post('/api/auth/sign-in/email', login)).status).toBe(200);
+    expect((await phone.put('/api/phone', { ...ios, watchLink: link })).status).toBe(200);
+    expect((await phone.get(path)).json.link).toBe(link);
+    expect((await read(token)).status).toBe(200);
+    await phone.post('/api/auth/sign-out');
+    await rejected(token);
+  },
+);
+
+it('recovers management even if the browser dropped the cookie without calling get-session', async () => {
+  const { phone, token, link } = await pair();
+  await idle(phone);
+  const fresh = yana.browser();
+  await fresh.post('/api/auth/sign-in/email', login);
+  await fresh.put('/api/phone', { ...ios, watchLink: link });
+  expect((await fresh.get(path)).json.link).toBe(link);
+  await phone.get('/api/auth/get-session');
+  expect((await read(token)).status).toBe(200);
+  await fresh.request('DELETE', `${path}/${link}`);
+  await rejected(token);
+});
+
+it('lets the iPhone key only remove its specific link after session cleanup', async () => {
+  const { token, removalKey, phone, link } = await pair();
+  const second = await pair();
+  await idle(phone);
+  await phone.get('/api/auth/get-session');
+  expect(removalKey).toEqual(expect.any(String));
+  await rejected(removalKey);
+  const guest = yana.browser();
+  expect((await guest.get(path, bearer(removalKey))).status).toBe(401);
+  expect((await guest.post(path, {}, bearer(removalKey))).status).toBe(401);
+  const remove = (id: string, key: string) => guest.raw('DELETE', `${path}/${id}`, undefined, bearer(key));
+  expect((await remove(link, token)).status).toBe(404);
+  expect((await remove(second.link, removalKey)).status).toBe(404);
+  expect((await read(token)).status).toBe(200);
+  expect((await remove(link, removalKey)).status).toBe(204);
+  expect((await remove(link, removalKey)).status).toBe(204);
+  await rejected(token);
+  expect((await read(second.token)).status).toBe(200);
+});
+
+it('revokes both active and detached watches on account-wide sign-out', async () => {
+  const detached = await pair();
+  await idle(detached.phone);
+  await detached.phone.get('/api/auth/get-session');
   const next = await pair();
   expect((await owner.post('/api/auth/revoke-other-sessions')).status).toBe(200);
-  expect((await read(next.token)).status).toBe(401);
+  await rejected(next.token);
+  await rejected(detached.token);
+});
+
+it('revokes only the matching Watch when its phone leaves or its session is revoked', async () => {
+  const first = await pair();
+  const next = await pair();
+  const { session } = (await first.phone.get('/api/auth/get-session')).json;
+  expect((await owner.post('/api/auth/revoke-session', { token: session.token })).status).toBe(200);
+  await rejected(first.token);
+  expect((await read(next.token)).status).toBe(200);
+  expect((await yana.browser().raw('DELETE', '/api/phone', undefined, bearer(next.secret))).status).toBe(204);
+  await rejected(next.token);
+});
+
+it('keeps grants with their owner and applies the password change choice to every Watch', async () => {
+  const other = await pair();
+  const account = { email: 'password@example.com', password: randomUUID() };
+  await owner.post('/api/people', { ...account, name: 'Dana' });
+  const first = await pair(account);
+  const second = await pair(account);
+  await idle(first.phone);
+  await first.phone.get('/api/auth/get-session');
+  const stranger = yana.browser();
+  await stranger.post('/api/auth/sign-in/email', login);
+  await stranger.put('/api/phone', { ...ios, watchLink: first.link });
+  expect((await stranger.get(path)).json.link).toBeNull();
+  expect((await stranger.request('DELETE', `${path}/${first.link}`)).status).toBe(404);
+  for (const revokeOtherSessions of [false, true]) {
+    const newPassword = randomUUID();
+    const changed = await second.phone.post('/api/auth/change-password', {
+      currentPassword: account.password,
+      newPassword,
+      revokeOtherSessions,
+    });
+    expect(changed.status).toBe(200);
+    account.password = newPassword;
+    expect((await read(first.token)).status).toBe(revokeOtherSessions ? 401 : 200);
+    expect((await read(second.token)).status).toBe(revokeOtherSessions ? 401 : 200);
+    expect((await read(other.token)).status).toBe(200);
+  }
+});
+
+it.each(['admin', 'cli', 'delete'])('ends detached access on account recovery or deletion: %s', async (action) => {
+  const account = { email: `${action}@example.com`, password: randomUUID() };
+  await owner.post('/api/people', { ...account, name: 'Dana' });
+  const { token, phone, person } = await pair(account);
+  await idle(phone);
+  await phone.get('/api/auth/get-session');
+  expect((await read(token)).status).toBe(200);
+  if (action === 'cli') expect(await resetPassword(yana.db.db, account.email)).toBeTruthy();
+  else if (action === 'admin')
+    expect((await owner.post(`/api/people/${person}/password`, { password: randomUUID() })).status).toBe(204);
+  else expect((await owner.request('DELETE', `/api/people/${person}`)).status).toBe(204);
+  await rejected(token);
+});
+
+it('blocks a banned account even when no phone session remains', async () => {
+  const { phone, token, person } = await pair();
+  await idle(phone);
+  await phone.get('/api/auth/get-session');
+  await yana.db.pool.query('update "user" set banned = true where id = $1', [person]);
+  try {
+    await rejected(token);
+  } finally {
+    await yana.db.pool.query('update "user" set banned = false where id = $1', [person]);
+  }
 });
 
 it('delivers a dictated note once, confirms the original chat and refuses to redirect a pending note', async () => {
