@@ -1,6 +1,9 @@
 # How Yana Desktop is packaged. The updater of the installed app reads the releases that `publish` names.
 appId: app.yana.desktop
 productName: Yana
+# Windows installs into a folder of this name; without it, that of the workspace package (@appdesktop).
+extraMetadata:
+  name: yana
 directories:
   output: release
 files:
@@ -30,3 +33,8 @@ mac:
   extendInfo:
     # The other languages: after-pack.mjs.
     NSLocalNetworkUsageDescription: Yana connects to your Yana server on your network.
+win:
+  icon: ../../brand/app-icons/windows/yana.ico
+  # Not signed: Windows warns at the first install. The updater checks the file against the checksum of the release.
+  target: [nsis]
+  artifactName: Yana-${version}-win-${arch}.${ext}

@@ -34,6 +34,8 @@ import { createUpdates } from './updates';
 // server to open, and what to do when it does not load) are served from yana-app://connect.
 
 app.setName('Yana');
+// Windows shows notifications only for the id that the installer gave the Start menu's shortcut (electron-builder.yml).
+if (process.platform === 'win32') app.setAppUserModelId('app.yana.desktop');
 
 const SCHEME = 'yana-app';
 const CONNECT_PAGE = `${SCHEME}://connect/connect.html`;
