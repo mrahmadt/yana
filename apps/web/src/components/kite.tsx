@@ -57,6 +57,7 @@ const useLessMotion = () =>
       return () => query.removeEventListener('change', changed);
     },
     () => lessMotion().matches,
+    () => false,
   );
 
 // The assistants whose reply has just finished while a page watched: their kite plays Done once.
@@ -83,6 +84,7 @@ const useDone = (assistantId: string) =>
       return () => doneListeners.delete(changed);
     },
     () => done.has(assistantId),
+    () => false,
   );
 
 // Each kite in each state is drawn once, by the brand kit, and kept.
