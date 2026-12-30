@@ -55,7 +55,7 @@ function limits(
     ...(!routines ? [notes ? 'or set reminders' : 'set reminders'] : []),
     ...(!notes ? ['or save notes outside this chat'] : []),
   ].join(', ');
-  return `- This is your one ongoing chat with the person: it is kept, and you are given its recent messages. You cannot ${cannot}. When asked for one of these, say plainly that you cannot do it yet, and help with what you can.`;
+  return `- This is your one ongoing chat with the person: it is kept, and you are given its recent messages. You cannot ${cannot}, unless one of your tools does it. When asked for one of these that no tool of yours does, say plainly that you cannot do it yet, and help with what you can.`;
 }
 
 // How to keep notes with remember. The archive's guide to Basic memory (`apps/api/src/memory/memory-block.ts`),
