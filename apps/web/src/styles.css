@@ -3835,6 +3835,14 @@ html[data-move="back"]::view-transition-new(root) {
   }
 }
 
+button.live-line {
+  cursor: pointer;
+}
+
+.live-line-stop:empty {
+  display: none;
+}
+
 button.live-line:hover {
   color: var(--color-ink);
 }

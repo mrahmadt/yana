@@ -1657,7 +1657,11 @@ export function Reply({
   // The one line that says what the assistant does now.
   const live = writing ? liveSteps(steps, showsPictures) : undefined;
   const mark = writer ? (
-    <AssistantMark assistant={{ ...writer, newest: message }} size="small" />
+    // Only its look and this reply: a routine of the assistant that waits for the person is not what the line is about.
+    <AssistantMark
+      assistant={{ id: writer.id, kite: writer.kite, photo: writer.photo, newest: message }}
+      size="small"
+    />
   ) : (
     <WorkingKite size="small" />
   );
@@ -2754,6 +2758,46 @@ function LiveTime() {
   );
 }
 
+const waitsForAnswer = (call: ToolCall) => call.name === 'ask_assistant' && call.status === 'running';
+
+// A wait for another assistant: after a while, the person can choose not to wait any longer.
+function StopWaiting({ call, before }: { call: ToolCall; before?: string }) {
+  const { t } = useTranslation();
+  const answerNow = useContext(AnswerNow);
+  const [waitedLong, setWaitedLong] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaitedLong(true), ANSWER_NOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!answerNow || !waitedLong) return null;
+  const leave = async () => {
+    setLeaving(true);
+    setProblem(null);
+    try {
+      await answerNow(call.id);
+    } catch (cause) {
+      setLeaving(false);
+      setProblem(errorText(cause));
+    }
+  };
+  return (
+    <>
+      {before}
+      <button type="button" className="link-button" disabled={leaving} onClick={() => void leave()}>
+        {leaving ? t('chat.answeringNow') : t('chat.answerNow')}
+      </button>
+      {problem && (
+        <span role="alert" className="tool-line-error">
+          {' '}
+          {problem}
+        </span>
+      )}
+    </>
+  );
+}
+
 // Stops what a call left running in the background.
 function StopBackground({ call, label }: { call: ToolCall; label?: string }) {
   const { t } = useTranslation();
@@ -2807,6 +2851,7 @@ function Steps({ calls, mark, line }: { calls: ToolCall[]; mark?: ReactNode; lin
   const [open, setOpen] = useState(false);
   const id = useId();
   const now = mark ? (calls.findLast((call) => call.status === 'running') ?? calls.at(-1)) : undefined;
+  const asked = calls.findLast(waitsForAnswer);
   const inBackground = calls.findLast((call) => backgroundOf(call)?.state === 'running');
   const failed = calls.filter(hasFailed).length;
   const refused = calls.filter(wasRefused).length;
@@ -2867,6 +2912,12 @@ function Steps({ calls, mark, line }: { calls: ToolCall[]; mark?: ReactNode; lin
           </span>
         </span>
       )}
+      {/* Open or closed, so that the wait counts from its start; the line of the call then has none. */}
+      {asked && (
+        <span className="live-line-stop">
+          <StopWaiting key={asked.id} call={asked} />
+        </span>
+      )}
       {/* Open, each running job has its own Stop. */}
       {inBackground && !open && (
         <span className="live-line-stop">
@@ -2874,7 +2925,7 @@ function Steps({ calls, mark, line }: { calls: ToolCall[]; mark?: ReactNode; lin
         </span>
       )}
       <ul id={id} hidden={!open} className="tool-lines tool-steps">
-        {open && calls.map(line)}
+        {open && (asked ? <AnswerNow.Provider value={null}>{calls.map(line)}</AnswerNow.Provider> : calls.map(line))}
       </ul>
     </li>
   );
@@ -2916,34 +2967,6 @@ function CallLine({
   const answer = call.name === 'ask_assistant' && call.status === 'done' ? call.ask?.answer : undefined;
   const { spaceId } = useParams();
   const replyTo = useContext(ReplyTo);
-  const answerNow = useContext(AnswerNow);
-  // A wait for another assistant: after a while, the person can choose not to wait any longer.
-  const waits = call.name === 'ask_assistant' && call.status === 'running' && answerNow !== null;
-  const [waitedLong, setWaitedLong] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-  const [leaveProblem, setLeaveProblem] = useState<string | null>(null);
-  useEffect(() => {
-    if (!waits) {
-      // A line that waits again (Keep going) starts its own wait.
-      setWaitedLong(false);
-      setLeaving(false);
-      setLeaveProblem(null);
-      return;
-    }
-    const timer = setTimeout(() => setWaitedLong(true), ANSWER_NOW_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [waits]);
-  async function leave() {
-    if (!answerNow) return;
-    setLeaving(true);
-    setLeaveProblem(null);
-    try {
-      await answerNow(call.id);
-    } catch (cause) {
-      setLeaving(false);
-      setLeaveProblem(errorText(cause));
-    }
-  }
   const more =
     found || queries.length > 0 || Boolean(answer) || Boolean(command) || Boolean(changed) || Boolean(actShot);
   // What the person asked with "@Name" is open until they fold it.
@@ -2991,20 +3014,7 @@ function CallLine({
             </span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
-          {waits && waitedLong && (
-            <>
-              {' · '}
-              <button type="button" className="link-button" disabled={leaving} onClick={() => void leave()}>
-                {leaving ? t('chat.answeringNow') : t('chat.answerNow')}
-              </button>
-              {leaveProblem && (
-                <span role="alert" className="tool-line-error">
-                  {' '}
-                  {leaveProblem}
-                </span>
-              )}
-            </>
-          )}
+          {waitsForAnswer(call) && <StopWaiting call={call} before=" · " />}
           {background?.state === 'running' && (
             <>
               {job && (
