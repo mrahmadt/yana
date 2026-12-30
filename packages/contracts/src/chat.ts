@@ -202,6 +202,9 @@ export type ToolCall = {
   // The work needs the assistant's computer, which the person turned off in its settings: the page offers, under the
   // reply, to turn it on.
   computerOffer?: true;
+  // The work needs a place that the person has not saved, by the name to give it: the page offers, under the reply, to
+  // add it.
+  placeOffer?: string;
   // The assistant's computer was rebuilt or updated (a new system) just before this call; shown once, above it.
   computerNote?: 'rebuilt' | 'updated' | 'restored';
   // A screen tool's picture of the screen after the call, by its id (GET /api/screen-pictures/:id).

@@ -49,6 +49,7 @@ export type ToolOutcome = {
   computer?: ToolCall['computer'];
   computerFile?: ToolCall['computerFile'];
   computerOffer?: true;
+  placeOffer?: string;
   computerNote?: ToolCall['computerNote'];
   screenPicture?: ToolCall['screenPicture'];
   pluginView?: ToolCall['pluginView'];

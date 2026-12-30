@@ -189,6 +189,25 @@ export function placesTools(
         }
       },
     },
+    place_offer: {
+      description:
+        'Show the person a card to add a place that their request needs (such as Home) and that is not saved, when they did not say where it is. They search the address or use their current location there, and then write to you to go on.',
+      input: z.object({ name: name.describe('The name to save it with, as the person calls it.') }),
+      pending: 'Offering to add the place…',
+      run: async (raw) => {
+        const input = z.object({ name }).parse(raw);
+        if (await places.named(userId, input.name))
+          return failed(`“${input.name}” is saved already.`, 'That place is saved already.');
+        return {
+          output: {
+            shown: 'A card under your reply. Say in one line what it is for. Do not ask for the address in words too.',
+          },
+          status: 'done',
+          summary: `Offered to add the place “${input.name}”`,
+          placeOffer: input.name,
+        };
+      },
+    },
     place_update: {
       description: 'Rename a saved place, move it (where, or lat and lng) or change its radius, by its current name.',
       input: UpdateInput,

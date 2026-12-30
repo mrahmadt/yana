@@ -991,6 +991,22 @@ describe('rules of server tools', () => {
     await chat.ended(id);
     expect(await reminders()).toEqual(['Early', 'Pack']);
 
+    // A place that is not saved: a card to add it, also after outside material; none for a saved one.
+    ai.script.push(
+      reading,
+      {
+        calls: [
+          { name: 'place_offer', args: { name: 'Home' } },
+          { name: 'place_offer', args: { name: 'cabin' } },
+        ],
+      },
+      { text: 'Add it.' },
+    );
+    expect((await chat.say('Read my notes and remind me at home')).tools.slice(1)).toMatchObject([
+      { status: 'done', placeOffer: 'Home', summary: 'Offered to add the place “Home”' },
+      { status: 'failed' },
+    ]);
+
     ai.script.push(reading, { calls: [save('Never', { minutes: 5 })] }, { text: 'Not saved.' });
     const denied = await chat.send('Read my notes and remind me');
     const last = await waitingCard(assistantId);

@@ -1857,6 +1857,11 @@
       "noteHint": "لا يراها غيرك",
       "placeholder": "[محفوظ في الخزنة باسم «{{title}}»]"
     },
+    "placeOffer": {
+      "title": "هل تريد إضافة <place>{{place}}</place>؟",
+      "text": "يحتاج <name>{{name}}</name> إلى معرفة مكانه ليكمل طلبك.",
+      "added": "أضفت «{{place}}» إلى أماكني. أكمل من فضلك."
+    },
     "computerOffer": {
       "title": "هل تريد تفعيل كمبيوتر <name>{{name}}</name>؟",
       "off": "هذا العمل يحتاج إلى كمبيوتر <name>{{name}}</name>. بعد ذلك اطلب مرة أخرى.",

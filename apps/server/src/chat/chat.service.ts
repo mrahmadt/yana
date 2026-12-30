@@ -637,6 +637,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
   ...(outcome.computerOffer && { computerOffer: outcome.computerOffer }),
+  ...(outcome.placeOffer && { placeOffer: outcome.placeOffer }),
   ...(outcome.computerNote && { computerNote: outcome.computerNote }),
   ...(outcome.screenPicture && { screenPicture: outcome.screenPicture }),
   ...(outcome.pluginView && { pluginView: outcome.pluginView }),
