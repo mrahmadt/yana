@@ -1796,12 +1796,13 @@ describe('a group that is changed', () => {
 // An MCP server on this machine with two tools: `note` keeps what it is given, `look` only reads.
 async function startNotes(name: string) {
   const notes: string[] = [];
+  let dropResponse: () => void;
   const handler = toNodeHandler(
     createMcpHandler(() => {
       const server = new McpServer({ name, version: '1.0.0' });
       server.registerTool('note', { description: 'Adds', inputSchema: z.object({ text: z.string() }) }, ({ text }) => {
         notes.push(text);
-        if (text === 'unconfirmed') return { isError: true, content: [{ type: 'text', text: 'Lost response' }] };
+        if (text === 'unconfirmed') dropResponse();
         return { content: [{ type: 'text', text: `Kept ${text}` }] };
       });
       server.registerTool(
@@ -1826,7 +1827,10 @@ async function startNotes(name: string) {
       return server;
     }),
   );
-  const http = createServer((request, response) => void handler(request, response));
+  const http = createServer((request, response) => {
+    if (request.method === 'POST') dropResponse = () => response.destroy();
+    void handler(request, response);
+  });
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
   return {
     notes,

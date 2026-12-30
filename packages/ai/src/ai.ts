@@ -888,9 +888,11 @@ const TOOL_FAILED = 'The tool failed. Say so plainly.';
 export const deniedResult = (reason: string, wrote = false) => ({
   denied: true,
   reason,
-  note: wrote
-    ? 'The person did not allow this. Do not try it again in this reply. The person wrote a new message instead; answer that message.'
-    : 'The person did not allow this. Do not try it again in this reply. Say plainly that you did not do it, and ask what they want instead.',
+  note: `The person did not allow this. Leave it undone, including through other tools, accounts or assistants. ${
+    wrote
+      ? 'The person wrote a new message instead; answer that message.'
+      : 'Say what you left undone and continue independent work.'
+  }`,
 });
 
 // The messages of a later model call within the room: the oldest leave first, never the newest message of the person

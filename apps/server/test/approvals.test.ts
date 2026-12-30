@@ -9,9 +9,9 @@ import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 const INSTRUCTIONS = 'Help me try approvals.';
 const WROTE_NOTE =
-  'The person did not allow this. Do not try it again in this reply. The person wrote a new message instead; answer that message.';
+  'The person did not allow this. Leave it undone, including through other tools, accounts or assistants. The person wrote a new message instead; answer that message.';
 const DENIED_NOTE =
-  'The person did not allow this. Do not try it again in this reply. Say plainly that you did not do it, and ask what they want instead.';
+  'The person did not allow this. Leave it undone, including through other tools, accounts or assistants. Say what you left undone and continue independent work.';
 
 // A model server that speaks the OpenAI chat API. A reply's requests (those with the assistant's instructions) take the
 // next answer of `script`: tool calls, or text; when it is empty, "Done.". Every other request gets "ok".

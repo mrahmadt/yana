@@ -155,8 +155,9 @@ function withAccount(schema: Record<string, unknown>, key: string, labels: strin
 
 const failed = (error: string, summary: string): ToolOutcome => ({ output: { error }, status: 'failed', summary });
 
-const CHECK_WRITE =
-  'This action may have gone through. Do not repeat it. Check the original account with a read-only tool if available. If you still cannot tell, say so and continue independent work.';
+const VERIFY_WRITE =
+  'If unclear, check the original account with a read-only tool if available. A missing result alone does not prove failure. If still unsure, say so without suggesting a retry and continue independent work.';
+const CHECK_WRITE = `This action may have gone through. Do not repeat it. ${VERIFY_WRITE}`;
 
 // A short view of a call's input for the card.
 const shownInput = (input: unknown) => {
@@ -368,6 +369,17 @@ export function serverRunTools(options: {
         plugin: { ...plugin(args), uncertain: identity(account.id, args) },
         ...toolLine('toolLines.pluginUncertain', { name: shown }),
       });
+      // A returned error may explain a refusal or a partial change. Give the model the details
+      // without treating the answer as a lost response or assuming that nothing happened.
+      const reported = (reason: string): ToolOutcome => ({
+        output: {
+          error: `${reason}\nRetry only if you can establish that nothing changed and the cause is resolved. ${VERIFY_WRITE}`,
+          ...(person && { person }),
+        },
+        status: 'failed',
+        plugin: plugin(args),
+        ...toolLine('toolLines.pluginError', { name: shown }),
+      });
       try {
         const client = await connection(opened, server, who, signal);
         running.set(opened, async (params, asking) => {
@@ -457,7 +469,7 @@ export function serverRunTools(options: {
               asks: { requests: requests as ServerAsks['requests'], again: true },
             };
         }
-        // The server refused this call (as for wrong arguments): its reason goes to the model, and the connection stays.
+        // A malformed request cannot have run. Other protocol errors can come from the tool itself.
         if (error instanceof ProtocolError) {
           if (
             started &&
@@ -469,7 +481,7 @@ export function serverRunTools(options: {
               ProtocolErrorCode.InvalidParams,
             ].includes(error.code)
           )
-            return unconfirmed(`${who} reported an error: ${hidden(error.message, secrets).slice(0, 1_000)}`);
+            return reported(`${who} reported an error: ${hidden(error.message, secrets).slice(0, 1_000)}`);
           return failed(
             `${choice.plugin} refused the call: ${hidden(error.message, secrets).slice(0, 1_000)}`,
             `${shown} refused the call`,
@@ -492,8 +504,12 @@ export function serverRunTools(options: {
           !choice.readOnly &&
           !['signIn', 'refused', 'address'].includes(problem.kind) &&
           !(error instanceof SignInRenewed || (error instanceof Error && error.cause instanceof SignInRenewed))
-        )
+        ) {
+          // A client error such as a rate limit is a reply. A gateway failure can hide a completed write.
+          const status = (error as { status?: number } | null)?.status;
+          if (status && status >= 400 && status < 500) return reported(message);
           return unconfirmed(message);
+        }
         return failed(
           problem.kind === 'signIn' ? `${message} Tell the person.` : `${message} Tell the person; it may work later.`,
           `Couldn’t use ${shown}`,
@@ -513,7 +529,7 @@ export function serverRunTools(options: {
       await options.noted(choice.pluginId, null, several ? who : undefined, { id: account.id }).catch(() => {});
       const text = cutOutput(hidden(answer.text, secrets), Math.max(1_000, options.maxChars()));
       options.used(text);
-      if (answer.failed && !choice.readOnly) return unconfirmed(text);
+      if (answer.failed && !choice.readOnly) return reported(text);
       return answer.failed
         ? {
             output: { error: text, ...(person && { person }) },

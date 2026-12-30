@@ -214,6 +214,7 @@ import {
   actedNote,
   answersNotice,
   askedInGroup,
+  connectedGuide,
   conversationOf,
   dayOf,
   FORMER_MEMBER,
@@ -612,7 +613,14 @@ const withEnded = (tools: ToolCall[]): ToolCall[] =>
           approval: { ...call.approval, decision: 'stopped' },
         }
       : call.status === 'running' || call.status === 'waiting'
-        ? { ...call, status: 'failed', ...CUT_SHORT }
+        ? {
+            ...call,
+            status: 'failed',
+            ...CUT_SHORT,
+            // The pending line alone cannot establish whether a write ran before the interruption.
+            ...(call.status === 'running' &&
+              call.plugin?.skipped && { plugin: { ...call.plugin, skipped: undefined } }),
+          }
         : call,
   );
 
@@ -1358,7 +1366,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return chosen.length > 0 ? chosen : undefined;
   }
 
-  // What server tools add to a reply's request, as skills': their definitions.
+  // What server tools add to a reply's request: their guide and definitions.
   private async serversCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number, db: Reader) {
     if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
     const chosen = await this.serverChoices(chat.assistantId, db);
@@ -1375,7 +1383,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       maxChars: () => 0,
       used: () => {},
     });
-    return tokensOf(toolsTextOf(tools));
+    return tokensOf(`${connectedGuide(false)}\n\n${toolsTextOf(tools)}`);
   }
 
   // What skills add to a reply's request, as open work's: the list and load_skill.
@@ -4652,12 +4660,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       hide,
       save: savedOnce,
     });
-    // In a group, Try again can append a new reply after another member spoke. The failed
-    // attempt stays in the conversation, so its tools are not in run.tools.
-    const groupRetry =
-      group && asked
-        ? before.filter((row) => row.seq > asked.seq && row.assistantId === run.assistantId && row.status === 'failed')
-        : [];
+    // A message that joined the task, or a group retry after another member spoke, continues
+    // in a new row. The earlier calls stay in the conversation instead of run.tools.
+    const earlierAttempts = before.filter(
+      (row) =>
+        task.has(row.id) ||
+        (group && asked && row.seq > asked.seq && row.assistantId === run.assistantId && row.status === 'failed'),
+    );
     const servers =
       run.choices.servers?.length &&
       serverRunTools({
@@ -4665,7 +4674,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         writes: {
           secret: this.config.SECRETS_KEY,
           scope: run.chatId,
-          uncertain: [...run.tools, ...groupRetry.flatMap((row) => row.tools)].flatMap(
+          uncertain: [...run.tools, ...earlierAttempts.flatMap((row) => row.tools)].flatMap(
             (call) => call.plugin?.uncertain ?? [],
           ),
         },
@@ -5037,6 +5046,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           Boolean(run.choices?.suggestPlugins) && (!group || Boolean(turn?.named && turn.waiting.length === 0)),
         places: withTools && Boolean(run.choices?.places),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
+        connected: withTools && Boolean(servers),
         suggestPlugins: Boolean(run.choices?.suggestPlugins) && withTools,
         ...(withTools && run.choices?.suggestSkills && { suggestSkills: run.choices.suggestSkills }),
         ...(team &&

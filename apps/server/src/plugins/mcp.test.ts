@@ -93,7 +93,9 @@ describe('server tools', () => {
           headers: {},
           managed: async () =>
             ({
-              callTool: async () => ({ isError: true, content: [{ type: 'text', text: 'Lost the response' }] }),
+              callTool: async () => {
+                throw new Error('fetch failed');
+              },
               close: async () => {},
             }) as unknown as Awaited<ReturnType<typeof connect>>,
         },
@@ -119,7 +121,7 @@ describe('server tools', () => {
     expect(await check('Work', [1, 2], 'p__save1')).toBeNull();
   });
 
-  it('leaves a write available after connection, sign-in and argument refusals', async () => {
+  it('leaves a write available after connection, sign-in and argument refusals or an error reply', async () => {
     let failure = 'connect';
     const { tools } = serverRunTools({
       choices: [
@@ -136,6 +138,9 @@ describe('server tools', () => {
               callTool: async () => {
                 if (failure === 'sign-in') throw Object.assign(new Error('refused'), { status: 401 });
                 if (failure === 'arguments') throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Missing title');
+                if (failure === 'rate') throw Object.assign(new Error('slow down'), { status: 429 });
+                if (failure === 'protocol') throw new ProtocolError(ProtocolErrorCode.InternalError, 'Server busy');
+                if (failure === 'tool') return { isError: true, content: [{ type: 'text', text: 'Check the title' }] };
                 return { content: [{ type: 'text', text: 'Saved' }] };
               },
               close: async () => {},
@@ -149,11 +154,15 @@ describe('server tools', () => {
       used: () => {},
     });
     const save = tools.p__save;
-    for (failure of ['connect', 'sign-in', 'arguments', 'none']) {
+    for (failure of ['connect', 'sign-in', 'arguments', 'rate', 'protocol', 'tool', 'none']) {
       expect(await save?.beforeApproval?.({}, 'call', 1)).toBeNull();
       const result = await save?.run({}, { signal: new AbortController().signal });
       expect(result?.status).toBe(failure === 'none' ? 'done' : 'failed');
       expect(result?.plugin?.uncertain).toBeUndefined();
+      if (['rate', 'protocol', 'tool'].includes(failure)) {
+        expect(result?.output).toMatchObject({ error: expect.stringMatching(/only if .*nothing changed/i) });
+        expect(result?.summaryKey).toBe('toolLines.pluginError');
+      }
       if (result) save?.completed?.(result);
     }
   });

@@ -361,6 +361,7 @@ export default interface Resources {
       "inBackground": "In the background: `{{command}}`",
       "lookedForPlugin": "Looked for a plugin",
       "memoryFull": "Memory is full, so nothing was saved.",
+      "pluginError": "{{name}} reported an error.",
       "pluginRepeat": "Skipped a repeat because {{name}} may have already completed the action.",
       "pluginUncertain": "Couldn’t confirm whether {{name}} completed the action.",
       "ran": "Ran `{{command}}`",

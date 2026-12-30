@@ -92,6 +92,72 @@ describe('instructionsFor', () => {
     expect(instructionsFor({ ...input, web: true, files: true })).toMatch(
       /You cannot [^.]*send anything to other people or services[^.]*, unless one of your tools does it\./,
     );
+    const screen = instructionsFor({ ...input, computer: 'screen' });
+    expect(screen).toMatch(/use apps on a screen[^.]*unless one of your tools does it/);
+    expect(screen).toContain('screen_look shows it to you');
+    expect(screen).not.toContain('You cannot see its screen');
+    expect(instructionsFor({ ...input, computer: true })).toContain('You cannot see its screen');
+  });
+
+  it('guides connected services independently of suggestions, within the authority of each kind of turn', () => {
+    const chat = instructionsFor({ ...input, connected: true, suggestPlugins: false });
+    expect(chat).toContain('Connected services:');
+    expect(chat).toContain('account and recipients');
+    expect(chat).toContain('draft in chat');
+    expect(chat).toContain('approval card');
+    expect(chat).toContain('only the fields needed');
+    expect(chat).toContain('only the stage confirmed');
+    expect(chat).not.toContain('plugin_suggest');
+    const work = instructionsFor({ ...input, connected: true, work: true, asks: true });
+    expect(work).toContain('Connected services:');
+    expect(work).toContain('do only what the task asks for');
+    expect(work).not.toContain('draft in chat');
+    for (const context of [{ suggestPlugins: true }, { work: true }, { asked: { by: 'Nora' } }])
+      expect(instructionsFor({ ...input, ...context })).not.toContain('Connected services:');
+  });
+
+  it('checks sources only where there are lookups and keeps follow-through in ordinary chat', () => {
+    for (const context of [{ web: true }, { files: true }, { connected: true }]) {
+      const text = instructionsFor({ ...input, ...context });
+      expect(text).toContain('at its source');
+      expect(text).toContain('different read-only lookup');
+      expect(text).toContain('a shorter title');
+      expect(text).toContain('before asking');
+    }
+    const chat = instructionsFor(input);
+    expect(chat).not.toContain('different read-only lookup');
+    expect(chat).toContain('Check and deliver');
+    expect(chat).toContain('questions, plans and reviews');
+    expect(chat).toContain('independent work first');
+    for (const context of [{ work: true }, { asked: { by: 'Nora' } }])
+      expect(instructionsFor({ ...input, ...context })).not.toContain('Check and deliver');
+  });
+
+  it('keeps corrections on the right item and saves only confirmed, lasting facts', () => {
+    const open = instructionsFor({ ...input, openWork: { canChange: true, items: [] } });
+    expect(open).toMatch(/open_work_update .* by id/);
+    expect(open).toContain('constraints and dependencies');
+    expect(open).toContain('calendar dates');
+    for (const memory of [
+      { kind: 'basic' as const, notes: '', used: '', canSave: true },
+      { kind: 'advanced' as const, canSave: true },
+    ]) {
+      const text = instructionsFor({ ...input, memory });
+      expect(text).toContain('stated or confirmed');
+      expect(text).toContain('calendar dates');
+    }
+    for (const notice of [
+      { kind: 'answered' as const, askId: 'id', assistantId: 'a', name: 'Nora', task: 'Find flights.' },
+      {
+        kind: 'job' as const,
+        jobId: 'job',
+        startedAt: at('10:00').toISOString(),
+        command: 'export',
+        exitCode: 0,
+        output: 'ok',
+      },
+    ])
+      expect(routineContext(notice, at('10:10'), 'Done.', 'UTC')).toContain('newer decisions');
   });
 
   it('tells an asked assistant that its answer goes to the main assistant, and that it saves nothing', () => {
@@ -381,7 +447,7 @@ describe('conversationOf', () => {
       call('Asked', { status: 'failed', approval: { decision: 'expired', question: {} } }),
     ]);
     expect(note).toContain(
-      'done: Sent; not known whether it was done: Mail, Stopped early; not known whether it was done: Mail, Asked.',
+      'Tool succeeded: Sent; not known whether it was done: Mail, Stopped early; not known whether it was done: Mail, Asked.',
     );
     expect(note).not.toContain('tell the person that it was done');
     expect(note).toContain('read-only');
@@ -411,6 +477,80 @@ describe('conversationOf', () => {
       expect(JSON.stringify(turns)).not.toContain('private-match');
     },
   );
+
+  it('keeps the warning when a joined task’s earlier tool results are shortened', () => {
+    const turns = conversationOf(
+      [
+        { ...message('user', 'Send it', '09:00'), required: true },
+        {
+          ...message('assistant', '', '09:01'),
+          tools: [
+            {
+              name: 'mail__send',
+              status: 'failed',
+              summary: 'Send via Work',
+              plugin: { id: 'p', name: 'Mail', uncertain: 'private-match' },
+            },
+          ],
+          steps: [{ text: '', calls: [{ name: 'mail__send', input: {}, output: 'x'.repeat(1000) }] }],
+        },
+        { ...message('user', 'Check my inbox too', '09:02'), required: true },
+      ],
+      'UTC',
+      500,
+      new Set(['mail__send']),
+    );
+    const text = JSON.stringify(turns);
+    expect(text).toContain('left out to fit');
+    expect(text).toContain('uncertain: Send via Work');
+    expect(text).not.toContain('private-match');
+  });
+
+  it('keeps a reported plugin error distinct from a lost reply when checking earlier work', () => {
+    const error = {
+      name: 'mail__send',
+      status: 'failed',
+      summary: 'Send via Work reported an error.',
+      summaryKey: 'toolLines.pluginError',
+      plugin: { id: 'p', name: 'Mail', did: 'private input' },
+    };
+    const turns = conversationOf(
+      [
+        message('user', 'Send it', '09:00'),
+        { ...message('assistant', '', '09:01'), tools: [error] },
+        message('user', 'Did it send?', '09:02'),
+      ],
+      'UTC',
+      1000,
+    );
+    expect(turns[1]?.content).toContain(error.summary);
+    expect(turns[1]?.content).not.toContain('private input');
+    for (const note of [turns[1]?.content, actedNote([error])]) {
+      expect(note).toMatch(/retry only if .*nothing changed/i);
+      expect(note).not.toContain('outcome was uncertain');
+    }
+  });
+
+  it('keeps a successful follow-up with the earlier error when the tool is no longer available', () => {
+    const write = { name: 'notes__save', plugin: { id: 'p', name: 'Notes', did: 'private input' } };
+    const turns = conversationOf(
+      [
+        message('user', 'Save my note', '09:00'),
+        {
+          ...message('assistant', 'Saved.', '09:01'),
+          tools: [
+            { ...write, status: 'failed', summary: 'Save reported an error.', summaryKey: 'toolLines.pluginError' },
+            { ...write, status: 'done', summary: 'Used save of Notes' },
+          ],
+        },
+        message('user', 'What happened?', '09:02'),
+      ],
+      'UTC',
+      1000,
+    );
+    expect(turns[1]?.content).toMatch(/Save reported an error.*succeeded.*Used save of Notes/i);
+    expect(turns[1]?.content).not.toContain('private input');
+  });
 
   it('leaves out a reply that failed or has no text, and joins the messages around it', () => {
     const turns = conversationOf(

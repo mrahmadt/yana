@@ -4,7 +4,14 @@ import { createServer, request, type Server, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { brotliDecompressSync } from 'node:zlib';
 import { AiError, ownSearchTools, type ReplyPart } from '@app/ai';
-import { type AssistantView, type ChatEvent, type ChatMessage, isUnread, type RoutineRun } from '@app/contracts';
+import {
+  type AssistantView,
+  type ChatEvent,
+  type ChatMessage,
+  isUnread,
+  type RoutineRun,
+  type ToolCall,
+} from '@app/contracts';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1161,7 +1168,7 @@ describe('Basic memory', () => {
       'vault_request',
       'web_fetch',
     ]);
-    expect(lastSystem()).toContain('Keep stable facts about the person');
+    expect(lastSystem()).toContain('lasting facts and preferences the person stated or confirmed');
     expect(lastSystem()).not.toContain('or save notes outside this chat');
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('added');
 
@@ -5237,6 +5244,34 @@ describe('summaries', () => {
     expect((await admin.get(`/api/chats/${chat}/summary?through=${summary?.through_seq}`)).status).toBe(404);
   });
 
+  it('keeps unconfirmed actions in a summary without plugin inputs, internal identifiers or failed prose', async () => {
+    await fresh();
+    for (const status of ['complete', 'stopped', 'failed']) {
+      const tool: ToolCall = {
+        id: 'call',
+        name: 'mail__send',
+        status: 'failed',
+        offset: 0,
+        summary: `Send via Work (${status})`,
+        plugin: { id: 'p', name: 'Mail', did: 'private input', uncertain: 'private identifier' },
+      };
+      await yana.db.pool.query(
+        `insert into messages (chat_id,role,status,text,tools) values
+         ($1,'user','complete','Send it','[]'), ($1,'assistant',$2,$3,$4)`,
+        [chat, status, status === 'failed' ? 'unfinished answer' : '', JSON.stringify([tool])],
+      );
+    }
+    await fill(30, 300);
+    ai.summary = 'The sends are unconfirmed.';
+    const start = ai.summaryRequests.length;
+    (await say('Correction: I will send any further copies myself.')).page.close();
+    const summary = JSON.stringify(ai.summaryRequests.slice(start));
+    for (const status of ['complete', 'stopped', 'failed']) expect(summary).toContain(`Send via Work (${status})`);
+    expect(summary).toContain('outcome was uncertain');
+    expect(summary).toContain('I will send any further copies myself');
+    expect(summary).not.toMatch(/private input|private identifier|unfinished answer/);
+  });
+
   it('keeps a late reminder separate from a private exchange during compaction', async () => {
     await fresh();
     await admin.put('/api/settings/memory', { mode: 'basic' });
@@ -5257,6 +5292,8 @@ describe('summaries', () => {
       expect(summary).toContain('Collect parcel');
       expect(summary).toContain('2020-01-04 09:00');
       expect(ai.saveRequests.length).toBeGreaterThan(saves);
+      expect(ai.saveRequests[saves]?.messages[0]?.content).toContain('stated or confirmed');
+      expect(ai.saveRequests[saves]?.messages[0]?.content).toContain('calendar dates');
       expect(JSON.stringify(ai.saveRequests.slice(saves))).not.toMatch(/4971|Collect parcel/);
     } finally {
       await admin.put('/api/settings/memory', { mode: 'off' });

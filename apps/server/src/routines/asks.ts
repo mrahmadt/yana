@@ -173,6 +173,8 @@ export class RoutineAsks {
         await this.change(run.task.userId, messageId, ['running'], {
           status: outcome.status,
           summary: outcome.summary,
+          ...(outcome.plugin && { plugin: outcome.plugin }),
+          ...(outcome.summaryKey && { summaryKey: outcome.summaryKey, summaryValues: outcome.summaryValues }),
         });
     };
     return { approve, ended };
@@ -284,16 +286,19 @@ export class RoutineAsks {
     userId: string,
     messageId: string,
     from: ToolCall['status'][],
-    to: { status: ToolCall['status']; summary?: string; decision?: NonNullable<ToolCall['approval']>['decision'] },
+    to: Pick<ToolCall, 'status' | 'plugin' | 'summaryKey' | 'summaryValues'> & {
+      summary?: string;
+      decision?: NonNullable<ToolCall['approval']>['decision'];
+    },
   ) {
     const changed = await this.db.transaction(async (tx) => {
       const [row] = await tx.select().from(messages).where(eq(messages.id, messageId)).for('update');
       const [call] = (row?.tools ?? []) as ToolCall[];
       if (!call?.approval || !from.includes(call.status)) return false;
-      const { decision, summary = call.approval.action, status } = to;
+      const { decision, summary = call.approval.action, ...line } = to;
       const next: ToolCall = {
         ...call,
-        status,
+        ...line,
         summary,
         approval: { ...call.approval, ...(decision && { decision }) },
       };
