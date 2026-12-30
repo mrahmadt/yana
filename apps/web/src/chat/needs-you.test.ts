@@ -59,7 +59,7 @@ const inChat = (element: ReactElement, screen = true) =>
 
 describe('the screen in the chat', () => {
   it('shows a look’s picture under its line, and an action’s behind Screen', () => {
-    const html = inChat(createElement(Reply, { message: reply([look, act]), name: 'Lina' }));
+    const html = inChat(createElement(Reply, { message: { ...reply([look, act]), status: 'complete' }, name: 'Lina' }));
     expect(html).toContain('href="/api/screen-pictures/p1"');
     expect(html).not.toContain('src="/api/screen-pictures/p2"');
     expect(html).toMatch(/aria-expanded="false"[^>]*>Screen/);

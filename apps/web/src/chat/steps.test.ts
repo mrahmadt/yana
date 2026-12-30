@@ -32,6 +32,7 @@ const html = (tools: ToolCall[], status: ChatMessage['status'] = 'complete', tex
         null,
         createElement(Reply, {
           name: 'Nora',
+          writer: { id: 'n', kite: 'rokkaku-saffron', photo: null },
           message: {
             id: 'm1',
             seq: 1,
@@ -86,9 +87,48 @@ describe('the steps of a reply', () => {
     const page = html([call('contacts'), call('groups', { status: 'running' })], 'streaming', '');
     expect(page).toContain('Used groups of');
     expect(page).not.toContain('Used contacts of');
-    expect(page).toContain('spinner');
+    expect(page).toContain('data-state="working"');
+    expect(page).toContain('working-outline');
+    expect(page).toContain('0s');
+    expect(page).not.toContain('spinner');
     expect(page).toContain('2 steps');
+    // A single call has the same line.
+    expect(html([call('contacts', { status: 'running' })], 'streaming', '')).toContain('1 step');
     // Once text follows, the line is a finished one.
     expect(html([call('contacts'), call('groups')], 'streaming')).toContain('Used <bdi>WhatsApp (Personal)</bdi>');
+  });
+
+  it('show one moving line: before the first step, and none while the person is asked', () => {
+    const marks = (page: string) => page.split('data-state="working"').length - 1;
+    expect(html([], 'streaming', '')).toContain('Nora is replying');
+    const reminder = call('r', { reminder: { assistantId: 'a', id: 'r' } });
+    expect(marks(html([], 'streaming', ''))).toBe(1);
+    expect(marks(html([call('a'), call('b'), reminder, call('c')], 'streaming', ''))).toBe(1);
+    expect(marks(html([call('a'), call('b'), reminder], 'streaming', ''))).toBe(1);
+    expect(marks(html([call('a'), call('w', { status: 'waiting' })], 'streaming', ''))).toBe(0);
+    expect(marks(html([call('a'), call('b')]))).toBe(0);
+  });
+
+  it('fold a background job with its Stop while the reply is written, and show it after', () => {
+    const job = call('job', {
+      name: 'computer_run',
+      plugin: undefined,
+      summary: 'In the background: `sleep 100`',
+      computerNote: 'updated',
+      computer: {
+        command: 'sleep 100',
+        exitCode: null,
+        output: '',
+        job: { id: 'j', state: 'running', startedAt: new Date().toISOString() },
+      },
+    });
+    const writing = html([call('a'), job, call('b')], 'streaming', '');
+    expect(writing).toContain('3 steps');
+    expect(writing).toContain('>Stop this background job</button>');
+    expect(writing).not.toContain('sleep 100');
+    expect(writing).not.toContain('The computer was updated');
+    const ended = html([call('a'), job, call('b')]);
+    expect(ended).toContain('sleep 100');
+    expect(ended).toContain('>Stop</button>');
   });
 });

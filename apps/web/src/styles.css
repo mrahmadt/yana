@@ -3779,45 +3779,76 @@ html[data-move="back"]::view-transition-new(root) {
   display: none;
 }
 
-/* The dots of a reply that has no text yet. */
-.typing {
+/* What the assistant does now, on one line that never wraps: its moving mark, the step, its time and how many. */
+.live-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-block-size: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--space-4);
+  background: none;
+  color: var(--color-ink-muted);
+  font: inherit;
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+  text-align: start;
+}
+
+/* The outline runs a little outside the mark. */
+.live-line > .assistant-mark {
+  inline-size: var(--space-24);
+  block-size: var(--space-24);
+  margin: var(--space-4);
+}
+
+.live-line-text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-line-time,
+.live-line-count {
+  flex: none;
+  white-space: nowrap;
+}
+
+.live-line-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.live-line-count {
   display: inline-flex;
+  align-items: center;
   gap: var(--space-4);
-  padding-block: var(--space-8);
+  font-weight: var(--text-label-weight);
 }
 
-.typing > span {
-  inline-size: var(--space-8);
-  block-size: var(--space-8);
-  border-radius: 50%;
-  background: var(--color-ink-muted);
-  animation: typing 1.2s ease-in-out infinite;
-}
-
-.typing > span:nth-child(2) {
-  animation-delay: 0.15s;
-}
-
-.typing > span:nth-child(3) {
-  animation-delay: 0.3s;
-}
-
-@keyframes typing {
-  0%,
-  80%,
-  100% {
-    opacity: 0.3;
-  }
-
-  40% {
-    opacity: 1;
+@media (pointer: coarse) {
+  .live-line {
+    min-block-size: var(--control-touch-target);
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .typing > span {
-    animation: none;
-  }
+button.live-line {
+  cursor: pointer;
+}
+
+.live-line-stop:empty {
+  display: none;
+}
+
+button.live-line:hover {
+  color: var(--color-ink);
+}
+
+.live-line-stop {
+  padding-inline-start: calc(var(--space-32) + var(--space-8));
 }
 
 .jump-latest {

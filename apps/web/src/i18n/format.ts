@@ -22,6 +22,14 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   return isolate(new Intl.NumberFormat(formatLocale(), options).format(value));
 }
 
+// How long something has run: "23s", "2m 5s".
+export function formatElapsed(seconds: number): string {
+  const part = (value: number, unit: 'minute' | 'second') =>
+    new Intl.NumberFormat(formatLocale(), { style: 'unit', unit, unitDisplay: 'narrow' }).format(value);
+  const minutes = Math.floor(seconds / 60);
+  return isolate([...(minutes ? [part(minutes, 'minute')] : []), part(seconds % 60, 'second')].join(' '));
+}
+
 export function formatDate(iso: string | Date, options: Intl.DateTimeFormatOptions): string {
   return isolate(
     new Intl.DateTimeFormat(formatLocale(), options).format(typeof iso === 'string' ? new Date(iso) : iso),

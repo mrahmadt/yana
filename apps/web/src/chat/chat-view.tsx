@@ -38,6 +38,8 @@ import {
   BookOpen,
   CalendarDays,
   Check,
+  ChevronDown,
+  ChevronUp,
   CircleAlert,
   Clock,
   CloudOff,
@@ -106,7 +108,7 @@ import { RunUsage } from '../app/routine-runs';
 import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
 import type { ShellContext } from '../app/shell';
 import { bottomBar } from '../components/bottom-bar';
-import { AssistantMark } from '../components/kite';
+import { AssistantMark, WorkingKite } from '../components/kite';
 import { Loading } from '../components/loading';
 import { MenuButton, TextToggle } from '../components/overlay';
 import { PageState } from '../components/page-state';
@@ -129,7 +131,7 @@ import {
   uploadFile,
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
-import { formatDate, isolate } from '../i18n/format';
+import { formatDate, formatElapsed, isolate } from '../i18n/format';
 import { lineText, saidText } from '../i18n/said';
 import { askAi } from '../phone/ai-ask';
 import { OWN_USE, selectText, useHold } from '../phone/hold';
@@ -184,7 +186,7 @@ import { reminderTime, replyTime } from './reply-time';
 import { RoutineCard } from './routine-card';
 import { SaveSecretDialog, SecretCaught } from './secret-catch';
 import { SkillCard, SkillRemovalCard } from './skill-card';
-import { backgroundOf, foldSteps, hasFailed, wasRefused } from './steps';
+import { backgroundOf, foldSteps, hasFailed, liveSteps, wasRefused } from './steps';
 import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
 import { useVoiceTyping, VoiceBar } from './voice-typing';
@@ -1033,6 +1035,7 @@ export function ChatView({
                                                 <Reply
                                                   message={message}
                                                   name={group ? writerName(message.assistantId) : ownerName}
+                                                  writer={writerOf(message)}
                                                   current={
                                                     (group
                                                       ? latest(message)
@@ -1416,10 +1419,13 @@ export function ChatView({
   );
 }
 
+type Writer = Pick<AssistantView, 'id' | 'kite' | 'photo'>;
+
 // What the assistant wrote, and how it ended. `onRetry`: this reply can be tried again now.
 export function Reply({
   message,
   name,
+  writer,
   current = false,
   wentOn,
   onRetry,
@@ -1429,6 +1435,8 @@ export function Reply({
 }: {
   message: ChatMessage;
   name: string;
+  // The assistant that writes it, whose mark moves while it works; missing once that assistant is deleted.
+  writer?: Writer;
   current?: boolean;
   // The plugin cards after which the assistant went on by itself.
   wentOn?: Set<string>;
@@ -1644,6 +1652,19 @@ export function Reply({
     : t('chat.failed');
   const picturesOf = (call: ToolCall) => (shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none');
   const showsPictures = (call: ToolCall) => picturesOf(call) === 'open';
+  const writing = message.status === 'streaming';
+  const steps = pieces.map((piece) => (piece.kind === 'tools' ? foldSteps(piece.calls, showsPictures, writing) : []));
+  // The one line that says what the assistant does now.
+  const live = writing ? liveSteps(steps, showsPictures) : undefined;
+  const mark = writer ? (
+    // Only its look and this reply: a routine of the assistant that waits for the person is not what the line is about.
+    <AssistantMark
+      assistant={{ id: writer.id, kite: writer.kite, photo: writer.photo, newest: message }}
+      size="small"
+    />
+  ) : (
+    <WorkingKite size="small" />
+  );
   const callLine = (call: ToolCall) =>
     call.aboutYou ? (
       <AboutYouCard key={call.aboutYou.id} card={call.aboutYou} />
@@ -1782,16 +1803,12 @@ export function Reply({
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: as above.
           <ul key={index} className="tool-lines">
-            {foldSteps(piece.calls, showsPictures).flatMap((calls, at, groups) =>
-              calls.length > 1 ? (
+            {steps[index]?.flatMap((calls) =>
+              calls.length > 1 || calls === live ? (
                 <Steps
                   key={`steps-${calls[0]?.id}`}
                   calls={calls}
-                  live={
-                    message.status === 'streaming' &&
-                    ((index === pieces.length - 1 && at === groups.length - 1) ||
-                      calls.some((call) => call.status === 'running'))
-                  }
+                  mark={calls === live ? mark : undefined}
                   line={callLine}
                 />
               ) : (
@@ -1801,12 +1818,12 @@ export function Reply({
           </ul>
         ),
       )}
-      {waiting && (
-        <span className="typing" role="img" aria-label={t('chat.replying', { name })}>
-          <span />
-          <span />
-          <span />
-        </span>
+      {waiting && !live && (
+        <div className="live-line">
+          {mark}
+          <span className="live-line-text">{t('chat.replying', { name })}</span>
+          <LiveTime />
+        </div>
       )}
       {shared.length > 0 && (
         <div className="reply-files">
@@ -2726,61 +2743,189 @@ function CallIcon({ call }: { call: ToolCall }) {
   return <Icon size={16} className={running ? 'spinner' : undefined} aria-hidden="true" />;
 }
 
-// Several tool calls in a row, on one line that opens to a line for each. While the reply is written (`live`), it says
-// what the assistant does now; afterwards, the plugin when they all used the same one, and what did not go well.
-function Steps({ calls, live, line }: { calls: ToolCall[]; live: boolean; line: (call: ToolCall) => ReactNode }) {
+// How long the page has shown the step that runs, by the second. Hidden from screen readers, which would read each one.
+function LiveTime() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <span className="live-line-time" aria-hidden="true">
+      {formatElapsed(seconds)}
+    </span>
+  );
+}
+
+const waitsForAnswer = (call: ToolCall) => call.name === 'ask_assistant' && call.status === 'running';
+
+// A wait for another assistant: after a while, the person can choose not to wait any longer.
+function StopWaiting({ call, before }: { call: ToolCall; before?: string }) {
+  const { t } = useTranslation();
+  const answerNow = useContext(AnswerNow);
+  const [waitedLong, setWaitedLong] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaitedLong(true), ANSWER_NOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!answerNow || !waitedLong) return null;
+  const leave = async () => {
+    setLeaving(true);
+    setProblem(null);
+    try {
+      await answerNow(call.id);
+    } catch (cause) {
+      setLeaving(false);
+      setProblem(errorText(cause));
+    }
+  };
+  return (
+    <>
+      {before}
+      <button type="button" className="link-button" disabled={leaving} onClick={() => void leave()}>
+        {leaving ? t('chat.answeringNow') : t('chat.answerNow')}
+      </button>
+      {problem && (
+        <span role="alert" className="tool-line-error">
+          {' '}
+          {problem}
+        </span>
+      )}
+    </>
+  );
+}
+
+// Stops what a call left running in the background.
+function StopBackground({ call, label }: { call: ToolCall; label?: string }) {
+  const { t } = useTranslation();
+  const [stopping, setStopping] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const job = call.computer?.job;
+  const background = backgroundOf(call);
+  if (!background) return null;
+  const { id } = background;
+  const name = job
+    ? t('chat.job.stopLabel')
+    : call.video
+      ? t('chat.video.stopLabel')
+      : t('chat.background.stopLabel', { name: call.ask?.name ?? '' });
+  async function stop() {
+    setStopping(true);
+    setProblem(null);
+    try {
+      await api(
+        'POST',
+        job
+          ? `/api/computer-jobs/${job.id}/stop`
+          : `/api/${call.video ? 'videos' : 'background-asks'}/${encodeURIComponent(id)}/stop`,
+      );
+    } catch (cause) {
+      setProblem(errorText(cause));
+    } finally {
+      setStopping(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" className="link-button" disabled={stopping} aria-label={name} onClick={() => void stop()}>
+        {stopping ? t('chat.background.stopping') : (label ?? name)}
+      </button>
+      {problem && (
+        <span role="alert" className="tool-line-error">
+          {' '}
+          {problem}
+        </span>
+      )}
+    </>
+  );
+}
+
+// Tool calls in a row, on one line that opens to a line for each. While the assistant works on them, its moving `mark`
+// starts the line, which says what it does now; afterwards, the plugin when they all used the same one, and what did
+// not go well.
+function Steps({ calls, mark, line }: { calls: ToolCall[]; mark?: ReactNode; line: (call: ToolCall) => ReactNode }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const id = useId();
-  const now = live ? (calls.findLast((call) => call.status === 'running') ?? calls.at(-1)) : undefined;
+  const now = mark ? (calls.findLast((call) => call.status === 'running') ?? calls.at(-1)) : undefined;
+  const asked = calls.findLast(waitsForAnswer);
+  const inBackground = calls.findLast((call) => backgroundOf(call)?.state === 'running');
   const failed = calls.filter(hasFailed).length;
   const refused = calls.filter(wasRefused).length;
   const first = calls[0]?.plugin;
   const plugin = first && calls.every((call) => call.plugin?.id === first.id) ? first : undefined;
+  const wentWrong = (
+    <>
+      {failed > 0 && `${t('chat.steps.failed', { count: failed })} · `}
+      {refused > 0 && `${t('chat.steps.refused', { count: refused })} · `}
+    </>
+  );
   return (
-    <li
-      className={`tool-line ${now ? (wasRefused(now) ? 'refused' : now.status) : failed ? 'failed' : refused ? 'refused' : 'done'}`}
-    >
-      <span className="tool-line-head">
-        {now ? (
-          <CallIcon call={now} />
-        ) : failed ? (
-          <CircleAlert size={16} aria-hidden="true" />
-        ) : refused ? (
-          <Ban size={16} aria-hidden="true" />
-        ) : plugin ? (
-          <OwnPluginIcon plugin={plugin} />
-        ) : (
-          <Check size={16} aria-hidden="true" />
-        )}
-        <span>
-          {now ? (
-            <>
-              <span dir="auto">
-                {now.name.startsWith('computer_') ? <WithCode text={lineText(now)} /> : lineText(now)}
-              </span>
-              {' · '}
-            </>
+    <li className={`tool-line ${now ? 'running' : failed ? 'failed' : refused ? 'refused' : 'done'}`}>
+      {now ? (
+        <button
+          type="button"
+          className="live-line"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+        >
+          {mark}
+          <span className="live-line-text" dir="auto">
+            {now.name.startsWith('computer_') ? <WithCode text={lineText(now)} /> : lineText(now)}
+          </span>
+          <LiveTime key={now.id} />
+          <span className="live-line-count">
+            {wentWrong}
+            {t('chat.steps.count', { count: calls.length })}
+            {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+          </span>
+        </button>
+      ) : (
+        <span className="tool-line-head">
+          {failed ? (
+            <CircleAlert size={16} aria-hidden="true" />
+          ) : refused ? (
+            <Ban size={16} aria-hidden="true" />
+          ) : plugin ? (
+            <OwnPluginIcon plugin={plugin} />
           ) : (
-            plugin && (
+            <Check size={16} aria-hidden="true" />
+          )}
+          <span>
+            {plugin && (
               <>
                 <Trans i18nKey="chat.steps.used" values={{ name: plugin.name }} components={{ name: <bdi /> }} />
                 {' · '}
               </>
-            )
-          )}
-          {failed > 0 && `${t('chat.steps.failed', { count: failed })} · `}
-          {refused > 0 && `${t('chat.steps.refused', { count: refused })} · `}
-          <TextToggle
-            label={t('chat.steps.count', { count: calls.length })}
-            expanded={open}
-            controls={id}
-            onClick={() => setOpen(!open)}
-          />
+            )}
+            {wentWrong}
+            <TextToggle
+              label={t('chat.steps.count', { count: calls.length })}
+              expanded={open}
+              controls={id}
+              onClick={() => setOpen(!open)}
+            />
+          </span>
         </span>
-      </span>
+      )}
+      {/* Open or closed, so that the wait counts from its start; the line of the call then has none. */}
+      {asked && (
+        <span className="live-line-stop">
+          <StopWaiting key={asked.id} call={asked} />
+        </span>
+      )}
+      {/* Open, each running job has its own Stop. */}
+      {inBackground && !open && (
+        <span className="live-line-stop">
+          <StopBackground key={inBackground.id} call={inBackground} />
+        </span>
+      )}
       <ul id={id} hidden={!open} className="tool-lines tool-steps">
-        {open && calls.map(line)}
+        {open && (asked ? <AnswerNow.Provider value={null}>{calls.map(line)}</AnswerNow.Provider> : calls.map(line))}
       </ul>
     </li>
   );
@@ -2822,53 +2967,6 @@ function CallLine({
   const answer = call.name === 'ask_assistant' && call.status === 'done' ? call.ask?.answer : undefined;
   const { spaceId } = useParams();
   const replyTo = useContext(ReplyTo);
-  const answerNow = useContext(AnswerNow);
-  // A wait for another assistant: after a while, the person can choose not to wait any longer.
-  const waits = call.name === 'ask_assistant' && call.status === 'running' && answerNow !== null;
-  const [waitedLong, setWaitedLong] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-  const [leaveProblem, setLeaveProblem] = useState<string | null>(null);
-  useEffect(() => {
-    if (!waits) {
-      // A line that waits again (Keep going) starts its own wait.
-      setWaitedLong(false);
-      setLeaving(false);
-      setLeaveProblem(null);
-      return;
-    }
-    const timer = setTimeout(() => setWaitedLong(true), ANSWER_NOW_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [waits]);
-  async function leave() {
-    if (!answerNow) return;
-    setLeaving(true);
-    setLeaveProblem(null);
-    try {
-      await answerNow(call.id);
-    } catch (cause) {
-      setLeaving(false);
-      setLeaveProblem(errorText(cause));
-    }
-  }
-  const [stopping, setStopping] = useState(false);
-  const [stopProblem, setStopProblem] = useState<string | null>(null);
-  async function stopBackground() {
-    if (!background) return;
-    setStopping(true);
-    setStopProblem(null);
-    try {
-      await api(
-        'POST',
-        job
-          ? `/api/computer-jobs/${job.id}/stop`
-          : `/api/${call.video ? 'videos' : 'background-asks'}/${encodeURIComponent(background.id)}/stop`,
-      );
-    } catch (cause) {
-      setStopProblem(errorText(cause));
-    } finally {
-      setStopping(false);
-    }
-  }
   const more =
     found || queries.length > 0 || Boolean(answer) || Boolean(command) || Boolean(changed) || Boolean(actShot);
   // What the person asked with "@Name" is open until they fold it.
@@ -2916,20 +3014,7 @@ function CallLine({
             </span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
-          {waits && waitedLong && (
-            <>
-              {' · '}
-              <button type="button" className="link-button" disabled={leaving} onClick={() => void leave()}>
-                {leaving ? t('chat.answeringNow') : t('chat.answerNow')}
-              </button>
-              {leaveProblem && (
-                <span role="alert" className="tool-line-error">
-                  {' '}
-                  {leaveProblem}
-                </span>
-              )}
-            </>
-          )}
+          {waitsForAnswer(call) && <StopWaiting call={call} before=" · " />}
           {background?.state === 'running' && (
             <>
               {job && (
@@ -2939,27 +3024,7 @@ function CallLine({
                 </>
               )}
               {' · '}
-              <button
-                type="button"
-                className="link-button"
-                disabled={stopping}
-                aria-label={
-                  job
-                    ? t('chat.job.stopLabel')
-                    : call.video
-                      ? t('chat.video.stopLabel')
-                      : t('chat.background.stopLabel', { name: call.ask?.name ?? '' })
-                }
-                onClick={() => void stopBackground()}
-              >
-                {stopping ? t('chat.background.stopping') : t('chat.background.stop')}
-              </button>
-              {stopProblem && (
-                <span role="alert" className="tool-line-error">
-                  {' '}
-                  {stopProblem}
-                </span>
-              )}
+              <StopBackground call={call} label={t('chat.background.stop')} />
             </>
           )}
           {background?.state === 'stopped' && (
