@@ -2985,12 +2985,17 @@
       }
     },
     "loadFailed": "Couldn’t load usage",
-    "speech": {
-      "title": "Voice transcription for plugins",
-      "month": "This month",
+    "voice": {
+      "title": "Voice",
+      "dictation": "Dictation",
+      "readAloud": "Read aloud",
+      "plugins": "Plugin voice notes",
+      "month": "Plugin voice notes this month",
       "minutes": "{{minutes}} min",
       "limit": "{{minutes}} of {{limit}} min",
-      "price": "Your provider may charge for this audio. It is not part of the estimated cost."
+      "characters_one": "{{amount}} character",
+      "characters_other": "{{amount}} characters",
+      "price": "Your provider may charge for this. It is not part of the estimated cost."
     }
   },
   "vault": {

@@ -27,6 +27,7 @@ import {
   SPEECH_PROVIDERS,
   serverWindow,
   speak,
+  speechModelOf,
   startChatGptSignIn,
   startCopilotSignIn,
   startVideo,
@@ -65,7 +66,7 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { multiplierOf, UNCALIBRATED } from '../chat/size';
 import type { Db } from '../db';
-import { aiConnections, aiUsage, assistants, messages, speechCache, type UsageCost } from '../db/schema';
+import { aiConnections, aiUsage, assistants, messages, speechCache, type UsageCost, voiceUsage } from '../db/schema';
 import { BadRequestException, NotFoundException } from '../errors';
 import { noteError } from '../quiet-errors';
 import type { SecretBox } from '../secret-box';
@@ -73,6 +74,7 @@ import { SettingsStore } from '../settings/settings-store';
 import { SetupService } from '../setup/setup.service';
 import { DB, SECRET_BOX } from '../tokens';
 import { aiErrorSaid } from './errors';
+import { m4aDuration } from './m4a';
 import { ModelCatalogService } from './model-catalog';
 
 type Row = typeof aiConnections.$inferSelect;
@@ -596,12 +598,13 @@ export class AiService implements OnApplicationBootstrap {
   // that connection's voices) or its standard voice.
   async voiceSample(
     connectionId: string | null,
-    voice?: string | null,
+    voice: string | null | undefined,
+    userId: string,
   ): Promise<{ audio: Uint8Array; mimeType: string }> {
     const connections = (await this.list()).filter((item) => item.speech);
     const connection = connectionId ? connections.find((item) => item.id === connectionId) : connections[0];
     if (!connection) throw new BadRequestException('ai.noneReadsAloud');
-    return this.speakWith(connection, SAMPLE, voice ?? undefined);
+    return this.speakWith(connection, SAMPLE, voice ?? undefined, userId);
   }
 
   // The voices of a connection that can speak, kept for an hour.
@@ -663,11 +666,11 @@ export class AiService implements OnApplicationBootstrap {
   }
 
   // A person's sample of a voice, or of the default voice when `voice` is null, through the voice connection.
-  async personSample(voice: VoiceChoice | null): Promise<{ audio: Uint8Array; mimeType: string }> {
+  async personSample(voice: VoiceChoice | null, userId: string): Promise<{ audio: Uint8Array; mimeType: string }> {
     const { view, connection } = await this.speaking();
     if (!connection) throw new BadRequestException('ai.noServerVoices');
     if (voice && !(await this.offers(connection, voice))) throw new BadRequestException(NOT_OFFERED);
-    return this.speakWith(connection, SAMPLE, (voice ?? view.voice)?.id);
+    return this.speakWith(connection, SAMPLE, (voice ?? view.voice)?.id, userId);
   }
 
   // The model that turns speech into text: the admin's choice while its connection offers it. Null: the phone's own.
@@ -712,27 +715,62 @@ export class AiService implements OnApplicationBootstrap {
     };
   }
 
-  // The words of a person's recording (M4A), through that model; only through `only`, when it is given.
-  async dictate(audio: Uint8Array<ArrayBuffer>, only?: { id: string; signal: AbortSignal }): Promise<string> {
+  // The words of a recording (M4A), through that model. Of a person's: its length is counted. Of a plugin's, which
+  // counts its own minutes: only through the model `id`.
+  async dictate(
+    audio: Uint8Array<ArrayBuffer>,
+    by: { userId: string } | { id: string; signal: AbortSignal },
+  ): Promise<string> {
+    const only = 'id' in by ? by : null;
     const model = await this.dictationModel();
     if (!model || (only && only.id !== `${model.ref.connectionId}:${model.ref.model}`))
       throw new BadRequestException('ai.noDictation');
     const { credential, save } = await this.credential(model.ref.connectionId);
     try {
-      return await transcribe(credential(), model.ref.model, audio, {
+      const text = await transcribe(credential(), model.ref.model, audio, {
         onCredentialChange: save,
         ...(only && { signal: only.signal }),
       });
+      if ('userId' in by)
+        await this.recordVoice({
+          kind: 'dictation',
+          userId: by.userId,
+          provider: model.connection.provider,
+          model: model.ref.model,
+          amount: m4aDuration(audio),
+        });
+      return text;
     } catch (error) {
       if (only) throw error;
       throw new BadRequestException(aiErrorSaid(error));
     }
   }
 
-  private async speakWith(connection: Connection, text: string, voice: string | undefined) {
+  // Counts voice that a provider handled. What cannot be counted is logged, and the person still gets the result.
+  private async recordVoice(
+    row: Omit<typeof voiceUsage.$inferInsert, 'amount'> & { amount: number | null },
+  ): Promise<void> {
+    const { amount } = row;
+    if (amount === null) return this.logger.warn('A dictation was not counted: its length could not be read');
+    try {
+      await this.db.insert(voiceUsage).values({ ...row, amount });
+    } catch (error) {
+      this.logger.warn(`Voice use was not recorded: ${noteError('ai', error)}`);
+    }
+  }
+
+  private async speakWith(connection: Connection, text: string, voice: string | undefined, userId: string) {
     const { credential, save } = await this.credential(connection.id);
     try {
-      return await speak(credential(), text, { onCredentialChange: save, voice });
+      const spoken = await speak(credential(), text, { onCredentialChange: save, voice });
+      await this.recordVoice({
+        kind: 'read-aloud',
+        userId,
+        provider: connection.provider,
+        model: speechModelOf(connection.provider, voice),
+        amount: text.length,
+      });
+      return spoken;
     } catch (error) {
       throw new BadRequestException(aiErrorSaid(error));
     }
@@ -747,6 +785,7 @@ export class AiService implements OnApplicationBootstrap {
     assistantId: string | null,
     text: string,
     piece: number,
+    userId: string,
   ): Promise<{ audio: Uint8Array; mimeType: string; pieces: number }> {
     const { view, connection } = await this.speaking();
     if (view.mode === 'device') throw new BadRequestException('ai.deviceReads');
@@ -773,7 +812,7 @@ export class AiService implements OnApplicationBootstrap {
         ),
       );
     if (cached) return { audio: new Uint8Array(cached.audio), mimeType: cached.mimeType, pieces: pieces.length };
-    const spoken = await this.speakWith(connection, part, voice || undefined);
+    const spoken = await this.speakWith(connection, part, voice || undefined, userId);
     const row = { key, mimeType: spoken.mimeType, audio: Buffer.from(spoken.audio), createdAt: sql`now()` };
     await this.db
       .insert(speechCache)

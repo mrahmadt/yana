@@ -246,6 +246,24 @@ describe('usage', () => {
     expect(empty.from).not.toBeNull();
   });
 
+  it('adds up voice in the period for the admin only, apart from the model calls', async () => {
+    const read = async (period: string) =>
+      (await admin.get(`/api/settings/usage?period=${period}`)).json as ServerUsage;
+    const { total, voice } = await read('30d');
+    expect(voice).toBeNull();
+    await query(
+      `insert into voice_usage (created_at, user_id, kind, provider, amount) values
+       (now(), $1, 'dictation', 'groq', 90000), (now(), null, 'dictation', 'groq', 30000),
+       (now(), $1, 'read-aloud', 'xai', 1200), (now() - interval '40 days', $1, 'read-aloud', 'xai', 800)`,
+      [saraId],
+    );
+    const month = await read('30d');
+    expect(month.voice).toEqual({ dictationMs: 120000, readAloudCharacters: 1200, plugins: null });
+    expect(month.total).toEqual(total);
+    expect((await read('all')).voice).toMatchObject({ dictationMs: 120000, readAloudCharacters: 2000 });
+    expect((await sara.get(`/api/spaces/${saraSpace}/usage?period=all`)).json).not.toHaveProperty('voice');
+  });
+
   it('names every day or month between two dates', () => {
     expect(datesBetween('2026-12-30', '2027-01-02', 'day')).toEqual([
       '2026-12-30',

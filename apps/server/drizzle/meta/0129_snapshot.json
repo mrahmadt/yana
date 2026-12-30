@@ -1,5 +1,5 @@
 {
-  "id": "cde12e21-2c9c-49b1-a0d5-826e9e2ce2c6",
+  "id": "e78b9c87-4581-4314-9122-8575fb0393e5",
   "prevId": "0a170dec-1af4-4b2b-ae4b-9f6ca5c6b9e2",
   "version": "7",
   "dialect": "postgresql",
@@ -4218,24 +4218,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "watch_link": {
-          "name": "watch_link",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "watch_hash": {
-          "name": "watch_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "watch_until": {
-          "name": "watch_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "approves": {
           "name": "approves",
           "type": "boolean",
@@ -4316,13 +4298,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "secret_hash"
-          ]
-        },
-        "phones_watch_hash_unique": {
-          "name": "phones_watch_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "watch_hash"
           ]
         }
       },
@@ -6034,12 +6009,6 @@
           "notNull": true,
           "default": false
         },
-        "watch_request": {
-          "name": "watch_request",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "events": {
           "name": "events",
           "type": "integer",
@@ -6117,15 +6086,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "routine_runs_watch_request_unique": {
-          "name": "routine_runs_watch_request_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "watch_request"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -7980,13 +7941,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "watch_buttons": {
-          "name": "watch_buttons",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "approval_mode": {
           "name": "approval_mode",
           "type": "text",
@@ -8919,6 +8873,93 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.voice_usage": {
+      "name": "voice_usage",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "voice_usage_created_idx": {
+          "name": "voice_usage_created_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "voice_usage_user_id_user_id_fk": {
+          "name": "voice_usage_user_id_user_id_fk",
+          "tableFrom": "voice_usage",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

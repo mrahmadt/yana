@@ -170,8 +170,9 @@ export class AppController {
   @Post('voices/sample')
   @UseGuards(SignedInGuard)
   @HttpCode(200)
-  async voiceSample(@Body() body: unknown) {
-    const { audio, mimeType } = await this.ai.personSample(parseBody(VoiceSampleRequestSchema, body).voice);
+  async voiceSample(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const { voice } = parseBody(VoiceSampleRequestSchema, body);
+    const { audio, mimeType } = await this.ai.personSample(voice, userId(request));
     return { mimeType, data: Buffer.from(audio).toString('base64') };
   }
 
@@ -182,7 +183,7 @@ export class AppController {
   async dictation(@Req() request: AuthedRequest): Promise<Dictated> {
     if (!Buffer.isBuffer(request.body) || request.body.length === 0)
       throw new BadRequestException(untranslated('Send the recording as application/octet-stream'));
-    return { text: await this.ai.dictate(new Uint8Array(request.body)) };
+    return { text: await this.ai.dictate(new Uint8Array(request.body), { userId: userId(request) }) };
   }
 
   // One step of Help me write About you: the next question, or the draft. Two tries when an answer holds neither.

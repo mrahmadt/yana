@@ -75,6 +75,10 @@ function speechBody(provider: string, text: string, voice: string | undefined) {
   }
 }
 
+// The model that reads aloud with `voice`, else with the standard one; null for xAI, which names none.
+export const speechModelOf = (provider: string, voice?: string): string | null =>
+  speechBody(provider, '', voice).model ?? null;
+
 function notPlayable(label: string): AiError {
   return new AiError('provider', `${label} did not return playable audio.`);
 }

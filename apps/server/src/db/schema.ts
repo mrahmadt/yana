@@ -985,6 +985,24 @@ export const aiUsage = pgTable(
   ],
 );
 
+// What people dictated and had read aloud through an AI provider: how much, never the sound or the words. Apart from
+// `ai_usage`, which counts tokens. The voice notes of plugins are in `speech_jobs`.
+export const voiceUsage = pgTable(
+  'voice_usage',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+    kind: text('kind', { enum: ['dictation', 'read-aloud'] }).notNull(),
+    provider: text('provider').notNull(),
+    // Null when the provider names no model.
+    model: text('model'),
+    // Milliseconds of a dictation, characters of a text read aloud.
+    amount: integer('amount').notNull(),
+  },
+  (table) => [index('voice_usage_created_idx').on(table.createdAt)],
+);
+
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
 // The pictures of an assistant's screen that its screen tools took in a reply: the PNG, for the model and the page.
