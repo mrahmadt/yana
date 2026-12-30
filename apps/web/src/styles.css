@@ -9815,6 +9815,51 @@ fieldset:disabled .row-card-row {
   color: var(--color-on-header);
 }
 
+/* The Computer button has its word where there is room, and a dot while the assistant uses its computer. */
+.computer-button {
+  position: relative;
+}
+
+.computer-button > .unread-dot {
+  position: absolute;
+  inset-block-start: var(--space-8);
+  inset-inline-end: var(--space-8);
+  background: var(--color-header-mark);
+}
+
+.computer-button-words {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  :root:not([data-strip]) .chat-actions {
+    gap: var(--space-4);
+  }
+
+  :root:not([data-strip]) .computer-button {
+    gap: var(--space-8);
+    inline-size: auto;
+    padding-inline: var(--space-12);
+    background: color-mix(in srgb, var(--color-on-header) 12%, transparent);
+    font-family: inherit;
+    font-size: var(--text-label-size);
+    font-weight: var(--text-label-weight);
+  }
+
+  :root:not([data-strip]) .computer-button > .unread-dot {
+    inset-block-start: var(--space-4);
+    inset-inline-end: var(--space-4);
+  }
+
+  :root:not([data-strip]) .computer-button:hover {
+    background: color-mix(in srgb, var(--color-on-header) 20%, transparent);
+  }
+
+  :root:not([data-strip]) .computer-button-words {
+    display: inline;
+  }
+}
+
 .page-head > .supporting,
 .page-head .chat-title :is(.supporting, .chat-words),
 .assistant-head .page-tab {

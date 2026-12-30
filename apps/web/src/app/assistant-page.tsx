@@ -26,6 +26,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet, useLocation, useOutletContext, useParams } from 'react-router';
 import { api } from '../api';
+import { usesComputer } from '../chat/chat-state';
 import { ChatView } from '../chat/chat-view';
 import { type Mentionable, mentionable } from '../chat/mentions';
 import { type ComputerTab, OpenScreen, type ScreenFor } from '../chat/needs-you-card';
@@ -136,6 +137,8 @@ function AssistantFrame({
   const words =
     activityWords(stateOf(view.newest, view.routineAsks)) ??
     (view.isMain ? t('pages.yourMain') : view.about.trim().split('\n')[0]?.trim() || null);
+  const inUse = usesComputer(chat.messages);
+  const computerName = t(inUse ? 'screen.openInUse' : 'screen.open');
   // The page's own title is the h1 of the other tabs.
   const Name = inChat ? 'h1' : 'p';
 
@@ -164,12 +167,14 @@ function AssistantFrame({
             {view.computerOn && (
               <button
                 type="button"
-                className="icon-button"
-                aria-label={t('screen.open')}
-                title={t('screen.open')}
+                className="icon-button computer-button"
+                aria-label={computerName}
+                title={computerName}
                 onClick={() => setScreen({})}
               >
                 <Monitor size={18} aria-hidden="true" />
+                <span className="computer-button-words">{t('screen.open')}</span>
+                {inUse && <span className="unread-dot" aria-hidden="true" />}
               </button>
             )}
             {saved.data?.some((mark: SavedReplyMark) => mark.assistantId === view.id) && (

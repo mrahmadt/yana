@@ -2641,6 +2641,7 @@ export default interface Resources {
       "lost": "The screen closed.",
       "needsYouText": "{{name}} needs you: {{reason}} Press I’m done when you finish; {{name}} waits until then.",
       "open": "Computer",
+      "openInUse": "Computer, in use now",
       "pasteHint": "Send it, then press Ctrl+V in the computer.",
       "pasteLabel": "Paste into the computer",
       "pasteSent": "Sent. Press Ctrl+V in the computer.",

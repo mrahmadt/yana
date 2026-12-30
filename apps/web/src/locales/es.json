@@ -4426,6 +4426,7 @@
   },
   "screen": {
     "open": "Computadora",
+    "openInUse": "Computadora, en uso ahora",
     "title": "Computadora de {{name}}",
     "watching": "Mirando",
     "controlling": "Tienes el control",
