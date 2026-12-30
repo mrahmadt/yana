@@ -186,6 +186,33 @@ it('keeps delisted releases running but stops a blocked release on ensure withou
   expect(f.pull).toHaveBeenCalledTimes(1);
 });
 
+it('starts a stopped release again after a newer one was listed, until it is blocked', async () => {
+  const f = fixture();
+  await f.ensure();
+  const newer = structuredClone(catalog);
+  for (const plugin of newer.plugins)
+    for (const pkg of plugin.managed.packages) pkg.identifier = pin.replace('aaaa', 'cccc');
+  const stop = () => f.run(id, { ...identity, action: 'stop' });
+  for (const data of [newer, { format: 1, plugins: [] }]) {
+    await stop();
+    f.download.mockResolvedValueOnce(Response.json(data));
+    await expect(f.ensure()).resolves.toMatchObject({ state: 'running', image: pin });
+    await expect(f.run(id, { ...identity, action: 'status' })).resolves.toMatchObject({ state: 'running', image: pin });
+  }
+  expect(f.pull).toHaveBeenCalledTimes(1);
+  await stop();
+  f.download.mockResolvedValueOnce(Response.json({ format: 2, plugins: [] }));
+  await expect(f.ensure()).rejects.toMatchObject({ code: 'image' });
+  f.download.mockResolvedValueOnce(
+    Response.json({ ...newer, blocked: [{ address: `https://${pin}`, reason: 'unsafe' }] }),
+  );
+  await expect(f.ensure()).rejects.toMatchObject({ code: 'blocked' });
+  // Without its container it is a new installation, which needs the listed release.
+  await f.run(id, { ...identity, action: 'remove', deleteData: false });
+  f.download.mockResolvedValueOnce(Response.json(newer));
+  await expect(f.ensure()).rejects.toMatchObject({ code: 'image' });
+});
+
 it('replaces a blocked digest with its approved successor in one request', async () => {
   const f = fixture();
   await f.ensure();

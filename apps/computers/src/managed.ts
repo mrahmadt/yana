@@ -40,9 +40,17 @@ async function readCatalog(download: typeof fetch) {
       if (size > 5 * 1024 * 1024) throw refused();
       chunks.push(chunk);
     }
-    const data = JSON.parse(Buffer.concat(chunks).toString()) as { format?: unknown; plugins?: unknown } | null;
-    const blocked = data?.format === 1 && Array.isArray(data.plugins) ? catalogBlocks(data) : [];
-    return { data, blocked };
+    const data = JSON.parse(Buffer.concat(chunks).toString()) as {
+      format?: unknown;
+      plugins?: unknown;
+      blocked?: unknown;
+    } | null;
+    const known = data?.format === 1 && Array.isArray(data.plugins);
+    const blocked = known ? catalogBlocks(data) : [];
+    // Whether every block was understood: only then does a missing block say that a release may start.
+    const complete =
+      known && (data.blocked === undefined || (Array.isArray(data.blocked) && data.blocked.length === blocked.length));
+    return { data, blocked, complete };
   } catch {
     throw new ComputerError('catalog', 'Managed plugin catalog unavailable');
   }
@@ -170,21 +178,28 @@ export function managed(docker: Docker, installation: string, options: Options) 
     const info = await docker.call<{ SecurityOptions: string[] }>('GET', '/info');
     if (!Array.isArray(info.SecurityOptions) || info.SecurityOptions.some((s) => s.startsWith('name=rootless')))
       throw unsafe();
-    const { data: file, blocked } = catalog ?? (await readCatalog(options.download ?? fetch));
+    const { data: file, blocked, complete } = catalog ?? (await readCatalog(options.download ?? fetch));
     if (managedImageBlocked(image, blocked)) throw new ComputerError('blocked', 'Managed release blocked');
     const entry = managedCatalog(file)?.find((entry) => entry.id === plugin);
+    const listed = entry?.managed.packages[0].identifier === image ? entry : undefined;
+    // A release that left the catalog, mostly for a newer one, still starts where it is installed until it is blocked:
+    // its own container was made from the reviewed release.
+    const kept = !listed && complete && current === image && !!data && !!net;
     if (
-      !entry ||
-      entry.hostServices?.required?.length ||
-      !sameManagedPolicy(managedPolicy(entry), command.policy ?? { access: 'linked' })
+      listed
+        ? listed.hostServices?.required?.length ||
+          !sameManagedPolicy(managedPolicy(listed), command.policy ?? { access: 'linked' })
+        : !kept
     )
       throw refused();
-    const pkg = entry.managed.packages[0];
-    if (pkg.identifier !== image) throw refused();
-    const port = new URL(pkg.transport.url).port;
     // Assistant computer proofs use their own names and bridge, and may run concurrently.
     const prove = options.proof ?? (() => proveRestricted(docker, `${installation}-m`));
     if ((await prove()) !== 'restricted') throw unsafe();
+    if (!listed) {
+      await docker.call('POST', `/containers/${name}/start`);
+      return { state: 'running', image };
+    }
+    const port = new URL(listed.managed.packages[0].transport.url).port;
     await docker.pull(image);
     const pulled = await docker.call<{
       Id: string;
