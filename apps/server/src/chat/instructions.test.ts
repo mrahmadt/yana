@@ -140,6 +140,20 @@ describe('instructionsFor', () => {
       expect(instructionsFor({ ...input, ...context })).not.toContain('Check and deliver');
   });
 
+  it('decides open details itself in a chat, and asks first before what is costly or hard to undo', () => {
+    // The whole bullet, as it was measured on real models: a change of its words needs a new measurement.
+    const bullet =
+      '- Use what you have and do independent work first. When a request leaves details open, give a first result at once with sensible choices, say what you chose and offer to change it. Do not ask for those details first. Before a step that is costly or hard to undo, such as a message to other people, a deletion or a payment, ask first when something that only the person can decide or know is missing.';
+    for (const context of [{}, { connected: true }, { computer: 'screen' as const }])
+      expect(instructionsFor({ ...input, ...context }).split('\n')).toContain(bullet);
+    // A task and a question from another assistant have no one to answer: they keep their own rules.
+    for (const context of [{ work: true }, { asked: { by: 'Nora' } }]) {
+      const text = instructionsFor({ ...input, ...context });
+      expect(text).not.toContain('first result at once');
+      expect(text).not.toContain('costly or hard to undo');
+    }
+  });
+
   it('keeps corrections on the right item and saves only confirmed, lasting facts', () => {
     const open = instructionsFor({ ...input, openWork: { canChange: true, items: [] } });
     expect(open).toMatch(/open_work_update .* by id/);
