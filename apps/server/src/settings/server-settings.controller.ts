@@ -7,7 +7,7 @@ import {
   type ServerUsage,
   UsagePeriodSchema,
 } from '@app/contracts';
-import { Body, Controller, Get, HttpCode, Inject, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AdminGuard } from '../guards';
 import { parseBody } from '../http';
 import { ServerSettingsService } from './server-settings.service';
@@ -85,5 +85,11 @@ export class ServerSettingsController {
   @HttpCode(204)
   async saveSearch(@Body() body: unknown) {
     await this.service.saveSearch(parseBody(SearchSettingsInputSchema, body));
+  }
+
+  @Delete('search')
+  @HttpCode(204)
+  async turnSearchOff() {
+    await this.service.turnSearchOff();
   }
 }

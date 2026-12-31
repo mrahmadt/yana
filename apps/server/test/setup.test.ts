@@ -413,6 +413,21 @@ describe('Cloud approval', () => {
   });
 });
 
+describe('web search', () => {
+  it('is as before it was set up once it is turned off, and keeps its key', async () => {
+    const admin = browser();
+    await admin.post('/api/auth/sign-in/email', { email: ADMIN.email, password: ADMIN.password });
+    const brave = { engine: 'brave', backupEngine: null, searxngUrl: null, useModelSearch: true };
+    expect((await admin.put('/api/settings/search', { ...brave, keys: { brave: 'a-key' } })).status).toBe(204);
+    expect((await admin.get('/api/setup/progress')).json.steps.search).toBe('done');
+    expect((await admin.request('DELETE', '/api/settings/search')).status).toBe(204);
+    expect((await admin.get('/api/settings/search')).json.settings).toBeNull();
+    expect((await admin.get('/api/setup/progress')).json.steps.search).toBe('later');
+    expect((await admin.put('/api/settings/search', { ...brave, keys: {} })).status).toBe(204);
+    expect((await admin.request('DELETE', '/api/settings/search')).status).toBe(204);
+  });
+});
+
 describe('people and spaces', () => {
   it('lets the admin add people, who see only their own spaces and assistants', async () => {
     const admin = browser();
