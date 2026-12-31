@@ -8281,6 +8281,14 @@ describe('chat commands', () => {
     const before = ai.summaryRequests.length;
     ai.summary = 'A superseded summary.';
     ai.holdSummary = true;
+    // Room for the conversation, so that the check after the correction's reply summarizes nothing: in the least
+    // window (32,000) the tools leave so little that this conversation is at the threshold.
+    const windowIs = (tokens: number | null) =>
+      yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m) where id = $1`,
+        [connectionId, tokens],
+      );
+    await windowIs(200_000);
     const pending = admin.post(`${path}/compact`);
     try {
       await vi.waitFor(() => expect(ai.summaryRequests).toHaveLength(before + 1));
@@ -8295,6 +8303,7 @@ describe('chat commands', () => {
       ai.releaseSummary();
       await pending;
       ai.summary = '';
+      await windowIs(null);
     }
     expect((await pending).json).toEqual({ status: 'changed' });
     await yana.app.get(SummaryService).settled(chat);
