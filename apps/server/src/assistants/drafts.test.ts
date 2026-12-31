@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { draftPrompt, parseDraft } from './drafts';
+import { draftPrompt, draftSystem, parseDraft } from './drafts';
+
+describe('draftSystem', () => {
+  // An assistant decides open details itself in a chat, so a wish to be asked is the person's own and stays.
+  it('keeps a person’s wish to be asked when unsure, and adds no such rule that nobody asked for', () => {
+    expect(draftSystem('write')).toContain(
+      '- Leave out tone, personality and honesty rules: the assistant already has them. Leave out an “ask when unsure” rule too, unless the person asked for one.',
+    );
+  });
+});
 
 describe('parseDraft', () => {
   it('reads a draft inside a code fence and trims what does not fit', () => {
