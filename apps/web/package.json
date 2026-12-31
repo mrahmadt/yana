@@ -21,7 +21,7 @@
     "@vitejs/plugin-react": "6.2.1",
     "better-auth": "1.7.18",
     "i18next": "27.2.13",
-    "i18next-cli": "1.98.0",
+    "i18next-cli": "1.100.1",
     "lucide-react": "1.69.0",
     "qrcode.react": "4.2.0",
     "react": "19.3.1",
