@@ -95,6 +95,8 @@ export function SearchStep({ onNext, onBack, onLater, inSettings, justSaved = fa
   return (
     <div className="stack-24" onChange={() => setTouched(true)}>
       <p className="supporting">{t(inSettings ? 'setup.search.intro' : 'setup.search.explain')}</p>
+      {/* The form below shows the default engines also when nothing is saved, and then assistants have no web search. */}
+      {inSettings && !settings && <Notice tone="warning">{t('setup.search.off')}</Notice>}
       <div className="stack">
         <Field label={t('setup.search.engine')}>
           {(props) => (

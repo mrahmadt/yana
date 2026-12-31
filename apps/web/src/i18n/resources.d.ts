@@ -3893,6 +3893,7 @@ export default interface Resources {
         "loading": "Loading web search…",
         "needsKey": "{{engine}} (API key)",
         "noBackup": "No backup",
+        "off": "Web search is off. Choose a search engine and save to turn it on.",
         "saveAndContinue": "Save and continue",
         "searxngUrl": "SearXNG address",
         "searxngUrlHint": "The address of your SearXNG server, with JSON output turned on.",
