@@ -288,6 +288,31 @@ describe('instructionsFor', () => {
     expect(full).toContain('A plugin comes before a new key or login: use vault_ask_key or vault_ask_login for');
     expect(full).toContain('go on as you would without plugins (a key, a login, the website)');
     expect(full).toContain('"I bought a laptop" is not: it is a fact, and facts belong in memory.');
+
+    // Each of the three alone changes its own line and no other.
+    const base = {
+      ...input,
+      routines: true,
+      suggestPlugins: true,
+      vault: true,
+      openWork: { canChange: true, items: [] },
+    };
+    const connected = instructionsFor({ ...base, connected: true });
+    expect(connected).toContain('list_events first');
+    expect(connected).toContain('no key in vault_list reach');
+    expect(connected).not.toContain('belong in memory');
+    // The computer guide also names vault_ask_login, so the plugins guide is told by its own words.
+    const computer = instructionsFor({ ...base, computer: true });
+    expect(computer).not.toContain('list_events');
+    expect(computer).toContain('no key or login in vault_list reach');
+    expect(computer).not.toContain('belong in memory');
+    const remembers = instructionsFor({
+      ...base,
+      memory: { kind: 'basic', notes: '', used: '0 of 4000 characters', canSave: true },
+    });
+    expect(remembers).not.toContain('list_events');
+    expect(remembers).toContain('no key in vault_list reach');
+    expect(remembers).toContain('facts belong in memory');
   });
 });
 
