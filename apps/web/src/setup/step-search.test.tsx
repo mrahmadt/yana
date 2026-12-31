@@ -27,13 +27,21 @@ function page(settings: SearchSettingsView['settings'], inSettings: boolean) {
   );
 }
 
-it('says in Settings that web search is off while nothing is saved, though the form shows the default engines', () => {
+it('shows Off in Settings while nothing is saved, without the fields of an engine', () => {
   const html = page(null, true);
   expect(html).toContain(OFF);
+  expect(html).toContain('<option value="" selected="">Off</option>');
+  expect(html).not.toContain('Backup engine');
+  expect(html).not.toContain('Test search');
+});
+
+it('offers the default engines in setup, where the step is put off instead', () => {
+  const html = page(null, false);
+  expect(html).not.toContain(OFF);
+  expect(html).not.toContain('>Off<');
   expect(html).toMatch(/<option value="keenable" selected="">Keenable<\/option>/);
 });
 
-it('says nothing about it once web search is saved, or in setup, which explains it in its own words', () => {
+it('says nothing about it once web search is saved', () => {
   expect(page(saved, true)).not.toContain(OFF);
-  expect(page(null, false)).not.toContain(OFF);
 });
