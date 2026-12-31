@@ -25,6 +25,8 @@ export const clarity = {
       "reddit": "#ee4000",
       "whatsapp": "#18924a",
       "logo-tile": "#ffffff",
+      "code-keyword": "#8a4bb8",
+      "code-function": "#0f62b0",
       "canvas": "#f3f5f8",
       "subtle": "#eef1f5",
       "ink-muted": "#4a5f75",
@@ -70,6 +72,8 @@ export const clarity = {
       "reddit": "#ff4500",
       "whatsapp": "#25d366",
       "logo-tile": "#ffffff",
+      "code-keyword": "#c9a1f2",
+      "code-function": "#7fb8f2",
       "canvas": "#111e29",
       "subtle": "#22313f",
       "ink-muted": "#a7b6c7",
@@ -395,6 +399,11 @@ export const clarity = {
     "section-title": {
       "fontSize": 18,
       "lineHeight": 24,
+      "fontWeight": "600"
+    },
+    "reply-title": {
+      "fontSize": 20,
+      "lineHeight": 26,
       "fontWeight": "600"
     },
     "body": {

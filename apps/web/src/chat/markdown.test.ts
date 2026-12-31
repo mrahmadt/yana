@@ -69,7 +69,7 @@ describe('Markdown links', () => {
 
   it('names a linked image with no description by the outer site', () => {
     const html = render('[![](https://images.example/thumb.jpg)](https://report.example/full)');
-    expect(html).toMatch(/<a [^>]*>report\.example ↗<\/a>/);
+    expect(html).toMatch(/<a [^>]*>report\.example<\/a>/);
     expect(html).not.toContain('images.example');
   });
 

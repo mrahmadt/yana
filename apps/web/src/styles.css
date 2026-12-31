@@ -4561,10 +4561,35 @@ a.mention-chip:hover {
   margin-block-start: var(--space-12);
 }
 
+/* The levels of a reply's headings read apart: the title above the sections, the sections above their parts. */
 .markdown :where(h1, h2, h3, h4, h5, h6) {
+  font-weight: var(--text-section-title-weight);
+}
+
+.markdown h1 {
+  font-size: var(--text-reply-title-size);
+  line-height: var(--text-reply-title-line-height);
+}
+
+.markdown h2 {
   font-size: var(--text-section-title-size);
   line-height: var(--text-section-title-line-height);
-  font-weight: var(--text-section-title-weight);
+}
+
+.markdown h3 {
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+}
+
+.markdown :where(h4, h5, h6) {
+  color: var(--color-ink-muted);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+}
+
+/* A heading stands a little clear of what came before it. */
+.markdown > :where(h1, h2, h3, h4, h5, h6):not(:first-child) {
+  margin-block-start: var(--space-16);
 }
 
 .markdown :where(ul, ol) {
@@ -4588,6 +4613,43 @@ a.mention-chip:hover {
 .markdown li + li,
 .markdown li > :where(ul, ol) {
   margin-block-start: var(--space-4);
+}
+
+/* A checklist: its boxes stand in place of the markers, drawn in the chat's own shapes. */
+.markdown li.task-list-item {
+  list-style: none;
+}
+
+.markdown .task-list-item > input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  inline-size: var(--space-16);
+  block-size: var(--space-16);
+  margin: 0;
+  margin-inline-end: var(--space-8);
+  border: 1.5px solid var(--color-control-border);
+  border-radius: var(--space-4);
+  background: var(--color-panel);
+  vertical-align: -0.2em;
+}
+
+.markdown .task-list-item > input[type="checkbox"]:checked {
+  border-color: var(--color-success);
+  background: var(--color-success);
+}
+
+.markdown .task-list-item > input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  inset: 3px 2.5px 4.5px;
+  border: solid var(--color-panel);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+}
+
+/* What is done reads quietly. */
+.markdown .task-list-item:has(> input:checked) {
+  color: var(--color-ink-muted);
 }
 
 .markdown :not(pre) > code {
@@ -4622,33 +4684,157 @@ a.mention-chip:hover {
   line-height: var(--text-supporting-line-height);
 }
 
+/* A long block folds (markdown.tsx), fading out where it is cut. */
+.code-block pre.folded {
+  max-block-size: calc(16 * var(--text-supporting-line-height) * var(--text-supporting-size));
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+.code-block > .text-toggle {
+  margin: 0 var(--space-8) var(--space-4);
+}
+
+/* The colors of code, from the Clarity tokens, on the block's own quiet ground. */
+.code-block .hljs-comment,
+.code-block .hljs-quote,
+.code-block .hljs-meta {
+  color: var(--color-ink-muted);
+  font-style: italic;
+}
+
+.code-block .hljs-keyword,
+.code-block .hljs-selector-tag,
+.code-block .hljs-literal,
+.code-block .hljs-built_in,
+.code-block .hljs-type,
+.code-block .hljs-doctag {
+  color: var(--color-code-keyword);
+}
+
+.code-block .hljs-string,
+.code-block .hljs-regexp,
+.code-block .hljs-addition {
+  color: var(--color-success);
+}
+
+.code-block .hljs-number,
+.code-block .hljs-symbol,
+.code-block .hljs-bullet,
+.code-block .hljs-deletion {
+  color: var(--color-warning);
+}
+
+.code-block .hljs-title,
+.code-block .hljs-section,
+.code-block .hljs-name,
+.code-block .hljs-attr,
+.code-block .hljs-attribute,
+.code-block .hljs-selector-id,
+.code-block .hljs-selector-class {
+  color: var(--color-code-function);
+}
+
+.code-block .hljs-emphasis {
+  font-style: italic;
+}
+
+.code-block .hljs-strong {
+  font-weight: var(--text-section-title-weight);
+}
+
 .markdown blockquote {
   padding-inline-start: var(--space-12);
   border-inline-start: 2px solid var(--color-separator);
   color: var(--color-ink-muted);
 }
 
-.markdown table {
-  display: block;
+/* A table sits in a frame that scrolls sideways (markdown.tsx): a wide one keeps the reply still, and an edge
+   shadows where there is more. The covers slide with the rows; the shadows stay on the frame. */
+.markdown .table-scroll {
   max-inline-size: 100%;
   overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--color-canvas) 40%, transparent) left / var(--space-24) 100% no-repeat local,
+    linear-gradient(to left, var(--color-canvas) 40%, transparent) right / var(--space-24) 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--color-ink) 22%, transparent), transparent) left /
+      var(--space-8) 100% no-repeat,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--color-ink) 22%, transparent), transparent)
+      right / var(--space-8) 100% no-repeat;
+}
+
+.markdown table {
   border-collapse: collapse;
 }
 
+/* Lines only between the rows: the header's a little stronger, and none under the last. */
 .markdown :where(th, td) {
-  padding: var(--space-4) var(--space-8);
-  border: 1px solid var(--color-separator);
+  padding: var(--space-8) var(--space-12);
+  border-block-end: 1px solid var(--color-separator);
   text-align: start;
 }
 
 .markdown th {
-  background: var(--color-subtle);
-  font-weight: var(--text-label-weight);
+  border-block-end: 2px solid var(--color-control-border);
+  font-weight: var(--text-section-title-weight);
+}
+
+.markdown tr:last-child > td {
+  border-block-end: none;
 }
 
 .markdown hr {
   border: 0;
   border-block-start: 1px solid var(--color-separator);
+}
+
+/* A reply's footnotes: small and quiet under a line, their marks linked to and back. The heading that the
+   Markdown gives the section is for screen readers alone (its class comes with the footnotes themselves). */
+.markdown .sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.markdown section[data-footnotes] {
+  margin-block-start: var(--space-16);
+  padding-block-start: var(--space-8);
+  border-block-start: 1px solid var(--color-separator);
+  color: var(--color-ink-muted);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+}
+
+.markdown [data-footnote-backref] {
+  text-decoration: none;
+}
+
+/* A link that leaves the app says so with a mark, drawn with the link so that it cannot strand on a line of its
+   own, and turned with the page's direction. */
+.markdown a[target="_blank"]::after,
+.tool-line-links a[target="_blank"]::after,
+.tool-line-head a[target="_blank"]::after,
+.reply-sources ol a[target="_blank"]::after {
+  content: "";
+  display: inline-block;
+  inline-size: 0.65em;
+  block-size: 0.65em;
+  margin-inline-start: 0.2em;
+  background: currentcolor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17 17 7M9 7h8v8'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+:is(
+  .markdown a[target="_blank"],
+  .tool-line-links a[target="_blank"],
+  .tool-line-head a[target="_blank"],
+  .reply-sources ol a[target="_blank"]
+):dir(rtl)::after {
+  transform: scaleX(-1);
 }
 
 .kite.xlarge {

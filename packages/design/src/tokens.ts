@@ -45,7 +45,9 @@ export type ColorRole =
   | 'facebook'
   | 'reddit'
   | 'whatsapp'
-  | 'logo-tile';
+  | 'logo-tile'
+  | 'code-keyword'
+  | 'code-function';
 
 export type Theme = 'light' | 'dark';
 
@@ -99,6 +101,9 @@ const sharedColors: Record<Theme, Record<Exclude<ColorRole, LookRole>, string>> 
     whatsapp: '#18924a',
     // Behind the logo of a plugin, in both themes: most logos are drawn for white.
     'logo-tile': '#ffffff',
+    // Code in a reply, on `subtle`: keywords and names. Strings use `success`, numbers `warning`, comments `ink-muted`.
+    'code-keyword': '#8a4bb8',
+    'code-function': '#0f62b0',
   },
   dark: {
     panel: '#1b2936',
@@ -123,6 +128,8 @@ const sharedColors: Record<Theme, Record<Exclude<ColorRole, LookRole>, string>> 
     reddit: '#ff4500',
     whatsapp: '#25d366',
     'logo-tile': '#ffffff',
+    'code-keyword': '#c9a1f2',
+    'code-function': '#7fb8f2',
   },
 };
 
@@ -442,6 +449,8 @@ export const fonts = {
 export const text = {
   'page-title': { size: 28, lineHeight: 34 },
   'section-title': { size: 18, lineHeight: 24 },
+  // The top heading inside a chat reply: above `section-title`, well under `page-title`.
+  'reply-title': { size: 20, lineHeight: 26 },
   body: { size: 16, lineHeight: 24, weight: 400 },
   label: { size: 14, lineHeight: 20, weight: 500 },
   supporting: { size: 14, lineHeight: 20, weight: 400 },

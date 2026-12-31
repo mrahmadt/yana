@@ -147,7 +147,7 @@ import { PutInBox } from '../plugins/put-in-box';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
 import { CardAskCard } from './card-ask-card';
-import { copyText } from './clipboard';
+import { copyRich, copyText } from './clipboard';
 import { CodeAskCard } from './code-ask-card';
 import { useCommandMenu } from './command-menu';
 import { useCommandResults } from './command-results';
@@ -182,12 +182,14 @@ import { PayAskCard } from './pay-ask-card';
 import { PlaceOffer } from './place-offer';
 import { PluginCard } from './plugin-card';
 import { QuestionCard } from './question-card';
+import { replyHtml } from './reply-html';
 import { replyPieces } from './reply-pieces';
 import { reminderTime, replyTime } from './reply-time';
 import { RoutineCard } from './routine-card';
 import { SaveSecretDialog, SecretCaught } from './secret-catch';
 import { SkillCard, SkillRemovalCard } from './skill-card';
 import { backgroundOf, foldSteps, hasFailed, liveSteps, wasRefused } from './steps';
+import { settleTail } from './stream-tail';
 import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
 import { useVoiceTyping, VoiceBar } from './voice-typing';
@@ -1427,6 +1429,9 @@ export function replySteps(message: ChatMessage) {
   const kind = message.routine?.kind;
   const pieces =
     kind === 'answered' || kind === 'job' ? [] : replyPieces(message.text, kind === 'video' ? [] : message.tools);
+  // While the reply is written, its growing end shows with its unfinished Markdown settled (stream-tail.ts).
+  const growing = message.status === 'streaming' ? pieces.at(-1) : undefined;
+  if (growing?.kind === 'text') growing.text = settleTail(growing.text);
   const { shownWith, folded } = pictureGalleries(message);
   const picturesOf = (call: ToolCall) => (shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none');
   const showsPictures = (call: ToolCall) => picturesOf(call) === 'open';
@@ -1911,11 +1916,12 @@ export function Reply({
   );
 }
 
-// A link from the web, opened in a new tab, with nothing of this page sent along.
+// A link from the web, opened in a new tab, with nothing of this page sent along. That it leaves the app is shown
+// by a mark (styles.css).
 function WebLink({ title, url }: { title: string; url: string }) {
   return (
     <a href={url} target="_blank" rel="noopener noreferrer">
-      <bdi>{title}</bdi> ↗
+      <bdi>{title}</bdi>
     </a>
   );
 }
@@ -2247,7 +2253,10 @@ function ReplyActions({
     }
   };
   const copy = async () => {
-    if (!(await copyText(message.text))) return;
+    // With its formatting, from what this page shows of it; the Markdown itself for plain targets.
+    const shown = document.querySelector(`.chat-messages > li[data-id="${message.id}"]`);
+    const html = shown && replyHtml(shown);
+    if (!(await (html ? copyRich(html, message.text) : copyText(message.text)))) return;
     setCopied(true);
     announce(t('chat.copied'));
     haptic('success');
