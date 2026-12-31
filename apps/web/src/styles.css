@@ -10159,8 +10159,10 @@ fieldset:disabled .row-card-row {
   }
 }
 
-/* The computer fills the window, with a few buttons as icons: under it, or beside it where the window is wide. */
-:root .screen-dialog.screen-full[open] {
+/* The computer fills the window, with a few buttons as icons: under it, or beside it where the window is wide. A file
+   fills it under the buttons of its preview. */
+:root .screen-dialog.screen-full[open],
+:root .file-preview.file-full[open] {
   position: fixed;
   inset: 0;
   inline-size: 100%;
@@ -10176,8 +10178,50 @@ fieldset:disabled .row-card-row {
   transition: none;
 }
 
-.screen-full :is(.sheet-grip, .dialog-header, .tabs) {
+.screen-full :is(.sheet-grip, .dialog-header, .tabs),
+.file-full .sheet-grip {
   display: none;
+}
+
+.file-full > .stack {
+  gap: 0;
+  padding-block: var(--edge-top) max(var(--edge-bottom), var(--keyboard, 0px));
+  background: var(--color-panel);
+}
+
+.file-full .dialog-header {
+  padding: var(--space-4) var(--space-12);
+}
+
+.file-full .file-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.file-full .file-preview-body {
+  flex: 1;
+  padding: var(--space-16);
+}
+
+/* Lines of text stay readable on a wide screen. */
+.file-full .file-preview-body:not(.image, :has(.file-table)) {
+  padding-inline: max(var(--space-16), calc((100% - var(--width-wide)) / 2));
+}
+
+.file-full .file-preview-body:has(> .file-page) {
+  padding: 0;
+}
+
+.file-full .file-page {
+  block-size: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.file-full .file-image {
+  max-block-size: 100%;
+  margin-block: auto;
 }
 
 .screen-full .screen-panel {

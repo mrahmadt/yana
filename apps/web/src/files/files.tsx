@@ -21,12 +21,14 @@ import {
   Film,
   Image as ImageIcon,
   Loader2,
+  Maximize,
   MessageCircle,
+  Minimize,
   Presentation,
   Sheet,
   X,
 } from 'lucide-react';
-import { createContext, type ReactNode, useState } from 'react';
+import { createContext, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, aiOrStop, api } from '../api';
 import { Markdown } from '../chat/markdown';
@@ -34,6 +36,7 @@ import { Loading } from '../components/loading';
 import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { i18n } from '../i18n';
+import { usePhone } from '../phone/bridge';
 import { parseCsv, separatorOf } from './csv';
 import { FileVersionsLine, fileVersions } from './versions';
 
@@ -449,7 +452,8 @@ export const previewText = (file: FileRef | null) => ({
   queryFn: () => api<FileTextView>('GET', at(file?.id ?? '', 'text', file?.version)),
 });
 
-// A file's preview, in a dialog: its versions, once it was changed, its text, Use in chat, Download and Close.
+// A file's preview, in a dialog: its versions, once it was changed, its text, Use in chat, Full screen, Download and
+// Close.
 export function FilePreview({
   file: opened,
   onClose: close,
@@ -467,6 +471,33 @@ export function FilePreview({
   // Another version than the one that was opened, chosen here.
   const [chosen, setChosen] = useState<FileRef | null>(null);
   const file = chosen && opened?.id === chosen.id ? chosen : opened;
+  // Full screen: the file and the buttons above it. The preview fills its window, a browser that can also gives it the
+  // whole screen, and the phone app lets it turn on its side.
+  const phone = usePhone();
+  const body = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  const fill = () => {
+    setFull(true);
+    // Not the dialog itself: browsers refuse one.
+    if (!phone) body.current?.parentElement?.requestFullscreen?.().catch(() => {});
+  };
+  useEffect(() => {
+    if (!full) return;
+    phone?.call('full-screen', true).catch(() => {});
+    const changed = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    document.addEventListener('fullscreenchange', changed);
+    return () => {
+      document.removeEventListener('fullscreenchange', changed);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      phone?.call('full-screen', false).catch(() => {});
+    };
+  }, [full, phone]);
+  // The next file opens as a preview, however this one went away.
+  useEffect(() => {
+    if (!opened) setFull(false);
+  }, [opened]);
   const onClose = () => {
     setChosen(null);
     close();
@@ -483,10 +514,14 @@ export function FilePreview({
   const text = useQuery(previewText(file));
   const name = file?.name ?? '';
   const gone = text.error instanceof ApiError && text.error.status === 404;
+  // A video has the player's own full screen.
+  const fillable = image ? broken !== shownAs : text.isSuccess;
+  const fillLabel = t(full ? 'screen.exitFullScreen' : 'screen.fullScreen');
   return (
     <Dialog
       open={file !== null}
-      className="file-preview"
+      className={`file-preview ${full ? 'file-full' : ''}`}
+      onBack={full ? () => setFull(false) : undefined}
       title={
         <span className="file-preview-title">
           {file && <FileIcon kind={file.kind} />}
@@ -515,6 +550,17 @@ export function FilePreview({
                 </button>
               </>
             )}
+            {(fillable || full) && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={fillLabel}
+                title={fillLabel}
+                onClick={() => (full ? setFull(false) : fill())}
+              >
+                {full ? <Minimize size={18} aria-hidden="true" /> : <Maximize size={18} aria-hidden="true" />}
+              </button>
+            )}
             <a
               className="icon-button"
               href={downloadAddress(file.id, file.version)}
@@ -528,8 +574,8 @@ export function FilePreview({
         )
       }
     >
-      {file && !gone && <FileVersionsLine file={file} onView={setChosen} onRestored={setChosen} />}
-      <div className={`file-preview-body ${image || video ? 'image' : ''}`}>
+      {file && !gone && !full && <FileVersionsLine file={file} onView={setChosen} onRestored={setChosen} />}
+      <div ref={body} className={`file-preview-body ${image || video ? 'image' : ''}`}>
         {file && image ? (
           broken === shownAs ? (
             <Notice>{t('files.imageFailed')}</Notice>

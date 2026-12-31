@@ -214,6 +214,13 @@ describe('the preview of a picture', () => {
     expect(html).not.toContain('Opening');
   });
 
+  it('offers Full screen, but not for a video, which has the player’s own', () => {
+    const preview = (kind: 'image' | 'video') =>
+      app(createElement(FilePreview, { file: { id: 'f1', name: ARABIC, kind }, onClose: nothing }));
+    expect(preview('image')).toContain('aria-label="Full screen"');
+    expect(preview('video')).not.toContain('Full screen');
+  });
+
   it('never asks for a picture’s text, and asks for a text file’s', () => {
     expect(previewText({ id: 'f1', name: ARABIC, kind: 'image' }).enabled).toBe(false);
     const text = previewText({ id: 'f2', name: 'a.txt', kind: 'text' });
