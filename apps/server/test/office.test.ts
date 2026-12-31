@@ -312,11 +312,6 @@ describe('an Office file that cannot be read', () => {
     const bytes = fixture('budget.xlsx');
     reader.answer = { status: 422, body: { error: 'office-broken', message: '' } };
     expect((await refused('a.xlsx', bytes)).message).toContain('It may be damaged');
-    reader.answer = { status: 422, body: { error: 'office-kind', message: '' } };
-    expect(await refused('a.xlsm', bytes)).toMatchObject({
-      status: 400,
-      message: expect.stringContaining('Word, Excel and PowerPoint files (.docx, .xlsx and .pptx) can be attached'),
-    });
     reads('excel', 'x');
     expect(await refused('a.docx', bytes)).toMatchObject({
       status: 400,
@@ -334,5 +329,12 @@ describe('an Office file that cannot be read', () => {
     }
     const files = (await owner.get(`/api/assistants/${assistant}/files`)).json as FileView[];
     expect(files.map(({ name }) => name)).not.toEqual(expect.arrayContaining(['a.xlsx']));
+  });
+
+  it('is kept unread when it is of another kind, as one with macros, for the assistant’s computer', async () => {
+    reader.answer = { status: 422, body: { error: 'office-kind', message: '' } };
+    const { status, json } = await upload('a.xlsm', fixture('budget.xlsx'));
+    expect(status, JSON.stringify(json)).toBe(201);
+    expect(json).toMatchObject({ name: 'a.xlsm', kind: 'other' });
   });
 });

@@ -960,7 +960,7 @@ echo '<title>Shop</title><iframe src="http://localhost:8773/bank.html" title=Ban
       <input id=plain aria-label="Plain">
       <select id=month aria-label="Month">${options(['Month', 'January (01)', 'August (08)'])}</select>
       <select id=year aria-label="Year">${options(['Year', '2033', '2034'])}</select>
-      <input id=cvc aria-label="Code"><iframe src="http://localhost:8775/frame.html" title="Other"></iframe>
+      <input id=cvc aria-label="Code"><iframe src="http://localhost:8778/frame.html" title="Other"></iframe>
       <button id=check>Check</button><input id=out size=90 aria-label=Seen>
       <script>
         number.addEventListener('input', () => { number.value = number.value.replace(/\\D/g, '').replace(/(.{4})(?=.)/g, '$1 '); });
@@ -970,7 +970,7 @@ echo '<title>Shop</title><iframe src="http://localhost:8773/bank.html" title=Ban
       </script>`;
     await run(
       `mkdir -p ~/shop && cat > ~/shop/index.html <<'EOF'\n${shop}\nEOF\necho '<input aria-label="Framed">' > ~/shop/frame.html
-(setsid python3 -m http.server 8774 -d ~/shop >/dev/null 2>&1 &); (setsid python3 -m http.server 8775 -d ~/shop >/dev/null 2>&1 &); sleep 1`,
+(setsid python3 -m http.server 8774 -d ~/shop >/dev/null 2>&1 &); (setsid python3 -m http.server 8778 -d ~/shop >/dev/null 2>&1 &); sleep 1`,
     );
     const opened = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8774/' });
     const ref = (name: string) =>
