@@ -1344,6 +1344,7 @@
     "search": {
       "loading": "Loading web search…",
       "intro": "How assistants search the web. A backup engine is used when the main one fails.",
+      "off": "Web search is off. Choose a search engine and save to turn it on.",
       "engine": "Search engine",
       "needsKey": "{{engine}} (API key)",
       "backupEngine": "Backup engine",

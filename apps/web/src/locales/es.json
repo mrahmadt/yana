@@ -1367,6 +1367,7 @@
     "search": {
       "loading": "Cargando la búsqueda web…",
       "intro": "Cómo buscan los asistentes en la web. Si falla el buscador principal, se usa el de respaldo.",
+      "off": "La búsqueda web está desactivada. Elige un buscador y guarda para activarla.",
       "engine": "Buscador",
       "needsKey": "{{engine}} (clave de API)",
       "backupEngine": "Buscador de respaldo",
