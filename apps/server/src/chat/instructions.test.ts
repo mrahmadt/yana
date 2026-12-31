@@ -43,6 +43,14 @@ describe('instructionsFor', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
+  it('tells every assistant the shape of a reply: answer first, fitting length, structure only when earned', () => {
+    const text = instructionsFor(input);
+    expect(text).toContain('- Lead with the answer.');
+    expect(text).toContain('- Match the length to the question: a short question gets a short answer, not a document.');
+    expect(text).toContain('- Use headings only when a long reply has real sections');
+    expect(text).toContain('- Use bold rarely, for the one thing the person must not miss.');
+  });
+
   it('gives a main assistant its other assistants after its own instructions, with the guide to asking', () => {
     const text = instructionsFor({
       ...input,
