@@ -64,7 +64,7 @@ const INSTRUCTION_RULES = [
   '- Then, only where you know it: the duties; what a good result looks like; what the assistant may do on its own and what it should ask about first; any regular rhythm (every morning, each Friday); what to leave to the person’s other assistants, by name.',
   '- Keep every fact, name, preference and limit that the person gave. When their text is already long and detailed, tidy it rather than expand it.',
   '- Never add a fact about the person, their life, people, accounts or schedule that they did not give. What you would need to know becomes a question instead.',
-  '- Leave out tone, personality, honesty and “ask when unsure” rules: the assistant already has them.',
+  '- Leave out tone, personality and honesty rules: the assistant already has them. Leave out an “ask when unsure” rule too, unless the person asked for one.',
   '- Fold in the answers to earlier questions.',
 ].join('\n');
 
