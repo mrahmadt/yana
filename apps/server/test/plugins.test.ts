@@ -3271,9 +3271,11 @@ describe('a routine that starts when a plugin has something new', () => {
       `update routines set plugin_check=plugin_check || '{"delivery":"push"}',next_check_at=now() where id=$1 returning user_id`,
       [id],
     );
+    // A run that keeps the events waiting. It waits for a retry: the timer's sweep ends a running run that has no work
+    // behind it, and then the events would start a run of their own instead of filling the batch.
     await pool.query(
-      `insert into routine_runs (id,routine_id,due_at,fired_at,time_zone,status)
-      values(gen_random_uuid(),$1,now(),now(),'UTC','running')`,
+      `insert into routine_runs (id,routine_id,due_at,fired_at,time_zone,status,retry_at)
+      values(gen_random_uuid(),$1,now(),now(),'UTC','running',now() + interval '1 hour')`,
       [id],
     );
     const service = yana.app.get(PluginsService);
