@@ -890,8 +890,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .where(and(eq(messages.chatId, chat.id), eq(messages.id, activeId), eq(messages.status, 'streaming')))
         : [];
     const cards = await this.files.cards(rows.filter((row) => row.role === 'user').map((row) => row.id));
+    // The row of a reply in progress is behind what its run has: the page gets the run's text and calls as they are at
+    // this moment, and those calls are looked up below. A file that the reply has just written is in no row yet, and
+    // looked up by the rows alone its card would say that the file was removed.
+    const live = new Map<string, { text: string; tools: ToolCall[] }>();
+    for (const row of active ? [...rows, active] : rows) {
+      const run = this.runs.get(row.id);
+      if (run && row.status === 'streaming' && run.attempt === row.attempt)
+        live.set(row.id, { text: run.text, tools: [...run.tools] });
+    }
     // A file that a reply read or handed back, and that was deleted or changed since: its card says so.
-    const tools = (active ? [...rows, active] : rows).flatMap((row) => row.tools as ToolCall[]);
+    const tools = (active ? [...rows, active] : rows).flatMap(
+      (row) => live.get(row.id)?.tools ?? (row.tools as ToolCall[]),
+    );
     const named = tools.flatMap((call) => (call.file?.id ? [call.file.id] : []));
     const asNow = await this.files.asNow(named);
     const undone = assistantId ? await this.routines.undone(userId, assistantId, tools) : new Set<string>();
@@ -916,9 +927,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           })()
         : {};
     const render = (row: MessageRow) => {
-      // The row of a reply in progress is behind what its run has.
-      const run = this.runs.get(row.id);
-      return run && row.status === 'streaming' && run.attempt === row.attempt
+      const run = live.get(row.id);
+      return run
         ? { ...view(row), text: run.text, tools: marked(run.tools) }
         : {
             ...view(row, row.role === 'user' ? (cards.get(row.id) ?? []) : undefined),

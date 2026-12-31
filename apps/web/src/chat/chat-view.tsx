@@ -2815,7 +2815,10 @@ function StopWaiting({ call, before }: { call: ToolCall; before?: string }) {
   );
 }
 
-// Stops what a call left running in the background.
+// What the person stopped on this page: the server changes a call's line only when its reply ends.
+const stoppedHere = new Set<string>();
+
+// Stops what a call left running in the background, and says so at once.
 function StopBackground({ call, label }: { call: ToolCall; label?: string }) {
   const { t } = useTranslation();
   const [stopping, setStopping] = useState(false);
@@ -2824,6 +2827,7 @@ function StopBackground({ call, label }: { call: ToolCall; label?: string }) {
   const background = backgroundOf(call);
   if (!background) return null;
   const { id } = background;
+  if (stoppedHere.has(id)) return <span role="status">{t('chat.background.stopped')}</span>;
   const name = job
     ? t('chat.job.stopLabel')
     : call.video
@@ -2839,6 +2843,7 @@ function StopBackground({ call, label }: { call: ToolCall; label?: string }) {
           ? `/api/computer-jobs/${job.id}/stop`
           : `/api/${call.video ? 'videos' : 'background-asks'}/${encodeURIComponent(id)}/stop`,
       );
+      stoppedHere.add(id);
     } catch (cause) {
       setProblem(errorText(cause));
     } finally {

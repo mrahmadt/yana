@@ -428,6 +428,9 @@ export function ServerScreen({
         // The system ended the page to free memory: it loads again.
         onContentProcessDidTerminate={() => web.current?.reload()}
         onRenderProcessGone={() => web.current?.reload()}
+        // A frame that gets its page as text, as the preview of an HTML file, has the address about:srcdoc. The library
+        // refuses an address that is not listed here before the app is asked, and the frame stays empty.
+        originWhitelist={['http://*', 'https://*', 'about:srcdoc']}
         onShouldStartLoadWithRequest={(request) => {
           if (!request.isTopFrame || linkTarget(request.url, server) === 'yana') return true;
           outside(request.url);
