@@ -331,6 +331,8 @@ export default interface Resources {
       },
       "chatWith": "Chat with {{name}}",
       "code": "Code",
+      "codeAll_one": "Show the whole line",
+      "codeAll_other": "Show all {{count}} lines",
       "codeAsk": {
         "code": "Code",
         "computer": "I’ll do it on the computer",
@@ -342,6 +344,7 @@ export default interface Resources {
         "onScreen": "Type the code on {{host}}.",
         "title": "What is the code for <host>{{host}}</host>?"
       },
+      "codeLess": "Show fewer lines",
       "commandDetails": "Details",
       "commandNotRun": "It did not run",
       "commandStopped": "Stopped",
@@ -629,6 +632,7 @@ export default interface Resources {
       "stopReading": "Stop reading",
       "stopped": "Stopped",
       "summarized": "Earlier messages are summarized for {{name}}.",
+      "table": "Table",
       "tooSlow": "Yana took too long to answer. Check your connection.",
       "tryAgain": "Try again",
       "video": {

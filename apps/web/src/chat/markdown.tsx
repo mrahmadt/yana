@@ -4,8 +4,10 @@ import {
   type ComponentProps,
   createContext,
   isValidElement,
+  lazy,
   memo,
   type ReactNode,
+  Suspense,
   useContext,
   useEffect,
   useId,
@@ -15,6 +17,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { TextToggle } from '../components/overlay';
 import { copyText } from './clipboard';
 import { textDirection } from './direction';
 import { MentionChip } from './mention-chip';
@@ -56,15 +59,15 @@ function showsDestination(words: string, address: string): boolean {
   );
 }
 
-// A link that leaves the app: it opens in a new tab and says so, and where it leads follows its words unless they
-// show it already, so that words cannot hide another site.
+// A link that leaves the app: it opens in a new tab and shows so with a mark (styles.css), and where it leads
+// follows its words unless they show it already, so that words cannot hide another site.
 function LeavingLink({ address, words, children }: { address: string; words: string; children: ReactNode }) {
   const id = useId();
   const shown = !showsDestination(words, address);
   return (
     <>
       <a href={address} target="_blank" rel="noreferrer noopener" aria-describedby={shown ? id : undefined}>
-        {children} ↗
+        {children}
       </a>
       {shown && (
         <span id={id} className="link-destination">
@@ -76,8 +79,9 @@ function LeavingLink({ address, words, children }: { address: string; words: str
   );
 }
 
-// A link in a reply.
+// A link in a reply. One within the page (a footnote's mark and its way back) stays a link to its place.
 function ExternalLink({ node: _node, href, children }: ComponentProps<'a'> & { node?: unknown }) {
+  if (href?.startsWith('#')) return <a href={href}>{children}</a>;
   const address = safeAddress(href);
   if (!address) return <span>{children}</span>;
   const words = linkWords(children).trim();
@@ -152,23 +156,58 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+// The colors of a block of code, loaded apart from the chat: plain text stands until they come.
+const Highlighted = lazy(() => import('./code-highlight'));
+
+// A long block folds to 16 lines (styles.css), and only well past them, so that no fold hides a line or two.
+const CODE_FOLDS_OVER = 24;
+
 // A block of code: its language, a button that copies it, and the code, which always reads left to right.
+// A long block folds, and opens on request; copying always copies the whole of it.
 function CodeBlock({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
+  const id = useId();
+  const [opened, setOpened] = useState(false);
   const [code] = Children.toArray(children);
   const props = isValidElement<ComponentProps<'code'>>(code) ? code.props : undefined;
   const language = props?.className?.match(/(?:^|\s)language-(\S+)/)?.[1] ?? '';
   const text = typeof props?.children === 'string' ? props.children : '';
+  const lines = text.replace(/\n$/, '').split('\n').length;
+  const folds = lines > CODE_FOLDS_OVER;
   return (
     <figure className="code-block">
       <figcaption>
         <span dir="ltr">{language || t('chat.code')}</span>
         <CopyButton text={text.replace(/\n$/, '')} />
       </figcaption>
-      <pre dir="ltr">
-        <code>{text}</code>
+      <pre dir="ltr" id={id} className={folds && !opened ? 'folded' : undefined}>
+        <code>
+          <Suspense fallback={text}>
+            <Highlighted code={text} language={language} />
+          </Suspense>
+        </code>
       </pre>
+      {folds && (
+        <TextToggle
+          label={opened ? t('chat.codeLess') : t('chat.codeAll', { count: lines })}
+          expanded={opened}
+          controls={id}
+          onClick={() => setOpened(!opened)}
+        />
+      )}
     </figure>
+  );
+}
+
+// A table in a scrolling frame of its own: a wide one moves sideways without taking the reply with it, and stays a
+// table to a screen reader.
+function TableBlock({ node: _node, ...props }: ComponentProps<'table'> & { node?: unknown }) {
+  const { t } = useTranslation();
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard.
+    <section className="table-scroll" aria-label={t('chat.table')} tabIndex={0}>
+      <table {...props} />
+    </section>
   );
 }
 
@@ -291,7 +330,7 @@ function Mention({ member, children }: { member?: string; children?: ReactNode }
   return named ? <MentionChip member={named} /> : children;
 }
 
-const components = { pre: CodeBlock, a: ExternalLink, img: ImageLink, mention: Mention };
+const components = { pre: CodeBlock, a: ExternalLink, img: ImageLink, mention: Mention, table: TableBlock };
 const remarkPlugins = [remarkGfm];
 
 // What an assistant writes, as Markdown. Raw HTML in it is shown as text, never run. Parsed again only when its text
