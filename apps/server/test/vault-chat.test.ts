@@ -863,6 +863,17 @@ describe('vault: the assistant reads with a key', () => {
       expect(await routine.cards()).toHaveLength(0);
 
       await owner.put('/api/ai/defaults', { ...defaults, judgeModel: defaults.assistantModel });
+      // A person who never chose a mode has Auto while the server has a model for its check.
+      await yana.db.pool.query(`update "user" set approval_mode = null where email = 'omar@example.com'`);
+      const checks = ai.checks.length;
+      ai.verdict = 'yes';
+      ai.script.push(post(id), { text: 'Added without a choice.' });
+      await routine.start();
+      await vi.waitFor(async () => expect(await routine.report()).toContain('without a choice'), { timeout: 15_000 });
+      expect(await routine.cards()).toHaveLength(0);
+      // It ran because the check said yes, not because nothing asks.
+      expect(ai.checks).toHaveLength(checks + 1);
+
       expect((await mode('auto')).status).toBe(204);
       ai.verdict = 'yes';
       ai.script.push(post(id), { text: 'Added after the check.' });

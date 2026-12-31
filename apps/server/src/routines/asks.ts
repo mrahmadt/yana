@@ -5,7 +5,7 @@ import { AiService } from '../ai/ai.service';
 import { savedOnce, waitApproval } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
 import { messageEvent, messageView } from '../chat/message-view';
-import { allowsAction } from '../chat/safety-check';
+import { allowsAction, routineRequest } from '../chat/safety-check';
 import { type AskedCall, onlyPerson, pluginOf, type RunTool, type ToolOutcome, wholeOf } from '../chat/tools';
 import type { Config } from '../config';
 import type { Db } from '../db';
@@ -182,9 +182,9 @@ export class RoutineAsks {
 
   // Auto's safety check, against the routine's own instructions: null in another mode. Any failure is a no.
   private async checked({ task, runId }: AskingRun, ask: AskedCall): Promise<boolean | null> {
-    if ((await this.mode(this.db, task.userId)) !== 'auto') return null;
+    if ((await this.ai.approvalMode(await this.chosen(this.db, task.userId))) !== 'auto') return null;
     try {
-      return await allowsAction(this.ai, [task.message], wholeOf(ask), {
+      return await allowsAction(this.ai, routineRequest(task.message, wholeOf(ask)), {
         kind: 'judge',
         userId: task.userId,
         assistantId: task.assistantId,
@@ -197,9 +197,10 @@ export class RoutineAsks {
     }
   }
 
-  private async mode(db: Pick<Db, 'select'>, userId: string) {
+  // The mode that the person chose, or null when they never did.
+  private async chosen(db: Pick<Db, 'select'>, userId: string) {
     const [person] = await db.select({ mode: user.approvalMode }).from(user).where(eq(user.id, userId));
-    return person?.mode ?? 'ask';
+    return person?.mode ?? null;
   }
 
   // The card and its request, once for the run's workflow; 'unasked' when the person's mode lets the call run without.
@@ -220,7 +221,8 @@ export class RoutineAsks {
         .innerJoin(routines, eq(routines.id, routineRuns.routineId))
         .where(and(eq(routineRuns.id, runId), eq(routineRuns.status, 'running')));
       if (!live) return 'ended';
-      const mode = await this.mode(tx, task.userId);
+      // A person who never chose a mode has Auto while its check is there: only then was the call checked.
+      const mode = (await this.chosen(tx, task.userId)) ?? (checked === null ? 'ask' : 'auto');
       if (!ask.onceOnly && (mode === 'never' || (mode === 'auto' && checked))) return 'unasked';
       const now = Date.now();
       const next =
