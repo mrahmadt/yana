@@ -6989,6 +6989,31 @@ describe('files', () => {
     }
   });
 
+  it('shows the file that a reply has just written when the chat is read during that reply', async () => {
+    const page = await listen(admin);
+    ai.holdAfterTool = true;
+    ai.calls.push({
+      name: 'file_write',
+      args: [{ name: 'packing-list.md', description: 'A packing list.', content: '# Packing\n' }],
+    });
+    const sent = await admin.post(`/api/chats/${chat}/messages`, { text: 'Write a packing list' });
+    const reply = sent.json.reply.id;
+    const written = await page.until(
+      (event) => event.type === 'tool' && event.messageId === reply && event.call.status === 'done' && event.call,
+    );
+    // A page reads the chat again when a file changes. The reply is still being written: its row has no call yet.
+    const read = (await admin.get(`/api/assistants/${assistant}/chat`)).json;
+    ai.holdAfterTool = false;
+    ai.release();
+    await page.ended(reply);
+    page.close();
+    expect(written.file?.id).toBeTruthy();
+    expect(read.messages.find((message: { id: string }) => message.id === reply)).toMatchObject({
+      status: 'streaming',
+      tools: [{ name: 'file_write', status: 'done', file: { id: written.file?.id, name: 'packing-list.md' } }],
+    });
+  });
+
   it('offers no file tools to an assistant without files', async () => {
     const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
     const empty = (
