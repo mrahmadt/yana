@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -15,7 +16,9 @@ import { keyIdOf } from './recovery-key';
 // A backup on the disk: a folder with the encrypted parts and `backup.json`.
 
 const logger = new Logger('Backups');
-const VERSION = '0.1.0';
+const { version: VERSION } = JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
+  version: string;
+};
 // The start of the name of a folder that is still being written.
 export const PARTIAL = '.partial-';
 // The start of the names of a restore's own folders among the Files.
