@@ -226,7 +226,7 @@ import {
   type OpenWorkLine,
   openWorkBlock,
   openWorkGuide,
-  PLUGINS_GUIDE,
+  pluginsGuide,
   quotedInGroup,
   recallBlock,
   recallThatFits,
@@ -1359,7 +1359,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const first = person?.name.trim().split(/\s+/)[0] || 'the person';
     const lines = await this.openWorkLines(chat.assistantId, 'UTC', db);
     return tokensOf(
-      `${openWorkGuide(true)}\n\n${toolsTextOf(openWorkTools(this.openWork, chat.assistantId, chat.userId))}\n\n${openWorkBlock(first, lines)}`,
+      `${openWorkGuide(true, true)}\n\n${toolsTextOf(openWorkTools(this.openWork, chat.assistantId, chat.userId))}\n\n${openWorkBlock(first, lines)}`,
     );
   }
 
@@ -1458,7 +1458,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       replyId: '',
       workflowId: '',
     });
-    return tokensOf(`${PLUGINS_GUIDE}\n\n${skillsGuide(true)}\n\n${toolsTextOf({ ...tools, skill_suggest: skill })}`);
+    return tokensOf(
+      `${pluginsGuide(true)}\n\n${skillsGuide(true)}\n\n${toolsTextOf({ ...tools, skill_suggest: skill })}`,
+    );
   }
 
   // Files added in the message box that a sent message carries: they wait to be described after its reply, with its

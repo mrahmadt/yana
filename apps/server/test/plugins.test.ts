@@ -3133,6 +3133,8 @@ describe('a routine that starts when a plugin has something new', () => {
     ai.script.push({ calls: [{ name: 'routine', args: { action: 'list_events', accountId } }] }, { text: 'Ready.' });
     await chat.say('Which events can I use?');
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('mail.arrived');
+    // The guide to plugin events comes with a connected service.
+    expect(systemOf()).toContain('Routines:\n- For new arrivals in a plugin, use list_events first');
     ai.script.push({
       calls: [
         {

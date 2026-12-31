@@ -263,6 +263,65 @@ describe('instructionsFor', () => {
     expect(text).not.toContain('About Sara');
     expect(text).not.toContain('\n\n\n');
   });
+
+  it('names only what the reply has: plugin events, the login card and memory', () => {
+    const plain = instructionsFor({
+      ...input,
+      routines: true,
+      suggestPlugins: true,
+      vault: true,
+      openWork: { canChange: true, items: [] },
+    });
+    expect(plain).toContain('Routines:\n- Use routine only on a direct request from the person.');
+    expect(plain).not.toContain('list_events');
+    expect(plain).toContain('no key in vault_list reach');
+    expect(plain).toContain('A plugin comes before a new key: use vault_ask_key for a service only after');
+    expect(plain).toContain('go on as you would without plugins (a key, the website)');
+    expect(plain).not.toContain('vault_ask_login');
+    expect(plain).toContain('"I bought a laptop" is not: it is a fact.');
+    expect(plain).not.toContain('belong in memory');
+
+    const full = instructionsFor({
+      ...input,
+      routines: true,
+      suggestPlugins: true,
+      vault: true,
+      openWork: { canChange: true, items: [] },
+      connected: true,
+      computer: true,
+      memory: { kind: 'basic', notes: '', used: '0 of 4000 characters', canSave: true },
+    });
+    expect(full).toContain('Routines:\n- For new arrivals in a plugin, use list_events first');
+    expect(full).toContain('no key or login in vault_list reach');
+    expect(full).toContain('A plugin comes before a new key or login: use vault_ask_key or vault_ask_login for');
+    expect(full).toContain('go on as you would without plugins (a key, a login, the website)');
+    expect(full).toContain('"I bought a laptop" is not: it is a fact, and facts belong in memory.');
+
+    // Each of the three alone changes its own line and no other.
+    const base = {
+      ...input,
+      routines: true,
+      suggestPlugins: true,
+      vault: true,
+      openWork: { canChange: true, items: [] },
+    };
+    const connected = instructionsFor({ ...base, connected: true });
+    expect(connected).toContain('list_events first');
+    expect(connected).toContain('no key in vault_list reach');
+    expect(connected).not.toContain('belong in memory');
+    // The computer guide also names vault_ask_login, so the plugins guide is told by its own words.
+    const computer = instructionsFor({ ...base, computer: true });
+    expect(computer).not.toContain('list_events');
+    expect(computer).toContain('no key or login in vault_list reach');
+    expect(computer).not.toContain('belong in memory');
+    const remembers = instructionsFor({
+      ...base,
+      memory: { kind: 'basic', notes: '', used: '0 of 4000 characters', canSave: true },
+    });
+    expect(remembers).not.toContain('list_events');
+    expect(remembers).toContain('no key in vault_list reach');
+    expect(remembers).toContain('facts belong in memory');
+  });
 });
 
 describe('webReferences', () => {
