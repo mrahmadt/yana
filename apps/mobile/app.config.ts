@@ -113,8 +113,9 @@ const config: ExpoConfig = {
       backgroundImage: '../../brand/app-icons/android/ic_launcher_background.png',
       monochromeImage: '../../brand/app-icons/android/ic_launcher_monochrome.png',
     },
-    // Declared by a library for following a location all the time, which Yana does not do; Google Play asks about it.
-    blockedPermissions: ['android.permission.FOREGROUND_SERVICE_LOCATION'],
+    // Two that Yana does not use and Google Play asks about: a library's, for following a location all the time, and the
+    // project template's, for drawing over other apps.
+    blockedPermissions: ['android.permission.FOREGROUND_SERVICE_LOCATION', 'android.permission.SYSTEM_ALERT_WINDOW'],
     permissions: ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS'],
   },
   extra: { apns },
