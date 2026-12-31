@@ -392,6 +392,9 @@ describe('a plugin suggested in a chat', () => {
     expect(sent()).not.toContain('- mail: Mail.');
     expect(tools()).toContain('plugin_suggest');
     expect(sent()).toContain('Plugins you do not have:');
+    // With no connected service and no computer, it names neither plugin events nor the card for a login.
+    expect(sent()).not.toContain('list_events first');
+    expect(sent()).not.toContain('vault_ask_login');
     // It may also offer to come back by itself.
     expect(sent()).toContain('One exception: end the reply with one');
     // And for a routine it looks for the plugin that its work needs.

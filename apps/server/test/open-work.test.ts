@@ -563,6 +563,9 @@ describe('the tools and the list', () => {
       'Your open work:\n- Open work is your list of work you will do for the person. It is at the end of these instructions inside <open_work>; with no such block, the list is empty.',
     );
     expect(systemOf()).toContain('What routine saves is not an open work item.');
+    // This assistant keeps no notes, so the guide does not send facts to memory.
+    expect(toolsOf()).not.toContain('remember');
+    expect(systemOf()).toContain('"I bought a laptop" is not: it is a fact.');
 
     await chat.say('Thanks');
     const asked = ai.requests.at(-1);
