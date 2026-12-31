@@ -14,8 +14,9 @@ overrides:
   "htmlparser2@10.1.0>domutils": 4.1.2
   # Desktop build and update tools still select semver 7.7.x (GHSA-rfgr-cjwv-66j6).
   "semver@>=7.0.0 <7.8.6": 7.8.6
-  # GHSA-g3hv-75wg-m249 affects 7-10; GHSA-c859-jr93-m5j4 and GHSA-3924-r96c-gp9w extend through 11.0.9.
-  "minimatch@>=7.0.0 <11.0.10": 11.0.13
+  # GHSA-g3hv-75wg-m249 affects 7-10; GHSA-c859-jr93-m5j4 and GHSA-3924-r96c-gp9w extend through 11.0.9;
+  # GHSA-p9q2-3w37-w9wr through 11.0.24.
+  "minimatch@>=7.0.0 <11.0.25": 11.0.26
   # Use drizzle-kit's patched esbuild for its legacy schema loader too (GHSA-67mh-4wv8-2f99).
   "@esbuild-kit/core-utils@3.3.2>esbuild": 0.25.12
   # GHSA-7c32-79xj-j3jp: node-gyp 12 cannot stream headers with tar 8.
