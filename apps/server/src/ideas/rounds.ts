@@ -1,10 +1,11 @@
 import { IDEA_DAYS, IDEAS_MAX } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, gt, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import { outputShare, rawTokens, roomOf } from '../chat/size';
 import type { Db } from '../db';
 import { assistants, ideaRounds, ideas } from '../db/schema';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { IdeasService } from './ideas.service';
 import { checkIdeas, hasMatter, IDEAS_SYSTEM, type IdeaInput, ideasPrompt } from './input';
@@ -14,12 +15,27 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // How long a round's one call may take. What it may write is the share of the model's window that any call has.
 const TIMEOUT_MS = 5 * 60_000;
 
+// How often the due rounds are looked for, how many are made in one look (each waits for a model), and how long a
+// round that could not be made (ideas off, no model, a full page) waits before it is looked at again.
+const SWEEP_MS = 5 * 60_000;
+const SWEEP_MAX = 3;
+const WAIT_MS = 60 * 60_000;
+// A round runs from this hour of the person's day, so that the ideas are there in the morning.
+const FROM_HOUR = 5;
+// The first round comes after the person's first week with this many messages in the space.
+const FIRST = { days: 7, messages: 10 };
+
 export type RoundOutcome = 'ideas' | 'none' | 'failed';
+type Due = { userId: string; spaceId: string; ranAt: Date | null };
 
 // A round: the ideas of one person in one space, from one model call. When a round is due is decided apart.
 @Injectable()
 export class IdeaRounds {
   private readonly logger = new Logger('Ideas');
+  private sweeping = false;
+  private swept = 0;
+  // The rounds that could not be made, and when that was seen.
+  private readonly waiting = new Map<string, number>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -27,6 +43,107 @@ export class IdeaRounds {
     @Inject(IdeaSources) private readonly sources: IdeaSources,
     @Inject(AiService) private readonly ai: AiService,
   ) {}
+
+  // Makes the rounds that are due, a few at a time. Each is claimed before its model is called: a server that stops
+  // during the call loses that round, and nothing is paid twice.
+  async sweep(force = false): Promise<void> {
+    if (this.sweeping || (!force && Date.now() - this.swept < SWEEP_MS)) return;
+    this.sweeping = true;
+    this.swept = Date.now();
+    try {
+      let made = 0;
+      for (const due of await this.due()) {
+        if (made >= SWEEP_MAX) break;
+        const key = `${due.userId} ${due.spaceId}`;
+        if (Date.now() - (this.waiting.get(key) ?? 0) < WAIT_MS) continue;
+        const claimed = await this.claim(due);
+        if (!claimed) continue;
+        let outcome: RoundOutcome | null = null;
+        try {
+          outcome = await this.run(due.userId, due.spaceId);
+        } finally {
+          // A round that was not made keeps its earlier time, and is not looked at again for a while.
+          if (!outcome) {
+            this.waiting.set(key, Date.now());
+            await this.db
+              .update(ideaRounds)
+              .set({ ranAt: due.ranAt })
+              .where(
+                and(
+                  eq(ideaRounds.userId, due.userId),
+                  eq(ideaRounds.spaceId, due.spaceId),
+                  eq(ideaRounds.ranAt, claimed),
+                ),
+              );
+          }
+        }
+        if (outcome) made += 1;
+      }
+    } catch (error) {
+      this.logger.warn(`The rounds of ideas could not be made: ${noteError('ai', error)}`);
+    } finally {
+      this.sweeping = false;
+    }
+  }
+
+  // The rounds that are due, the longest waiting first. A round is due by the person's setting, counted in days of the
+  // space's time zone (then the person's, then the server's); a failed one is tried again the next day. None without a
+  // new message of the person since the last round, and none while the ideas of the last round were never opened.
+  private async due(): Promise<Due[]> {
+    await this.db.execute(
+      sql`insert into idea_rounds (user_id, space_id) select user_id, id from spaces on conflict do nothing`,
+    );
+    const found = await this.db.execute<{ user_id: string; space_id: string; ran_at: Date | null }>(sql`
+      select due.user_id, due.space_id, due.ran_at from idea_rounds due
+      join spaces s on s.id = due.space_id
+      join "user" u on u.id = due.user_id
+      cross join server_settings st
+      cross join lateral (select coalesce(u.ideas->>'every', 'weekly') as every,
+        now() at time zone coalesce(s.time_zone, u.time_zone, st.time_zone) as local_now,
+        due.ran_at at time zone coalesce(s.time_zone, u.time_zone, st.time_zone) as local_ran) own
+      cross join lateral (select coalesce(max(m.seq), 0) as seq, count(*) as said, min(m.created_at) as first
+        from messages m join chats c on c.id = m.chat_id join assistants a on a.id = c.assistant_id
+        where a.space_id = s.id and a.user_id = u.id and m.role = 'user' and m.routine is null
+          and m.seq > c.deleted_through) person
+      where coalesce((st.ideas->>'off')::boolean, false) = false
+        and own.every <> 'off'
+        and person.seq > due.message_seq
+        and extract(hour from own.local_now) >= ${FROM_HOUR}::int
+        and case when due.ran_at is null
+          then person.said >= ${FIRST.messages}::int and person.first <= now() - make_interval(days => ${FIRST.days}::int)
+          else own.local_now::date >= own.local_ran::date + case
+            when due.outcome = 'failed' then 1
+            when own.every = 'daily' then 1
+            when own.every = 'threeDays' then 3
+            else 7 end
+          end
+        and (due.outcome is distinct from 'ideas' or due.opened_at >= due.ran_at)
+      order by due.ran_at nulls first, due.user_id, due.space_id
+      limit 50`);
+    return found.rows.map((row) => ({
+      userId: row.user_id,
+      spaceId: row.space_id,
+      ranAt: row.ran_at && new Date(row.ran_at),
+    }));
+  }
+
+  // Takes the round in one step, so that two looks never make it twice. The time it is claimed at, or null when
+  // another look took it.
+  private async claim(due: Due): Promise<Date | null> {
+    const [row] = await this.db
+      .update(ideaRounds)
+      // A time of the server's clock in milliseconds, so that it can be compared again.
+      .set({ ranAt: new Date() })
+      .where(
+        and(
+          eq(ideaRounds.userId, due.userId),
+          eq(ideaRounds.spaceId, due.spaceId),
+          due.ranAt ? eq(ideaRounds.ranAt, due.ranAt) : sql`${ideaRounds.ranAt} is null`,
+        ),
+      )
+      .returning({ ranAt: ideaRounds.ranAt });
+    return row?.ranAt ?? null;
+  }
 
   // Makes the round and says how it ended. Null: no round was made, because ideas are off, their model is not offered,
   // the page is full, or the space has no assistant.
@@ -132,10 +249,11 @@ export class IdeaRounds {
         await tx.insert(ideas).values(kept.map((idea, rank) => ({ ...idea, userId, spaceId, rank, createdAt: now })));
       await tx
         .insert(ideaRounds)
-        .values({ userId, spaceId, ranAt: now, outcome: ended, messageSeq })
+        .values({ userId, spaceId, ranAt: now, outcome: ended, messageSeq: ended === 'failed' ? 0 : messageSeq })
         .onConflictDoUpdate({
           target: [ideaRounds.userId, ideaRounds.spaceId],
-          set: { ranAt: now, outcome: ended, messageSeq },
+          // A failed round is tried again without a new message of the person.
+          set: { ranAt: now, outcome: ended, ...(ended !== 'failed' && { messageSeq }) },
         });
       return ended;
     });

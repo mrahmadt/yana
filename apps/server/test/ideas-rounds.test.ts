@@ -71,6 +71,12 @@ let rounds: IdeaRounds;
 const chatOf: Record<string, string> = {};
 
 const run = () => rounds.run(miraId, spaceId);
+// A time zone where it is now this hour of the day.
+const zoneAt = (hour: number) => {
+  const behind = (((new Date().getUTCHours() - hour) % 24) + 24) % 24;
+  return behind <= 12 ? `Etc/GMT+${behind}` : `Etc/GMT-${24 - behind}`;
+};
+const HOUR_MS = 60 * 60 * 1000;
 const prompt = () => (JSON.parse(ai.asked.at(-1) ?? '{}').messages as { role: string; content: string }[])[1]?.content;
 const page = async () => (await mira.get(`/api/spaces/${spaceId}/ideas`)).json as IdeasPage;
 const titles = async () => (await page()).ideas.map((idea) => idea.title);
@@ -253,6 +259,8 @@ beforeEach(async () => {
   ai.asked = [];
   ai.status = 200;
   ai.answer = () => JSON.stringify({ ideas: [] });
+  (rounds as unknown as { waiting: Map<string, number> }).waiting.clear();
+  await db.update(spaces).set({ timeZone: zoneAt(12) });
 });
 
 describe('a round of ideas', () => {
@@ -771,6 +779,216 @@ describe('a round of ideas', () => {
     await say(nora, 'user', 'I want to renew my passport in May.');
     await run();
     expect(prompt()).toContain('Ideas the person refused:\n- none');
+  });
+});
+
+describe('the rounds that are due', () => {
+  const sweep = () => rounds.sweep(true);
+  const round = async () => (await yana.db.db.select().from(ideaRounds).where(eq(ideaRounds.spaceId, spaceId)))[0];
+  // Enough of the person in the space for a first round: ten messages, the first more than a week ago.
+  const chatty = async (count = 10, daysAgo = 8) => {
+    for (let n = 0; n < count; n += 1) await say(nora, 'user', `I want to renew my passport, part ${n}.`, daysAgo);
+  };
+  // The last round was that long ago.
+  const ago = (ms: number, values: Partial<typeof ideaRounds.$inferInsert> = {}) =>
+    yana.db.db
+      .update(ideaRounds)
+      .set({ ranAt: new Date(Date.now() - ms), ...values })
+      .where(eq(ideaRounds.spaceId, spaceId));
+  const one = (request: string): string =>
+    JSON.stringify({
+      ideas: [
+        written({
+          title: `Idea of round ${ai.asked.length}`,
+          text: `You want to [[renew your passport|${keyOf(request, 'part 8')}]]. Nora can list the steps.`,
+        }),
+      ],
+    });
+
+  it('makes the first round after the person’s first week with ten messages', async () => {
+    await chatty(9, 8);
+    await sweep();
+    await say(nora, 'user', 'And a tenth message.', 0);
+    await yana.db.db.update(messages).set({ createdAt: new Date(Date.now() - 3 * DAY_MS) });
+    await sweep();
+    expect(ai.asked).toHaveLength(0);
+    expect((await round())?.ranAt).toBeNull();
+    await yana.db.db.update(messages).set({ createdAt: new Date(Date.now() - 8 * DAY_MS) });
+    ai.answer = one;
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+    expect(await round()).toMatchObject({ outcome: 'ideas' });
+    expect(await titles()).toEqual(['Idea of round 1']);
+  });
+
+  it('makes a round when the person’s setting says so, by the days of the space’s time zone', async () => {
+    await chatty();
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+    const again = async (ms: number, asked: number) => {
+      await say(nora, 'user', 'Something new.', 0);
+      await ago(ms);
+      await sweep();
+      expect(ai.asked).toHaveLength(asked);
+    };
+    // Weekly at first.
+    await again(6 * DAY_MS, 1);
+    await again(7 * DAY_MS, 2);
+    await settings({ every: 'threeDays' });
+    await again(2 * DAY_MS, 2);
+    await again(3 * DAY_MS, 3);
+    // Daily: the day after, also when that is less than a day later. It is noon in the space.
+    await settings({ every: 'daily' });
+    await again(11 * HOUR_MS, 3);
+    await again(13 * HOUR_MS, 4);
+    // Not before five in the morning of the space.
+    await yana.db.db
+      .update(spaces)
+      .set({ timeZone: zoneAt(3) })
+      .where(eq(spaces.id, spaceId));
+    await again(2 * DAY_MS, 4);
+    await yana.db.db
+      .update(spaces)
+      .set({ timeZone: zoneAt(6) })
+      .where(eq(spaces.id, spaceId));
+    await again(2 * DAY_MS, 5);
+  });
+
+  it('makes no round without a new message of the person, and a routine’s report is none', async () => {
+    await chatty();
+    await sweep();
+    await ago(8 * DAY_MS);
+    await say(nora, 'assistant', 'A reply that came later.', 0);
+    await yana.db.db.insert(messages).values({
+      chatId: chatOf[nora] ?? '',
+      role: 'user',
+      text: 'Run the rent reminder',
+      routine: { id: '11111111-1111-4111-8111-111111111111', name: 'Rent' } as never,
+    });
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+    await say(nora, 'user', 'Something new.', 0);
+    await sweep();
+    expect(ai.asked).toHaveLength(2);
+  });
+
+  it('waits while the ideas of the last round were never opened, and not after a round that found nothing', async () => {
+    await chatty();
+    ai.answer = one;
+    await sweep();
+    expect(await titles()).toEqual(['Idea of round 1']);
+    await say(nora, 'user', 'Something new.', 0);
+    await ago(8 * DAY_MS);
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+    // Opened before the ideas were there does not count.
+    await ago(8 * DAY_MS, { openedAt: new Date(Date.now() - 9 * DAY_MS) });
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+    await mira.post(`/api/spaces/${spaceId}/ideas/seen`, { ids: [] });
+    ai.answer = () => JSON.stringify({ ideas: [] });
+    await sweep();
+    expect(ai.asked).toHaveLength(2);
+    expect((await round())?.outcome).toBe('none');
+    // A round that found nothing does not wait for the page.
+    await say(nora, 'user', 'Something newer.', 0);
+    await ago(8 * DAY_MS);
+    await sweep();
+    expect(ai.asked).toHaveLength(3);
+  });
+
+  it('tries a failed round again the next day, whatever the setting', async () => {
+    await chatty();
+    ai.status = 500;
+    await sweep();
+    expect((await round())?.outcome).toBe('failed');
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+    ai.status = 200;
+    await ago(25 * HOUR_MS);
+    await sweep();
+    expect(ai.asked).toHaveLength(2);
+    expect((await round())?.outcome).toBe('none');
+  });
+
+  it('loses a round when the server stopped during its call, and does not pay for it twice', async () => {
+    await chatty();
+    await sweep();
+    await say(nora, 'user', 'Something new.', 0);
+    await ago(8 * DAY_MS);
+    // The round was claimed, and the server stopped before the answer came.
+    await yana.db.db.update(ideaRounds).set({ ranAt: new Date() });
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+    await ago(7 * DAY_MS);
+    await sweep();
+    expect(ai.asked).toHaveLength(2);
+  });
+
+  it('keeps the time of a round that could not be made, and looks at it again later', async () => {
+    await chatty();
+    await sweep();
+    await say(nora, 'user', 'Something new.', 0);
+    const before = new Date(Date.now() - 8 * DAY_MS);
+    await ago(8 * DAY_MS);
+    // The model of the server is gone.
+    await yana.app.get(SettingsStore).update({ aiDefaults: {} });
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+    expect(Math.abs(((await round())?.ranAt?.getTime() ?? 0) - before.getTime())).toBeLessThan(5_000);
+    // It is back, and the round is not looked at again within the hour.
+    await yana.app.get(SettingsStore).update({ aiDefaults: { assistantModel: { connectionId, model: 'test-model' } } });
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+    (rounds as unknown as { waiting: Map<string, number> }).waiting.clear();
+    await sweep();
+    expect(ai.asked).toHaveLength(2);
+  });
+
+  it('makes none while ideas are off, for the person or for the server', async () => {
+    await chatty();
+    await settings({ every: 'off' });
+    await sweep();
+    await settings({});
+    await yana.app.get(SettingsStore).update({ ideas: { off: true } });
+    await sweep();
+    expect(ai.asked).toHaveLength(0);
+    expect((await round())?.ranAt).toBeNull();
+    await yana.app.get(SettingsStore).update({ ideas: null });
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+  });
+
+  it('makes a round once when two looks come together, and a few rounds in one look', async () => {
+    await chatty();
+    await Promise.all([sweep(), sweep()]);
+    expect(ai.asked).toHaveLength(1);
+    // Four more spaces that are due: three in the first look, the fourth in the next.
+    for (let n = 0; n < 4; n += 1) {
+      const id = (await mira.post('/api/spaces', { name: `Space ${n}`, assistantName: `Helper${n}` })).json
+        .id as string;
+      const [helper] = await yana.db.db.select().from(assistants).where(eq(assistants.spaceId, id));
+      const found = await yana.db.db
+        .select()
+        .from(chats)
+        .where(eq(chats.assistantId, helper?.id ?? ''));
+      const chat =
+        found[0] ?? (await yana.db.db.insert(chats).values({ userId: miraId, assistantId: helper?.id }).returning())[0];
+      await yana.db.db.insert(messages).values(
+        Array.from({ length: 10 }, (_, each) => ({
+          chatId: chat?.id ?? '',
+          role: 'user' as const,
+          text: `A message ${each} of space ${n}.`,
+          createdAt: new Date(Date.now() - 8 * DAY_MS),
+        })),
+      );
+    }
+    await sweep();
+    expect(ai.asked).toHaveLength(4);
+    await sweep();
+    expect(ai.asked).toHaveLength(5);
+    await sweep();
+    expect(ai.asked).toHaveLength(5);
   });
 });
 
