@@ -25,6 +25,32 @@ matters and keeps working while you are away. You use them in a browser, on your
   <img src="docs/pictures/routines.png" alt="The routines of an assistant, each with its time and a switch." width="23%">
 </p>
 
+<div align="center">
+<details>
+<summary><picture><source media="(prefers-color-scheme: dark)" srcset="brand/social/readme-button-server-dark.png"><img src="brand/social/readme-button-server-light.png" alt="Install the server: show the command" width="300"></picture></summary>
+<div align="left">
+
+You need Docker; on Ubuntu and Debian the installer can add it. On a rented cloud server, read
+[the steps that keep the setup private](docs/install.md#guided-setup-on-a-rented-cloud-server) first.
+
+On the computer or server that will run Yana, on a network you trust, run this in the folder where Yana should live. Then
+open the link it prints. [More about installing](#install)
+
+```sh
+curl -fsSL https://yana-assistants.com/install.sh | bash
+```
+
+</div>
+</details>
+
+<a href="https://github.com/mrahmadt/yana/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="brand/social/readme-button-desktop-dark.png"><img src="brand/social/readme-button-desktop-light.png" alt="Yana Desktop, for Mac and Windows" width="240"></picture></a>
+<picture><source media="(prefers-color-scheme: dark)" srcset="brand/social/readme-button-ios-dark.png"><img src="brand/social/readme-button-ios-light.png" alt="Yana for iOS, coming soon" width="240"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="brand/social/readme-button-android-dark.png"><img src="brand/social/readme-button-android-light.png" alt="Yana for Android, coming soon" width="240"></picture>
+
+The apps need a running Yana server. Install it first.
+
+</div>
+
 ## What an assistant can do
 
 - **Use a computer.** It opens websites, runs programs and makes Word, Excel, PowerPoint and PDF files, on a desktop of
@@ -62,7 +88,7 @@ On the computer or server that will run Yana, on a network you trust, open a ter
 and run:
 
 ```sh
-curl -qfsSL --proto "=https" https://github.com/mrahmadt/yana/releases/download/server-latest/install.sh | bash
+curl -fsSL https://yana-assistants.com/install.sh | bash
 ```
 
 Open the private setup link the installer prints, and finish the setup in your browser. Keep the link and the generated

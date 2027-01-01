@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publishes a server release that scripts/release.sh left as a draft:  scripts/publish-server.sh <version>
-# Then puts its installer in the release `server-latest`, whose address in the README is the same for every version. That
+# Then puts its installer in the release `server-latest`, to which https://yana-assistants.com/install.sh forwards. That
 # installer names its version and checksum. When this stops halfway, run it again. Needs `gh`, curl and Docker.
 set -euo pipefail
 

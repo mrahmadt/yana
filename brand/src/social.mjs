@@ -2,7 +2,7 @@
 import { appIconSvg } from './app-icon.mjs';
 import { masterKite } from './kite.mjs';
 import { lockup } from './lockups.mjs';
-import { CORE, INTERFACE } from './palette.mjs';
+import { CORE, INTERFACE, SAFFRON_STRONG } from './palette.mjs';
 import { svgDocument } from './svg.mjs';
 
 export const LINES = {
@@ -83,3 +83,45 @@ ${logo('color-dark', 'height:128px')}<h1 class="display" style="font-size:60px">
     body: img(appIconSvg({ kind: 'full-bleed', size: 400 }), 'display:block;width:400px;height:400px'),
   })),
 ];
+
+// The README's buttons, drawn at twice the size they are shown at. Each has a light and a dark version, also because
+// GitHub turns a picture with only one into a link to itself, and the server's button then would not open its command.
+const ICONS = {
+  server:
+    '<rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/><path stroke-width="3" d="M7.5 7.5h.01M7.5 16.5h.01"/>',
+  monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/>',
+  phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18h2"/>',
+};
+const BUTTONS = [
+  { name: 'server', width: 600, icon: 'server', title: 'Install the server', note: 'Show the command', main: true },
+  { name: 'desktop', width: 480, icon: 'monitor', title: 'Yana Desktop', note: 'For Mac and Windows' },
+  { name: 'ios', width: 480, icon: 'phone', title: 'Yana for iOS', note: 'Coming soon' },
+  { name: 'android', width: 480, icon: 'phone', title: 'Yana for Android', note: 'Coming soon' },
+];
+export const README_BUTTONS = BUTTONS.flatMap(({ name, width, icon, title, note, main }) =>
+  ['light', 'dark'].map((mode) => {
+    const onSaffron = { background: CORE.saffron, color: CORE.deepSky, quiet: CORE.deepSky };
+    const plain = {
+      light: { background: CORE.deepSky, color: CORE.cloud, quiet: CORE.saffron },
+      dark: { background: CORE.cloud, color: CORE.deepSky, quiet: SAFFRON_STRONG },
+    };
+    const look = main ? onSaffron : plain[mode];
+    const height = 128;
+    return {
+      name: `readme-button-${name}-${mode}`,
+      width,
+      height,
+      html: (fontCss) =>
+        page({
+          fontCss,
+          width,
+          height,
+          background: 'transparent',
+          color: look.color,
+          body: `<div class="fill" style="align-items:center;justify-content:center;gap:24px;border-radius:32px;background:${look.background}">
+<svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</svg>
+<div><p style="font-size:34px;line-height:42px;font-weight:700">${title}</p><p style="font-size:26px;line-height:34px;font-weight:600;color:${look.quiet}">${note}</p></div></div>`,
+        }),
+    };
+  }),
+);

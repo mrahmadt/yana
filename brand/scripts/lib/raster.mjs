@@ -36,8 +36,8 @@ export async function createRasterizer() {
       const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
       return shoot(frame(`<img alt="" src="${src}">`, width, height, background), width, height, !background);
     },
-    htmlToPng(html, width, height) {
-      return shoot(html, width, height, false);
+    htmlToPng(html, width, height, { transparent = false } = {}) {
+      return shoot(html, width, height, transparent);
     },
     async htmlToPdf(html, outFile) {
       const page = await open(html, { reducedMotion: 'reduce' });
