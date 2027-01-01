@@ -17,7 +17,7 @@ install_yana() {
   umask 077
   stage=$(mktemp -d ./.yana-install.XXXXXXXX)
   trap 'rm -rf "$stage"' EXIT
-  echo "Downloading Yana Server $version…"
+  echo "Downloading Yana Server ${version}…"
   curl -q --proto '=https' -fsSL "https://github.com/mrahmadt/yana/releases/download/server-v$version/yana-server-$version.tar.gz" -o "$stage/server.tar.gz"
   if command -v sha256sum >/dev/null; then
     actual=$(sha256sum "$stage/server.tar.gz")
