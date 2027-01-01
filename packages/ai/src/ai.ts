@@ -1032,6 +1032,8 @@ export async function* streamReply(
     };
     // The effort limits; without them, at most `maxSteps` model calls.
     effort?: Effort;
+    // With `effort`, asked before each model call after the first: true makes it the last turn, as at the limit.
+    lastTurnNow?: () => boolean;
     // A completed provider call may be followed by a long tool that the person stops.
     onModelUsage?: (step: number, usage: Usage, wentOn?: true) => Promise<void>;
     // How often an answer that is cut at its length limit goes on by itself, in each model call; not set: never.
@@ -1144,7 +1146,11 @@ export async function* streamReply(
             // are still sent, as Anthropic refuses earlier calls in a request that defines no tools; the instructions
             // stay the same, as Anthropic refuses earlier thinking under other instructions (and the cache is kept).
             lastTurn = Boolean(
-              effort && offered && (stepNumber >= effort.turns - 1 || isStuck(steps as unknown as StepView[], effort)),
+              effort &&
+                offered &&
+                (stepNumber >= effort.turns - 1 ||
+                  isStuck(steps as unknown as StepView[], effort) ||
+                  (stepNumber > 0 && request.lastTurnNow?.())),
             );
             const ending: ModelMessage[] = lastTurn && effort ? [{ role: 'user', content: effort.lastLine }] : [];
             const last = lastTurn ? { toolChoice: 'none' as const } : {};
