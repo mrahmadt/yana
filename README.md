@@ -58,24 +58,29 @@ for you. The assistants' computers need about 3 GB more disk space.
 On a rented cloud server, read [the steps that keep the setup private](docs/install.md#guided-setup-on-a-rented-cloud-server)
 first.
 
-To install from source on a trusted network, run:
+On the computer or server that will run Yana, on a network you trust, open a terminal in the folder where Yana should live
+and run:
+
+```sh
+curl -qfsSL --proto "=https" https://github.com/mrahmadt/yana/releases/download/server-latest/install.sh | bash
+```
+
+Open the private setup link the installer prints, and finish the setup in your browser. Keep the link and the generated
+`.env` file private.
+
+If the installer adds Docker, it may stop and ask you to give your account access to it. Do what it says, sign in again, then
+run `./install.sh` in the `yana` folder.
+
+For Mac and Windows there is also an app, [Yana Desktop](https://github.com/mrahmadt/yana/releases/latest). It needs a
+running Yana server. All versions are on the [releases page](https://github.com/mrahmadt/yana/releases).
+
+To install from source instead:
 
 ```sh
 git clone https://github.com/mrahmadt/yana.git
 cd yana
 ./install.sh
 ```
-
-Open the private setup link the installer prints. Keep the link and the generated `.env` file private.
-
-To use a packaged release when available:
-
-1. Open the newest **Yana** server release (`server-vX.Y.Z`) on the
-   [releases page](https://github.com/mrahmadt/yana/releases).
-2. Run the install command from its notes in a terminal, on a network you trust.
-3. Open the link that the installer shows, and finish the setup in your browser.
-
-Look for **Yana Desktop** on the same page for Mac and Windows releases.
 
 **Good to know first:** the installer turns on the assistants' computers when it can. The service that runs them controls
 Docker, which can give it full access to the machine. To run Yana without them,
