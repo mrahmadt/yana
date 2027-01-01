@@ -2,6 +2,10 @@ import type {
   ConfigurationValues,
   FeatureTip,
   HookFilter,
+  Idea,
+  IdeaPicture,
+  IdeasServerSettings,
+  IdeasSettings,
   Language,
   LocalMinute,
   Look,
@@ -100,6 +104,8 @@ export const user = pgTable('user', {
   supportClosedAt: timestamp('support_closed_at', { withTimezone: true }),
   supportClosedVersion: text('support_closed_version'),
   supported: boolean('supported').notNull().default(false),
+  // The person's settings for ideas (an `IdeasSettings`); null: never changed, so Yana's own.
+  ideas: jsonb('ideas').$type<IdeasSettings>(),
   // The security notice that this admin put off, and until when.
   securityLater: jsonb('security_later').$type<{ id: string; until: string }>(),
 });
@@ -226,6 +232,8 @@ export const serverSettings = pgTable('server_settings', {
   updates: jsonb('updates'),
   // Anonymous analytics: whether they are on (null: off), the month of the last report, and when the next one is due.
   analytics: jsonb('analytics'),
+  // Ideas: whether the admin turned them off for everyone.
+  ideas: jsonb('ideas').$type<IdeasServerSettings>(),
   updatedAt: timestamp('updated_at')
     .defaultNow()
     .$onUpdate(() => new Date())
@@ -777,6 +785,69 @@ export const routineChanges = pgTable(
     undone: boolean('undone').notNull().default(false),
   },
   (table) => [uniqueIndex('routine_changes_call_idx').on(table.replyId, table.workflowId, table.step, table.callId)],
+);
+
+// What an idea rests on: a thing of the person that the round read, by its id (a message, a file, a memory, an open
+// work, a routine), or their own words about themselves.
+export type IdeaSourceRef = {
+  kind: 'message' | 'file' | 'memory' | 'openWork' | 'routine' | 'aboutYou' | 'spaceAbout';
+  id: string;
+};
+
+// An idea on a person's Ideas page in a space: what one of their assistants could do next. It is `new` until the person
+// has seen it, and ends as `done` (its message was sent), `refused` (Not for me, which is remembered) or `gone` (what it
+// rests on was removed or turned off).
+export const ideas = pgTable(
+  'ideas',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    // The assistant whose chat the idea opens.
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    picture: text('picture').$type<IdeaPicture>().notNull(),
+    title: text('title').notNull(),
+    text: text('text').notNull(),
+    // The part of `text` that names the source, and where its link leads; null once that place is gone.
+    linked: jsonb('linked').$type<Idea['linked']>(),
+    action: text('action').notNull(),
+    message: text('message').notNull(),
+    sources: jsonb('sources').$type<IdeaSourceRef[]>().notNull().default(sql`'[]'::jsonb`),
+    // Its place among the ideas of its round: the most pressing first.
+    rank: integer('rank').notNull().default(0),
+    state: text('state', { enum: ['new', 'seen', 'done', 'refused', 'gone'] })
+      .notNull()
+      .default('new'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    seenAt: timestamp('seen_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (table) => [index('ideas_space_idx').on(table.userId, table.spaceId, table.state)],
+);
+
+// The rounds that make a person's ideas in a space: one row for each. When the last one ran and how it ended (a round
+// that found nothing counts), the person's newest message then, and when they last opened the page.
+export const ideaRounds = pgTable(
+  'idea_rounds',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    ranAt: timestamp('ran_at', { withTimezone: true }),
+    outcome: text('outcome', { enum: ['ideas', 'none', 'failed'] }),
+    messageSeq: bigint('message_seq', { mode: 'number' }).notNull().default(0),
+    openedAt: timestamp('opened_at', { withTimezone: true }),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.spaceId] })],
 );
 
 // A line that an assistant suggested for the person's About you, and the person's decision: the one record of it (the

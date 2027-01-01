@@ -38,6 +38,8 @@ import { DownloadLinksController } from './files/download-links';
 import { FilesController } from './files/files.controller';
 import { FilesService } from './files/files.service';
 import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
+import { IdeasController, IdeasServerController, IdeasSettingsController } from './ideas/ideas.controller';
+import { IdeasService } from './ideas/ideas.service';
 import { FactsService } from './memory/facts';
 import { MemoryController } from './memory/memory.controller';
 import { MemoryService } from './memory/memory.service';
@@ -121,6 +123,9 @@ export class AppModule {
         BackupsController,
         UpdatesController,
         CornerCardsController,
+        IdeasController,
+        IdeasSettingsController,
+        IdeasServerController,
         AboutController,
         StatusController,
         AnalyticsController,
@@ -190,6 +195,7 @@ export class AppModule {
         DebugReportService,
         CornerCards,
         FeatureTips,
+        IdeasService,
         AnalyticsService,
         UsageService,
         RemoteAccessService,
