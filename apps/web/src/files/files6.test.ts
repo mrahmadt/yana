@@ -7,7 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DescribeFiles, saveDescribeFiles } from '../app/assistant-settings';
 import { DescribeForm, filesChanged } from '../app/files-page';
 import { startI18n } from '../i18n';
-import { discardUnsent, uploadFile } from './files';
+import { uploadFile } from './files';
 
 beforeAll(() => startI18n(['en']));
 afterEach(() => vi.unstubAllGlobals());
@@ -125,14 +125,6 @@ describe('uploads', () => {
     storage();
     await uploadFile('a1', new File(['x'], 'a.txt'), 'files');
     expect(fetch).toHaveBeenCalledWith('/api/assistants/a1/files?from=files', expect.anything());
-  });
-
-  it('taken off the message are deleted only while unsent, and a failure is quiet', async () => {
-    const fetch = vi.fn(async () => new Response('{}', { status: 500 }));
-    vi.stubGlobal('fetch', fetch);
-    storage();
-    await discardUnsent('f1');
-    expect(fetch).toHaveBeenCalledWith('/api/files/f1/unsent', expect.objectContaining({ method: 'DELETE' }));
   });
 });
 

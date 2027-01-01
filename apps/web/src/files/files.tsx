@@ -86,11 +86,6 @@ export async function uploadFile(
   });
 }
 
-// Deletes a file that the message box no longer holds, unless it is in Files. One that could not be deleted now goes by
-// itself after a week.
-export const discardUnsent = (id: string): Promise<void> =>
-  api<void>('DELETE', `/api/files/${id}/unsent`).catch(() => undefined);
-
 // Whether a file was refused only because the assistant's computer is off.
 export const needsComputer = (cause: unknown) => cause instanceof ApiError && cause.code === COMPUTER_OFF;
 

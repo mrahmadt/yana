@@ -864,8 +864,10 @@ describe('a file that waits in the message box', () => {
     expect(await there(waits.id)).toBe(true);
     expect(await names(own)).not.toContain('unsent-plan.txt');
     expect(await names(`/api/spaces/${spaceId}`)).not.toContain('unsent-plan.txt');
+    await upload('unsent-plan-of-files.txt', 'files');
     ai.script = [{ name: 'files_find', args: { query: 'unsent-plan' } }];
     await say(chat, { text: 'Find my plan.' });
+    expect(lastAsked()).toContain('unsent-plan-of-files.txt');
     expect(lastAsked()).not.toContain('unsent-plan.txt');
 
     expect(await takeOff(waits.id)).toBe(204);
@@ -891,14 +893,17 @@ describe('a file that waits in the message box', () => {
   });
 
   it('is the same in a group', async () => {
-    const [group] = (await owner.get(`/api/spaces/${spaceId}/groups`)).json as GroupView[];
-    const base = `/api/groups/${group?.id}`;
+    const about = { personality: null, kite: null, instructions: INSTRUCTIONS, about: '' };
+    const other = (await owner.post(`/api/spaces/${spaceId}/assistants`, { name: 'Omar', ...about })).json.id;
+    const made = await owner.post(`/api/spaces/${spaceId}/groups`, { name: 'Box', assistantIds: [assistant, other] });
+    const group = made.json as GroupView;
+    const base = `/api/groups/${group.id}`;
     const gone = await upload('group-gone.txt', 'chat', base);
     const sent = await upload('group-sent.txt', 'chat', base);
     expect(await names(base)).not.toContain('group-sent.txt');
     await takeOff(gone.id);
     expect(await there(gone.id)).toBe(false);
-    await say(group?.chatId ?? '', { text: '@Nora Read it', files: [sent.id] }, `${base}/chat`);
+    await say(group.chatId, { text: '@Nora Read it', files: [sent.id] }, `${base}/chat`);
     expect(await names(base)).toContain('group-sent.txt');
   });
 
@@ -920,8 +925,11 @@ describe('a file that waits in the message box', () => {
     const waits = await upload('mine.txt');
     expect((await yana.browser().raw('DELETE', `/api/files/${waits.id}/unsent`)).status).toBe(401);
     const stranger = yana.browser();
-    await stranger.post('/api/auth/sign-in/email', { email: 'mira@example.com', password: 'correct horse 2' });
-    await stranger.raw('DELETE', `/api/files/${waits.id}/unsent`);
+    const sara = { name: 'Sara', email: 'sara@example.com', password: 'correct horse 3' };
+    await owner.post('/api/people', sara);
+    const signedIn = await stranger.post('/api/auth/sign-in/email', { email: sara.email, password: sara.password });
+    expect(signedIn.status).toBe(200);
+    expect((await stranger.raw('DELETE', `/api/files/${waits.id}/unsent`)).status).toBe(204);
     expect(await there(waits.id)).toBe(true);
   });
 });
