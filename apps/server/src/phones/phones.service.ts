@@ -89,7 +89,14 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     { platform, relayToken, watchLink, ideas }: z.output<typeof PhoneInputSchema>,
   ): Promise<PhoneRegistered> {
     const secret = randomBytes(32).toString('base64url');
-    const values = { userId, platform, relayToken, ideas: ideas === true, secretHash: hash(secret), seenAt: new Date() };
+    const values = {
+      userId,
+      platform,
+      relayToken,
+      ideas: ideas === true,
+      secretHash: hash(secret),
+      seenAt: new Date(),
+    };
     await this.db
       .insert(phones)
       .values({ sessionId, ...values })
