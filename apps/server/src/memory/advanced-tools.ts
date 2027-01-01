@@ -16,7 +16,9 @@ const RememberInput = z.object({
   kind: z
     .enum(['fact', 'preference'])
     .optional()
-    .describe('preference for a lasting way the person wants your help; fact otherwise.'),
+    .describe(
+      'preference for a lasting way the person wants your help; fact otherwise. With replaces: leave it out to keep the type.',
+    ),
   replaces: z.uuid().optional().describe('The id of a saved fact to change or forget, from <memory> or memory_search.'),
 });
 
@@ -48,7 +50,7 @@ export function advancedTools(facts: FactsService, assistantId: string, userId: 
         const input = RememberInput.parse(raw);
         const result = await facts.save(assistantId, userId, {
           content: input.content,
-          kind: input.kind ?? 'fact',
+          kind: input.kind,
           source: 'chat',
           replaces: input.replaces,
         });

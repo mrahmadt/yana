@@ -1509,6 +1509,20 @@ describe('Advanced memory', () => {
     expect(await kept()).toEqual(before);
   });
 
+  it('keeps a preference one when the assistant changes its text without a kind', async () => {
+    await useAdvanced();
+    const { id: assistant, chat } = await another('Corrector');
+    const fact = await factOf(assistant, 'Short answers', 'preference');
+    const kept = async () =>
+      (await yana.db.pool.query('select content, kind from memory_facts where id = $1', [fact.id])).rows[0];
+    ai.calls.push({ name: 'remember', args: [{ content: 'Very short answers', replaces: fact.id }] });
+    await sayIn(chat, 'Even shorter, please');
+    expect(await kept()).toEqual({ content: 'Very short answers', kind: 'preference' });
+    ai.calls.push({ name: 'remember', args: [{ content: 'Very short answers', kind: 'fact', replaces: fact.id }] });
+    await sayIn(chat, 'That is only a fact');
+    expect(await kept()).toEqual({ content: 'Very short answers', kind: 'fact' });
+  });
+
   it('sends the older preferences with a message too, also those that do not fit it', async () => {
     await useAdvanced();
     const { id: assistant, chat } = await another('Keeper of ways');

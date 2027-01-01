@@ -18,9 +18,10 @@ type Advanced = { memoryModel: ModelRef; embeddingModel: ModelRef };
 
 // A write of a fact, and what came of it. `replaces`: the id of the fact that it changes, or forgets when `content` is
 // empty. `expect`: that fact's text as the writer saw it; a change of a fact that was changed since does nothing.
+// Without `kind`, a changed fact keeps its own, and a new one is a fact.
 export type FactWrite = {
   content: string;
-  kind: 'fact' | 'preference';
+  kind?: 'fact' | 'preference';
   source: Source;
   replaces?: string;
   expect?: string;
@@ -484,7 +485,8 @@ export class FactsService {
         .from(memoryFacts)
         .where(target);
       if (!before) return { error: 'no_match' };
-      if (same(before.content, content) && before.kind === write.kind)
+      const kind = write.kind ?? before.kind;
+      if (same(before.content, content) && before.kind === kind)
         return {
           change: 'kept',
           fact: { id: before.id, content: before.content, kind: before.kind },
@@ -498,7 +500,7 @@ export class FactsService {
       }
       const [row] = await tx
         .update(memoryFacts)
-        .set({ content, kind: write.kind, embedding: null, embeddingModel: null, updatedAt: new Date() })
+        .set({ content, kind, embedding: null, embeddingModel: null, updatedAt: new Date() })
         .where(target)
         .returning({ id: memoryFacts.id, content: memoryFacts.content, kind: memoryFacts.kind });
       if (!row) return { error: 'no_match' };
@@ -514,7 +516,7 @@ export class FactsService {
     if (existing.length >= FACTS_MAX) return { error: 'full' };
     const [row] = await tx
       .insert(memoryFacts)
-      .values({ assistantId, userId, content, kind: write.kind, source: write.source })
+      .values({ assistantId, userId, content, kind: write.kind ?? 'fact', source: write.source })
       .returning({ id: memoryFacts.id, content: memoryFacts.content, kind: memoryFacts.kind });
     if (!row) throw new Error('The fact was not saved');
     return { change: 'added', fact: row, before: null };
