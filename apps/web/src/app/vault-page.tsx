@@ -63,6 +63,7 @@ import { ImportDialog } from './vault-import';
 import { bare, LoginDetails, LoginForm } from './vault-login';
 import { NoteDetails, NoteForm, VariableDetails, VariableForm, variableTaken } from './vault-note';
 import {
+  CardTile,
   Detail,
   KIND_ICON,
   KindTile,
@@ -525,7 +526,7 @@ function List({
             return (
               <li key={item.id}>
                 <Link className="vault-row" to={`${base}/${item.id}`}>
-                  <KindTile kind={item.kind} />
+                  {item.kind === 'card' ? <CardTile brand={item.brand} /> : <KindTile kind={item.kind} />}
                   <span className="vault-row-text">
                     <span className="label">
                       <bdi>{item.title}</bdi>
@@ -682,7 +683,7 @@ function ItemPage({
           back={
             <>
               {back}
-              <KindTile kind={item.kind} />
+              {item.kind === 'card' ? <CardTile brand={item.brand} /> : <KindTile kind={item.kind} />}
             </>
           }
           title={<bdi>{item.title}</bdi>}

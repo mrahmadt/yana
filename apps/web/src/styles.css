@@ -8060,6 +8060,19 @@ a.file-card:hover {
   color: var(--color-warning);
 }
 
+.vault-icon.card-logo {
+  padding: var(--space-4);
+  border: 1px solid var(--color-separator);
+  background: var(--color-logo-tile);
+}
+
+.vault-icon.card-logo img {
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  object-fit: contain;
+}
+
 .vault-only {
   display: inline-flex;
   flex: none;

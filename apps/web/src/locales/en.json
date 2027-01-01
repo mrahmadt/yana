@@ -3513,6 +3513,10 @@
         "visa": "Visa",
         "mastercard": "Mastercard",
         "amex": "American Express",
+        "discover": "Discover",
+        "diners": "Diners Club",
+        "jcb": "JCB",
+        "unionpay": "UnionPay",
         "other": "Other"
       },
       "expiry": "Expires",

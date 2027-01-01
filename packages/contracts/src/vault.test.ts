@@ -108,7 +108,19 @@ describe('card checks', () => {
     expect(cardBrand('5555555555554444')).toBe('mastercard');
     expect(cardBrand('2223003122003222')).toBe('mastercard');
     expect(cardBrand('378282246310005')).toBe('amex');
-    expect(cardBrand('6011111111111117')).toBe('other');
+    expect(cardBrand('6011111111111117')).toBe('discover');
+    expect(cardBrand('3056930009020004')).toBe('diners');
+    expect(cardBrand('36227206271667')).toBe('diners');
+    expect(cardBrand('3566002020360505')).toBe('jcb');
+    expect(cardBrand('6200000000000005')).toBe('unionpay');
+    expect(cardBrand('9792030000000000')).toBe('other');
+  });
+
+  it('knows the card type while the number is typed', () => {
+    expect(cardBrand('')).toBe('other');
+    expect(cardBrand('4')).toBe('visa');
+    expect(cardBrand('3')).toBe('other');
+    expect(cardBrand('37')).toBe('amex');
   });
 
   it('writes the expiry as MM/YY', () => {
