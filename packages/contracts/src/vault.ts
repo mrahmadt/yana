@@ -61,7 +61,7 @@ export type LoginItem = VaultBase & {
   // How many backup codes are saved; they are sealed.
   backup: number;
 };
-export type CardBrand = 'visa' | 'mastercard' | 'amex' | 'other';
+export type CardBrand = 'visa' | 'mastercard' | 'amex' | 'discover' | 'diners' | 'jcb' | 'unionpay' | 'other';
 export type CardItem = VaultBase & {
   kind: 'card';
   brand: CardBrand;
@@ -294,11 +294,16 @@ export function cardDigits(raw: string): string | null {
   return sum % 10 === 0 ? digits : null;
 }
 
+// The card's type from its first digits, also while the number is typed.
 export function cardBrand(digits: string): CardBrand {
   if (/^4/.test(digits)) return 'visa';
   if (/^3[47]/.test(digits)) return 'amex';
-  const six = Number(digits.slice(0, 6));
-  if (/^5[1-5]/.test(digits) || (six >= 222100 && six <= 272099)) return 'mastercard';
+  const four = Number(digits.slice(0, 4));
+  if (/^5[1-5]/.test(digits) || (four >= 2221 && four <= 2720)) return 'mastercard';
+  if (/^(6011|64[4-9]|65)/.test(digits)) return 'discover';
+  if (/^(30[0-5]|3095|36|38|39)/.test(digits)) return 'diners';
+  if (/^35(2[89]|[3-8])/.test(digits)) return 'jcb';
+  if (/^62/.test(digits)) return 'unionpay';
   return 'other';
 }
 

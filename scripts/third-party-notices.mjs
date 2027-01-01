@@ -80,6 +80,10 @@ put(
   read(join(ROOT, 'apps/computers/image/skills/LICENSE.txt')).trim(),
   "Skills of github.com/anthropics/skills, changed for Yana, in the assistants' computers (Apache-2.0)",
 );
+put(
+  read(join(ROOT, 'apps/web/src/components/card-logos/LICENSE.txt')).trim(),
+  'Logos of payment cards of github.com/aaronfagan/svg-credit-card-payment-icons, cropped for Yana (Apache-2.0)',
+);
 
 const order = (a, b) => (a < b ? -1 : 1);
 const parts = [...texts].map(([text, names]) => `${names.sort(order).join('\n')}\n\n${text}\n`).sort(order);

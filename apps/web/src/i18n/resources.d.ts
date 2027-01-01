@@ -4356,8 +4356,12 @@ export default interface Resources {
         "brand": "Type",
         "brands": {
           "amex": "American Express",
+          "diners": "Diners Club",
+          "discover": "Discover",
+          "jcb": "JCB",
           "mastercard": "Mastercard",
           "other": "Other",
+          "unionpay": "UnionPay",
           "visa": "Visa"
         },
         "contact": "Billing contact",
