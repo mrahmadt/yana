@@ -168,6 +168,9 @@ export default interface Resources {
       "gone": "This group no longer exists",
       "stillReplying": "An assistant is still replying. Change the group’s assistants when it has ended."
     },
+    "ideas": {
+      "gone": "This idea is no longer on the page"
+    },
     "memory": {
       "busy": "Memory is being changed by something else. Try again.",
       "factGone": "This fact no longer exists",

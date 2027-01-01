@@ -167,6 +167,9 @@
     "gone": "Este grupo ya no existe",
     "stillReplying": "Un asistente todavía está respondiendo. Cambia los asistentes del grupo cuando termine."
   },
+  "ideas": {
+    "gone": "Esta idea ya no está en la página"
+  },
   "memory": {
     "busy": "Algo más está cambiando la memoria. Inténtalo de nuevo.",
     "factGone": "Este dato ya no existe",
