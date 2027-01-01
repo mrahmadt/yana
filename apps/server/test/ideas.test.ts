@@ -317,10 +317,13 @@ it('lets only an admin turn ideas off for everyone', async () => {
   expect((await admin.put('/api/settings/ideas', { off: true })).status).toBe(204);
   expect((await admin.get('/api/settings/ideas')).json).toEqual({ off: true });
   expect(await page(mira, space.home)).toEqual({ state: 'notAllowed', ideas: [] });
+  // The side menu hides the page.
+  expect((await mira.get('/api/me')).json.ideas).toBe(false);
   expect(await fresh(mira, space.home)).toBe(0);
   expect((await mira.get('/api/me/ideas')).json).toMatchObject({ allowed: false, every: 'weekly' });
   await admin.put('/api/settings/ideas', { off: false });
   expect((await page(mira, space.home)).state).toBe('ready');
+  expect((await mira.get('/api/me')).json.ideas).toBe(true);
   expect((await admin.put('/api/settings/ideas', { off: 'yes' })).status).toBe(400);
 });
 

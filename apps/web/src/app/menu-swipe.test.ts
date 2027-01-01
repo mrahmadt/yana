@@ -28,6 +28,7 @@ it.each([
 
 it('opens the menu on the saved replies, and goes back from one that is open', () => {
   expect(swipeOpensMenu('/s/1/saved-replies', '')).toBe(true);
+  expect(swipeOpensMenu('/s/1/ideas')).toBe(true);
   expect(swipeOpensMenu('/s/1/saved-replies', '?reply=7')).toBe(false);
 });
 

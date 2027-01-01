@@ -33,6 +33,8 @@ before changing `ar.json` or `es.json`; add a word here when a new feature bring
 | message | رسالة | mensaje |
 | reply | رد، ردود | respuesta |
 | saved reply | رد محفوظ | respuesta guardada |
+| idea (the Ideas page) | فكرة، أفكار («الأفكار») | idea (Ideas) |
+| Not for me (on an idea) | لا تناسبني | No me interesa |
 | task | مهمة | tarea |
 | open work | الأعمال المفتوحة | trabajo pendiente |
 | routine | روتين، روتينات | rutina |

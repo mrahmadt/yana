@@ -4,8 +4,8 @@ import { untranslated } from '@app/text';
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance } from 'fastify';
 
-// A script, style or font in assets/, or its .br or .gz copy. Only such files can be kept for long.
-const ASSET = /^assets\/[^/]+\.(js|css|ttf)(\.br|\.gz)?$/;
+// A script, style or font in assets/, or its .br or .gz copy; or a picture. Only such files can be kept for long.
+const ASSET = /^assets\/[^/]+\.((js|css|ttf)(\.br|\.gz)?|png)$/;
 
 // The files that the web build wrote with the hash of their content in the name (built-assets.json). A build
 // without a readable list keeps nothing for long.

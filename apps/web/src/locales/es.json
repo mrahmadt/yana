@@ -1968,7 +1968,8 @@
         "approvals": "Aprobaciones",
         "notifications": "Notificaciones",
         "phone": "App móvil",
-        "places": "Lugares"
+        "places": "Lugares",
+        "ideas": "Ideas"
       },
       "space": {
         "details": "Detalles del espacio",
@@ -2253,7 +2254,12 @@
       "timeZoneHint": "Para las personas y los espacios que no eligen ninguna.",
       "requireTwoStep": "Exigir la verificación en dos pasos a todas las personas",
       "requireText": "Quienes no la tengan deberán configurarla la próxima vez que usen Yana.",
-      "requireTextOwnFirst": "Quienes no la tengan deberán configurarla la próxima vez que usen Yana. Actívala primero en tu propia cuenta, en «Verificación en dos pasos»."
+      "requireTextOwnFirst": "Quienes no la tengan deberán configurarla la próxima vez que usen Yana. Actívala primero en tu propia cuenta, en «Verificación en dos pasos».",
+      "ideas": {
+        "title": "Ideas",
+        "label": "Ideas para todas las personas",
+        "text": "Yana sugiere a cada persona lo siguiente que sus asistentes podrían hacer, con un modelo de IA de este servidor. Cada persona puede desactivar sus propias ideas."
+      }
     },
     "computers": {
       "loading": "Cargando la configuración de las computadoras…",
@@ -2601,6 +2607,43 @@
         "not-set-up": "Las computadoras están desactivadas en este servidor, así que solo se muestran los totales. Ejecuta ./install.sh en el servidor para activarlas.",
         "unreachable": "El servicio de computadoras no responde, así que solo se muestran los totales.",
         "docker": "Docker no responde, así que solo se muestran los totales."
+      }
+    },
+    "ideas": {
+      "loading": "Cargando tu configuración de ideas…",
+      "intro": "Yana te sugiere lo siguiente que tus asistentes podrían hacer por ti, en la página Ideas de cada espacio. Elige cada cuánto llegan ideas nuevas y a partir de qué se crean.",
+      "notAllowed": "Un administrador desactivó las ideas para todas las personas de este servidor. Lo que elijas aquí se conserva.",
+      "every": {
+        "label": "Ideas nuevas",
+        "hint": "Solo llegan ideas nuevas después de que escribas a un asistente y de que abras las anteriores.",
+        "off": "Desactivadas",
+        "weekly": "Cada semana",
+        "threeDays": "Cada 3 días",
+        "daily": "Cada día"
+      },
+      "sources": {
+        "title": "Se crean a partir de",
+        "hint": "Lo que Yana lee para crear tus ideas. Nunca lee la caja fuerte.",
+        "chats": "Chats",
+        "chatsText": "Tus mensajes y las respuestas de tus asistentes de las últimas dos semanas.",
+        "memory": "Memoria",
+        "memoryText": "Lo que tus asistentes recuerdan de ti.",
+        "openWork": "Trabajo pendiente",
+        "openWorkText": "El trabajo que tus asistentes mantienen pendiente.",
+        "routines": "Rutinas",
+        "routinesText": "Tus rutinas y recordatorios.",
+        "files": "Archivos",
+        "filesText": "Los nombres de tus archivos y el texto de los que cambiaron en las últimas dos semanas.",
+        "aboutYou": "Sobre ti",
+        "aboutYouText": "Lo que escribiste sobre ti y sobre cada espacio."
+      },
+      "model": {
+        "label": "Modelo",
+        "where": "Yana envía lo que lee a {{model}} de {{provider}} para crear tus ideas.",
+        "none": "Ahora no hay ningún modelo disponible para las ideas.",
+        "automatic": "Automático",
+        "automaticNamed": "Automático ({{name}})",
+        "automaticEffort": "Igual que el modelo."
       }
     }
   },
@@ -4943,6 +4986,44 @@
       "photos": "Yana guarda una imagen en tus fotos cuando tú lo eliges.",
       "photoLibrary": "Yana muestra tus fotos más recientes cuando mantienes presionado el clip, para que envíes una a un asistente.",
       "faceId": "Yana usa Face ID para comprobar que eres tú quien la abre o aprueba un inicio de sesión."
+    }
+  },
+  "ideas": {
+    "title": "Ideas",
+    "intro": "Lo siguiente que tus asistentes podrían hacer por ti.",
+    "loading": "Cargando ideas…",
+    "loadFailed": "No se pudieron cargar tus ideas",
+    "fresh_one": "{{count}} idea nueva",
+    "fresh_many": "{{count}} ideas nuevas",
+    "fresh_other": "{{count}} ideas nuevas",
+    "more": "Más acciones para {{title}}",
+    "refuse": "No me interesa",
+    "empty": {
+      "title": "Aún no hay ideas",
+      "text": "Las ideas llegan después de usar Yana durante un tiempo. Yana las crea a partir de tus chats, tus archivos y lo que tus asistentes saben de ti."
+    },
+    "off": {
+      "title": "Las ideas están desactivadas",
+      "text": "Actívalas y Yana te sugerirá lo siguiente que tus asistentes podrían hacer por ti.",
+      "action": "Abrir la configuración de ideas"
+    },
+    "notAllowed": {
+      "title": "Las ideas están desactivadas en este servidor",
+      "text": "Un administrador desactivó las ideas para todas las personas de este servidor."
+    },
+    "modelGone": {
+      "title": "Elige un modelo para tus ideas",
+      "text": "El modelo que elegiste para las ideas ya no está disponible. No llegarán ideas nuevas hasta que elijas otro.",
+      "action": "Elegir un modelo"
+    },
+    "noAi": {
+      "title": "Las ideas necesitan un modelo de IA",
+      "text": "Este servidor no tiene un modelo de IA para las ideas. Un administrador puede conectar uno en la configuración del servidor.",
+      "action": "Abrir la configuración de IA"
+    },
+    "failed": {
+      "title": "Esta vez no hay ideas nuevas",
+      "text": "Yana no pudo crear ideas nuevas la última vez. Volverá a intentarlo."
     }
   }
 }

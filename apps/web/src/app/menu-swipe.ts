@@ -6,7 +6,7 @@ import { usePhone } from '../phone/bridge';
 // page back on the pages under them, as everywhere on an iPhone. Android keeps both edges for its own Back.
 
 // An assistant's page with its tabs, a group's chat, and the places of a space in the side menu.
-const MENU_PAGES = /^\/s\/[^/]+(\/(a\/[^/]+(\/[^/]+)?|g\/[^/]+|files|activity|plugins|saved-replies))?\/?$/;
+const MENU_PAGES = /^\/s\/[^/]+(\/(a\/[^/]+(\/[^/]+)?|g\/[^/]+|ideas|files|activity|plugins|saved-replies))?\/?$/;
 // The pages of the settings menu, which opens there; an item of the vault goes back to the list.
 const SETTINGS_PAGES = /^\/settings\/(account|server|(assistant|space)\/[^/]+)\/[^/]+(\/payments)?\/?$/;
 // `search`: an open saved reply goes back to the list, which has the same path.

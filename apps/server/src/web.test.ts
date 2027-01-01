@@ -18,7 +18,10 @@ const BUILT = {
 // Files that sit in assets/ without being part of the build, as a dated release note or a hand-made data file.
 const UNLISTED = ['assets/release-20261219.html', 'assets/schedule-20261219.js', 'assets/updates-20261219.json'];
 
-const LIST = Object.keys(BUILT).flatMap((name) => [name, `${name}.br`, `${name}.gz`]);
+// A picture of the build: hashed too, and without copies.
+const PICTURE = 'assets/home-DQszp46x.png';
+
+const LIST = [...Object.keys(BUILT).flatMap((name) => [name, `${name}.br`, `${name}.gz`]), PICTURE];
 
 const servers: { dir: string; fastify: FastifyInstance }[] = [];
 
@@ -29,6 +32,7 @@ async function serveBuild(list: string | undefined) {
   writeFileSync(join(dir, 'index.html'), '<script type="module" src="/assets/index-BqPx5JBS.js"></script>');
   writeFileSync(join(dir, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   writeFileSync(join(dir, 'assets/plain.js'), 'console.log("not versioned");');
+  writeFileSync(join(dir, PICTURE), 'a picture');
   for (const name of UNLISTED) writeFileSync(join(dir, name), 'not from the build');
   for (const [name, { body }] of Object.entries(BUILT)) {
     writeFileSync(join(dir, name), body);
@@ -65,6 +69,14 @@ function decode(encoding: string | undefined, body: Buffer) {
 }
 
 describe('serveWeb', () => {
+  it('keeps a hashed picture of the build for a year, as it is', async () => {
+    const response = await get(`/${PICTURE}`, { 'accept-encoding': 'br' });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('image/png');
+    expect(response.headers['content-encoding']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe(IMMUTABLE);
+  });
+
   it('sends each hashed build file in the encoding the client accepts, cached for a year', async () => {
     for (const [name, { body, type }] of Object.entries(BUILT)) {
       for (const encoding of ['br', 'gzip', 'identity']) {

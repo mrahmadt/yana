@@ -1,0 +1,92 @@
+import type { Idea, IdeaLink, IdeaPicture, IdeasPage } from '@app/contracts';
+import { type QueryClient, useQuery } from '@tanstack/react-query';
+import { api } from '../api';
+
+// The Ideas page of a space: what Yana suggests that the person's assistants could do next.
+
+const PICTURES = import.meta.glob<string>('../../../../brand/ideas/*.png', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+export const pictureUrl = (picture: IdeaPicture) =>
+  PICTURES[`../../../../brand/ideas/${picture}.png`] ?? PICTURES['../../../../brand/ideas/idea.png'] ?? '';
+
+export type IdeasScope = { userId: string; spaceId: string };
+const pageKey = ({ userId, spaceId }: IdeasScope) => ['ideas', userId, spaceId];
+const freshKey = ({ userId, spaceId }: IdeasScope) => ['ideas-fresh', userId, spaceId];
+
+export const useIdeas = (scope: IdeasScope) =>
+  useQuery({
+    queryKey: pageKey(scope),
+    queryFn: () => api<IdeasPage>('GET', `/api/spaces/${scope.spaceId}/ideas`),
+  });
+
+// How many ideas the person has not seen yet: the number on the side menu. Read again when the person comes back to
+// Yana, as new ideas come while they are away.
+export const useFreshIdeas = (scope: IdeasScope, enabled: boolean) =>
+  useQuery({
+    queryKey: freshKey(scope),
+    queryFn: () => api<{ count: number }>('GET', `/api/spaces/${scope.spaceId}/ideas/fresh`),
+    enabled,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: true,
+  });
+
+// The person opened the page and saw these ideas: the number on the side menu goes.
+export async function markSeen(client: QueryClient, scope: IdeasScope, shown: Idea[]): Promise<void> {
+  const ids = shown.filter((idea) => idea.fresh).map((idea) => idea.id);
+  await api('POST', `/api/spaces/${scope.spaceId}/ideas/seen`, { ids });
+  client.setQueryData(freshKey(scope), { count: 0 });
+}
+
+// Not for me: the idea leaves the page for good, at once. When the server did not hear it, the page is read again.
+export function refuseIdea(client: QueryClient, scope: IdeasScope, id: string): Promise<void> {
+  const key = pageKey(scope);
+  const before = client.getQueryData<IdeasPage>(key);
+  if (before) client.setQueryData<IdeasPage>(key, { ...before, ideas: before.ideas.filter((idea) => idea.id !== id) });
+  return api<void>('POST', `/api/spaces/${scope.spaceId}/ideas/${id}/refuse`).catch((error: unknown) => {
+    void client.invalidateQueries({ queryKey: key });
+    throw error;
+  });
+}
+
+// An idea's two sentences, cut at the words that name its source.
+export function textParts(idea: Pick<Idea, 'text' | 'linked'>): { before: string; linked: string; after: string } {
+  const { text, linked } = idea;
+  if (!linked || linked.start < 0 || linked.end > text.length || linked.start >= linked.end)
+    return { before: text, linked: '', after: '' };
+  return {
+    before: text.slice(0, linked.start),
+    linked: text.slice(linked.start, linked.end),
+    after: text.slice(linked.end),
+  };
+}
+
+// Where the link of an idea leads. A file opens as a preview on the page instead (`fileId`). The chat has no address for
+// one message: a message leads to its chat.
+export function linkPath(spaceId: string, link: IdeaLink): string {
+  const assistant = 'assistantId' in link ? `/s/${spaceId}/a/${link.assistantId}` : '';
+  switch (link.kind) {
+    case 'message':
+      return assistant;
+    case 'openWork':
+      return `${assistant}/open-work`;
+    case 'memory':
+      return `${assistant}/memory`;
+    case 'routine':
+      return `${assistant}/routines`;
+    case 'file':
+      return `/s/${spaceId}/files`;
+    case 'aboutYou':
+      return '/settings/account/about-you';
+    case 'spaceAbout':
+      return `/settings/space/${spaceId}/about-you`;
+  }
+}
+
+// Router state that puts an idea's message in the box of its assistant's chat, not sent.
+export type IdeaState = { idea: { id: string; message: string } };
+export const ideaState = (idea: Pick<Idea, 'id' | 'message'>): IdeaState => ({
+  idea: { id: idea.id, message: idea.message },
+});

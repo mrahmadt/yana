@@ -407,6 +407,8 @@ export type Me = {
   setupFinished: boolean;
   // The server's memory: with Off, the assistants keep no notes and their Memory pages are hidden.
   memoryMode: 'off' | 'basic' | 'advanced';
+  // False when the admin turned ideas off for this server: the Ideas page is hidden.
+  ideas: boolean;
   // How replies are read aloud: not at all, by the device, or by the server's voice connection; with the default voice.
   readAloud: ReadAloudView;
   // The name of the server's model that turns speech into text; null when the phone does it itself.

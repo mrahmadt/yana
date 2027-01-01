@@ -1130,7 +1130,8 @@ function ResetPasswordDialog({ person, onClose }: { person: Person | null; onClo
   );
 }
 
-export function ServerDetailsPage() {
+// `more`: a setting of the server that applies at once, under the form.
+export function ServerDetailsPage({ more }: { more?: ReactNode }) {
   const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
@@ -1214,6 +1215,7 @@ export function ServerDetailsPage() {
           />
         </form>
       )}
+      {value && more}
     </SettingsPage>
   );
 }

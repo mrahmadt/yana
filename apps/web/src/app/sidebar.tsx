@@ -17,7 +17,9 @@ import {
   FolderOpen,
   Hand,
   KeyRound,
+  Lightbulb,
   LogOut,
+  type LucideIcon,
   Monitor,
   MonitorX,
   Moon,
@@ -38,9 +40,11 @@ import { Loading } from '../components/loading';
 import { MenuButton } from '../components/overlay';
 import { Logo } from '../components/ui';
 import { i18n } from '../i18n';
+import { formatNumber } from '../i18n/format';
 import { chooseTheme, savedTheme, type Theme } from '../theme';
 import { activityState, activityWords } from './activity';
 import { spaceTone, useAssistants, useBackupsAttention, useGroups, useUpdatesAttention } from './data';
+import { useFreshIdeas } from './ideas';
 import { NewSpaceDialog } from './new-space';
 import { useSavedMarks } from './saved-replies';
 
@@ -275,7 +279,9 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
   ]
     .filter(Boolean)
     .join(separator);
-  const places = [
+  const fresh = useFreshIdeas({ userId: me.user.id, spaceId: space.id }, me.ideas).data?.count ?? 0;
+  const places: { to: string; label: string; Icon: LucideIcon; count?: number }[] = [
+    ...(me.ideas ? [{ to: `${base}/ideas`, label: t('ideas.title'), Icon: Lightbulb, count: fresh }] : []),
     ...(saved.data?.length ? [{ to: `${base}/saved-replies`, label: t('sidebar.saved'), Icon: Bookmark }] : []),
     { to: `${base}/files`, label: t('files.spaceTitle'), Icon: FolderOpen },
     { to: `${base}/activity`, label: t('runActivity.title'), Icon: ActivityIcon },
@@ -362,10 +368,18 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
       <div className="grow" />
       <hr className="nav-rule" />
       <nav className="nav-tiles" aria-label={t('sidebar.navigation', { name: space.name })}>
-        {places.map(({ to, label, Icon }) => (
+        {places.map(({ to, label, Icon, count }) => (
           <NavLink key={to} to={to} className="nav-tile">
-            <Icon size={20} aria-hidden="true" />
+            <span className="nav-tile-icon">
+              <Icon size={20} aria-hidden="true" />
+              {!!count && (
+                <span className="nav-tile-count" aria-hidden="true">
+                  {formatNumber(count)}
+                </span>
+              )}
+            </span>
             {label}
+            {!!count && <span className="visually-hidden">{t('ideas.fresh', { count })}</span>}
           </NavLink>
         ))}
       </nav>

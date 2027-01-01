@@ -246,6 +246,7 @@ export class AppController {
       mfaRequired: settings.mfaRequired,
       setupFinished: Boolean((settings.setup as { finishedAt?: string }).finishedAt),
       memoryMode: (settings.memory as { mode?: Me['memoryMode'] } | null)?.mode ?? 'off',
+      ideas: !settings.ideas?.off,
       readAloud: await this.ai.readAloudView(),
       dictation: await this.ai.dictationName(),
       ai: { companies: await this.ai.outsideCompanies(), allowed: row.aiAllowed },
