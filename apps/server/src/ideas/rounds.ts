@@ -273,7 +273,8 @@ export class IdeaRounds {
           web: !own.sourcesOff.includes('web'),
           calls: own.readingCalls,
           chars: READ_CHARS,
-          room: room - whole(input) - READING_FIXED,
+          // Counted as the model's calls are: the request as a message, in JSON.
+          room: room - size(plain) - size(JSON.stringify(ideasPrompt(input))) - READING_FIXED,
           size,
         },
         timeout,
@@ -313,14 +314,15 @@ export class IdeaRounds {
             maxRetries: 0,
             fit: { room, size },
             // The calls that read are the only limit: once nothing more can be read, the model is called one last
-            // time, without tools. (`failed` says so of the turn that just ended, whatever its calls gave.)
+            // time, without tools. A call that the model got wrong reads nothing and may be made again.
+            lastTurnNow: () => reads.ended(),
             effort: {
               turns: own.readingCalls + 1,
               callsPerTurn: own.readingCalls,
               stuckRepeats: own.readingCalls + 1,
-              stuckFailedTurns: 1,
+              stuckFailedTurns: own.readingCalls + 1,
               lastLine: LAST_LINE,
-              failed: () => reads.ended(),
+              failed: () => false,
             },
           },
           timeout,

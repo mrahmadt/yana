@@ -1,7 +1,7 @@
 import { IDEAS_DEFAULTS, type IdeasPage } from '@app/contracts';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { aiConnections, assistants, ideaRounds, ideas, user } from '../src/db/schema';
+import { aiConnections, assistants, ideaRounds, ideas, spaces, user } from '../src/db/schema';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
