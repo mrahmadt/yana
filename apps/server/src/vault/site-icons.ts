@@ -16,7 +16,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const FOUND_MS = 30 * DAY_MS;
 const MISSED_MS = DAY_MS;
 const READ_MS = 4000;
-const AT_ONCE = 4;
+const AT_ONCE = 8;
 
 type Item = { id: string; kind: string; address: string | null };
 
