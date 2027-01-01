@@ -647,7 +647,6 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
   ...(outcome.computerOffer && { computerOffer: outcome.computerOffer }),
-  ...(outcome.placeOffer && { placeOffer: outcome.placeOffer }),
   ...(outcome.computerNote && { computerNote: outcome.computerNote }),
   ...(outcome.screenPicture && { screenPicture: outcome.screenPicture }),
   ...(outcome.pluginView && { pluginView: outcome.pluginView }),
@@ -3664,6 +3663,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(ask.payAsk && { payAsk: ask.payAsk }),
       ...(ask.certAsk && { certAsk: ask.certAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
+      ...(ask.placeAsk && { placeAsk: ask.placeAsk }),
       ...((ask.pluginToolId || ask.vault) && !ask.again && !ask.onceOnly && { always: true as const }),
       ...(ask.vault && { vaultUse: ask.vault.use }),
       ...(ask.again && { again: true as const }),
@@ -4779,7 +4779,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
       ...(run.choices.places && {
-        ...placesTools(this.places, person.id, changeRestriction),
+        ...placesTools(this.places, person.id, changeRestriction, run.id),
         current_location: locationTool(this.locationAsks, this.phones, {
           userId: person.id,
           assistant,

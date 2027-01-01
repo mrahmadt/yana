@@ -8,10 +8,10 @@ import {
   type PlaceUpdate,
 } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gte, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
-import { places, routines } from '../db/schema';
+import { approvals, places, routines } from '../db/schema';
 import { BadRequestException, ConflictException, NotFoundException } from '../errors';
 import { kindOf } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
@@ -58,6 +58,26 @@ export class PlacesService {
       .select()
       .from(places)
       .where(and(eq(places.userId, userId), sql`lower(${places.name}) = lower(${name.trim()})`));
+    return row ? placeView(row) : null;
+  }
+
+  // The place that the person added since the card of a reply's call asked for one: the newest.
+  async addedOn(userId: string, replyId: string, callId: string): Promise<Place | null> {
+    const [row] = await this.db
+      .select(getTableColumns(places))
+      .from(places)
+      .innerJoin(
+        approvals,
+        and(
+          eq(approvals.messageId, replyId),
+          eq(approvals.callId, callId),
+          eq(approvals.tool, 'place_offer'),
+          eq(approvals.state, 'allowed'),
+        ),
+      )
+      .where(and(eq(places.userId, userId), gte(places.createdAt, approvals.createdAt)))
+      .orderBy(desc(places.createdAt))
+      .limit(1);
     return row ? placeView(row) : null;
   }
 

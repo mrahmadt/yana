@@ -1280,7 +1280,9 @@ describe('rules of server tools', () => {
     await chat.ended(id);
     expect(await reminders()).toEqual(['Early', 'Pack']);
 
-    // A place that is not saved: a card to add it, also after outside material; none for a saved one.
+    // A place that is not saved: a card to add it, also after outside material and under Never ask; none for a saved
+    // one. The reply waits, and goes on with the place that the person added, under the name they gave it.
+    expect((await admin.put('/api/me/approvals', { mode: 'never' })).status).toBe(204);
     ai.script.push(
       reading,
       {
@@ -1289,12 +1291,43 @@ describe('rules of server tools', () => {
           { name: 'place_offer', args: { name: 'cabin' } },
         ],
       },
-      { text: 'Add it.' },
+      { text: 'Added.' },
     );
-    expect((await chat.say('Read my notes and remind me at home')).tools.slice(1)).toMatchObject([
-      { status: 'done', placeOffer: 'Home', summary: 'Offered to add the place “Home”' },
-      { status: 'failed' },
+    const offering = await chat.send('Read my notes and remind me at home');
+    const offer = await waitingCard(assistantId);
+    expect(offer).toMatchObject({
+      name: 'place_offer',
+      summary: 'Waiting: add the place “Home”',
+      approval: { action: 'add the place “Home”', placeAsk: { name: 'Home' } },
+    });
+    expect(offer.approval.always).toBeUndefined();
+    expect((await admin.post('/api/places', { name: 'House', lat: 3, lng: 4 })).status).toBe(201);
+    await admin.post(`/api/approvals/${offer.approval.id}`, { decision: 'allow' });
+    expect((await chat.ended(offering)).tools.slice(1)).toMatchObject([
+      { status: 'done', summary: 'Added the place “House”' },
+      { status: 'failed', summary: 'That place is saved already.' },
     ]);
+    expect(toolResults()).toContainEqual(
+      expect.objectContaining({ added: expect.objectContaining({ name: 'House' }) }),
+    );
+    // The person wrote nothing more: the reply went on by itself.
+    const wrote = (await admin.get(`/api/assistants/${assistantId}/chat`)).json.messages.filter(
+      (message: { role: string }) => message.role === 'user',
+    );
+    expect(wrote.at(-1).text).toBe('Read my notes and remind me at home');
+
+    // Not now, or a card answered with no place added: the reply goes on without it.
+    for (const decision of ['deny', 'allow']) {
+      ai.script.push({ calls: [{ name: 'place_offer', args: { name: 'Office' } }] }, { text: 'Not set.' });
+      const id = await chat.send('Remind me at the office');
+      await admin.post(`/api/approvals/${(await waitingCard(assistantId)).approval.id}`, { decision });
+      const [call] = (await chat.ended(id)).tools;
+      expect(call).toMatchObject({
+        status: 'failed',
+        summary: decision === 'deny' ? 'Not allowed: add the place “Office”' : 'No place was added',
+      });
+    }
+    expect((await admin.put('/api/me/approvals', { mode: 'ask' })).status).toBe(204);
 
     ai.script.push(reading, { calls: [save('Never', { minutes: 5 })] }, { text: 'Not saved.' });
     const denied = await chat.send('Read my notes and remind me');

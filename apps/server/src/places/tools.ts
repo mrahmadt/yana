@@ -46,6 +46,7 @@ const UpdateInput = z.object({
   radiusM: radius,
 });
 const DeleteInput = z.object({ name });
+const OfferInput = z.object({ name: name.describe('The name to save it with, as the person calls it.') });
 
 const failed = (model: string, page: string): ToolOutcome => ({
   output: { error: model },
@@ -114,11 +115,13 @@ async function pointOf(
 }
 
 // The person's saved places, for every assistant of theirs in every space.
-// `restriction`: why a change may not be made now (after reading outside material), or null.
+// `restriction`: why a change may not be made now (after reading outside material), or null. `replyId`: the reply
+// whose tools these are.
 export function placesTools(
   places: PlacesService,
   userId: string,
   restriction: (asked?: boolean) => string | null,
+  replyId?: string,
 ): Record<string, RunTool> {
   const asked = new Set<string>();
   const refused = (callId?: string) => {
@@ -191,20 +194,35 @@ export function placesTools(
     },
     place_offer: {
       description:
-        'Show the person a card to add a place that their request needs (such as Home) and that is not saved, when they did not say where it is. They search the address or use their current location there, and then write to you to go on.',
-      input: z.object({ name: name.describe('The name to save it with, as the person calls it.') }),
+        'Show the person a card to add a place that their request needs (such as Home) and that is not saved, when they did not say where it is. They search the address or use their current location there. Your reply waits for them: once they add it, you get the saved place and go on with their request in this reply. Do not ask for the address in words too.',
+      input: OfferInput,
       pending: 'Offering to add the place…',
-      run: async (raw) => {
-        const input = z.object({ name }).parse(raw);
-        if (await places.named(userId, input.name))
-          return failed(`“${input.name}” is saved already.`, 'That place is saved already.');
+      beforeApproval: async (raw) => {
+        const { data } = OfferInput.safeParse(raw);
+        return data && (await places.named(userId, data.name))
+          ? failed(`“${data.name}” is saved already.`, 'That place is saved already.')
+          : null;
+      },
+      // The person adds it on the card, so the card is always shown.
+      approval: (raw) => {
+        const { data } = OfferInput.safeParse(raw);
+        return data ? { action: `add the place “${data.name}”`, placeAsk: { name: data.name } } : null;
+      },
+      run: async (raw, { callId }) => {
+        const input = OfferInput.parse(raw);
+        // The place of the card, which the person may have named in another way, or one they saved elsewhere meanwhile.
+        const added =
+          (replyId && callId && (await places.addedOn(userId, replyId, callId))) ||
+          (await places.named(userId, input.name));
+        if (!added)
+          return failed(
+            'The person added no place. Do not offer it again in this reply: do the other work, and say what is still needed.',
+            'No place was added',
+          );
         return {
-          output: {
-            shown: 'A card under your reply. Say in one line what it is for. Do not ask for the address in words too.',
-          },
+          output: { added: view(added), note: 'The person added this place. Go on with their request.' },
           status: 'done',
-          summary: `Offered to add the place “${input.name}”`,
-          placeOffer: input.name,
+          summary: `Added the place “${added.name}”`,
         };
       },
     },

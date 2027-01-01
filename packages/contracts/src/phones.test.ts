@@ -79,6 +79,7 @@ describe('requestOf', () => {
     expect(requestOf([waiting({ codeAsk: { host: 'example.com' } })])).toBeNull();
     expect(requestOf([waiting({ cardAsk: { host: 'example.com', reason: '', cvc: false } })])).toBeNull();
     expect(requestOf([waiting({ needsYou: true })])).toBeNull();
+    expect(requestOf([waiting({ placeAsk: { name: 'Home' } })])).toBeNull();
     expect(requestOf([waiting({ unsure: true })])).toBeNull();
     expect(requestOf([waiting({ again: true })])).toBeNull();
     expect(requestOf([waiting({}), waiting({ id: 'a2' })])).toBeNull();

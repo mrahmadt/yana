@@ -1898,8 +1898,7 @@
     },
     "placeOffer": {
       "title": "هل تريد إضافة <place>{{place}}</place>؟",
-      "text": "يحتاج <name>{{name}}</name> إلى معرفة مكانه ليكمل طلبك.",
-      "added": "أضفت «{{place}}» إلى أماكني. أكمل من فضلك."
+      "text": "يحتاج <name>{{name}}</name> إلى معرفة مكانه ليكمل طلبك."
     },
     "computerOffer": {
       "title": "هل تريد تفعيل كمبيوتر <name>{{name}}</name>؟",
