@@ -22,6 +22,7 @@ export const USAGE_KINDS = [
   'ask',
   'select',
   'image',
+  'ideas',
 ] as const;
 export type UsageKind = (typeof USAGE_KINDS)[number];
 
@@ -50,9 +51,10 @@ export type UsageModelRow = UsageTotals & {
 export type UsageKindRow = UsageTotals & { kind: UsageKind };
 // `userId` null: a person who was deleted, or a call made for nobody.
 export type UsagePersonRow = UsageTotals & { userId: string | null; name: string | null; photo: string | null };
-// `assistantId` null: assistants deleted from the space.
+// `assistantId` null: assistants deleted from the space, or with `ideas`, the ideas of the space, which no assistant makes.
 export type UsageAssistantRow = UsageTotals & {
   assistantId: string | null;
+  ideas: boolean;
   name: string | null;
   kite: string | null;
   photo: string | null;

@@ -22,6 +22,7 @@ import {
 import { AdminGuard, type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { IdeasService } from './ideas.service';
+import { IdeaRounds } from './rounds';
 
 const idOf = (request: AuthedRequest) => request.user?.id ?? '';
 
@@ -29,7 +30,10 @@ const idOf = (request: AuthedRequest) => request.user?.id ?? '';
 @Controller('api/spaces/:spaceId/ideas')
 @UseGuards(SignedInGuard)
 export class IdeasController {
-  constructor(@Inject(IdeasService) private readonly ideas: IdeasService) {}
+  constructor(
+    @Inject(IdeasService) private readonly ideas: IdeasService,
+    @Inject(IdeaRounds) private readonly rounds: IdeaRounds,
+  ) {}
 
   @Get()
   page(@Req() request: AuthedRequest, @Param('spaceId', ParseUUIDPipe) spaceId: string): Promise<IdeasPage> {
@@ -52,6 +56,8 @@ export class IdeasController {
     @Body() body: unknown,
   ): Promise<void> {
     await this.ideas.seen(idOf(request), spaceId, parseBody(IdeasSeenSchema, body).ids);
+    // The next ideas waited for this: a round that is due is made now, not waited for.
+    void this.rounds.sweep(true, { userId: idOf(request), spaceId });
   }
 
   @Post(':id/refuse')

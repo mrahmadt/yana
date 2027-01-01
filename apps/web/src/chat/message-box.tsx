@@ -179,7 +179,8 @@ export function MessageBox({
 }: {
   ref: Ref<MessageBoxHandle>;
   value: string;
-  onChange: (text: string) => void;
+  // `back`: the words came with Undo or Redo.
+  onChange: (text: string, back?: boolean) => void;
   team: Mentionable[];
   // Only a name that starts the message is one.
   start: boolean;
@@ -289,7 +290,7 @@ export function MessageBox({
     to.push({ text: shown.current.text, caret: shown.current.caret });
     shown.current = { ...state, typed: 0 };
     show(state.text, state.caret);
-    onChange(state.text);
+    onChange(state.text, true);
   }
   const undo = () => step(past.current, future.current);
   const redo = () => step(future.current, past.current);

@@ -1,0 +1,303 @@
+import { IDEA_DAYS, IDEAS_MAX } from '@app/contracts';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { and, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
+import { AiService } from '../ai/ai.service';
+import { outputShare, rawTokens, roomOf } from '../chat/size';
+import type { Db } from '../db';
+import { assistants, ideaRounds, ideas } from '../db/schema';
+import { noteError } from '../quiet-errors';
+import { DB } from '../tokens';
+import { IdeasService } from './ideas.service';
+import { checkIdeas, hasMatter, IDEAS_SYSTEM, type IdeaInput, ideasPrompt } from './input';
+import { IdeaSources, KINDS } from './sources';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// How long a round's one call may take. What it may write is the share of the model's window that any call has.
+const TIMEOUT_MS = 5 * 60_000;
+
+// How often the due rounds are looked for, how many are made in one look (each waits for a model), and how long a
+// round that could not be made (ideas off, no model, a full page) waits before it is looked at again.
+const SWEEP_MS = 5 * 60_000;
+const SWEEP_MAX = 3;
+const WAIT_MS = 60 * 60_000;
+// A round runs from this hour of the person's day, so that the ideas are there in the morning.
+const FROM_HOUR = 5;
+// The first round comes after the person's first week with this many messages in the space.
+const FIRST = { days: 7, messages: 10 };
+
+export type RoundOutcome = 'ideas' | 'none' | 'failed';
+const keyOf = (round: { userId: string; spaceId: string }) => `${round.userId} ${round.spaceId}`;
+// How the last round ended, as it is kept: a second failure in a row is told apart, so that it is not tried every day.
+type Kept = (typeof ideaRounds.$inferSelect)['outcome'];
+// The round as it was before it was claimed.
+type Earlier = { ranAt: Date | null; outcome: Kept; messageSeq: number };
+// `seq`: the person's newest message in the space now.
+type Due = Earlier & { userId: string; spaceId: string; seq: number };
+
+// A round: the ideas of one person in one space, from one model call. When a round is due is decided apart.
+@Injectable()
+export class IdeaRounds {
+  private readonly logger = new Logger('Ideas');
+  private sweeping = false;
+  private swept = 0;
+  // The rounds that could not be made, and when that was seen.
+  private readonly waiting = new Map<string, number>();
+  // The page that a person opened, whose round is the next one made.
+  private opened: { userId: string; spaceId: string } | undefined;
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(IdeasService) private readonly service: IdeasService,
+    @Inject(IdeaSources) private readonly sources: IdeaSources,
+    @Inject(AiService) private readonly ai: AiService,
+  ) {}
+
+  // Makes the rounds that are due, a few at a time. Each is claimed before its model is called: a server that stops
+  // during the call loses that round, and nothing is paid twice.
+  // `first`: the person's page that was opened now, whose round is made before the others, also by a look that is
+  // going on.
+  async sweep(force = false, first?: { userId: string; spaceId: string }): Promise<void> {
+    if (first) this.opened = first;
+    if (this.sweeping || (!force && Date.now() - this.swept < SWEEP_MS)) return;
+    this.sweeping = true;
+    this.swept = Date.now();
+    try {
+      // Read again before each round: the one before took its time.
+      for (let made = 0, looks = 0; made < SWEEP_MAX && looks < SWEEP_MAX * 4; looks += 1) {
+        const ready = (await this.due()).filter((each) => Date.now() - (this.waiting.get(keyOf(each)) ?? 0) >= WAIT_MS);
+        const opened = this.opened;
+        this.opened = undefined;
+        const due = (opened && ready.find((each) => keyOf(each) === keyOf(opened))) ?? ready[0];
+        if (!due) break;
+        const claimed = await this.claim(due);
+        if (!claimed) continue;
+        try {
+          // A round that was not made keeps what it had, and is not looked at again for a while. One that broke
+          // stays claimed: its model may have been paid.
+          if (await this.run(due.userId, due.spaceId, due)) made += 1;
+          else {
+            this.waiting.set(keyOf(due), Date.now());
+            await this.db
+              .update(ideaRounds)
+              .set({ ranAt: due.ranAt, outcome: due.outcome, messageSeq: due.messageSeq })
+              .where(
+                and(
+                  eq(ideaRounds.userId, due.userId),
+                  eq(ideaRounds.spaceId, due.spaceId),
+                  eq(ideaRounds.ranAt, claimed),
+                ),
+              );
+          }
+        } catch (error) {
+          // Its model may have been called: it counts as one of this look.
+          made += 1;
+          this.logger.warn(`A round of ideas broke: ${noteError('ai', error)}`);
+        }
+      }
+    } catch (error) {
+      // Not again at once for the page that was opened.
+      this.opened = undefined;
+      this.logger.warn(`The rounds of ideas could not be made: ${noteError('ai', error)}`);
+    } finally {
+      this.sweeping = false;
+    }
+    // A page that was opened during the last round of this look.
+    if (this.opened) void this.sweep(true);
+  }
+
+  // The rounds that are due, the longest waiting first. A round is due by the person's setting, counted in days of the
+  // space's time zone (then the person's, then the server's); a failed one is tried again the next day, once. None
+  // without a new message of the person since the last round, and none while the ideas of the last round were never
+  // opened.
+  private async due(): Promise<Due[]> {
+    await this.db.execute(
+      sql`insert into idea_rounds (user_id, space_id) select user_id, id from spaces on conflict do nothing`,
+    );
+    const found = await this.db.execute<{
+      user_id: string;
+      space_id: string;
+      ran_at: Date | null;
+      outcome: Kept;
+      message_seq: string;
+      seq: string;
+    }>(sql`
+      select due.user_id, due.space_id, due.ran_at, due.outcome, due.message_seq, person.seq from idea_rounds due
+      join spaces s on s.id = due.space_id
+      join "user" u on u.id = due.user_id
+      cross join server_settings st
+      cross join lateral (select coalesce(u.ideas->>'every', 'weekly') as every,
+        now() at time zone coalesce(s.time_zone, u.time_zone, st.time_zone) as local_now,
+        due.ran_at at time zone coalesce(s.time_zone, u.time_zone, st.time_zone) as local_ran) own
+      cross join lateral (select coalesce(max(m.seq), 0) as seq, count(*) as said, min(m.created_at) as first
+        from messages m join chats c on c.id = m.chat_id join assistants a on a.id = c.assistant_id
+        where a.space_id = s.id and a.user_id = u.id and m.role = 'user' and m.routine is null
+          and m.seq > c.deleted_through) person
+      where coalesce((st.ideas->>'off')::boolean, false) = false
+        and own.every <> 'off'
+        and person.seq > due.message_seq
+        and extract(hour from own.local_now) >= ${FROM_HOUR}::int
+        and case when due.ran_at is null
+          then person.said >= ${FIRST.messages}::int and person.first <= now() - make_interval(days => ${FIRST.days}::int)
+          else own.local_now::date >= own.local_ran::date + case
+            when due.outcome = 'failed' then 1
+            when own.every = 'daily' then 1
+            when own.every = 'threeDays' then 3
+            else 7 end
+          end
+        and (due.outcome is distinct from 'ideas' or due.opened_at >= due.ran_at)
+      order by due.ran_at nulls first, due.user_id, due.space_id`);
+    return found.rows.map((row) => ({
+      userId: row.user_id,
+      spaceId: row.space_id,
+      ranAt: row.ran_at && new Date(row.ran_at),
+      outcome: row.outcome,
+      messageSeq: Number(row.message_seq),
+      seq: Number(row.seq),
+    }));
+  }
+
+  // Takes the round in one step, so that two looks never make it twice. The time it is claimed at, or null when
+  // another look took it. A claimed round has no outcome and holds the person's newest message: should the server stop
+  // now, the next round waits for a new message and for nothing else.
+  private async claim(due: Due): Promise<Date | null> {
+    const [row] = await this.db
+      .update(ideaRounds)
+      // A time of the server's clock in milliseconds, so that it can be compared again.
+      .set({ ranAt: new Date(), outcome: null, messageSeq: due.seq })
+      .where(
+        and(
+          eq(ideaRounds.userId, due.userId),
+          eq(ideaRounds.spaceId, due.spaceId),
+          due.ranAt ? eq(ideaRounds.ranAt, due.ranAt) : sql`${ideaRounds.ranAt} is null`,
+        ),
+      )
+      .returning({ ranAt: ideaRounds.ranAt });
+    return row?.ranAt ?? null;
+  }
+
+  // Makes the round and says how it ended. Null: no round was made, because ideas are off, their model is not offered,
+  // the page is full, or the space has no assistant. `earlier`: the round before this one, when it was claimed.
+  async run(userId: string, spaceId: string, earlier?: Earlier): Promise<RoundOutcome | null> {
+    if ((await this.service.server()).off) return null;
+    const own = await this.service.settingsOf(userId);
+    const ref = own.every === 'off' ? null : await this.service.model(own);
+    if (!ref) return null;
+    await this.sources.sweep(userId, spaceId);
+    const free = IDEAS_MAX - (await this.onPage(userId, spaceId));
+    if (free <= 0) return null;
+    // The whole request must fit the model's window: for a small one, every source gives less.
+    const { window, maxOutput } = await this.ai.windowOf(ref);
+    const room = roomOf(window, maxOutput);
+    const multiplier = await this.ai.multiplierOn(ref);
+    const size = (text: string) => Math.ceil(rawTokens(text) * multiplier);
+    const whole = (input: IdeaInput) => size(IDEAS_SYSTEM + ideasPrompt(input));
+    const fixed = size(IDEAS_SYSTEM) + 500;
+    let read = await this.sources.read(userId, spaceId, own);
+    for (let share = 1, tries = 0; read && whole(read.input) > room && tries < 12; tries += 1) {
+      const before = whole(read.input);
+      share *= Math.max(0, (room - fixed) / (before - fixed)) * 0.9;
+      read = await this.sources.read(userId, spaceId, own, share);
+      // A share that is still above what was collected changes nothing: go down faster.
+      if (read && whole(read.input) >= before) share /= 2;
+    }
+    if (!read) return null;
+    if (whole(read.input) > room) {
+      this.logger.warn('A round of ideas failed: the model’s window is too small for the request.');
+      return this.save(userId, spaceId, 'failed', read.newest, [], earlier);
+    }
+    const { input, newest } = read;
+    // Nothing of the person to work from: no call is paid for.
+    if (!hasMatter(input)) return this.save(userId, spaceId, 'none', newest, [], earlier);
+    let answer: string;
+    try {
+      const reply = await this.ai.generate(
+        ref,
+        {
+          system: IDEAS_SYSTEM,
+          prompt: ideasPrompt(input),
+          maxOutputTokens: outputShare(window, maxOutput),
+          timeoutMs: TIMEOUT_MS,
+          once: true,
+        },
+        { kind: 'ideas', userId, spaceId },
+      );
+      answer = reply.text;
+    } catch (error) {
+      this.logger.warn(`A round of ideas failed: ${error instanceof Error ? error.message : String(error)}`);
+      return this.save(userId, spaceId, 'failed', newest, [], earlier);
+    }
+    const { ideas: found, dropped } = checkIdeas(answer, input, free);
+    // Why ideas were left out, without their words.
+    if (dropped.length) this.logger.log(`Ideas left out: ${dropped.map((idea) => idea.why).join('; ')}`);
+    if (dropped.some((idea) => idea.why === 'not JSON'))
+      return this.save(userId, spaceId, 'failed', newest, [], earlier);
+    return this.save(userId, spaceId, found.length ? 'ideas' : 'none', newest, found, earlier);
+  }
+
+  // How many ideas wait on the person's page in the space.
+  private async onPage(userId: string, spaceId: string): Promise<number> {
+    return this.db.$count(
+      ideas,
+      and(
+        eq(ideas.userId, userId),
+        eq(ideas.spaceId, spaceId),
+        inArray(ideas.state, ['new', 'seen']),
+        isNotNull(ideas.assistantId),
+        gt(ideas.createdAt, new Date(Date.now() - IDEA_DAYS * DAY_MS)),
+      ),
+    );
+  }
+
+  // Saves the round's ideas and how it ended. The model took its time: what the person turned off or deleted meanwhile
+  // is left out.
+  private async save(
+    userId: string,
+    spaceId: string,
+    outcome: RoundOutcome,
+    messageSeq: number,
+    found: ReturnType<typeof checkIdeas>['ideas'],
+    earlier?: Earlier,
+  ): Promise<RoundOutcome> {
+    const now = new Date();
+    return this.db.transaction(async (tx) => {
+      const off = new Set((await this.service.settingsOf(userId)).sourcesOff.flatMap((source) => KINDS[source]));
+      const team = found.length
+        ? await tx
+            .select({ id: assistants.id })
+            .from(assistants)
+            .where(
+              inArray(
+                assistants.id,
+                found.map((idea) => idea.assistantId),
+              ),
+            )
+        : [];
+      const kept = found.filter(
+        (idea) =>
+          team.some((assistant) => assistant.id === idea.assistantId) && !idea.sources.some((ref) => off.has(ref.kind)),
+      );
+      const ended: RoundOutcome = outcome === 'ideas' && !kept.length ? 'none' : outcome;
+      if (kept.length)
+        await tx.insert(ideas).values(kept.map((idea, rank) => ({ ...idea, userId, spaceId, rank, createdAt: now })));
+      // A failed round is tried again the next day without a new message of the person: it keeps the message of the
+      // round before. A second failure in a row waits for a new message, as any round does.
+      const [last] = earlier
+        ? [earlier]
+        : await tx
+            .select({ outcome: ideaRounds.outcome, messageSeq: ideaRounds.messageSeq })
+            .from(ideaRounds)
+            .where(and(eq(ideaRounds.userId, userId), eq(ideaRounds.spaceId, spaceId)));
+      const again = ended === 'failed' && last?.outcome === 'failed';
+      const row = {
+        ranAt: now,
+        outcome: again ? ('failedAgain' as const) : ended,
+        messageSeq: ended === 'failed' && !again ? (last?.messageSeq ?? 0) : messageSeq,
+      };
+      await tx
+        .insert(ideaRounds)
+        .values({ userId, spaceId, ...row })
+        .onConflictDoUpdate({ target: [ideaRounds.userId, ideaRounds.spaceId], set: row });
+      return ended;
+    });
+  }
+}

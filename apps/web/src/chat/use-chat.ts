@@ -70,13 +70,14 @@ export function useChat(assistantId: string, spaceId: string, userId: string, gr
   const send = useCallback(
     // `files`: the ids of the files that go with the message, from the assistant's Files. `replyTo`, in a group's
     // chat: the reply that the message answers.
-    (text: string, files: string[] = [], replyTo?: string) =>
+    // `ideas`: the ideas of the Ideas page whose message this is.
+    (text: string, files: string[] = [], replyTo?: string, ideas: string[] = []) =>
       act(async () => {
         // `reply` is null when the message waits for a reply that is being written.
         const sent = await api<{ message: ChatMessage; reply: ChatMessage | null }>(
           'POST',
           `/api/chats/${chatId}/messages`,
-          { text, ...(files.length > 0 && { files }), ...(replyTo && { replyTo }) },
+          { text, ...(files.length > 0 && { files }), ...(replyTo && { replyTo }), ...(ideas.length > 0 && { ideas }) },
         );
         return [sent.message, sent.reply];
       }),

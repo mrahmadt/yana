@@ -14,6 +14,8 @@ import { AssistantComputerPage, AssistantModelPage, AssistantProfilePage } from 
 import { BackupsPage } from './app/backups-page';
 import { FilesPage } from './app/files-page';
 import { GroupPage, NewGroupPage } from './app/groups';
+import { IdeasPage } from './app/ideas-page';
+import { IdeasForServer, IdeasSettingsPage } from './app/ideas-settings-page';
 import { MemoryPage } from './app/memory-page';
 import { NotificationsPage } from './app/notifications-page';
 import { OpenWorkPage } from './app/open-work-page';
@@ -91,6 +93,7 @@ function App() {
             <Route path="routines" element={<RoutinesPage />} />
             <Route path="memory" element={<MemoryPage />} />
           </Route>
+          <Route path="ideas" element={<IdeasPage />} />
           <Route path="saved-replies" element={<SavedRepliesPage />} />
           <Route path="files" element={<SpaceFilesPage />} />
           <Route path="activity" element={<ActivityPage />} />
@@ -131,11 +134,12 @@ function App() {
             <Route path="places" element={<PlacesPage />} />
             <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="ideas" element={<IdeasSettingsPage />} />
             <Route path="phone" element={<PhonePage />} />
           </Route>
           <Route path="server">
             <Route path="people" element={<PeoplePage />} />
-            <Route path="details" element={<ServerDetailsPage />} />
+            <Route path="details" element={<ServerDetailsPage more={<IdeasForServer />} />} />
             <Route path="status" element={<StatusPage />} />
             <Route path="ai" element={<StepPage key="ai" step="ai" />} />
             <Route path="memory" element={<StepPage key="memory" step="memory" />} />

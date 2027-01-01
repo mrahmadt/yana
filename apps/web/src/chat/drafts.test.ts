@@ -2,12 +2,14 @@ import type { FileView } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   type Attachment,
+  addIdea,
   addPicked,
   addReady,
   afterRefusal,
   type Draft,
   draftOf,
   emptyDraft,
+  ideasAt,
   isUploading,
   keepDraft,
   readyFiles,
@@ -52,7 +54,124 @@ describe('afterRefusal', () => {
   });
 });
 
+describe('addIdea', () => {
+  const idea = { id: 'i1', message: 'List the steps to renew my passport, and show me first.' };
+  const other = { id: 'i2', message: 'Draft the notice for my landlord.' };
+
+  it('puts the idea’s message in an empty box', () => {
+    expect(addIdea(emptyDraft, idea)).toEqual({ text: idea.message, attached: [], ideas: ['i1'] });
+  });
+
+  it('keeps the words and the files that are in the box, with the message under them', () => {
+    const now: Draft = { text: 'Before I forget:  \n', attached: sent.attached };
+    expect(addIdea(now, idea)).toEqual({
+      text: `Before I forget:\n${idea.message}`,
+      attached: sent.attached,
+      ideas: ['i1'],
+    });
+  });
+
+  it('holds two ideas in one box, and each one once', () => {
+    const both = addIdea(addIdea(emptyDraft, idea), other);
+    expect(both).toEqual({ text: `${idea.message}\n${other.message}`, attached: [], ideas: ['i1', 'i2'] });
+    // The same button again changes nothing.
+    expect(addIdea(both, idea)).toBe(both);
+    // Its message was deleted from the box meanwhile: it comes back, and the idea is held once.
+    const without: Draft = { ...both, text: other.message };
+    expect(addIdea(without, idea)).toEqual({
+      text: `${other.message}\n${idea.message}`,
+      attached: [],
+      ideas: ['i1', 'i2'],
+    });
+  });
+
+  it('goes with the box to another page and back, through a refused send too, and leaves an emptied box', () => {
+    const held = addIdea(emptyDraft, idea);
+    keepDraft('a9', held);
+    expect(draftOf('a9')).toEqual(held);
+    expect(afterRefusal(emptyDraft, held)).toBe(held);
+    keepDraft('a9', { ...held, text: '  ', attached: sent.attached });
+    expect(draftOf('a9').ideas).toBeUndefined();
+    keepDraft('a9', emptyDraft);
+  });
+});
+
+describe('ideasAt', () => {
+  const message = 'Draft the notice for my landlord.';
+  // The box as the chat keeps it: an idea is put under the words, and then the words change, typed or with Undo and
+  // Redo (`back`).
+  const box = (text: string) => {
+    const known = new Map<string, string[]>();
+    let now: Draft = { text, attached: [], ideas: [] };
+    const put = (idea: { id: string; message: string }) => {
+      const next = addIdea(now, idea);
+      known.set(now.text, now.ideas ?? []);
+      known.set(next.text, next.ideas ?? []);
+      now = next;
+      return next.text;
+    };
+    const change = (back: boolean) => (next: string) => {
+      now = { ...now, text: next, ideas: ideasAt(known, now.ideas ?? [], now.text, next, back) };
+      return now.ideas;
+    };
+    return { put, type: change(false), back: change(true) };
+  };
+
+  it('takes the idea out with Undo of its message, and brings it back with Redo', () => {
+    const { put, type, back } = box('Before I forget:');
+    const after = put({ id: 'i1', message });
+    expect(type(`${after} Thanks.`)).toEqual(['i1']);
+    expect(back(after)).toEqual(['i1']);
+    // Undo: the words as they were. They can be sent without ending the idea.
+    expect(back('Before I forget:')).toEqual([]);
+    expect(type('Before I forget: hello')).toEqual([]);
+    expect(back('Before I forget:')).toEqual([]);
+    // Redo.
+    expect(back(after)).toEqual(['i1']);
+  });
+
+  it('holds none in an empty box, and the idea again when Undo brings its words back', () => {
+    const { put, type, back } = box('');
+    const after = put({ id: 'i1', message });
+    expect(type(`${after} By Friday.`)).toEqual(['i1']);
+    expect(type('')).toEqual([]);
+    expect(back(`${after} By Friday.`)).toEqual(['i1']);
+    expect(back('')).toEqual([]);
+    expect(back(after)).toEqual(['i1']);
+  });
+
+  it('brings no idea back for words that are typed, also the same words', () => {
+    const { put, type } = box('');
+    const after = put({ id: 'i1', message });
+    // Erased letter by letter, and another message that starts alike.
+    expect(type('D')).toEqual(['i1']);
+    expect(type('')).toEqual([]);
+    expect(type('D')).toEqual([]);
+    expect(type('Do you have time on Friday?')).toEqual([]);
+    expect(type(after)).toEqual([]);
+  });
+
+  it('takes the second of two ideas out alone', () => {
+    const { put, type, back } = box('');
+    const one = put({ id: 'i1', message });
+    const two = put({ id: 'i2', message: 'Compare the movers.' });
+    expect(back(one)).toEqual(['i1']);
+    expect(back(two)).toEqual(['i1', 'i2']);
+    expect(type('')).toEqual([]);
+  });
+});
+
 describe('keepDraft', () => {
+  it('takes a message that was refused after the person left the chat, unless they wrote there since', () => {
+    const refused: Draft = { text: 'Plan the recital.', attached: [], ideas: ['i1'] };
+    keepDraft('a7', afterRefusal(draftOf('a7'), refused));
+    expect(draftOf('a7')).toEqual(refused);
+    keepDraft('a7', { text: 'Something else', attached: [] });
+    keepDraft('a7', afterRefusal(draftOf('a7'), refused));
+    expect(draftOf('a7')).toEqual({ text: 'Something else', attached: [] });
+    keepDraft('a7', emptyDraft);
+  });
+
   it('keeps each assistant’s box, and forgets an empty one', () => {
     keepDraft('a1', sent);
     keepDraft('a2', { text: 'hello', attached: [] });

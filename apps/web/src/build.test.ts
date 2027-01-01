@@ -33,7 +33,9 @@ describe('web build', () => {
 
   it('lists exactly the hashed files and their copies, for the server to cache', () => {
     const files = readdirSync(join(outDir, 'assets')).map((name) => `assets/${name}`);
-    for (const name of files) expect(name).toMatch(/^assets\/[^/]+-[\w-]{8}\.(js|css|ttf)(\.br|\.gz)?$/);
+    for (const name of files) expect(name).toMatch(/^assets\/[^/]+-[\w-]{8}\.((js|css|ttf)(\.br|\.gz)?|png)$/);
+    // The pictures of the Ideas page are files of their own, without copies.
+    expect(files.filter((name) => name.endsWith('.png')).length).toBeGreaterThan(50);
     const list = JSON.parse(readFileSync(join(outDir, 'built-assets.json'), 'utf8'));
     expect([...list].sort()).toEqual(files.sort());
   });

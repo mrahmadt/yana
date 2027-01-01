@@ -40,6 +40,8 @@ import { FilesService } from './files/files.service';
 import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
 import { IdeasController, IdeasServerController, IdeasSettingsController } from './ideas/ideas.controller';
 import { IdeasService } from './ideas/ideas.service';
+import { IdeaRounds } from './ideas/rounds';
+import { IdeaSources } from './ideas/sources';
 import { FactsService } from './memory/facts';
 import { MemoryController } from './memory/memory.controller';
 import { MemoryService } from './memory/memory.service';
@@ -196,6 +198,8 @@ export class AppModule {
         CornerCards,
         FeatureTips,
         IdeasService,
+        IdeaSources,
+        IdeaRounds,
         AnalyticsService,
         UsageService,
         RemoteAccessService,

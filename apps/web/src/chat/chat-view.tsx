@@ -105,6 +105,7 @@ import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'rea
 import { ApiError, api, errorText, warmUp } from '../api';
 import { sawReply } from '../app/activity';
 import { assistantTab } from '../app/data';
+import { forgetIdeas, type IdeaState } from '../app/ideas';
 import { RunUsage } from '../app/routine-runs';
 import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
 import type { ShellContext } from '../app/shell';
@@ -156,11 +157,13 @@ import { ComputerOffer } from './computer-offer';
 import { canReadAloud } from './device-voice';
 import { dirOf } from './direction';
 import {
+  addIdea,
   addPicked,
   addReady,
   afterRefusal,
   type Draft,
   draftOf,
+  ideasAt,
   imagesFull,
   isUploading,
   keepDraft,
@@ -351,9 +354,30 @@ export function ChatView({
   // The files that go with the next message, in order: uploading, ready or refused.
   const [attached, setAttached] = useState<Draft['attached']>(() => draftOf(ownerId).attached);
   // The box as it is now, for an answer that comes later; kept for the assistant while the person is on another page.
-  const now = useRef<Draft>({ text: draft, attached });
-  now.current = { text: draft, attached };
-  useEffect(() => keepDraft(ownerId, { text: draft, attached }), [ownerId, draft, attached]);
+  // The ideas of the Ideas page whose message is in the box: they go with the message, and leave with its words.
+  const [ideas, setIdeas] = useState<string[]>(() => draftOf(ownerId).ideas ?? []);
+  const now = useRef<Draft>({ text: draft, attached, ideas });
+  now.current = { text: draft, attached, ideas };
+  useEffect(() => keepDraft(ownerId, { text: draft, attached, ideas }), [ownerId, draft, attached, ideas]);
+  // The words at which the box's ideas changed, for Undo and Redo, and the words before the last change.
+  const ideasKnown = useRef(new Map<string, string[]>());
+  const draftWas = useRef(draft);
+  const draftBack = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the ideas follow the words.
+  useEffect(() => {
+    const next = ideasAt(ideasKnown.current, ideas, draftWas.current, draft, draftBack.current);
+    draftWas.current = draft;
+    draftBack.current = false;
+    if (next !== ideas) setIdeas(next);
+  }, [draft]);
+  // Whether the person left this chat: an answer that comes later finds no box to write in.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
   // Why some of the files picked could not be attached.
   const [attachProblem, setAttachProblem] = useState<string | null>(null);
   // The computer was turned on for a file that was refused: the box says to add it again.
@@ -545,6 +569,24 @@ export function ChatView({
     if (!waiting || waiting.assistantId !== owner?.id) return;
     putOnMessage({ id: waiting.id, name: waiting.name, kind: waiting.kind });
     navigate(location.pathname, { replace: true, state: null });
+  }, [location.state]);
+
+  // From the Ideas page: the idea's message waits in the box, under the words that are there, for the person to read
+  // and send. The address keeps no state, as for a file.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page is opened with an idea.
+  useEffect(() => {
+    const idea = (location.state as Partial<IdeaState> | null)?.idea;
+    if (!idea || idea.assistantId !== assistant?.id) return;
+    const next = addIdea(now.current, idea);
+    ideasKnown.current.set(now.current.text, now.current.ideas ?? []);
+    ideasKnown.current.set(next.text, next.ideas ?? []);
+    setDraft(next.text);
+    setIdeas(next.ideas ?? []);
+    navigate(location.pathname, { replace: true, state: null });
+    const element = box.current;
+    element?.focus();
+    // Once the box shows the message, the person goes on where it ends.
+    requestAnimationFrame(() => element?.setSelectionRange(next.text.length, next.text.length));
   }, [location.state]);
 
   // From another app, through the phone's share sheet: it waits in the box as well.
@@ -809,12 +851,15 @@ export function ChatView({
     if (asked && !(await asked)) return;
     const files = ready;
     const kept = attached.filter((item) => item.file !== null);
+    const taken = ideas;
+    ideasKnown.current.clear();
     atEnd.current = true;
     haptic('light');
     // The box empties at once, for the next message. A message that was not sent comes back with its files, unless
     // something was written or attached meanwhile. Refused files are not sent, and go.
     setDraft('');
     setAttached([]);
+    setIdeas([]);
     setAttachProblem(null);
     setPhotosDenied(false);
     voice?.sent();
@@ -826,13 +871,20 @@ export function ChatView({
       text,
       files.map((file) => file.id),
       answers?.id,
+      taken,
     );
     setActing(null);
     setSending(null);
-    if (!sent) {
-      const back = afterRefusal(now.current, { text, attached: kept });
+    // The Ideas page and its number on the side menu no longer show what was taken up.
+    if (sent && taken.length > 0) void forgetIdeas(queryClient);
+    if (!sent && left.current) {
+      // The person went to another page meanwhile: the box they come back to holds the message, unless they wrote there.
+      keepDraft(ownerId, afterRefusal(draftOf(ownerId), { text, attached: kept, ideas: taken }));
+    } else if (!sent) {
+      const back = afterRefusal(now.current, { text, attached: kept, ideas: taken });
       setDraft(back.text);
       setAttached(back.attached);
+      setIdeas(back.ideas ?? []);
       setReplyingTo((later) => later ?? answers);
     }
   }
@@ -1351,7 +1403,8 @@ export function ChatView({
             pickerMenu.input.onBlur();
             mentionMenu.input.onBlur();
           }}
-          onChange={(text) => {
+          onChange={(text, back) => {
+            draftBack.current = back === true;
             warmUp();
             results.clearNotice();
             pickerMenu.change(text);

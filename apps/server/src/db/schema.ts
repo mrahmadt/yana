@@ -842,7 +842,8 @@ export const ideaRounds = pgTable(
       .notNull()
       .references(() => spaces.id, { onDelete: 'cascade' }),
     ranAt: timestamp('ran_at', { withTimezone: true }),
-    outcome: text('outcome', { enum: ['ideas', 'none', 'failed'] }),
+    // `failedAgain`: the second failure in a row, which is not tried again the next day.
+    outcome: text('outcome', { enum: ['ideas', 'none', 'failed', 'failedAgain'] }),
     messageSeq: bigint('message_seq', { mode: 'number' }).notNull().default(0),
     openedAt: timestamp('opened_at', { withTimezone: true }),
   },
@@ -1038,6 +1039,7 @@ export const aiUsage = pgTable(
         'select',
         'image',
         'video',
+        'ideas',
       ],
     }).notNull(),
     connectionId: uuid('connection_id').references(() => aiConnections.id, { onDelete: 'set null' }),

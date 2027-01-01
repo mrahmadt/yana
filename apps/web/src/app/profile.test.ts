@@ -26,6 +26,7 @@ const profile = (id: string, mfaRequired = false): Me => ({
   mfaRequired,
   setupFinished: true,
   memoryMode: 'off',
+  ideas: true,
   readAloud: { mode: 'off', provider: null, voice: null },
   dictation: null,
   ai: { companies: [], allowed: [] },

@@ -391,7 +391,8 @@ export type GeneratedReply = { text: string; finishReason: FinishReason | null; 
 export async function generateReply(
   credential: Credential,
   modelId: string,
-  request: { system: string; prompt: string; maxOutputTokens?: number; timeoutMs?: number },
+  // `once`: the call is not made a second time after a failure that could pass, so that nothing is paid twice.
+  request: { system: string; prompt: string; maxOutputTokens?: number; timeoutMs?: number; once?: boolean },
   options: AiOptions = {},
 ): Promise<GeneratedReply> {
   const timeout = AbortSignal.timeout(request.timeoutMs ?? 60_000);
@@ -405,7 +406,7 @@ export async function generateReply(
       prompt: request.prompt,
       maxOutputTokens: request.maxOutputTokens,
       abortSignal: signal,
-      maxRetries: 1,
+      maxRetries: request.once ? 0 : 1,
       onError: quiet,
     });
     let text = '';

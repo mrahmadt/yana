@@ -1049,6 +1049,43 @@ export default interface Resources {
       "waiting": "Sent. {{name}} finishes first.",
       "wholeQuestion": "Whole question"
     },
+    "ideas": {
+      "empty": {
+        "text": "Ideas come after you have used Yana for a while.",
+        "title": "No ideas yet"
+      },
+      "failed": {
+        "text": "Yana couldn’t make new ideas the last time. It will try again.",
+        "title": "No new ideas this time"
+      },
+      "fresh_one": "{{count}} new idea",
+      "fresh_other": "{{count}} new ideas",
+      "intro": "What your assistants could do for you next.",
+      "loadFailed": "Couldn’t load your ideas",
+      "loading": "Loading ideas…",
+      "modelGone": {
+        "action": "Choose a model",
+        "text": "The model you chose for ideas is no longer available. No new ideas come until you choose another.",
+        "title": "Choose a model for your ideas"
+      },
+      "more": "More actions for {{title}}",
+      "noAi": {
+        "action": "Open AI settings",
+        "text": "This server has no AI model for ideas. An admin can connect one in the server’s settings.",
+        "title": "Ideas need an AI model"
+      },
+      "notAllowed": {
+        "text": "An admin turned ideas off for everyone on this server.",
+        "title": "Ideas are off on this server"
+      },
+      "off": {
+        "action": "Open Ideas settings",
+        "text": "Turn them on, and Yana suggests what your assistants could do for you next.",
+        "title": "Ideas are off"
+      },
+      "refuse": "Not for me",
+      "title": "Ideas"
+    },
     "kite": {
       "colours": {
         "cloud": "Cloud",
@@ -3153,6 +3190,43 @@ export default interface Resources {
         "account": "Your account",
         "server": "This server"
       },
+      "ideas": {
+        "every": {
+          "daily": "Daily",
+          "hint": "New ideas come only after you wrote to an assistant, and after you opened the last ones.",
+          "label": "New ideas",
+          "off": "Off",
+          "threeDays": "Every 3 days",
+          "weekly": "Weekly"
+        },
+        "intro": "Yana suggests what your assistants could do for you next, on the Ideas page of each space. Choose how often new ideas come and what they are made from.",
+        "loading": "Loading your Ideas settings…",
+        "model": {
+          "automatic": "Automatic",
+          "automaticEffort": "Follows the model.",
+          "automaticNamed": "Automatic ({{name}})",
+          "label": "Model",
+          "none": "No model is available for ideas now.",
+          "where": "Yana sends what it reads to {{model}} of {{provider}} to make your ideas."
+        },
+        "notAllowed": "An admin turned ideas off for everyone on this server. Your choices here are kept.",
+        "sources": {
+          "aboutYou": "About you",
+          "aboutYouText": "What you wrote about yourself and about each space.",
+          "chats": "Chats",
+          "chatsText": "Your messages and your assistants’ replies of the last two weeks.",
+          "files": "Files",
+          "filesText": "The names and descriptions of your files, and the text of those changed in the last two weeks.",
+          "hint": "What Yana reads to make your ideas. It never reads the vault.",
+          "memory": "Memory",
+          "memoryText": "What your assistants remember about you.",
+          "openWork": "Open work",
+          "openWorkText": "The work that your assistants keep open.",
+          "routines": "Routines",
+          "routinesText": "Your routines and reminders.",
+          "title": "Made from"
+        }
+      },
       "notifications": {
         "couldntFinish": "Couldn’t finish",
         "couldntFinishText": "An assistant could not finish a reply, or a routine was paused after it failed.",
@@ -3172,6 +3246,7 @@ export default interface Resources {
         "account": {
           "aboutYou": "About you",
           "approvals": "Approvals",
+          "ideas": "Ideas",
           "notifications": "Notifications",
           "phone": "Mobile app",
           "places": "Places",
@@ -3343,6 +3418,11 @@ export default interface Resources {
         }
       },
       "server": {
+        "ideas": {
+          "label": "Ideas for everyone",
+          "text": "Yana suggests to each person what their assistants could do next, with an AI model of this server. Each person can turn their own ideas off.",
+          "title": "Ideas"
+        },
         "loading": "Loading server details…",
         "name": "Server name",
         "nameHint": "People see this name when they sign in.",
@@ -4148,6 +4228,7 @@ export default interface Resources {
         "describe": "File descriptions",
         "draft": "Assistant drafts",
         "embed": "Indexing and searching memories and chats",
+        "ideas": "Ideas",
         "image": "Making pictures",
         "judge": "Safety checks",
         "learn": "Learning from chats",

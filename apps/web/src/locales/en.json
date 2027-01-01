@@ -1927,7 +1927,8 @@
         "approvals": "Approvals",
         "notifications": "Notifications",
         "phone": "Mobile app",
-        "places": "Places"
+        "places": "Places",
+        "ideas": "Ideas"
       },
       "space": {
         "details": "Space details",
@@ -2212,7 +2213,12 @@
       "timeZoneHint": "For people and spaces that choose none.",
       "requireTwoStep": "Require two-step sign-in for everyone",
       "requireText": "People without it must set it up the next time they use Yana.",
-      "requireTextOwnFirst": "People without it must set it up the next time they use Yana. Turn it on for your own account first, in Two-step sign-in."
+      "requireTextOwnFirst": "People without it must set it up the next time they use Yana. Turn it on for your own account first, in Two-step sign-in.",
+      "ideas": {
+        "title": "Ideas",
+        "label": "Ideas for everyone",
+        "text": "Yana suggests to each person what their assistants could do next, with an AI model of this server. Each person can turn their own ideas off."
+      }
     },
     "computers": {
       "loading": "Loading computer settings…",
@@ -2553,6 +2559,43 @@
         "not-set-up": "Computers are off on this server, so only the totals can be shown. Run ./install.sh on the server to turn them on.",
         "unreachable": "The computer service does not answer, so only the totals can be shown.",
         "docker": "Docker does not answer, so only the totals can be shown."
+      }
+    },
+    "ideas": {
+      "loading": "Loading your Ideas settings…",
+      "intro": "Yana suggests what your assistants could do for you next, on the Ideas page of each space. Choose how often new ideas come and what they are made from.",
+      "notAllowed": "An admin turned ideas off for everyone on this server. Your choices here are kept.",
+      "every": {
+        "label": "New ideas",
+        "hint": "New ideas come only after you wrote to an assistant, and after you opened the last ones.",
+        "off": "Off",
+        "weekly": "Weekly",
+        "threeDays": "Every 3 days",
+        "daily": "Daily"
+      },
+      "sources": {
+        "title": "Made from",
+        "hint": "What Yana reads to make your ideas. It never reads the vault.",
+        "chats": "Chats",
+        "chatsText": "Your messages and your assistants’ replies of the last two weeks.",
+        "memory": "Memory",
+        "memoryText": "What your assistants remember about you.",
+        "openWork": "Open work",
+        "openWorkText": "The work that your assistants keep open.",
+        "routines": "Routines",
+        "routinesText": "Your routines and reminders.",
+        "files": "Files",
+        "filesText": "The names and descriptions of your files, and the text of those changed in the last two weeks.",
+        "aboutYou": "About you",
+        "aboutYouText": "What you wrote about yourself and about each space."
+      },
+      "model": {
+        "label": "Model",
+        "where": "Yana sends what it reads to {{model}} of {{provider}} to make your ideas.",
+        "none": "No model is available for ideas now.",
+        "automatic": "Automatic",
+        "automaticNamed": "Automatic ({{name}})",
+        "automaticEffort": "Follows the model."
       }
     }
   },
@@ -2991,7 +3034,8 @@
       "select": "Choosing who answers in a group",
       "image": "Making pictures",
       "video": "Making videos",
-      "judge": "Safety checks"
+      "judge": "Safety checks",
+      "ideas": "Ideas"
     },
     "route": {
       "chatgpt": "ChatGPT · OpenAI API rates",
@@ -4853,6 +4897,43 @@
       "photos": "Yana saves a picture to your photos when you choose to.",
       "photoLibrary": "Yana shows your newest photos when you hold the paperclip, so that you can send one to an assistant.",
       "faceId": "Yana uses Face ID to make sure it is you who opens it or approves a sign-in."
+    }
+  },
+  "ideas": {
+    "title": "Ideas",
+    "intro": "What your assistants could do for you next.",
+    "loading": "Loading ideas…",
+    "loadFailed": "Couldn’t load your ideas",
+    "fresh_one": "{{count}} new idea",
+    "fresh_other": "{{count}} new ideas",
+    "more": "More actions for {{title}}",
+    "refuse": "Not for me",
+    "empty": {
+      "title": "No ideas yet",
+      "text": "Ideas come after you have used Yana for a while."
+    },
+    "off": {
+      "title": "Ideas are off",
+      "text": "Turn them on, and Yana suggests what your assistants could do for you next.",
+      "action": "Open Ideas settings"
+    },
+    "notAllowed": {
+      "title": "Ideas are off on this server",
+      "text": "An admin turned ideas off for everyone on this server."
+    },
+    "modelGone": {
+      "title": "Choose a model for your ideas",
+      "text": "The model you chose for ideas is no longer available. No new ideas come until you choose another.",
+      "action": "Choose a model"
+    },
+    "noAi": {
+      "title": "Ideas need an AI model",
+      "text": "This server has no AI model for ideas. An admin can connect one in the server’s settings.",
+      "action": "Open AI settings"
+    },
+    "failed": {
+      "title": "No new ideas this time",
+      "text": "Yana couldn’t make new ideas the last time. It will try again."
     }
   }
 }

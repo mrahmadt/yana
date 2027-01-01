@@ -726,7 +726,9 @@ bdi,
   .vault-value,
   .saved-title,
   .open-work-title,
-  .routine-summary-text
+  .routine-summary-text,
+  .idea-title,
+  .idea-text
 )[dir],
 .routine-summary-value > [dir],
 p.vault-mono[dir],
@@ -2613,6 +2615,27 @@ html[data-move="back"]::view-transition-new(root) {
 
 .nav-tile[aria-current="page"] {
   background: var(--color-selection);
+}
+
+/* A tile's icon, with the number of what is new on its page at its corner. */
+.nav-tile-icon {
+  position: relative;
+  display: grid;
+}
+
+.nav-tile-count {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--space-8));
+  inset-inline-start: calc(100% - var(--space-4));
+  min-inline-size: var(--space-16);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-information);
+  color: var(--color-panel);
+  font-size: var(--text-metadata-size);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--space-16);
+  text-align: center;
 }
 
 .nav-foot {
@@ -6391,6 +6414,64 @@ form + .file-versions {
   font-size: var(--text-section-title-size);
   font-weight: var(--text-section-title-weight);
   line-height: var(--text-section-title-line-height);
+}
+
+/* The Ideas page: one column of cards, each a picture, a title, two sentences and one button. */
+.ideas {
+  display: grid;
+  gap: var(--space-16);
+}
+
+.idea {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-24);
+}
+
+.idea-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+}
+
+.idea-picture {
+  flex: none;
+  inline-size: var(--space-48);
+  block-size: var(--space-48);
+  object-fit: contain;
+}
+
+.idea-title {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.idea-head > .menu-wrapper {
+  align-self: flex-start;
+  margin: calc(-1 * var(--space-8));
+  margin-inline-start: 0;
+}
+
+.idea-head .icon-button {
+  color: var(--color-ink-muted);
+}
+
+.idea-text {
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 47.99rem) {
+  .idea {
+    gap: var(--space-12);
+    padding: var(--space-16);
+  }
+
+  .idea-head {
+    gap: var(--space-12);
+  }
 }
 
 .saved-content {

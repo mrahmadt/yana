@@ -15,6 +15,8 @@ export default defineConfig({
           // built-assets.json lists them with their copies: the server keeps only these for long.
           const built: string[] = [];
           for (const file of Object.values(bundle)) {
+            // A picture is small already: it is listed as it is.
+            if (/^assets\/[^/]+\.png$/.test(file.fileName)) built.push(file.fileName);
             if (!/^assets\/[^/]+\.(js|css|ttf)$/.test(file.fileName)) continue;
             const source = file.type === 'chunk' ? Buffer.from(file.code) : Buffer.from(file.source);
             const mode = file.fileName.endsWith('.ttf') ? constants.BROTLI_MODE_FONT : constants.BROTLI_MODE_TEXT;

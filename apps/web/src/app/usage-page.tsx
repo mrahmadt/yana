@@ -14,7 +14,7 @@ import {
 } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { Archive, Info, UserRound } from 'lucide-react';
+import { Archive, Info, Lightbulb, UserRound } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useOutletContext, useParams } from 'react-router';
@@ -313,13 +313,13 @@ function rowsOf(data: Report, view: View, t: TFunction): Row[] {
     }));
   if (view === 'assistants' && 'assistants' in data)
     return data.assistants.map((row: UsageAssistantRow) => ({
-      key: row.assistantId ?? '',
+      key: row.ideas ? 'ideas' : (row.assistantId ?? ''),
       totals: row,
-      name: row.name ?? t('usage.deleted'),
+      name: row.ideas ? t('usage.kinds.ideas') : (row.name ?? t('usage.deleted')),
       mark:
         row.assistantId === null ? (
           <span className="usage-former" aria-hidden="true">
-            <Archive size={16} />
+            {row.ideas ? <Lightbulb size={16} /> : <Archive size={16} />}
           </span>
         ) : row.photo ? (
           <img className="usage-photo" src={row.photo} alt="" />

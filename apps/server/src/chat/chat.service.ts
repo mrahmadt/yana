@@ -94,6 +94,7 @@ import {
   files,
   groupMembers,
   groups,
+  ideas,
   messageFiles,
   messages,
   pluginAccounts,
@@ -959,6 +960,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     fileIds: string[] = [],
     replyTo?: string,
     note?: { id?: string; spokenAt: Date },
+    // The ideas of the Ideas page that this message takes up.
+    ideaIds: string[] = [],
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
     const saved = await this.saved(userId, chatId);
     if (replyTo && !saved.groupId)
@@ -997,6 +1000,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             version: row.version,
           }))
         : undefined;
+    // An idea is done once its message is saved, a waiting one too: the person's own, of this assistant, still on
+    // the page.
+    const takeUp = async (tx: Db) => {
+      if (ideaIds.length === 0 || saved.groupId) return;
+      await tx
+        .update(ideas)
+        .set({ state: 'done', endedAt: new Date() })
+        .where(
+          and(
+            inArray(ideas.id, ideaIds),
+            eq(ideas.userId, userId),
+            eq(ideas.assistantId, chat.assistantId),
+            inArray(ideas.state, ['new', 'seen']),
+          ),
+        );
+    };
     await this.settleOrphan(chat);
     const run = this.register(chat, randomUUID(), model);
     let rows: MessageRow[];
@@ -1049,6 +1068,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             await tx.update(files).set({ lastUsedAt: new Date() }).where(inArray(files.id, fileIds));
             await this.sentWith(tx, fileIds, waiting[0].id);
           }
+          await takeUp(tx);
           return waiting;
         }
         // Messages that still waited, as after a reply that broke off, are answered by this reply.
@@ -1084,6 +1104,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           await tx.update(files).set({ lastUsedAt: new Date() }).where(inArray(files.id, fileIds));
           await this.sentWith(tx, fileIds, person.id);
         }
+        await takeUp(tx);
         // A new message: an earlier reply that stopped at its effort limit no longer goes on. Only once the message
         // is saved, so a Send that loses to Keep going leaves the reply going on as it is.
         await tx
