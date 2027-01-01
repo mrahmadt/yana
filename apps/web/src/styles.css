@@ -1298,6 +1298,11 @@ p.vault-mono[dir],
   background: var(--color-selection);
 }
 
+.menu-item[aria-current="page"] {
+  background: var(--color-selection);
+  font-weight: var(--text-label-weight);
+}
+
 .menu-item.danger {
   color: var(--color-danger);
 }
@@ -2850,8 +2855,9 @@ html[data-move="back"]::view-transition-new(root) {
   inset-inline-end: 0;
 }
 
-/* From a page's main action, at the end of the page: as wide as its words, away from the edge of the screen. */
-.page-start-action .menu.down {
+/* From a page's main action or an assistant's head, at the end of the page: as wide as its words, away from the edge of
+   the screen. */
+:is(.page-start-action, .chat-actions) .menu.down {
   inset-inline-start: auto;
   inline-size: max-content;
   max-inline-size: calc(100vw - 2 * var(--gutter-narrow));
@@ -2997,6 +3003,10 @@ html[data-move="back"]::view-transition-new(root) {
   line-height: var(--text-metadata-line-height);
 }
 
+.menu-item > .page-tab-count {
+  margin-inline-start: auto;
+}
+
 @media (max-width: 47.99rem) {
   .page-tabs {
     justify-content: space-between;
@@ -3007,10 +3017,29 @@ html[data-move="back"]::view-transition-new(root) {
     padding-inline: var(--space-8);
   }
 
-  .page-tab > svg,
-  .page-tab-count {
+  .page-tab > :is(svg, .page-tab-count) {
     display: none;
   }
+
+  /* An assistant's pages are in a menu there, which leaves more room for the chat. */
+  :root:not([data-strip]) .assistant-head .with-tabs {
+    display: none;
+  }
+
+  :root:not([data-strip]) .assistant-head > .chat-head {
+    padding-block-end: var(--space-8);
+  }
+}
+
+@media (min-width: 48rem) {
+  .assistant-head .without-tabs {
+    display: none;
+  }
+}
+
+/* The strip of an iPhone Duo has room for the tabs. */
+:root[data-strip] .assistant-head .without-tabs {
+  display: none;
 }
 
 .chat-head .drawer-button,
@@ -10109,12 +10138,14 @@ fieldset:disabled .row-card-row {
   color: var(--color-on-header);
 }
 
-/* The Computer button has its word where there is room, and a dot while the assistant uses its computer. */
-.computer-button {
+/* The Computer button has its word where there is room, and a dot while the assistant uses its computer. The menu with
+   an assistant's pages has the dot for a new reply too. */
+.computer-button,
+.pages-button {
   position: relative;
 }
 
-.computer-button > .unread-dot {
+:is(.computer-button, .pages-button) > .unread-dot {
   position: absolute;
   inset-block-start: var(--space-8);
   inset-inline-end: var(--space-8);

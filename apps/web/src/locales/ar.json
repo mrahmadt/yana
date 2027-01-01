@@ -2981,6 +2981,7 @@
       "files": "الملفات"
     },
     "tabsOf": "صفحات {{name}}",
+    "settings": "الإعدادات",
     "settingsOf": "إعدادات {{name}}",
     "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
     "optionsFor": "خيارات {{name}}",
