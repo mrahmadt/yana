@@ -397,9 +397,9 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
 
       // One that does not end when its input closes is ended too, with all it started.
       const lasting = await open({ runner: 'npx', package: 'serve@14.2.5', args: ['-l', '4555'] });
-      await expect.poll(shown, { timeout: 60_000, interval: 500 }).toContain('4555');
+      await expect.poll(shown, { timeout: 60_000, interval: 500 }).toContain('-l 4555');
       lasting.destroy();
-      await expect.poll(shown, { timeout: 15_000, interval: 500 }).not.toContain('4555');
+      await expect.poll(shown, { timeout: 15_000, interval: 500 }).not.toContain('-l 4555');
       expect(await shown()).not.toContain('server-everything');
 
       const time = await open({ runner: 'uvx', package: 'mcp-server-time@2026.12.18' });

@@ -569,8 +569,8 @@ describe('phones', () => {
     answer = 410;
     await reply({ status: 'complete', text: 'Hi' });
     await vi.waitFor(async () => expect(await yana.db.db.select().from(phones)).toEqual([]), 15_000);
-    // The number on the icon can come first and remove the phone: the reply's push would then arrive in the next test.
-    await vi.waitFor(() => expect(news()).toHaveLength(1), 15_000);
+    // The reply's push or the number on the icon came first and removed the phone; the other must not reach the next test.
+    await settled();
   }, 40_000);
 });
 
