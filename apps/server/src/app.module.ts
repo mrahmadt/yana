@@ -18,6 +18,7 @@ import { BackupsController } from './backups/backups.controller';
 import { BackupsService } from './backups/backups.service';
 import { CornerCards } from './cards/corner-cards';
 import { CornerCardsController } from './cards/corner-cards.controller';
+import { FeatureTips } from './cards/feature-tips';
 import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
 import { ChatSearch } from './chat/chat-search';
@@ -188,6 +189,7 @@ export class AppModule {
         UpdatesService,
         DebugReportService,
         CornerCards,
+        FeatureTips,
         AnalyticsService,
         UsageService,
         RemoteAccessService,

@@ -1,4 +1,4 @@
-import type { CornerCard } from '@app/contracts';
+import { type CornerCard, FEATURE_TIPS, type SpaceView } from '@app/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -10,11 +10,16 @@ import { CornerCards, cornerCard } from './corner-card';
 
 beforeAll(() => startI18n(['en']));
 
+const space: SpaceView = { id: '1', name: 'Home', photo: null, timeZone: null, mainAssistantId: 'nora' };
 const page = (card: CornerCard | null, path = '/s/1') => {
   const client = new QueryClient();
   client.setQueryData([...cornerCard, 'sam'], { card });
   return renderToStaticMarkup(
-    h(QueryClientProvider, { client }, h(MemoryRouter, { initialEntries: [path] }, h(CornerCards, { userId: 'sam' }))),
+    h(
+      QueryClientProvider,
+      { client },
+      h(MemoryRouter, { initialEntries: [path] }, h(CornerCards, { userId: 'sam', space })),
+    ),
   );
 };
 
@@ -45,6 +50,21 @@ describe('the corner card', () => {
     const html = page({ kind: 'support' });
     expect(html).toContain('Help more people find Yana');
     expect(html).toContain('Star on GitHub');
+  });
+
+  it('tells of a feature and leads to its page, except on that page', () => {
+    const html = page({ kind: 'tip', tip: 'routines' });
+    expect(html).toContain('Let an assistant work while you are away');
+    expect(html).toContain('href="/s/1/a/nora/routines"');
+    expect(page({ kind: 'tip', tip: 'routines' }, '/s/1/a/nora/routines')).not.toContain('corner-card-title');
+  });
+
+  it('has a way on for every tip', () => {
+    for (const tip of FEATURE_TIPS) {
+      const html = page({ kind: 'tip', tip });
+      expect(html).toMatch(/class="button primary ?"/);
+      expect(html).not.toContain('cards.tips');
+    }
   });
 });
 

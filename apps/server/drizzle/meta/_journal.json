@@ -932,6 +932,13 @@
       "when": 1798662072750,
       "tag": "0132_approval_mode_unchosen",
       "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1798769486514,
+      "tag": "0133_shown_cards",
+      "breakpoints": true
     }
   ]
 }

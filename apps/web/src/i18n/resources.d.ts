@@ -246,6 +246,93 @@ export default interface Resources {
       "seeUpdate": "See the update",
       "support": "Help more people find Yana",
       "supportText": "Yana is open source. A star on GitHub or a post about it helps the project grow and keep improving.",
+      "tips": {
+        "aboutYou": {
+          "action": "Write About you",
+          "text": "Write a few lines about yourself once. All your assistants read them, so you don’t have to repeat yourself.",
+          "title": "Help your assistants know you"
+        },
+        "analytics": {
+          "action": "See what is sent",
+          "text": "One anonymous report a month shows which features people use, so that we know what to improve. It never has messages, names of people or files.",
+          "title": "Would you help improve Yana?"
+        },
+        "assistants": {
+          "action": "New assistant",
+          "text": "Each assistant has its own job, memory and chat. One could handle your mail while another does research.",
+          "title": "Add a second assistant"
+        },
+        "backups": {
+          "action": "Set up backups",
+          "text": "Backups are off. Turn them on, and Yana copies your chats, files and settings on a schedule.",
+          "title": "Keep your data safe with backups"
+        },
+        "groups": {
+          "action": "New group",
+          "text": "In a group, several assistants work with you in one chat and can ask each other for help.",
+          "title": "Bring your assistants together"
+        },
+        "notifications": {
+          "action": "See notifications",
+          "text": "Notifications don’t reach your phone yet. If they are off, allow them for Yana in the phone’s settings.",
+          "title": "Know when an assistant needs you"
+        },
+        "phone": {
+          "action": "Connect your phone",
+          "text": "The Yana app for iPhone and Android brings your assistants to your phone, with a notification when one needs you.",
+          "title": "Take Yana with you"
+        },
+        "pictures": {
+          "action": "See AI and voice",
+          "text": "Your assistants can make both when a model for each is connected. At least one is missing.",
+          "title": "Make pictures and videos with Yana"
+        },
+        "places": {
+          "action": "Add a place",
+          "text": "Save places such as Home or Work. A routine can start when your phone arrives there or leaves.",
+          "title": "Start work when you arrive"
+        },
+        "plugins": {
+          "action": "See plugins",
+          "text": "Plugins let your assistants work with your mail, calendar and other services.",
+          "title": "Connect the services you use"
+        },
+        "remote": {
+          "action": "Set up access",
+          "text": "This server has no public address yet. With one, everyone can reach their assistants from anywhere.",
+          "title": "Use Yana away from home"
+        },
+        "routines": {
+          "action": "See routines",
+          "text": "A routine does a task on a schedule, such as a summary every morning or a reminder every Friday.",
+          "title": "Let an assistant work while you are away"
+        },
+        "search": {
+          "action": "Set up web search",
+          "text": "No search engine is set up. With one, your assistants can find current information for everyone on this server.",
+          "title": "Let your assistants search the web"
+        },
+        "spaces": {
+          "action": "New space",
+          "text": "You have several assistants in one space. Another space has its own assistants, vault and notes about you.",
+          "title": "Keep work and personal life apart"
+        },
+        "twoStep": {
+          "action": "Set up two-step sign-in",
+          "text": "With two-step sign-in, a password alone is not enough to get into your account.",
+          "title": "Protect your account"
+        },
+        "vault": {
+          "action": "Open the vault",
+          "text": "Your assistants can use what you save there to sign in for you, without seeing the secret itself.",
+          "title": "Keep passwords and keys in the vault"
+        },
+        "voice": {
+          "action": "See AI and voice",
+          "text": "Dictation uses each phone’s own speech service. With a speech-to-text model connected, everyone can use that instead.",
+          "title": "Turn speech into text with a model"
+        }
+      },
       "updateText": "This server has Yana {{version}}. See what is new, then install it from Settings."
     },
     "chat": {

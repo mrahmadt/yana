@@ -1,5 +1,6 @@
 import type {
   ConfigurationValues,
+  FeatureTip,
   HookFilter,
   Language,
   LocalMinute,
@@ -102,6 +103,20 @@ export const user = pgTable('user', {
   // The security notice that this admin put off, and until when.
   securityLater: jsonb('security_later').$type<{ id: string; until: string }>(),
 });
+
+// The corner cards that each person was shown: a feature tip comes once, and two cards never come close together.
+export const shownCards = pgTable(
+  'shown_cards',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    card: text('card').$type<FeatureTip | 'support'>().notNull(),
+    shownAt: timestamp('shown_at', { withTimezone: true }).notNull(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.card] })],
+);
 
 export const session = pgTable(
   'session',
