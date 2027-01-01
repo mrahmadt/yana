@@ -1,7 +1,6 @@
 import {
   type AssistantCounts,
   type AssistantView,
-  type FileView,
   isUnread,
   type OpenWorkView,
   type RoutinesView,
@@ -227,7 +226,6 @@ function AssistantFrame({
 
 // The number a tab shows, from the list its page has read.
 function countOf(key: unknown, data: unknown): Partial<AssistantCounts> | null {
-  if (key === 'files') return { files: (data as FileView[]).length };
   if (key === 'open-work')
     return { openWork: (data as OpenWorkView).items.filter((item) => item.status === 'open').length };
   if (key === 'routines') {
@@ -255,7 +253,7 @@ function Tabs({
     queryFn: () => api<AssistantCounts>('GET', `/api/assistants/${assistant.id}/counts`),
     refetchOnMount: 'always',
   }).data;
-  // One of the lists was read again, as after an upload or a delete: its number follows.
+  // One of the lists was read again, as after a change or a delete: its number follows.
   useEffect(
     () =>
       client.getQueryCache().subscribe((event) => {
@@ -279,7 +277,7 @@ function Tabs({
   }, [pathname]);
   const tabs = [
     { path: '', label: t('pages.tabs.chat'), Icon: MessageCircle },
-    { path: '/files', label: t('pages.tabs.files'), Icon: Folder, count: counts?.files },
+    { path: '/files', label: t('pages.tabs.files'), Icon: Folder },
     { path: '/open-work', label: t('settings.pages.assistant.openWork'), Icon: ClipboardList, count: counts?.openWork },
     { path: '/routines', label: t('settings.pages.assistant.routines'), Icon: CalendarClock, count: counts?.routines },
     ...(memory ? [{ path: '/memory', label: t('settings.pages.assistant.memory'), Icon: Brain }] : []),

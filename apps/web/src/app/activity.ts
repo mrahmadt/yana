@@ -188,7 +188,6 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     // A video that the assistant started is ready, or could not be made.
     if (routine.kind === 'video' && seq > (known.get(event.assistantId)?.routineSeq ?? 0)) {
       tellAbout(queryClient, event.assistantId, routine.failed ? 'couldnt-finish' : 'replied', event.message.text);
-      void queryClient.invalidateQueries({ queryKey: ['assistant-counts', event.assistantId] });
     }
     // A routine's card came, or was answered: whether one still waits is in the list, read again.
     if (routine.kind === 'asks') {
@@ -201,7 +200,7 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     void queryClient.invalidateQueries({ queryKey: ['routine-history'] });
   } else if (event.type === 'message' && event.message.role === 'assistant') {
     const { message } = event;
-    // It may have written a file, or added to open work or routines.
+    // It may have added to open work or routines.
     if (message.status !== 'streaming')
       void queryClient.invalidateQueries({ queryKey: ['assistant-counts', event.assistantId] });
     // Try again can replace a saved answer under the same message ID.

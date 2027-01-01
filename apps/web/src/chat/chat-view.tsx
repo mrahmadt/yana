@@ -519,7 +519,6 @@ export function ChatView({
     );
     if (!assistant) return;
     void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
-    void queryClient.invalidateQueries({ queryKey: ['assistant-counts', assistant.id] });
   }
   const paperclip = useRef<HTMLButtonElement>(null);
   const [photosDenied, setPhotosDenied] = useState(false);

@@ -4896,7 +4896,7 @@ describe('assistant states', () => {
     const seen = await listed();
     expect(isUnread(seen.newest, seen.read)).toBe(false);
     // The numbers of its tabs, for its own person only.
-    expect((await admin.get(`/api/assistants/${states}/counts`)).json).toEqual({ files: 0, openWork: 0, routines: 0 });
+    expect((await admin.get(`/api/assistants/${states}/counts`)).json).toEqual({ openWork: 0, routines: 0 });
     expect((await sara.get(`/api/assistants/${states}/counts`)).status).toBe(404);
     // Not someone else's chat, not the person's own message, not a try that does not exist.
     expect((await sara.post(`/api/chats/${chat}/read`, { messageId: reply.id, attempt: 1 })).status).toBe(404);
