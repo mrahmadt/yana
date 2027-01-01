@@ -106,6 +106,17 @@ const config: ExpoConfig = {
       PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true,
       ITSAppUsesNonExemptEncryption: false,
     },
+    // The same as App Privacy in App Store Connect: Yana Cloud counts the traffic of remote access for each account.
+    privacyManifests: {
+      NSPrivacyCollectedDataTypes: [
+        {
+          NSPrivacyCollectedDataType: 'NSPrivacyCollectedDataTypeOtherUsageData',
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
+        },
+      ],
+    },
   },
   android: {
     package: APP_ID,
