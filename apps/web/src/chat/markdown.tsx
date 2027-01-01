@@ -49,7 +49,12 @@ function linkWords(node: ReactNode): string {
   return isValidElement<{ children?: ReactNode }>(node) ? linkWords(node.props.children) : '';
 }
 
-// Whether a link's words are themselves an address of where it leads, so that its destination is shown already.
+// Words that read as a web or mail address: "https://…", "www.…", "name@site" or "site.com/…". Names like "Next.js" and
+// "README.md" are not.
+const ADDRESS =
+  /^(?:https?:\/\/|www\.)\S+$|^[^\s@]+@[^\s@]+\.[^\s@]+$|^(?:[\p{L}\p{N}-]+\.)+(?:com|org|net|edu|gov|info|app|dev|(?!js|md|ts|py|rs|go|sh|cs|rb)[a-z]{2})(?:[/:?#]\S*)?$/iu;
+
+// Whether a link's words are themselves an address of where it leads.
 function showsDestination(words: string, address: string): boolean {
   const shown = words.trim().replace(/^mailto:/i, '');
   if (address.startsWith('mailto:')) return shown.toLowerCase() === destinationOf(address).toLowerCase();
@@ -59,14 +64,20 @@ function showsDestination(words: string, address: string): boolean {
   );
 }
 
-// A link that leaves the app: it opens in a new tab and shows so with a mark (styles.css), and where it leads
-// follows its words unless they show it already, so that words cannot hide another site.
+// A link that leaves the app: it opens in a new tab and shows so with a mark (styles.css). Where it leads shows when
+// the pointer rests on it, and follows its words only when they are the address of another place.
 function LeavingLink({ address, words, children }: { address: string; words: string; children: ReactNode }) {
   const id = useId();
-  const shown = !showsDestination(words, address);
+  const shown = ADDRESS.test(words.trim()) && !showsDestination(words, address);
   return (
     <>
-      <a href={address} target="_blank" rel="noreferrer noopener" aria-describedby={shown ? id : undefined}>
+      <a
+        href={address}
+        target="_blank"
+        rel="noreferrer noopener"
+        title={destinationOf(address)}
+        aria-describedby={shown ? id : undefined}
+      >
         {children}
       </a>
       {shown && (
