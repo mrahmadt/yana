@@ -21,6 +21,8 @@ type Asked = {
   messages: { role: string; content: string | null; tool_calls?: unknown[] }[];
   tools?: { function: { name: string } }[];
   tool_choice?: unknown;
+  max_tokens?: number;
+  max_completion_tokens?: number;
 };
 // `say`: what the model writes before its calls.
 type Step = { calls: { name: string; args: Record<string, unknown> }[]; say?: string } | { text: string };
@@ -36,8 +38,10 @@ const written = (idea: Written) => ({
 const ideasOf = (...list: Written[]) => ({ text: JSON.stringify({ ideas: list.map(written) }) });
 
 // A model server that speaks the OpenAI chat API. A round's request is answered by `step`: calls of tools, or text.
-// `refuseTools`: a request with tools is refused, as a model server without tools does.
+// `refuseTools`: a request with tools is refused, as a model server without tools does. `limit`: the window, in
+// tokens, that the server names when it refuses a request as too long.
 const ai = {
+  limit: (_request: Asked): number | null => null,
   asked: [] as Asked[],
   step: (_request: Asked, _at: number): Step => ideasOf(),
   refuseTools: false,
@@ -121,6 +125,13 @@ beforeAll(async () => {
         return void response.end(JSON.stringify({ error: { message: 'This model does not support tools.' } }));
       }
       if (round) ai.asked.push(parsed);
+      const limit = round ? ai.limit(parsed) : null;
+      if (limit) {
+        response.statusCode = 400;
+        response.setHeader('content-type', 'application/json');
+        const message = `This model's maximum context length is ${limit} tokens. Please reduce the length of the messages.`;
+        return void response.end(JSON.stringify({ error: { message, code: 'context_length_exceeded' } }));
+      }
       const next: Step = round ? ai.step(parsed, ai.asked.length - 1) : { text: 'ok' };
       response.setHeader('content-type', 'text/event-stream');
       if ('calls' in next) {
@@ -243,6 +254,7 @@ beforeEach(async () => {
   });
   ai.asked = [];
   ai.refuseTools = false;
+  ai.limit = () => null;
   ai.step = () => ideasOf();
   searches.length = 0;
   // Every tool of a plugin starts on "Ask first". The tool that sends may run without asking, and is still not read.
@@ -449,7 +461,35 @@ describe('a round of ideas that reads by itself', () => {
     expect(last?.messages).toHaveLength(2);
     expect(last?.messages[1]?.content).toContain('What was read for this round:\n\nResult x1 (');
     expect(last?.messages[1]?.content).toContain('Answer now with the JSON object');
+    // All of it fits: nothing is cut.
+    expect(last?.messages[1]?.content).not.toContain('Addresses in it');
     expect((await page()).ideas).toHaveLength(1);
+  });
+
+  it('still answers when the model’s server names a smaller window than Yana knew', async () => {
+    // Each mail ends with an address, and the model gives it only when it is given it.
+    const PAPER = 'https://mail.example/papers/lease-2027.pdf';
+    mails(2_000);
+    box.body += `\nThe paper: ${PAPER}`;
+    // The server takes 12,288 tokens, what is asked for the answer included, at four characters a token. It says so
+    // when the reading is over.
+    const WINDOW = 12_288;
+    const output = (request: Asked) => request.max_tokens ?? request.max_completion_tokens ?? 0;
+    const over = (request: Asked) => JSON.stringify(request.messages).length / 4 + output(request) > WINDOW;
+    ai.limit = (request) => ((request.tools ? request.tool_choice === 'none' : over(request)) ? WINDOW : null);
+    ai.step = (request, at) => {
+      if (request.tools) return { calls: [one(at)] };
+      return fromMail(String(request.messages[1]?.content).includes(PAPER) ? PAPER : undefined);
+    };
+    expect(await run()).toBe('ideas');
+    expect(box.asked.length).toBeGreaterThan(5);
+    const [refused, last] = ai.asked.slice(-2);
+    expect(refused?.tools).toBeDefined();
+    expect(last?.tools).toBeUndefined();
+    expect(output(last as Asked)).toBeLessThan(output(refused as Asked));
+    // What was read is cut to what fits, and keeps its addresses.
+    expect(last?.messages[1]?.content).toContain(`Addresses in it: ${PAPER}`);
+    expect((await page()).ideas[0]?.linked?.link).toMatchObject({ kind: 'plugin', url: PAPER });
   });
 
   it('records a call of the model also when the round’s time runs out during a plugin’s call', async () => {

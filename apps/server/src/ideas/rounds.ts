@@ -11,7 +11,7 @@ import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { IdeasService } from './ideas.service';
 import { checkIdeas, hasMatter, type IdeaInput, ideasPrompt, ideasSystem } from './input';
-import { IdeaReading, type Offered } from './reading';
+import { IdeaReading, type Offered, type Reading } from './reading';
 import { IdeaSources, KINDS } from './sources';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -264,6 +264,7 @@ export class IdeaRounds {
     }
     const { input, newest } = read;
     // What the round may read by itself, within what the request leaves of the model's window.
+    const began = Date.now();
     const timeout = AbortSignal.timeout(READING_MS);
     const offer: Offered | null = await this.reading
       .offer(
@@ -342,22 +343,35 @@ export class IdeaRounds {
           // The window filled though the count left room, as with a model that writes much between its calls: one
           // last call, from what was read, cut to what fits.
           if (!(error instanceof AiError) || error.code !== 'context') throw error;
-          const prompt = ideasPrompt(input);
-          const given = reads.readings.map((each) => ({ head: each.head, text: each.text }));
-          const left = room - size(system) - size(prompt) - READING_FIXED;
-          const takes = given.reduce((sum, each) => sum + size(each.head + each.text), 0);
-          const share = takes > left ? Math.max(0, left) / takes : 1;
-          const request = {
-            system,
-            prompt: [
-              prompt,
-              'What was read for this round:',
-              ...given.map((each) => each.head + each.text.slice(0, Math.floor(each.text.length * share))),
-              LAST_LINE,
-            ].join('\n\n'),
-            maxOutputTokens,
+          if (timeout.aborted) throw new Error('it took too long');
+          // The provider may have named a smaller window than Yana knew.
+          const known = Math.min(window, error.limit ?? window);
+          const fits = roomOf(known, maxOutput) - size(system);
+          // A reading that is cut keeps the addresses it held, so that an idea can still give one.
+          const kept = (each: Reading, share: number) => {
+            if (share >= 1) return each.text;
+            const cut = each.text.slice(0, Math.floor(each.text.length * share));
+            const lost = [...each.urls].filter((url) => !cut.includes(url));
+            return lost.length ? `${cut}\nAddresses in it: ${lost.join(' ')}` : cut;
           };
-          answer = (await this.ai.generate(ref, { ...request, timeoutMs: TIMEOUT_MS, once: true }, meta)).text;
+          const write = (share: number) =>
+            [
+              ideasPrompt(input),
+              'What was read for this round:',
+              ...reads.readings.map((each) => each.head + kept(each, share)),
+              LAST_LINE,
+            ].join('\n\n');
+          // Whole when it fits, else cut by one share until it does.
+          let share = 1;
+          let prompt = write(share);
+          for (let tries = 0; size(prompt) > fits && tries < 8; tries += 1) {
+            share *= (fits / size(prompt)) * 0.9;
+            prompt = write(share);
+          }
+          const request = { system, prompt, maxOutputTokens: outputShare(known, maxOutput) };
+          // Within the time that the round has left.
+          const timeoutMs = Math.min(TIMEOUT_MS, Math.max(1_000, READING_MS - (Date.now() - began)));
+          answer = (await this.ai.generate(ref, { ...request, timeoutMs, once: true }, meta)).text;
         }
         if (timeout.aborted) throw new Error('it took too long');
       } else {
