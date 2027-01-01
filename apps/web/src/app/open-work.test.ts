@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
 import { ChatAssistant, ToolLine } from '../chat/chat-view';
 import { startI18n } from '../i18n';
@@ -12,7 +12,12 @@ import { assistantTab } from './data';
 import { changeOpenWork, type OpenWorkChange, OpenWorkList, openWorkChanger, outcomeOf } from './open-work-page';
 import { ASSISTANT_PAGES } from './settings-nav';
 
-beforeAll(() => startI18n(['en']));
+// A date of another year shows its year, so the day of these tests is fixed.
+beforeAll(() => {
+  vi.useFakeTimers({ now: new Date('2026-12-16T09:00:00Z'), toFake: ['Date'] });
+  return startI18n(['en']);
+});
+afterAll(() => vi.useRealTimers());
 
 const item = (over: Partial<OpenWorkItem>): OpenWorkItem => ({
   id: 'i1',
