@@ -194,6 +194,18 @@ describe('ChatGPT connection', () => {
     expect(body.tools).toEqual([expect.objectContaining({ type: 'namespace', name: 'tools' })]);
   });
 
+  it('names the session of a reply, and none when there is none', async () => {
+    const { fetch, calls } = stubFetch(() => json({ error: { message: 'stop here' } }, 500));
+    const credential = { provider: 'chatgpt' as const, tokens: tokens('rt-valid', Date.now() + 3_600_000) };
+    const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }], maxRetries: 0 };
+    for (const session of ['chat-1', undefined]) {
+      await expect(async () => {
+        for await (const _ of streamReply(credential, 'test-model', request, { fetch, session })) void _;
+      }).rejects.toMatchObject({ status: 500 });
+    }
+    expect(calls.map(({ headers }) => headers.get('session-id'))).toEqual(['chat-1', null]);
+  });
+
   describe('with an access token that OpenAI refuses while it has time left', () => {
     const MODELS = 'https://api.openai.com/v1/models';
     const TOKEN = 'https://auth.openai.com/api/accounts/oauth/token';

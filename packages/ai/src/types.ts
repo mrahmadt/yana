@@ -47,4 +47,7 @@ export type AiOptions = {
   onCredentialChange?: (credential: Credential) => void | Promise<void>;
   // Sent with every call of a language model; undefined leaves the provider's default.
   reasoningEffort?: ReasoningEffort;
+  // The chat or the routine run that the call is part of. A ChatGPT plan reads the start of a request from its cache
+  // only when the request names the session it goes on with; other providers find it by themselves.
+  session?: string;
 };
