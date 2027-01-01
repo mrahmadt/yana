@@ -485,6 +485,12 @@ describe('people and spaces', () => {
     expect((await user.put('/api/me/profile', profile)).status).toBe(204);
     expect((await user.get('/api/me')).json.user.look).toBe('sky');
     expect((await admin.get('/api/me')).json.user.look).toBe('navy');
+    // The Enter key in chats, in the same way.
+    expect((await user.get('/api/me')).json.user.enterSends).toBe(true);
+    expect((await user.put('/api/me/profile', { ...profile, enterSends: false })).status).toBe(204);
+    expect((await user.put('/api/me/profile', profile)).status).toBe(204);
+    expect((await user.get('/api/me')).json.user.enterSends).toBe(false);
+    expect((await admin.get('/api/me')).json.user.enterSends).toBe(true);
 
     // Notifications: all on at first; what the person turns off is kept, and an unknown kind is refused.
     expect((await user.get('/api/me')).json.user.notificationsOff).toEqual([]);

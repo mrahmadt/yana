@@ -82,6 +82,8 @@ export const user = pgTable('user', {
   language: text('language').$type<Language>(),
   // The colors of the interface.
   look: text('look').$type<Look>().notNull().default('navy'),
+  // Whether Enter sends a message on a computer, or makes a new line.
+  enterSends: boolean('enter_sends').notNull().default(true),
   // The person's own photo, kept apart from Better Auth's `image` so that it stays out of every session check.
   photo: text('photo'),
   // About you: what every assistant of the person reads.

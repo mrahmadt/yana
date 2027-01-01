@@ -15,6 +15,7 @@ const profile = (id: string, mfaRequired = false): Me => ({
     timeZone: null,
     language: null,
     look: 'sky',
+    enterSends: true,
     photo: null,
     twoFactorEnabled: false,
     notificationsOff: [],

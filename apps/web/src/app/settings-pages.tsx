@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { authClient, authErrorText } from '../auth';
+import { SEND_KEYS } from '../chat/message-box';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
@@ -34,6 +35,7 @@ import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, SegmentedChoice } from '../components/ui';
 import { i18n } from '../i18n';
+import { isolate } from '../i18n/format';
 import { LANGUAGE_NAMES, LANGUAGES } from '../i18n/languages';
 import { SpeechAdmin } from '../plugins/host-services';
 import { AiStep } from '../setup/step-ai';
@@ -257,6 +259,7 @@ export function ProfilePage() {
   // The account's language is the one on the screen (account-language.ts).
   const [language, setLanguage] = useState(i18n.language as Language);
   const [look, setLook] = useState(me.user.look);
+  const [enterSends, setEnterSends] = useState(me.user.enterSends);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saved = useSaved();
@@ -265,7 +268,8 @@ export function ProfilePage() {
     timeZone !== me.user.timeZone ||
     photo !== me.user.photo ||
     language !== i18n.language ||
-    look !== me.user.look;
+    look !== me.user.look ||
+    enterSends !== me.user.enterSends;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -279,6 +283,7 @@ export function ProfilePage() {
         // Only a new choice: another device may have changed them since this page opened.
         ...(language !== i18n.language && { language }),
         ...(look !== me.user.look && { look }),
+        ...(enterSends !== me.user.enterSends && { enterSends }),
       });
       setName(name.trim());
       await queryClient.invalidateQueries({ queryKey: ['me'] });
@@ -369,6 +374,16 @@ export function ProfilePage() {
           }))}
           value={look}
           onChange={setLook}
+        />
+        <SegmentedChoice
+          label={t('settings.profile.enter.title')}
+          hint={t('settings.profile.enter.hint', { keys: isolate(SEND_KEYS) })}
+          options={[
+            { value: 'send', label: t('settings.profile.enter.send') },
+            { value: 'line', label: t('settings.profile.enter.line') },
+          ]}
+          value={enterSends ? 'send' : 'line'}
+          onChange={(value) => setEnterSends(value === 'send')}
         />
         <Field label={t('settings.profile.timeZone')} hint={t('settings.profile.timeZoneHint')}>
           {(props) => (

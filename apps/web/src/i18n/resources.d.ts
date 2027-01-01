@@ -703,6 +703,7 @@ export default interface Resources {
       },
       "selectText": "Select text",
       "send": "Send",
+      "sendWith": "Send ({{keys}})",
       "showEarlier": "Show earlier messages",
       "showMore_one": "Show {{count}} more",
       "showMore_other": "Show {{count}} more",
@@ -3298,6 +3299,12 @@ export default interface Resources {
         "email": "Email address",
         "emailHintAdmin": "You sign in with it. Change it in People.",
         "emailHintMember": "You sign in with it. Ask the admin to change it.",
+        "enter": {
+          "hint": "On a computer. {{keys}} always sends, and Shift+Enter always makes a new line. On a phone or tablet, Return always makes a new line.",
+          "line": "Makes a new line",
+          "send": "Sends the message",
+          "title": "Enter key in chats"
+        },
         "language": "Language",
         "languageHint": "For Yana’s screens, dates and numbers, on all your devices.",
         "look": {

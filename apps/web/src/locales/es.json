@@ -1531,6 +1531,7 @@
     "messagePlaceholder": "Mensaje para {{name}}…",
     "stop": "Detener",
     "send": "Enviar",
+    "sendWith": "Enviar ({{keys}})",
     "keepGoing": "Seguir",
     "stopped": "Detenida",
     "failed": "Esta respuesta falló.",
@@ -2150,6 +2151,12 @@
         "sky": "Cielo",
         "navy": "Azul marino",
         "saffron": "Azafrán"
+      },
+      "enter": {
+        "title": "Tecla Enter en los chats",
+        "hint": "En una computadora. {{keys}} siempre envía y Shift+Enter siempre hace una línea nueva. En un teléfono o una tableta, Intro siempre hace una línea nueva.",
+        "send": "Envía el mensaje",
+        "line": "Hace una línea nueva"
       },
       "timeZone": "Zona horaria",
       "timeZoneHint": "Se usa para las horas y las rutinas, salvo que un espacio elija otra.",

@@ -176,7 +176,7 @@ import { Markdown, PictureAddresses } from './markdown';
 import { WithMentions } from './mention-chip';
 import { useMentionMenu } from './mention-menu';
 import { type Mentionable, Mentionables, mentionable, useSameTeam } from './mentions';
-import { MessageBox, type MessageBoxHandle, returnMakesLine } from './message-box';
+import { MessageBox, type MessageBoxHandle, returnMakesLine, SEND_KEYS } from './message-box';
 import { type ComputerTab, NeedsYouCard, OpenScreen, type ScreenFor } from './needs-you-card';
 import { readPaste } from './paste';
 import { PayAskCard } from './pay-ask-card';
@@ -844,14 +844,14 @@ export function ChatView({
     setActing(null);
   }
 
-  // With a mouse Enter sends and Shift+Enter makes a new line. An iPad's own keyboard says Shift for its capitals, which
+  // On a computer Enter sends and Shift+Enter makes a new line, unless the person chose the new line for Enter. An iPad's own keyboard says Shift for its capitals, which
   // it starts by itself after a sentence: only a Shift key that was pressed counts.
   const shift = useRef(false);
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     shift.current = event.key === 'Shift' || (event.shiftKey && shift.current);
     if (mentionMenu.keyDown(event)) return;
     if (pickerMenu.keyDown(event)) return;
-    const line = returnMakesLine() ? !event.ctrlKey && !event.metaKey : shift.current;
+    const line = returnMakesLine() || !me.user.enterSends ? !event.ctrlKey && !event.metaKey : shift.current;
     if (event.key === 'Enter' && !line && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void submit();
@@ -1396,7 +1396,11 @@ export function ChatView({
             type="submit"
             variant="primary"
             aria-label={sendLabel}
-            title={sendLabel}
+            title={
+              me.user.enterSends || returnMakesLine() || pickerMenu.isCommand
+                ? sendLabel
+                : t('chat.sendWith', { keys: isolate(SEND_KEYS) })
+            }
             busy={chat.busy && acting === 'send'}
             disabled={pickerMenu.isCommand ? pickerMenu.disabled : !canSend}
           >
