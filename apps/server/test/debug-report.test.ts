@@ -211,8 +211,9 @@ it('holds none of the secrets that a full server has', async () => {
       errorKey: 'providers.limited',
       errorValues: { provider: secret('provider-name'), status: 429 },
       model: `${openai?.id}:gpt-6.3-astra`,
-      createdAt: new Date('2027-01-01T10:00:00Z'),
-      endedAt: new Date('2027-01-01T10:00:07Z'),
+      // Newer than the replies that fail during the test.
+      createdAt: new Date('2099-01-01T10:00:00Z'),
+      endedAt: new Date('2099-01-01T10:00:07Z'),
       tools: [{ name: 'web_search' }, { name: `${secret('plugin-tool')}__send` }],
     },
   ]);
@@ -340,7 +341,7 @@ it('holds none of the secrets that a full server has', async () => {
     { at: '2026-12-26T09:00:00.000Z', code: 'other', tries: 1 },
   ]);
   expect(view.failedReplies[0]).toEqual({
-    at: '2027-01-01T10:00:07.000Z',
+    at: '2099-01-01T10:00:07.000Z',
     code: 'providers.limited',
     model: 'openai/gpt-6.3-astra',
     status: 429,
