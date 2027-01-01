@@ -58,7 +58,8 @@ for you. The assistants' computers need about 3 GB more disk space.
 On a rented cloud server, read [the steps that keep the setup private](docs/install.md#guided-setup-on-a-rented-cloud-server)
 first.
 
-On the computer or server that will run Yana, open a terminal on a network you trust and run:
+On the computer or server that will run Yana, on a network you trust, open a terminal in the folder where Yana should live
+and run:
 
 ```sh
 curl -qfsSL --proto "=https" https://github.com/mrahmadt/yana/releases/download/server-latest/install.sh | bash

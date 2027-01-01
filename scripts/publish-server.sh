@@ -33,8 +33,11 @@ title="Yana Server installer (newest: $version)"
 notes="The installer of the newest Yana Server, now [$version](https://github.com/$repo/releases/tag/server-v$version). Its address stays the same."
 if gh release view server-latest -R "$repo" >/dev/null 2>&1; then
   gh release upload server-latest -R "$repo" --clobber "$tmp/install.sh"
-  gh release edit server-latest -R "$repo" --title "$title" --notes "$notes" --latest=false
+  gh release edit server-latest -R "$repo" --title "$title" --notes "$notes" --draft=false --latest=false
 else
   gh release create server-latest -R "$repo" --target main --title "$title" --notes "$notes" --latest=false "$tmp/install.sh"
 fi
+curl -q --proto '=https' -fsSL --retry 5 --retry-all-errors \
+  "https://github.com/$repo/releases/download/server-latest/install.sh" -o "$tmp/latest.sh"
+cmp -s "$tmp/install.sh" "$tmp/latest.sh" || fail "server-latest does not give the new installer yet. Run this again in a few minutes."
 printf 'Yana %s is published, and server-latest installs it.\n' "$version"
