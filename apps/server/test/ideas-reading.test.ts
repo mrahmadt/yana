@@ -1,6 +1,6 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { IDEA_READING_CALLS, type IdeasPage, type PluginView } from '@app/contracts';
+import { IDEA_READING_CALLS, IDEAS_DEFAULTS, type IdeasPage, type PluginView } from '@app/contracts';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { eq } from 'drizzle-orm';
@@ -557,6 +557,32 @@ describe('a round of ideas that reads by itself', () => {
     expect(ai.asked[0]?.tools).toBeUndefined();
     expect(ai.asked[0]?.messages[0]?.content).not.toContain('calls in all');
     expect(box.asked).toEqual([]);
+  });
+
+  it('reads as many times as the space’s settings say, and tells the page when the model takes no tools', async () => {
+    const own = (await sam.get(SET)).json;
+    expect(own).toMatchObject({ readingCalls: IDEA_READING_CALLS, noTools: false, webSearch: false });
+    expect(own.plugins).toEqual([{ id: plugin.id, name: 'Mail' }]);
+    expect((await sam.put(SET, { ...IDEAS_DEFAULTS, readingCalls: 2 })).status).toBe(204);
+    ai.step = (request, at) =>
+      request.tool_choice === 'none' ? fromMail(LETTER) : { calls: [{ name: list, args: { folder: `f${at}` } }] };
+    expect(await run()).toBe('ideas');
+    expect(box.asked).toHaveLength(2);
+    expect(ai.asked[0]?.messages[0]?.content).toContain('At most 2 calls in all');
+    expect((await sam.get(SET)).json.noTools).toBe(false);
+    // A model that takes no tools: the page is told, until a round reads again.
+    await yana.db.db.delete(ideas);
+    ai.refuseTools = true;
+    ai.step = () => ideasOf();
+    await run();
+    expect((await sam.get(SET)).json.noTools).toBe(true);
+    ai.refuseTools = false;
+    await run();
+    expect((await sam.get(SET)).json.noTools).toBe(false);
+    await sam.put(SET, IDEAS_DEFAULTS);
+    // With a search engine, the page can offer the web.
+    expect((await useSearch()).status).toBe(204);
+    expect((await sam.get(SET)).json.webSearch).toBe(true);
   });
 
   // The last one: from here the plugin has two accounts.

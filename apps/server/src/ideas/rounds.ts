@@ -120,6 +120,7 @@ export class IdeaRounds {
   // round is claimed first, as any round, so that it is not made twice. `full`: the page has no room for an idea;
   // `notReady`: ideas are not made for the space now (they are off, or there is no model).
   async now(userId: string, spaceId: string): Promise<IdeasNow['result']> {
+    await this.service.mine(userId, spaceId);
     const state = await this.service.state(userId, spaceId);
     if (state !== 'ready' && state !== 'failed') return 'notReady';
     await this.sources.sweep(userId, spaceId);

@@ -82,6 +82,7 @@ export class IdeasController {
 
   // Get ideas now: a round is started, whatever the setting for how often says. The settings say when it has ended.
   @Post('now')
+  @HttpCode(200)
   async now(@Req() request: AuthedRequest, @Param('spaceId', ParseUUIDPipe) spaceId: string): Promise<IdeasNow> {
     return { result: await this.rounds.now(idOf(request), spaceId) };
   }

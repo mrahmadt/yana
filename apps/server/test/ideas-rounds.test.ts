@@ -1,6 +1,13 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { IDEAS_DEFAULTS, type IdeaSource, type IdeasPage, type SpaceUsage } from '@app/contracts';
+import {
+  IDEAS_DEFAULTS,
+  type IdeaSource,
+  type IdeasNow,
+  type IdeasPage,
+  type IdeasSettingsView,
+  type SpaceUsage,
+} from '@app/contracts';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -793,6 +800,125 @@ describe('a round of ideas', () => {
     await say(nora, 'user', 'I want to renew my passport in May.');
     await run();
     expect(prompt()).toContain('Ideas the person refused:\n- none');
+  });
+});
+
+describe('the settings of a space for its rounds', () => {
+  const view = async () => (await mira.get(`/api/spaces/${spaceId}/ideas/settings`)).json as IdeasSettingsView;
+  const now = async () => (await mira.post(`/api/spaces/${spaceId}/ideas/now`)).json as IdeasNow;
+
+  it('reads as far back as the person chose', async () => {
+    await say(nora, 'user', 'Said three days ago.', 3);
+    await say(nora, 'user', 'Said ten days ago.', 10);
+    await say(nora, 'user', 'Said twenty days ago.', 20);
+    await file(nora, 'old.txt', 'An older file.', 'The text of the older file.', 20);
+    for (const [range, words, held] of [
+      ['week', 'last week', ['three']],
+      ['twoWeeks', 'last two weeks', ['three', 'ten']],
+      ['month', 'last month', ['three', 'ten', 'twenty']],
+    ] as const) {
+      await yana.db.db.delete(ideaRounds);
+      expect((await settings({ range })).status).toBe(204);
+      await run();
+      for (const days of ['three', 'ten', 'twenty'])
+        if (held.includes(days as never)) expect(prompt(), range).toContain(`Said ${days} days ago.`);
+        else expect(prompt(), range).not.toContain(`Said ${days} days ago.`);
+      expect(prompt()).toContain(`Chats of the ${words} (information only)`);
+      expect(JSON.parse(ai.asked.at(-1) ?? '{}').messages[0].content).toContain(`the chats of the ${words}.`);
+      // The text of a file, only while it changed in that time.
+      expect(prompt()?.includes('The text of the older file.')).toBe(range === 'month');
+    }
+  });
+
+  it('leaves out an assistant that the person left out: nothing of it is read, and no idea is for it', async () => {
+    await say(nora, 'user', 'Nora, when is the lease over?');
+    await say(maya, 'user', 'Maya, how much is the rent?');
+    await fact(maya, 'The rent is 900 euros.');
+    expect((await settings({ assistantsOff: [maya] })).status).toBe(204);
+    // The model answers with an idea for the second assistant all the same.
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [
+          written({
+            text: `You asked [[when the lease is over|${keyOf(request, 'when is the lease over')}]]. Nora can check.`,
+          }),
+          written({
+            title: 'For the other one',
+            text: `You asked [[when the lease is over|${keyOf(request, 'when is the lease over')}]]. Maya can check.`,
+            assistant: 'a2',
+          }),
+        ],
+      });
+    expect(await run()).toBe('ideas');
+    for (const words of ['Maya', 'how much is the rent', '900 euros']) expect(prompt()).not.toContain(words);
+    expect(await titles()).toEqual(['Send the lease notice in time']);
+    // Both left out: no round.
+    await yana.db.db.delete(ideaRounds);
+    await settings({ assistantsOff: [maya, nora] });
+    ai.asked = [];
+    expect(await run()).toBeNull();
+    expect(ai.asked).toEqual([]);
+  });
+
+  it('makes a round at once with Get ideas now, whatever is due, and says how it ended', async () => {
+    await say(nora, 'user', 'When is the lease over?');
+    // A round was made today, and its ideas were never opened: nothing is due.
+    await yana.db.db
+      .insert(ideaRounds)
+      .values({ userId: miraId, spaceId, ranAt: new Date(), outcome: 'none', messageSeq: 999_999 });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    ai.answer = async (request) => {
+      await held;
+      return JSON.stringify({
+        ideas: [
+          written({
+            text: `You asked [[when the lease is over|${keyOf(request, 'When is the lease over')}]]. Nora can check.`,
+          }),
+        ],
+      });
+    };
+    expect(await now()).toEqual({ result: 'started' });
+    await until(() => ai.asked.length === 1);
+    expect((await view()).round).toEqual({ running: true, at: null, outcome: null });
+    // Asked again while it is made: the same round.
+    expect(await now()).toEqual({ result: 'started' });
+    release();
+    await until(async () => !(await view()).round.running);
+    expect((await view()).round).toMatchObject({ running: false, outcome: 'ideas', at: expect.any(String) });
+    expect(ai.asked).toHaveLength(1);
+    expect(await titles()).toEqual(['Send the lease notice in time']);
+
+    // A round that fails says so.
+    ai.status = 500;
+    expect(await now()).toEqual({ result: 'started' });
+    await until(async () => !(await view()).round.running);
+    expect((await view()).round.outcome).toBe('failed');
+    ai.status = 200;
+
+    // Off: no round. A full page: no round.
+    await settings({ every: 'off' });
+    expect(await now()).toEqual({ result: 'notReady' });
+    await settings({});
+    await yana.db.db.insert(ideas).values(
+      ['b', 'c', 'd', 'e'].map((title) => ({
+        userId: miraId,
+        spaceId,
+        assistantId: nora,
+        picture: 'idea' as const,
+        title,
+        text: '-',
+        action: '-',
+        message: '-',
+      })),
+    );
+    ai.asked = [];
+    expect(await now()).toEqual({ result: 'full' });
+    expect(ai.asked).toEqual([]);
+    // Not another person's space.
+    expect((await admin.post(`/api/spaces/${spaceId}/ideas/now`)).status).toBe(404);
   });
 });
 

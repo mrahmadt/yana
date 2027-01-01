@@ -182,7 +182,8 @@ export class IdeasService {
     return round?.outcome === 'failed' || round?.outcome === 'failedAgain' ? 'failed' : 'ready';
   }
 
-  private async mine(userId: string, spaceId: string): Promise<void> {
+  // The space is the person's own, or it is not there for them.
+  async mine(userId: string, spaceId: string): Promise<void> {
     const [space] = await this.db
       .select({ id: spaces.id })
       .from(spaces)
