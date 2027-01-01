@@ -163,6 +163,7 @@ import {
   afterRefusal,
   type Draft,
   draftOf,
+  ideasAt,
   imagesFull,
   isUploading,
   keepDraft,
@@ -358,9 +359,23 @@ export function ChatView({
   const now = useRef<Draft>({ text: draft, attached, ideas });
   now.current = { text: draft, attached, ideas };
   useEffect(() => keepDraft(ownerId, { text: draft, attached, ideas }), [ownerId, draft, attached, ideas]);
+  // The words at which the box's ideas changed, for Undo and Redo, and the words before the last change.
+  const ideasKnown = useRef(new Map<string, string[]>());
+  const draftWas = useRef(draft);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the ideas follow the words.
   useEffect(() => {
-    if (draft.trim() === '') setIdeas((held) => (held.length ? [] : held));
+    const next = ideasAt(ideasKnown.current, ideas, draftWas.current, draft);
+    draftWas.current = draft;
+    if (next !== ideas) setIdeas(next);
   }, [draft]);
+  // Whether the person left this chat: an answer that comes later finds no box to write in.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
   // Why some of the files picked could not be attached.
   const [attachProblem, setAttachProblem] = useState<string | null>(null);
   // The computer was turned on for a file that was refused: the box says to add it again.
@@ -561,6 +576,8 @@ export function ChatView({
     const idea = (location.state as Partial<IdeaState> | null)?.idea;
     if (!idea || idea.assistantId !== assistant?.id) return;
     const next = addIdea(now.current, idea);
+    ideasKnown.current.set(now.current.text, now.current.ideas ?? []);
+    ideasKnown.current.set(next.text, next.ideas ?? []);
     setDraft(next.text);
     setIdeas(next.ideas ?? []);
     navigate(location.pathname, { replace: true, state: null });
@@ -833,6 +850,7 @@ export function ChatView({
     const files = ready;
     const kept = attached.filter((item) => item.file !== null);
     const taken = ideas;
+    ideasKnown.current.clear();
     atEnd.current = true;
     haptic('light');
     // The box empties at once, for the next message. A message that was not sent comes back with its files, unless
@@ -857,7 +875,10 @@ export function ChatView({
     setSending(null);
     // The Ideas page and its number on the side menu no longer show what was taken up.
     if (sent && taken.length > 0) void forgetIdeas(queryClient);
-    if (!sent) {
+    if (!sent && left.current) {
+      // The person went to another page meanwhile: the box they come back to holds the message, unless they wrote there.
+      keepDraft(ownerId, afterRefusal(draftOf(ownerId), { text, attached: kept, ideas: taken }));
+    } else if (!sent) {
       const back = afterRefusal(now.current, { text, attached: kept, ideas: taken });
       setDraft(back.text);
       setAttached(back.attached);

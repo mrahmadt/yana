@@ -43,8 +43,8 @@ const ai = {
   asked: [] as string[],
   status: 200,
   answer: (_prompt: string): string | Promise<string> => JSON.stringify({ ideas: [] }),
-  // How long a reply in a chat takes.
-  slow: 0,
+  // A reply in a chat waits for this.
+  held: null as Promise<void> | null,
   url: '',
   server: null as Server | null,
 };
@@ -76,7 +76,10 @@ const chatOf: Record<string, string> = {};
 const run = () => rounds.run(miraId, spaceId);
 // Waits for what the server does by itself: for `done` to hold.
 const until = async (done: () => boolean | Promise<boolean>) => {
-  for (let tries = 0; tries < 200 && !(await done()); tries += 1) await new Promise((wait) => setTimeout(wait, 50));
+  for (let tries = 0; !(await done()); tries += 1) {
+    if (tries === 200) throw new Error('The server did not get there in ten seconds');
+    await new Promise((wait) => setTimeout(wait, 50));
+  }
 };
 // No look for due rounds is going on: opening the page starts one that nobody waits for.
 const idle = () => until(() => !(rounds as unknown as { sweeping: boolean }).sweeping);
@@ -186,7 +189,7 @@ beforeAll(async () => {
           return void response.end(JSON.stringify({ error: { message: 'The model is down' } }));
         }
         content = await ai.answer((JSON.parse(body).messages as { content: string }[])[1]?.content ?? '');
-      } else if (ai.slow) await new Promise((done) => setTimeout(done, ai.slow));
+      } else if (ai.held) await ai.held;
       const said = { id: 'chatcmpl-1', created: 0, model: 'test-model' };
       const usage = { prompt_tokens: 900, completion_tokens: 100, total_tokens: 1000 };
       if (!body.includes('"stream":true'))
@@ -267,7 +270,7 @@ beforeEach(async () => {
   });
   ai.asked = [];
   ai.status = 200;
-  ai.slow = 0;
+  ai.held = null;
   ai.answer = () => JSON.stringify({ ideas: [] });
   await idle();
   (rounds as unknown as { waiting: Map<string, number> }).waiting.clear();
@@ -899,8 +902,8 @@ describe('the rounds that are due', () => {
     await ago(8 * DAY_MS, { openedAt: new Date(Date.now() - 9 * DAY_MS) });
     await sweep();
     expect(ai.asked).toHaveLength(1);
-    await mira.post(`/api/spaces/${spaceId}/ideas/seen`, { ids: [] });
     ai.answer = () => JSON.stringify({ ideas: [] });
+    await mira.post(`/api/spaces/${spaceId}/ideas/seen`, { ids: [] });
     await sweep();
     expect(ai.asked).toHaveLength(2);
     expect((await round())?.outcome).toBe('none');
@@ -1022,12 +1025,9 @@ describe('the rounds that are due', () => {
     expect(ai.asked).toHaveLength(1);
   });
 
-  it('makes a round once when two looks come together, and a few rounds in one look', async () => {
-    await chatty();
-    await Promise.all([sweep(), sweep()]);
-    expect(ai.asked).toHaveLength(1);
-    // Five more spaces that are due.
-    for (let n = 0; n < 5; n += 1) {
+  // More spaces of the person that are due.
+  const more = async (count: number) => {
+    for (let n = 0; n < count; n += 1) {
       const id = (await mira.post('/api/spaces', { name: `Space ${n}`, assistantName: `Helper${n}` })).json
         .id as string;
       const [helper] = await yana.db.db.select().from(assistants).where(eq(assistants.spaceId, id));
@@ -1047,6 +1047,40 @@ describe('the rounds that are due', () => {
       );
     }
     await yana.db.db.update(spaces).set({ timeZone: zoneAt(12) });
+  };
+
+  it('makes the round of a page that is opened during a look next, before those that waited longer', async () => {
+    await chatty();
+    await more(4);
+    // The last of the five in the order of the look, which makes three.
+    const order = await (rounds as unknown as { due: () => Promise<{ spaceId: string }[]> }).due();
+    const last = order.at(-1)?.spaceId ?? '';
+    expect(order).toHaveLength(5);
+    let answer = () => {};
+    const held = new Promise<void>((done) => {
+      answer = done;
+    });
+    ai.answer = async () => {
+      await held;
+      return JSON.stringify({ ideas: [] });
+    };
+    await idle();
+    const look = rounds.sweep(true);
+    await until(() => ai.asked.length === 1);
+    await mira.post(`/api/spaces/${last}/ideas/seen`, { ids: [] });
+    answer();
+    await look;
+    await idle();
+    expect(ai.asked).toHaveLength(3);
+    const made = await yana.db.db.select().from(ideaRounds).where(eq(ideaRounds.spaceId, last));
+    expect(made[0]?.outcome).toBe('none');
+  });
+
+  it('makes a round once when two looks come together, and a few rounds in one look', async () => {
+    await chatty();
+    await Promise.all([sweep(), sweep()]);
+    expect(ai.asked).toHaveLength(1);
+    await more(5);
     // Two servers that read the same due round: one of them gets it.
     type Inside = { due: () => Promise<object[]>; claim: (due: object) => Promise<Date | null> };
     const [first] = await (rounds as unknown as Inside).due();
@@ -1102,6 +1136,8 @@ describe('an idea that the person takes up', () => {
     await replied();
     expect(await titles()).toEqual(['Set the lesson fees']);
     expect(await states()).toMatchObject({ 'Plan the recital': 'done', 'Write to the parents': 'done' });
+    const ended = await yana.db.db.select().from(ideas).where(eq(ideas.state, 'done'));
+    expect(ended.every((idea) => idea.endedAt !== null)).toBe(true);
     // A round does not make it again.
     ai.answer = () =>
       JSON.stringify({
@@ -1114,14 +1150,18 @@ describe('an idea that the person takes up', () => {
 
   it('ends the idea with a message that waits for the reply being written', async () => {
     const id = await three();
-    ai.slow = 1500;
+    let reply = () => {};
+    ai.held = new Promise((done) => {
+      reply = done;
+    });
     const first = await send(nora, { text: 'Hello Nora.' });
     expect(first.json.reply).not.toBeNull();
     const waiting = await send(nora, { text: 'Plan the recital and show me first.', ideas: [id['Plan the recital']] });
     expect(waiting.status).toBe(201);
     expect(waiting.json.reply).toBeNull();
     expect(await states()).toMatchObject({ 'Plan the recital': 'done', 'Write to the parents': 'new' });
-    ai.slow = 0;
+    ai.held = null;
+    reply();
     await replied();
   });
 

@@ -9,6 +9,7 @@ import {
   type Draft,
   draftOf,
   emptyDraft,
+  ideasAt,
   isUploading,
   keepDraft,
   readyFiles,
@@ -95,7 +96,71 @@ describe('addIdea', () => {
   });
 });
 
+describe('ideasAt', () => {
+  const message = 'Draft the notice for my landlord.';
+  // The box as the chat keeps it: an idea is put under the words, and then the words change.
+  const box = (text: string) => {
+    const known = new Map<string, string[]>();
+    let now: Draft = { text, attached: [], ideas: [] };
+    const put = (idea: { id: string; message: string }) => {
+      const next = addIdea(now, idea);
+      known.set(now.text, now.ideas ?? []);
+      known.set(next.text, next.ideas ?? []);
+      now = next;
+      return next.text;
+    };
+    const write = (next: string) => {
+      now = { ...now, text: next, ideas: ideasAt(known, now.ideas ?? [], now.text, next) };
+      return now.ideas;
+    };
+    return { put, write };
+  };
+
+  it('takes the idea out with Undo of its message, and brings it back with Redo', () => {
+    const { put, write } = box('Before I forget:');
+    const after = put({ id: 'i1', message });
+    expect(write(`${after} Thanks.`)).toEqual(['i1']);
+    expect(write(after)).toEqual(['i1']);
+    // Undo: the words as they were. They can be sent without ending the idea.
+    expect(write('Before I forget:')).toEqual([]);
+    expect(write('Before I forget: hello')).toEqual([]);
+    expect(write('Before I forget:')).toEqual([]);
+    // Redo.
+    expect(write(after)).toEqual(['i1']);
+  });
+
+  it('holds none in an empty box, and the idea again when Undo brings its words back', () => {
+    const { put, write } = box('');
+    const after = put({ id: 'i1', message });
+    expect(write(`${after} By Friday.`)).toEqual(['i1']);
+    expect(write('')).toEqual([]);
+    expect(write(`${after} By Friday.`)).toEqual(['i1']);
+    expect(write(' ')).toEqual([]);
+    expect(write('Something else')).toEqual([]);
+    expect(write(after)).toEqual(['i1']);
+  });
+
+  it('takes the second of two ideas out alone', () => {
+    const { put, write } = box('');
+    const one = put({ id: 'i1', message });
+    const two = put({ id: 'i2', message: 'Compare the movers.' });
+    expect(write(one)).toEqual(['i1']);
+    expect(write(two)).toEqual(['i1', 'i2']);
+    expect(write('')).toEqual([]);
+  });
+});
+
 describe('keepDraft', () => {
+  it('takes a message that was refused after the person left the chat, unless they wrote there since', () => {
+    const refused: Draft = { text: 'Plan the recital.', attached: [], ideas: ['i1'] };
+    keepDraft('a7', afterRefusal(draftOf('a7'), refused));
+    expect(draftOf('a7')).toEqual(refused);
+    keepDraft('a7', { text: 'Something else', attached: [] });
+    keepDraft('a7', afterRefusal(draftOf('a7'), refused));
+    expect(draftOf('a7')).toEqual({ text: 'Something else', attached: [] });
+    keepDraft('a7', emptyDraft);
+  });
+
   it('keeps each assistant’s box, and forgets an empty one', () => {
     keepDraft('a1', sent);
     keepDraft('a2', { text: 'hello', attached: [] });

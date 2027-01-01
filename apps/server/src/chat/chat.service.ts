@@ -1006,7 +1006,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       if (ideaIds.length === 0 || saved.groupId) return;
       await tx
         .update(ideas)
-        .set({ state: 'done' })
+        .set({ state: 'done', endedAt: new Date() })
         .where(
           and(
             inArray(ideas.id, ideaIds),
