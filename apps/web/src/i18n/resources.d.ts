@@ -257,6 +257,11 @@ export default interface Resources {
           "text": "One anonymous report a month shows which features people use, so that we know what to improve. It never has messages, names of people or files.",
           "title": "Would you help improve Yana?"
         },
+        "assistants": {
+          "action": "New assistant",
+          "text": "Each assistant has its own job, memory and chat. One could handle your mail while another does research.",
+          "title": "Add a second assistant"
+        },
         "backups": {
           "action": "Set up backups",
           "text": "Backups are off. Turn them on, and Yana copies your chats, files and settings on a schedule.",
@@ -266,6 +271,11 @@ export default interface Resources {
           "action": "New group",
           "text": "In a group, several assistants work with you in one chat and can ask each other for help.",
           "title": "Bring your assistants together"
+        },
+        "notifications": {
+          "action": "See notifications",
+          "text": "Notifications don’t reach your phone yet. If they are off, allow them for Yana in the phone’s settings.",
+          "title": "Know when an assistant needs you"
         },
         "phone": {
           "action": "Connect your phone",

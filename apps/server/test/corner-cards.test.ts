@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CornerCards } from '../src/cards/corner-cards';
 import { FeatureTips } from '../src/cards/feature-tips';
-import { assistants, chats, messages, shownCards, spaces, user } from '../src/db/schema';
+import { assistants, chats, messages, phones, session, shownCards, spaces, user } from '../src/db/schema';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
 import { UpdatesService } from '../src/updates/updates.service';
@@ -253,7 +253,7 @@ describe('tips about features that are not used', () => {
       seen.add(tip);
       tip = await tips.next({ id: ids.person, role: 'user' }, seen);
     }
-    expect([...seen]).toEqual(['phone', 'routines', 'plugins', 'twoStep', 'aboutYou', 'vault', 'places']);
+    expect([...seen]).toEqual(['phone', 'routines', 'plugins', 'assistants', 'twoStep', 'aboutYou', 'vault', 'places']);
   });
 
   it('wait two weeks after a support card that was closed before Yana kept the cards it showed', async () => {
@@ -303,9 +303,24 @@ describe('tips about features that are not used', () => {
     expect(await tips.helps('groups', who)).toBe(false);
     const more = ['Ada', 'Leo'].map((name) => ({ userId: ids.person, spaceId: space?.id ?? '', name }));
     const made = await db.insert(assistants).values(more).returning();
+    expect(await tips.helps('assistants', who)).toBe(false);
     expect(await tips.helps('spaces', who)).toBe(true);
     expect(await tips.helps('groups', who)).toBe(true);
     for (const { id } of made) await db.delete(assistants).where(eq(assistants.id, id));
+  });
+
+  it('tell of notifications when they reach none of the phones in use', async () => {
+    const { db } = yana.db;
+    const helps = () => yana.app.get(FeatureTips).helps('notifications', { id: ids.person, role: 'user' });
+    expect(await helps()).toBe(false);
+    const [first, second] = await db.select().from(session).where(eq(session.userId, ids.person));
+    const phone = (sessionId = '', relayToken: string | null = null) =>
+      db.insert(phones).values({ userId: ids.person, sessionId, platform: 'ios', relayToken, secretHash: sessionId });
+    await phone(first?.id);
+    expect(await helps()).toBe(true);
+    await phone(second?.id, 'token');
+    expect(await helps()).toBe(false);
+    await db.delete(phones);
   });
 
   it('respect pictures and videos that the admin turned off', async () => {
@@ -322,7 +337,7 @@ describe('tips about features that are not used', () => {
     const tips = yana.app.get(FeatureTips);
     const unused = [];
     for (const tip of FEATURE_TIPS) if (await tips.helps(tip, { id: ids.admin, role: 'admin' })) unused.push(tip);
-    expect(unused).toEqual(FEATURE_TIPS.filter((tip) => tip !== 'spaces' && tip !== 'groups'));
+    expect(unused).toEqual(FEATURE_TIPS.filter((tip) => !['notifications', 'spaces', 'groups'].includes(tip)));
   });
 
   it('keep their distance from the card that asks for support', async () => {

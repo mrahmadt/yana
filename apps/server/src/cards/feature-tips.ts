@@ -1,6 +1,6 @@
 import { type AiDefaults, FEATURE_TIPS, type FeatureTip } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, count, eq, ne } from 'drizzle-orm';
+import { and, count, eq, gt, ne, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import {
@@ -55,9 +55,18 @@ export class FeatureTips {
   };
   private readonly everyone: Partial<Record<FeatureTip, (userId: string) => Promise<boolean>>> = {
     phone: async (id) => !(await this.has(phones, id)),
+    // A phone in use, and none that notifications can reach.
+    notifications: async (id) => {
+      const used = await this.db
+        .select({ token: phones.relayToken })
+        .from(phones)
+        .where(and(eq(phones.userId, id), gt(phones.seenAt, sql`now() - interval '60 days'`)));
+      return used.length > 0 && used.every(({ token }) => !token);
+    },
     routines: async (id) => (await this.has(assistants, id)) && !(await this.has(routines, id)),
     plugins: async (id) =>
       (await this.has(assistants, id)) && !(await this.has(plugins, id)) && !(await this.has(managedPlugins, id)),
+    assistants: async (id) => (await this.assistantsInSpaces(id)).reduce((sum, n) => sum + n, 0) === 1,
     twoStep: async (id) => {
       const [own] = await this.db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, id));
       return !own?.on;

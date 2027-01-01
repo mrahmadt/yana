@@ -7,6 +7,7 @@ import { Link, useLocation } from 'react-router';
 import { api, errorText } from '../api';
 import { ShareYana } from '../components/share-yana';
 import { Button } from '../components/ui';
+import { usePhone } from '../phone/bridge';
 import { UPDATES_ATTENTION } from './data';
 import { NewSpaceDialog } from './new-space';
 
@@ -19,9 +20,11 @@ function tipPath(tip: FeatureTip, space: SpaceView | null): string | null {
     backups: '/settings/server/backups',
     search: '/settings/server/search',
     phone: '/settings/account/phone',
+    notifications: '/settings/account/notifications',
     analytics: '/settings/server/analytics',
     routines: space?.mainAssistantId ? `${inSpace}/a/${space.mainAssistantId}/routines` : inSpace,
     plugins: space ? `${inSpace}/plugins` : '/',
+    assistants: space ? `${inSpace}/new-assistant` : '/',
     voice: '/settings/server/ai',
     pictures: '/settings/server/ai',
     twoStep: '/settings/account/security',
@@ -44,6 +47,7 @@ export function CornerCards({ userId, space }: { userId: string; space: SpaceVie
   const client = useQueryClient();
   const { pathname } = useLocation();
   const title = useId();
+  const phone = usePhone();
   const box = useRef<HTMLElement>(null);
   const [makingSpace, setMakingSpace] = useState(false);
   const key = [...cornerCard, userId];
@@ -122,7 +126,18 @@ export function CornerCards({ userId, space }: { userId: string; space: SpaceVie
               </div>
             ) : card.kind === 'tip' ? (
               <div className="row">
-                {leadsTo ? (
+                {phone && card.tip === 'notifications' ? (
+                  // Only the phone's own settings can allow them.
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      void phone.call('settings').catch(() => {});
+                      close(card);
+                    }}
+                  >
+                    {t('places.arrivals.openSettings')}
+                  </Button>
+                ) : leadsTo ? (
                   <Link
                     className="button primary"
                     to={leadsTo}

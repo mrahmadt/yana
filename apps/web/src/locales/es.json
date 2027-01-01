@@ -4545,6 +4545,11 @@
         "text": "La app de Yana para iPhone y Android lleva tus asistentes a tu teléfono y te avisa cuando uno te necesita.",
         "action": "Conectar tu teléfono"
       },
+      "notifications": {
+        "title": "Entérate cuando un asistente te necesita",
+        "text": "Las notificaciones todavía no llegan a tu teléfono. Si están desactivadas, permítelas para Yana en la configuración del teléfono.",
+        "action": "Ver las notificaciones"
+      },
       "analytics": {
         "title": "¿Quieres ayudar a mejorar Yana?",
         "text": "Un informe anónimo al mes muestra qué funciones se usan, y así sabemos qué mejorar. Nunca incluye mensajes, nombres de personas ni archivos.",
@@ -4569,6 +4574,11 @@
         "title": "Crea imágenes y videos con Yana",
         "text": "Tus asistentes pueden crear ambos cuando hay un modelo conectado para cada uno. Falta al menos uno.",
         "action": "Ver IA y voz"
+      },
+      "assistants": {
+        "title": "Agrega un segundo asistente",
+        "text": "Cada asistente tiene su propio trabajo, memoria y chat. Uno puede encargarse de tu correo mientras otro investiga.",
+        "action": "Nuevo asistente"
       },
       "twoStep": {
         "title": "Protege tu cuenta",

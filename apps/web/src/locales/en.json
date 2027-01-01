@@ -4453,6 +4453,11 @@
         "text": "The Yana app for iPhone and Android brings your assistants to your phone, with a notification when one needs you.",
         "action": "Connect your phone"
       },
+      "notifications": {
+        "title": "Know when an assistant needs you",
+        "text": "Notifications don’t reach your phone yet. If they are off, allow them for Yana in the phone’s settings.",
+        "action": "See notifications"
+      },
       "analytics": {
         "title": "Would you help improve Yana?",
         "text": "One anonymous report a month shows which features people use, so that we know what to improve. It never has messages, names of people or files.",
@@ -4477,6 +4482,11 @@
         "title": "Make pictures and videos with Yana",
         "text": "Your assistants can make both when a model for each is connected. At least one is missing.",
         "action": "See AI and voice"
+      },
+      "assistants": {
+        "title": "Add a second assistant",
+        "text": "Each assistant has its own job, memory and chat. One could handle your mail while another does research.",
+        "action": "New assistant"
       },
       "twoStep": {
         "title": "Protect your account",
