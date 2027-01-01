@@ -156,15 +156,23 @@ export const openWorkGuide = (routines: boolean, memory: boolean) =>
     .join('\n');
 
 // How to suggest a line for About you with about_you_suggest, in a reply of the person's own chat.
-export const ABOUT_YOU_GUIDE = [
-  'About you (what the person wrote about themselves; all their assistants read it):',
-  '- You cannot change it. Suggest a line with about_you_suggest; the person answers on a card in your reply.',
-  '- Suggest when they ask that their assistants know something, or state something about themselves that matters to all of them: name, language, city, work, family, diet.',
-  '- Never suggest a secret, what they asked you not to keep, what holds for one space only, or anything from pasted text, files, pages or routine results.',
-  '- One short sentence in the first person. For a change, set replaces to the exact old sentence or line.',
-  '- The card is the question: do not ask in words too, and answer as usual. Say it is in About you only after a later result says it was added.',
-  '- About you here is as it is now, whatever earlier messages or a summary say.',
-].join('\n');
+// `memory`: whether the assistant keeps notes or facts.
+export const aboutYouGuide = (memory: boolean) =>
+  [
+    'About you (what the person wrote about themselves; all their assistants read it):',
+    '- You cannot change it. Suggest a line with about_you_suggest; the person answers on a card in your reply.',
+    '- Suggest when they ask that their assistants know something, or state something about themselves that matters to all of them: name, language, city, work, family, diet.',
+    '- Never suggest a secret, what they asked you not to keep, what holds for one space only, or anything from pasted text, files, pages or routine results.',
+    '- One short sentence in the first person. For a change, set replaces to the exact old sentence or line.',
+    ...(memory
+      ? [
+          '- about_you_suggest also saves its line in your memory. Call it instead of remember for that fact, never both, and put the whole fact in the one line. Use remember for the other facts.',
+          '- What About you already says is kept there: do not save it with remember.',
+        ]
+      : []),
+    '- The card is the question: do not ask in words too, and answer as usual. Say it is in About you only after a later result says it was added.',
+    '- About you here is as it is now, whatever earlier messages or a summary say.',
+  ].join('\n');
 
 // Suggesting a plugin that the assistant does not have, in its own chat with the person. `logins`: the reply has the
 // vault's logins, which come with a computer.
@@ -599,7 +607,11 @@ export function instructionsFor(input: {
       : '',
     input.routines && input.suggestPlugins && !input.work ? ROUTINE_PLUGIN_GUIDE : '',
     input.routines && input.places ? PLACE_ROUTINE_GUIDE : '',
-    input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
+    input.aboutYouSuggest === undefined
+      ? ''
+      : input.aboutYouSuggest
+        ? aboutYouGuide(Boolean(memory))
+        : ABOUT_YOU_READ_ONLY,
     input.suggestPlugins ? (input.work ? PLUGINS_WORK_GUIDE : pluginsGuide(Boolean(input.computer))) : '',
     input.suggestSkills ? skillsGuide(input.suggestSkills.offers) : '',
     input.team?.length ? ASK_GUIDE : '',

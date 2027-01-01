@@ -9,7 +9,7 @@ import { ConflictException } from '../errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { advancedTools } from './advanced-tools';
-import { type Fact, FactsService } from './facts';
+import { type Fact, FactsService, same } from './facts';
 import { charsOf, editNotes, NOTES_MAX_CHARS, notesUsed } from './notes';
 import { looksLikeSecret, SECRET_REFUSED } from './secret-like';
 
@@ -115,6 +115,29 @@ export class MemoryService {
       signal,
     });
     return { kind, recalled } as const;
+  }
+
+  // Keeps a line that is also suggested for About you. False when nothing keeps it: memory is off or full, or the line
+  // looks like a secret.
+  async keep(assistantId: string, userId: string, content: string): Promise<boolean> {
+    const mode = await this.mode();
+    if (mode === 'advanced') return 'fact' in (await this.facts.save(assistantId, userId, { content, source: 'chat' }));
+    if (mode !== 'basic' || looksLikeSecret(content)) return false;
+    return this.change(assistantId, userId, (current) => {
+      const edit = editNotes(current, { content });
+      return edit.ok ? { ok: true, content: edit.content } : null;
+    });
+  }
+
+  // Takes a line out of memory that the person moved to About you, from the facts and from the notes, whichever is in
+  // use. A line that was changed since stays.
+  async drop(assistantId: string, userId: string, content: string): Promise<void> {
+    await this.facts.forgetText(assistantId, content);
+    await this.change(assistantId, userId, (current) => {
+      const lines = current.split(/\r?\n/);
+      const kept = lines.filter((line) => !same(line, content));
+      return { ok: true, content: kept.length === lines.length ? current : kept.join('\n') };
+    });
   }
 
   // The person's own edit, from the Memory page. `before`: the notes as the page read them; a save made from notes

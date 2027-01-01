@@ -345,11 +345,16 @@ export default interface Resources {
         "changed": "Changed in About you: <text>{{content}}</text>",
         "dismiss": "Dismiss",
         "dismissed": "Not added to About you.",
+        "dismissedKept": "Not added to About you. {{name}} still remembers it.",
         "everyone": "Every assistant in every space reads About you.",
         "instead": "Instead",
+        "keptAdd": "{{name}} remembers this. Add moves it to About you, which every assistant in every space reads.",
+        "keptChange": "{{name}} remembers this. Change moves it to About you, which every assistant in every space reads.",
         "now": "Now",
+        "shareTitle": "Share this with all your assistants?",
         "waitsAdd": "Nothing is saved until you press Add. This waits while you keep chatting.",
-        "waitsChange": "Nothing is saved until you press Change. This waits while you keep chatting."
+        "waitsChange": "Nothing is saved until you press Change. This waits while you keep chatting.",
+        "waitsKept": "You don’t have to answer. This waits while you keep chatting."
       },
       "announceJoined": "Your message was added to the current task",
       "announceWaiting": "Your message waits for the current reply",

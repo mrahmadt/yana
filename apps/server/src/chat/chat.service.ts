@@ -210,7 +210,7 @@ import { cannotSee, fileTools, fileWriteTool, noToolImages, pagePicture } from '
 import { askedBy, askMemberTool, type GroupReply, groupQueue, groupRoom, type SavedTurn } from './group-asks';
 import { imageTool } from './image-tool';
 import {
-  ABOUT_YOU_GUIDE,
+  aboutYouGuide,
   actedNote,
   answersNotice,
   askedInGroup,
@@ -1441,7 +1441,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       replyId: '',
       workflowId: '',
     });
-    return tokensOf(`${ABOUT_YOU_GUIDE}\n\n${toolsTextOf({ about_you_suggest: tool })}`);
+    return tokensOf(`${aboutYouGuide(true)}\n\n${toolsTextOf({ about_you_suggest: tool })}`);
   }
 
   // The same for the plugins and the skill that a reply can suggest.
@@ -5136,7 +5136,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Try again keeps the earlier attempt's card for About you: the reply has had its one.
     const kept = run.from ? undefined : run.tools.find((call) => call.aboutYou && initialCallIds.includes(call.id));
     const cardKept = kept?.aboutYou
-      ? `A card for About you from the earlier attempt stays in this reply ("${kept.aboutYou.content}"): ${outcome(kept)} Do not suggest again in this reply.`
+      ? `A card for About you from the earlier attempt stays in this reply ("${kept.aboutYou.content}"): ${outcome(kept)} Do not suggest again in this reply.${kept.aboutYou.kept ? ' Its line is kept already: do not save it with remember.' : ''}`
       : null;
     const keptPlugin = run.from
       ? undefined
