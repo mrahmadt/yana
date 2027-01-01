@@ -27,6 +27,7 @@ export function pageScript({
     platform: ${JSON.stringify(platform)},
     version: ${JSON.stringify(version)},
     textSize: ${textSize ?? 'undefined'},
+    ideas: true,
     call: function (name, args) {
       return new Promise(function (resolve, reject) {
         var id = ++last;

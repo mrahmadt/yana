@@ -46,7 +46,7 @@ export class IdeasController {
     @Req() request: AuthedRequest,
     @Param('spaceId', ParseUUIDPipe) spaceId: string,
   ): Promise<{ count: number }> {
-    return { count: await this.ideas.fresh(idOf(request), spaceId) };
+    return { count: (await this.ideas.fresh(idOf(request), spaceId)).length };
   }
 
   @Post('seen')

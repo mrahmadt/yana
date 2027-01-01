@@ -7,7 +7,8 @@ import type { DirectPin } from '../phone/bridge';
 // (`waiting`) it goes on only when the person writes, a reminder arrived, or a routine has a result. Only while the person is not looking at
 // Yana, and only in Yana Desktop, which gives its pages `window.yanaShell`.
 
-export type News = NotificationKind;
+// New ideas are told on phones only.
+export type News = Exclude<NotificationKind, 'ideas'>;
 
 // `icon`: the assistant's picture, a PNG as a data URL. An older Yana Desktop ignores it.
 export type ShellNote = { title: string; body: string; tag: string; silent: boolean; icon?: string };
@@ -80,7 +81,7 @@ async function iconOf(picture: string): Promise<string | undefined> {
 // page of a server at a plain http address (most servers at home) may not use the browser's notifications. A click
 // brings Yana forward, and the page opens the chat, the assistant's or the group's. `off`: what the person turned off
 // in Settings.
-export async function tellNews(teller: Teller, off: readonly News[] = []): Promise<void> {
+export async function tellNews(teller: Teller, off: readonly NotificationKind[] = []): Promise<void> {
   const shell = typeof window === 'undefined' ? undefined : window.yanaShell;
   if (!shell || off.includes(teller.news) || document.hasFocus()) return;
   const { assistantId, spaceId, group, news } = teller;

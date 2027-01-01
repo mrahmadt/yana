@@ -14,6 +14,8 @@ export interface PhoneBridge {
   // iPhone: how large the person wants text, 1 being the usual; the event `yana-text-size` tells of a change. Android
   // makes the page's text larger by itself.
   textSize?: number;
+  // The app can show a notification of new ideas; one from before them cannot.
+  ideas?: true;
   // Asks the app for something; rejects when this version of the app does not know it.
   call<Name extends keyof PhoneCalls>(name: Name, args?: PhoneCalls[Name]['args']): Promise<PhoneCalls[Name]['answer']>;
 }
@@ -225,7 +227,11 @@ export function startPhoneRegistration(phone: PhoneBridge, userId: string) {
       missedLink = link === false;
       return;
     }
-    const result = await api<PhoneRegistered>('PUT', '/api/phone', link ? { ...input, watchLink: link } : input);
+    const result = await api<PhoneRegistered>('PUT', '/api/phone', {
+      ...input,
+      ...(link && { watchLink: link }),
+      ...(phone.ideas && { ideas: true }),
+    });
     if (stopped || result.person !== userId) return;
     await phone.call('registered', result);
     missedLink = link === false;

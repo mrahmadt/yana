@@ -12,6 +12,7 @@ function open(
   reachable: () => Promise<string | null | false>,
   platform: PhoneBridge['platform'] = 'ios',
   userId = 'sam',
+  ideas?: true,
 ) {
   const sent: unknown[] = [];
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
@@ -24,7 +25,7 @@ function open(
     if (name === 'watch-link') return reachable();
     return null;
   };
-  stop = startPhoneRegistration({ platform, version: '1', call: call as PhoneBridge['call'] }, userId);
+  stop = startPhoneRegistration({ platform, version: '1', ideas, call: call as PhoneBridge['call'] }, userId);
   return sent;
 }
 
@@ -141,4 +142,14 @@ it('keeps Android registration independent of the Watch', async () => {
     ['PUT', '/api/phone', { ...input, platform: 'android' }],
     ['registered', registered],
   ]);
+});
+
+it('says that the app can show new ideas, and nothing for an older app', async () => {
+  const sent = open(async () => null, 'android', 'sam', true);
+  await tick();
+  expect(sent).toContainEqual(['PUT', '/api/phone', { ...input, platform: 'android', ideas: true }]);
+  stop();
+  const older = open(async () => null, 'android');
+  await tick();
+  expect(older).toContainEqual(['PUT', '/api/phone', { ...input, platform: 'android' }]);
 });

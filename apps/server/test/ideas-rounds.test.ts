@@ -29,6 +29,7 @@ import {
 } from '../src/db/schema';
 import { checkIdeas, type IdeaInput, type IdeaItem } from '../src/ideas/input';
 import { IdeaRounds } from '../src/ideas/rounds';
+import { PhonesService } from '../src/phones/phones.service';
 import { RoutineScheduler } from '../src/routines/scheduler';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
@@ -987,10 +988,17 @@ describe('the rounds that are due', () => {
     expect((await round())?.ranAt).toBeNull();
     await yana.db.db.update(messages).set({ createdAt: new Date(Date.now() - 8 * DAY_MS) });
     ai.answer = one;
+    const told = vi.spyOn(yana.app.get(PhonesService), 'tellIdeas');
     await sweep();
     expect(ai.asked).toHaveLength(1);
     expect(await round()).toMatchObject({ outcome: 'ideas' });
     expect(await titles()).toEqual(['Idea of round 1']);
+    // The person's phones are told, and not of a round that found nothing.
+    expect(told.mock.calls).toEqual([[miraId, spaceId]]);
+    ai.answer = () => JSON.stringify({ ideas: [] });
+    await run();
+    expect(told).toHaveBeenCalledTimes(1);
+    told.mockRestore();
   });
 
   it('does not count the messages to an assistant that the person left out', async () => {
@@ -1029,15 +1037,15 @@ describe('the rounds that are due', () => {
     await settings({ every: 'daily' });
     await again(11 * HOUR_MS, 3);
     await again(13 * HOUR_MS, 4);
-    // Not before five in the morning of the space.
+    // Not before eight in the morning of the space.
     await yana.db.db
       .update(spaces)
-      .set({ timeZone: zoneAt(3) })
+      .set({ timeZone: zoneAt(7) })
       .where(eq(spaces.id, spaceId));
     await again(2 * DAY_MS, 4);
     await yana.db.db
       .update(spaces)
-      .set({ timeZone: zoneAt(6) })
+      .set({ timeZone: zoneAt(8) })
       .where(eq(spaces.id, spaceId));
     await again(2 * DAY_MS, 5);
   });

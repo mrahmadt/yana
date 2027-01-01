@@ -5,7 +5,8 @@ import { desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatService } from '../src/chat/chat.service';
 import { ChatEvents } from '../src/chat/events';
-import { assistants, chats, messages, phones } from '../src/db/schema';
+import { assistants, chats, ideas, messages, phones } from '../src/db/schema';
+import { PhonesService } from '../src/phones/phones.service';
 import { deliver } from '../src/routines/delivery';
 import { ReminderSnooze } from '../src/routines/snooze';
 import { createSetupLink } from '../src/setup/links';
@@ -14,7 +15,10 @@ import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 // The phone app's own endpoints, and the pushes a person's phones get through Yana Cloud's relay.
 
-type Push = { token: string; message: { kind: string; badge?: number; ids?: { message: string; assistant?: string } } };
+type Push = {
+  token: string;
+  message: { kind: string; badge?: number; ids?: { message?: string; assistant?: string; space?: string } };
+};
 
 let yana: Yana;
 let relay: Server;
@@ -546,6 +550,47 @@ describe('phones', () => {
       yana.config.UPDATE_CHECK = 'off';
     }
     expect(news()).toEqual([{ token: 'sealed', message: { kind: 'security_notice', id } }]);
+  });
+
+  it('tells of new ideas once for all of them, on phones whose app knows them, until they are seen or turned off', async () => {
+    const put = (browser: typeof owner, relayToken: string, more = {}) =>
+      browser.put('/api/phone', { platform: 'ios', relayToken, ...more });
+    const headers = { authorization: `Bearer ${(await put(owner, 'sealed', { ideas: true })).json.secret}` };
+    const theirs = { authorization: `Bearer ${(await put(other, 'theirs', { ideas: true })).json.secret}` };
+    const signed = yana.browser();
+    await signed.post('/api/auth/sign-in/email', { email: 'sam@example.com', password: 'correct horse 1' });
+    await put(signed, 'older app');
+    const idea = { userId: chat.userId, spaceId: space, assistantId: assistant, picture: 'home' as const };
+    const words = { text: 'Nora can do it.', action: 'Do it', message: 'Do it.', sources: [] };
+    const made = ['Plan the week', 'Send the notice'].map((title, rank) => ({ ...idea, ...words, title, rank }));
+    await yana.db.db.insert(ideas).values(made);
+    const service = yana.app.get(PhonesService);
+    const told = [{ token: 'sealed', message: { kind: 'ideas', id: space, ids: { space } } }];
+
+    service.tellIdeas(chat.userId, space);
+    service.tellIdeas(chat.userId, space);
+    await settled();
+    expect(news()).toEqual(told);
+    const path = `/api/phone/ideas/${space}`;
+    expect((await yana.browser().get(path, headers)).json).toEqual({
+      kind: 'ideas',
+      name: 'Errands',
+      text: 'Plan the week',
+      path: `/s/${space}/ideas`,
+      count: 2,
+      form: 'other',
+    });
+    expect((await yana.browser().get(path, theirs)).status).toBe(404);
+
+    await owner.put('/api/me/notifications', { off: ['ideas'] });
+    service.tellIdeas(chat.userId, space);
+    await settled();
+    await owner.put('/api/me/notifications', { off: [] });
+    await yana.db.db.update(ideas).set({ state: 'seen' });
+    service.tellIdeas(chat.userId, space);
+    await settled();
+    expect(news()).toEqual(told);
+    expect((await yana.browser().get(path, headers)).status).toBe(404);
   });
 
   it('forgets a phone that signs out, goes to another server or no longer has the app', async () => {

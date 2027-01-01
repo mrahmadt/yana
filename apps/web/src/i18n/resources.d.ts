@@ -1261,6 +1261,9 @@ export default interface Resources {
       "news": {
         "channel": "News from your assistants",
         "couldntFinish": "An assistant couldn’t finish",
+        "ideas": "You have new ideas",
+        "ideasIn_one": "{{count}} new idea in {{name}}",
+        "ideasIn_other": "{{count}} new ideas in {{name}}",
         "location": "Share your location once?",
         "needsYou": "An assistant needs you",
         "notAnswered": "Your answer wasn’t sent",
@@ -3268,6 +3271,8 @@ export default interface Resources {
       "notifications": {
         "couldntFinish": "Couldn’t finish",
         "couldntFinishText": "An assistant could not finish a reply, or a routine was paused after it failed.",
+        "ideas": "New ideas",
+        "ideasText": "Yana found new ideas for you. On phones and tablets only.",
         "intro": "Yana Desktop and the mobile app notify you while you are not looking at Yana. Choose what they notify you about, on every computer, phone and tablet where you use them.",
         "needsYou": "Needs you",
         "needsYouText": "An assistant waits for your answer or your approval.",

@@ -19,6 +19,18 @@ it('writes a notification from what the server says', () => {
   expect(newsWords(words, result)).toEqual({ title: 'Result from Nora', body: en.mobile.news.repliedText });
 });
 
+it('counts new ideas in the forms of the language', () => {
+  const ideas = { kind: 'ideas', name: 'Personal', text: 'Plan the week', path: '/s/1/ideas', count: 3 } as const;
+  expect(newsWords(words, { ...ideas, form: 'other' })).toEqual({
+    title: '3 new ideas in Personal',
+    body: 'Plan the week',
+  });
+  const arabic = pushWords(ar.desktop.news, ar.mobile.news);
+  expect(newsWords(arabic, { ...ideas, form: 'few' }).title).toBe('\u20683\u2069 أفكار جديدة في \u2068Personal\u2069');
+  // The server knew another language than the app's.
+  expect(newsWords(words, { ...ideas, form: 'few' }).title).toBe('3 new ideas in Personal');
+});
+
 it('has its own words for a security notice', () => {
   expect(words.security_notice).toBe('Security update needed: open Yana');
 });

@@ -15,6 +15,7 @@ const KEYS = {
   waiting: 'waiting',
   reminder: 'reminder',
   result: 'result',
+  ideas: 'ideas',
 } as const satisfies Record<NotificationKind, string>;
 
 // Which notifications of Yana Desktop and the phone app the person gets. Each switch applies at once.
@@ -49,7 +50,7 @@ export function NotificationsPage() {
       intro={t('settings.notifications.intro')}
     >
       <section className="stack">
-        {NOTIFICATION_KINDS.map((kind) => (
+        {NOTIFICATION_KINDS.filter((kind) => kind !== 'ideas' || me.ideas).map((kind) => (
           <div key={kind} className="stack-8">
             <Switch
               label={t(`settings.notifications.${KEYS[kind]}`)}

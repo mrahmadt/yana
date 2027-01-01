@@ -1,0 +1,1 @@
+ALTER TABLE "phones" ADD COLUMN "ideas" boolean DEFAULT false NOT NULL;
