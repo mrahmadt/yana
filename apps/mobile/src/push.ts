@@ -105,7 +105,7 @@ async function show(push: Push | null) {
     // With the assistant's picture; the small icon is always Yana's (app.config.ts).
     content: {
       ...text,
-      data: { path: news?.path ?? (push.space ? `/s/${push.space}/ideas` : undefined), message: push.message },
+      data: { path: news?.path ?? (push.space ? ideasOf(push.space) : undefined), message: push.message },
       // Not for a request: Android shows the buttons beside its first line only, before the person can read the rest.
       ...(chat?.answers && chat.answers !== 'approval' && { categoryIdentifier: chat.answers }),
       ...(image && { image }),
@@ -183,6 +183,11 @@ export const tapOf = ({ notification }: Notifications.NotificationResponse): str
 export function pathOf(response: Notifications.NotificationResponse): string | null {
   // An answer on the notification leads nowhere.
   if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return null;
-  const { path } = response.notification.request.content.data ?? {};
-  return isChatPath(path) ? path : null;
+  const { path, ids } = response.notification.request.content.data ?? {};
+  if (isChatPath(path)) return path;
+  // An iPhone's push of new ideas that the extension did not get to.
+  const space = (ids as { space?: unknown } | undefined)?.space;
+  return typeof space === 'string' ? ideasOf(space) : null;
 }
+
+const ideasOf = (space: string) => `/s/${space}/ideas`;
