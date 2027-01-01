@@ -249,7 +249,14 @@ export function teamLabels(names: string[]): string[] {
 // that Yana can read), with the assistant's own words on what it buys.
 export type PayAsk = { host: string; button: string; total: string | null; reason: string };
 
-export type AboutYouCard = { id: string; content: string; replaces?: string; decision?: AboutYouDecision };
+// `kept`: the assistant has the line in its own memory too, until the person adds it.
+export type AboutYouCard = {
+  id: string;
+  content: string;
+  replaces?: string;
+  kept?: true;
+  decision?: AboutYouDecision;
+};
 export const ABOUT_YOU_DECISIONS = ['added', 'dismissed'] as const;
 export type AboutYouDecision = (typeof ABOUT_YOU_DECISIONS)[number];
 // The answer to a card: Add (or Change, for a change) or Dismiss. The server answers `{ message }`, the reply with the

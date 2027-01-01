@@ -1689,7 +1689,7 @@ export function Reply({
   );
   const callLine = (call: ToolCall) =>
     call.aboutYou ? (
-      <AboutYouCard key={call.aboutYou.id} card={call.aboutYou} />
+      <AboutYouCard key={call.aboutYou.id} card={call.aboutYou} writer={name} />
     ) : call.pluginSuggestion && chatAssistant ? (
       <PluginCard
         key={call.pluginSuggestion.id}

@@ -1,5 +1,5 @@
 import { type AboutYouDecision, AboutYouSchema, type ChatEvent, type ChatMessage, type ToolCall } from '@app/contracts';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, count, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { repliesBeside, suggestedBeside } from '../chat/group-asks';
@@ -8,6 +8,8 @@ import type { Db } from '../db';
 import { aboutYouSuggestions, chats, messages, user, writerId } from '../db/schema';
 import { ConflictException, NotFoundException } from '../errors';
 import { describeSecret } from '../files/secrets';
+import { MemoryService } from '../memory/memory.service';
+import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 
 // How many suggestions may wait for one person's answer at once.
@@ -91,6 +93,9 @@ const input = z.object({
 const RESULT = {
   suggested: 'Suggested to the person; nothing is saved until they press Add. Do not ask again in words.',
   changed: 'Suggested to the person; nothing is changed until they press Change. Do not ask again in words.',
+  // The line is in the assistant's memory too, until the person adds it.
+  kept: 'Saved in your memory, and suggested to the person for About you. Do not save it with remember too, and do not ask again in words.',
+  only: 'The line is saved in your memory: do not save it with remember too.',
   there: 'This is already in About you; nothing was suggested.',
   secret: 'Not suggested: it looks like a password or a code. Do not repeat it.',
   oneLine: 'Not suggested: content must be one line.',
@@ -140,7 +145,12 @@ export type SuggestContext = {
 
 @Injectable()
 export class AboutYouSuggestions {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  private readonly logger = new Logger('AboutYou');
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(MemoryService) private readonly memory: MemoryService,
+  ) {}
 
   // The tool of a reply in the person's own chat, or in a group's.
   tool(context: SuggestContext): RunTool {
@@ -155,10 +165,23 @@ export class AboutYouSuggestions {
     };
   }
 
+  // The line goes in the assistant's memory as well, so that nothing is lost when the person does not answer: with its
+  // card, and when it gets no card only because other cards wait.
   async suggest(
     context: SuggestContext & { callId: string },
-    { content: raw, replaces: piece }: { content: string; replaces?: string },
+    line: { content: string; replaces?: string },
   ): Promise<ToolOutcome> {
+    const { keep, ...outcome } = await this.card(context, line);
+    if (!keep || !(await this.memory.keep(context.assistantId, context.userId, line.content.trim()))) return outcome;
+    return outcome.aboutYou
+      ? { ...outcome, output: RESULT.kept, aboutYou: { ...outcome.aboutYou, kept: true } }
+      : { ...outcome, output: `${outcome.output} ${RESULT.only}` };
+  }
+
+  private async card(
+    context: SuggestContext & { callId: string },
+    { content: raw, replaces: piece }: { content: string; replaces?: string },
+  ): Promise<ToolOutcome & { keep?: boolean }> {
     const content = raw.trim();
     const replaces = piece?.trim() || null;
     if (!content || /[\r\n]/.test(content)) return refused(RESULT.oneLine);
@@ -187,7 +210,7 @@ export class AboutYouSuggestions {
             eq(aboutYouSuggestions.callId, context.callId),
           ),
         );
-      if (replayed) return card(replayed);
+      if (replayed) return { ...card(replayed), keep: replayed.status === 'waiting' };
       const result = applied(about, content, replaces);
       if (describeSecret(content) || (replaces && describeSecret(replaces)) || (result && makesSecret(result)))
         return refused(RESULT.secret, 'Not suggested: it looked like a password or a code.');
@@ -211,12 +234,12 @@ export class AboutYouSuggestions {
           .where(and(mine, eq(aboutYouSuggestions.status, 'waiting'), isNotNull(aboutYouSuggestions.replyId)))
       ).map((row) => plain(row.content));
       if (waiting.includes(plain(content))) return refused(RESULT.waiting);
-      if (waiting.length >= WAITING_MAX) return refused(RESULT.full);
+      if (waiting.length >= WAITING_MAX) return { ...refused(RESULT.full), keep: true };
       const [ofReply] = await tx
         .select({ n: count() })
         .from(aboutYouSuggestions)
         .where(eq(aboutYouSuggestions.replyId, context.replyId));
-      if ((ofReply?.n ?? 0) > 0) return refused(RESULT.once);
+      if ((ofReply?.n ?? 0) > 0) return { ...refused(RESULT.once), keep: true };
       const [beside] = await tx
         .select({ id: aboutYouSuggestions.id })
         .from(aboutYouSuggestions)
@@ -227,7 +250,7 @@ export class AboutYouSuggestions {
           ),
         )
         .limit(1);
-      if (beside) return refused(suggestedBeside('About you'));
+      if (beside) return { ...refused(suggestedBeside('About you')), keep: true };
       const [saved] = await tx
         .insert(aboutYouSuggestions)
         .values({
@@ -242,12 +265,23 @@ export class AboutYouSuggestions {
         })
         .returning();
       if (!saved) throw new Error('The suggestion was not saved');
-      return card(saved);
+      return { ...card(saved), keep: true };
     });
   }
 
   // The person's answer. Only the person it belongs to, through its reply, chat and assistant; only while it waits.
+  // What was added leaves the memory of the assistant that suggested it: it is kept in one place.
   async answer(userId: string, id: string, decision: 'add' | 'dismiss'): Promise<{ replyId: string; chatId: string }> {
+    const { assistantId, content, ...answered } = await this.decide(userId, id, decision);
+    if (decision === 'add' && assistantId)
+      // After the save, which stands even when this fails: then the line is in both places.
+      await this.memory
+        .drop(assistantId, userId, content)
+        .catch((error) => this.logger.warn(`A line stayed in memory too: ${noteError('memory', error)}`));
+    return answered;
+  }
+
+  private async decide(userId: string, id: string, decision: 'add' | 'dismiss') {
     return this.db.transaction(async (tx) => {
       const [person] = await tx.select({ aboutYou: user.aboutYou }).from(user).where(eq(user.id, userId)).for('update');
       const [found] = await tx
@@ -285,7 +319,12 @@ export class AboutYouSuggestions {
         .update(aboutYouSuggestions)
         .set({ status: decision === 'add' ? 'added' : 'dismissed', answeredAt: new Date() })
         .where(eq(aboutYouSuggestions.id, id));
-      return { replyId: suggestion.replyId ?? '', chatId: suggestion.chatId ?? '' };
+      return {
+        replyId: suggestion.replyId ?? '',
+        chatId: suggestion.chatId ?? '',
+        assistantId: suggestion.assistantId,
+        content: suggestion.content,
+      };
     });
   }
 

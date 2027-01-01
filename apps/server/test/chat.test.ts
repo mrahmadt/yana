@@ -1753,6 +1753,8 @@ describe('Advanced memory', () => {
     const asked = ai.learnRequests.at(-1)?.messages.at(-1)?.content ?? '';
     expect(asked).toContain('I work as a nurse');
     expect(asked).not.toContain('<memory>');
+    // And what they wrote in About you, which is not learned again.
+    expect(asked).toContain('"aboutYou":"I live in Riyadh."');
     // A chat opened again shows the lines; the next request does not give them to the model as calls.
     expect((await messagesOf()).find((message) => message.id === id)?.tools).toHaveLength(2);
     const next = await say('Thanks');

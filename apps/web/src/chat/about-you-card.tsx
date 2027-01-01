@@ -27,9 +27,12 @@ export async function answerAboutYou(
 // is one line. It never makes "Needs you".
 export function AboutYouCard({
   card,
+  writer,
   initial,
 }: {
   card: Card;
+  // In a group, the member that suggests.
+  writer?: string;
   // For a test: the state while an answer is on its way, or after a refusal.
   initial?: { busy?: 'add' | 'dismiss' | null; error?: string | null };
 }) {
@@ -40,6 +43,7 @@ export function AboutYouCard({
   const [error, setError] = useState<string | null>(initial?.error ?? null);
   const change = card.replaces !== undefined;
   const text = { text: <bdi /> };
+  const name = writer ?? chat?.name ?? '';
 
   if (card.decision)
     return (
@@ -57,7 +61,7 @@ export function AboutYouCard({
               <Link to="/settings/account/about-you">{t('settings.pages.account.aboutYou')}</Link>
             </>
           ) : (
-            t('chat.aboutYou.dismissed')
+            t(card.kept ? 'chat.aboutYou.dismissedKept' : 'chat.aboutYou.dismissed', { name })
           )}
         </span>
       </li>
@@ -79,7 +83,9 @@ export function AboutYouCard({
       <AskShell
         id={titleId}
         icon={change ? UserRoundPen : UserRoundPlus}
-        title={t(change ? 'chat.aboutYou.changeTitle' : 'chat.aboutYou.addTitle')}
+        title={t(
+          change ? 'chat.aboutYou.changeTitle' : card.kept ? 'chat.aboutYou.shareTitle' : 'chat.aboutYou.addTitle',
+        )}
       >
         {change && (
           <div className="tight">
@@ -97,7 +103,14 @@ export function AboutYouCard({
         </div>
         <AskEnd
           error={error}
-          notes={[t('chat.aboutYou.everyone'), t(change ? 'chat.aboutYou.waitsChange' : 'chat.aboutYou.waitsAdd')]}
+          notes={
+            card.kept
+              ? [
+                  t(change ? 'chat.aboutYou.keptChange' : 'chat.aboutYou.keptAdd', { name }),
+                  t('chat.aboutYou.waitsKept'),
+                ]
+              : [t('chat.aboutYou.everyone'), t(change ? 'chat.aboutYou.waitsChange' : 'chat.aboutYou.waitsAdd')]
+          }
         >
           <Button variant="primary" busy={busy === 'add'} disabled={!!busy} onClick={() => void answer('add')}>
             {t(change ? 'chat.aboutYou.change' : 'chat.aboutYou.add')}

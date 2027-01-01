@@ -210,7 +210,7 @@ import { cannotSee, fileTools, fileWriteTool, noToolImages, pagePicture } from '
 import { askedBy, askMemberTool, type GroupReply, groupQueue, groupRoom, type SavedTurn } from './group-asks';
 import { imageTool } from './image-tool';
 import {
-  ABOUT_YOU_GUIDE,
+  aboutYouGuide,
   actedNote,
   answersNotice,
   askedInGroup,
@@ -1441,7 +1441,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       replyId: '',
       workflowId: '',
     });
-    return tokensOf(`${ABOUT_YOU_GUIDE}\n\n${toolsTextOf({ about_you_suggest: tool })}`);
+    return tokensOf(`${aboutYouGuide(true)}\n\n${toolsTextOf({ about_you_suggest: tool })}`);
   }
 
   // The same for the plugins and the skill that a reply can suggest.

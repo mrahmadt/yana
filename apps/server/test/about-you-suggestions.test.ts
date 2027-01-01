@@ -1,7 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatEvent, ChatMessage, ToolCall } from '@app/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AboutYouSuggestions } from '../src/about-you/suggestions';
 import { ChatEvents } from '../src/chat/events';
 import { createSetupLink } from '../src/setup/links';
@@ -41,7 +41,7 @@ async function startFakeAi() {
   const server: Server = createServer((request, response) => {
     if (request.url === '/v1/models') {
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify({ data: [{ id: 'test-model' }] }));
+      response.end(JSON.stringify({ data: [{ id: 'test-model' }, { id: 'text-embedding-test' }] }));
       return;
     }
     let body = '';
@@ -50,6 +50,12 @@ async function startFakeAi() {
     });
     request.on('end', () => {
       const parsed = JSON.parse(body);
+      if (request.url === '/v1/embeddings') {
+        const data = [parsed.input].flat().map((_, index) => ({ object: 'embedding', index, embedding: [1, 0] }));
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ object: 'list', data, usage: { prompt_tokens: 1, total_tokens: 1 } }));
+        return;
+      }
       const reply = String(parsed.messages?.[0]?.content ?? '').includes(INSTRUCTIONS);
       if (reply && state.refuseTools && parsed.tools) {
         response.statusCode = 400;
@@ -662,6 +668,65 @@ describe('answering', () => {
     );
     expect(outcomes.filter((each) => each.status === 'done')).toHaveLength(3);
     expect(await rows()).toHaveLength(3);
+  });
+});
+
+describe('the line in the assistant’s memory', () => {
+  const memoryIs = async (mode: 'off' | 'basic' | 'advanced') => {
+    const model = { connectionId, model: 'test-model' };
+    const embeddingModel = { connectionId, model: 'text-embedding-test' };
+    const body = mode === 'advanced' ? { mode, memoryModel: model, embeddingModel } : { mode };
+    expect((await admin.put('/api/settings/memory', body)).status).toBe(204);
+  };
+  afterEach(() => memoryIs('off'));
+  const remembered = async (assistantId: string): Promise<string[]> => {
+    const view = (await admin.get(`/api/assistants/${assistantId}/memory`)).json;
+    return view.mode === 'basic'
+      ? view.notes.split('\n').filter(Boolean)
+      : view.facts.map((fact: { content: string }) => fact.content);
+  };
+  const remember = (content: string) => ({ calls: [{ name: 'remember', args: { content } }] });
+
+  for (const mode of ['basic', 'advanced'] as const) {
+    it(`is there while the card waits, and moves to About you on Add (${mode})`, async () => {
+      await memoryIs(mode);
+      const chat = await newChat();
+      ai.script.push(remember('Likes tea'), suggest({ content: 'I am vegetarian.' }), { text: 'Ok.' });
+      const ended = await chat.say('I am vegetarian, and I like tea');
+      const card = cardOf(ended)?.aboutYou;
+      expect(card).toMatchObject({ content: 'I am vegetarian.', kept: true });
+      expect(toolResults().at(-1)).toContain('Saved in your memory, and suggested');
+      expect(systemOf()).toContain('Call it instead of remember for that fact');
+      expect((await remembered(chat.assistantId)).sort()).toEqual(['I am vegetarian.', 'Likes tea']);
+      expect((await answer(card?.id ?? '', 'add')).status).toBe(200);
+      expect(await aboutYou()).toBe('I am vegetarian.');
+      expect(await remembered(chat.assistantId)).toEqual(['Likes tea']);
+    });
+
+    it(`stays after Dismiss, and when another card of the reply waits (${mode})`, async () => {
+      await memoryIs(mode);
+      const chat = await newChat();
+      ai.script.push(suggest({ content: 'I am vegetarian.' }), suggest({ content: 'I live in Riyadh.' }), {
+        text: 'Ok.',
+      });
+      const ended = await chat.say('I am vegetarian and live in Riyadh');
+      expect(toolResults().at(-1)).toContain('one suggestion per reply. The line is saved in your memory');
+      expect((await answer(cardOf(ended)?.aboutYou?.id ?? '', 'dismiss')).status).toBe(200);
+      expect(await aboutYou()).toBe('');
+      expect((await remembered(chat.assistantId)).sort()).toEqual(['I am vegetarian.', 'I live in Riyadh.']);
+    });
+  }
+
+  it('is nowhere with memory off', async () => {
+    const chat = await newChat();
+    ai.script.push(suggest({ content: 'I am vegetarian.' }), { text: 'Ok.' });
+    expect(cardOf(await chat.say('I am vegetarian'))?.aboutYou?.kept).toBeUndefined();
+    expect(systemOf()).not.toContain('instead of remember');
+    const { rows: kept } = await yana.db.pool.query(
+      'select content from memory_facts where assistant_id = $1 union select content from memory_notes where assistant_id = $1',
+      [chat.assistantId],
+    );
+    expect(kept).toEqual([]);
   });
 });
 

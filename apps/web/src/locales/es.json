@@ -1695,18 +1695,23 @@
     },
     "aboutYou": {
       "addTitle": "Agregar a «Sobre ti»",
+      "shareTitle": "¿Compartir esto con todos tus asistentes?",
       "changeTitle": "Cambiar «Sobre ti»",
       "everyone": "Todos los asistentes de todos los espacios leen «Sobre ti».",
       "now": "Ahora",
       "instead": "En su lugar",
       "waitsAdd": "No se guarda nada hasta que presiones «Agregar». Esto espera mientras sigues chateando.",
       "waitsChange": "No se guarda nada hasta que presiones «Cambiar». Esto espera mientras sigues chateando.",
+      "keptAdd": "{{name}} ya lo recuerda. «Agregar» lo pasa a «Sobre ti», que leen todos los asistentes de todos los espacios.",
+      "keptChange": "{{name}} ya lo recuerda. «Cambiar» lo pasa a «Sobre ti», que leen todos los asistentes de todos los espacios.",
+      "waitsKept": "No tienes que responder. Esto espera mientras sigues chateando.",
       "add": "Agregar",
       "change": "Cambiar",
       "dismiss": "Descartar",
       "added": "Agregado a «Sobre ti»: <text>{{content}}</text>",
       "changed": "Cambiado en «Sobre ti»: <text>{{content}}</text>",
-      "dismissed": "No se agregó a «Sobre ti»."
+      "dismissed": "No se agregó a «Sobre ti».",
+      "dismissedKept": "No se agregó a «Sobre ti». {{name}} todavía lo recuerda."
     },
     "keyAsk": {
       "title": "¿Dar una clave para <service>{{service}}</service>?",

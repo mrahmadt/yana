@@ -64,6 +64,17 @@ describe('the About you card', () => {
     expect(html.indexOf('Noted.')).toBeLessThan(html.indexOf('Add to About you'));
   });
 
+  it('says that the assistant remembers the line, when it does, and that it still does after Dismiss', () => {
+    const html = drawn({ ...addition, kept: true });
+    expect(html).toContain('Share this with all your assistants?');
+    expect(html).toContain('Nora remembers this. Add moves it to About you');
+    expect(html).not.toContain('Nothing is saved');
+    expect(drawn({ ...change, kept: true })).toContain('Nora remembers this. Change moves it to About you');
+    expect(drawn({ ...addition, kept: true, decision: 'dismissed' })).toContain(
+      'Not added to About you. Nora still remembers it.',
+    );
+  });
+
   it('shows a waiting change as the line that goes (Now) and the line that comes (Instead), with Change', () => {
     const html = drawn(change);
     expect(html).toContain('Change About you');
