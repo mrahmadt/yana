@@ -4436,7 +4436,84 @@
     "security": "Security update needed",
     "securityVersions": "This server has Yana {{installed}}. The problem is solved in Yana {{fixedIn}}.",
     "securityUpdate": "Update now",
-    "securityLater": "Remind me tomorrow"
+    "securityLater": "Remind me tomorrow",
+    "tips": {
+      "backups": {
+        "title": "Keep your data safe with backups",
+        "text": "Backups are off. Turn them on, and Yana copies your chats, files and settings on a schedule.",
+        "action": "Set up backups"
+      },
+      "search": {
+        "title": "Let your assistants search the web",
+        "text": "No search engine is set up. With one, your assistants can find current information for everyone on this server.",
+        "action": "Set up web search"
+      },
+      "phone": {
+        "title": "Take Yana with you",
+        "text": "The Yana app for iPhone and Android brings your assistants to your phone, with a notification when one needs you.",
+        "action": "Connect your phone"
+      },
+      "analytics": {
+        "title": "Would you help improve Yana?",
+        "text": "One anonymous report a month shows which features people use, so that we know what to improve. It never has messages, names of people or files.",
+        "action": "See what is sent"
+      },
+      "routines": {
+        "title": "Let an assistant work while you are away",
+        "text": "A routine does a task on a schedule, such as a summary every morning or a reminder every Friday.",
+        "action": "See routines"
+      },
+      "plugins": {
+        "title": "Connect the services you use",
+        "text": "Plugins let your assistants work with your mail, calendar and other services.",
+        "action": "See plugins"
+      },
+      "voice": {
+        "title": "Turn speech into text with your own model",
+        "text": "Dictation uses each phone’s own speech service. You can choose a model from your AI connections for everyone instead.",
+        "action": "Choose a model"
+      },
+      "pictures": {
+        "title": "Make pictures and videos with Yana",
+        "text": "Your assistants can make both when a model for each is connected. At least one is missing.",
+        "action": "See AI and voice"
+      },
+      "twoStep": {
+        "title": "Protect your account",
+        "text": "With two-step sign-in, a password alone is not enough to get into your account.",
+        "action": "Set up two-step sign-in"
+      },
+      "aboutYou": {
+        "title": "Help your assistants know you",
+        "text": "Write a few lines about yourself once. All your assistants read them, so you don’t have to repeat yourself.",
+        "action": "Write About you"
+      },
+      "remote": {
+        "title": "Use Yana away from home",
+        "text": "This server has no public address yet. With one, everyone can reach their assistants from anywhere.",
+        "action": "Set up access"
+      },
+      "spaces": {
+        "title": "Keep work and personal life apart",
+        "text": "You have several assistants in one space. Another space has its own assistants, vault and notes about you.",
+        "action": "New space"
+      },
+      "groups": {
+        "title": "Bring your assistants together",
+        "text": "In a group, several assistants work with you in one chat and can ask each other for help.",
+        "action": "New group"
+      },
+      "vault": {
+        "title": "Keep passwords and keys in the vault",
+        "text": "Your assistants can use what you save there to sign in for you, without seeing the secret itself.",
+        "action": "Open the vault"
+      },
+      "places": {
+        "title": "Start work when you arrive",
+        "text": "Save places such as Home or Work. A routine can start when your phone arrives there or leaves.",
+        "action": "Add a place"
+      }
+    }
   },
   "share": {
     "star": "Star on GitHub",

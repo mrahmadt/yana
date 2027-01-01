@@ -4528,7 +4528,84 @@
     "security": "Se necesita una actualización de seguridad",
     "securityVersions": "Este servidor tiene Yana {{installed}}. El problema está resuelto en Yana {{fixedIn}}.",
     "securityUpdate": "Actualizar ahora",
-    "securityLater": "Recordármelo mañana"
+    "securityLater": "Recordármelo mañana",
+    "tips": {
+      "backups": {
+        "title": "Protege tus datos con copias de seguridad",
+        "text": "Las copias de seguridad están desactivadas. Actívalas y Yana copiará tus chats, archivos y configuración de forma programada.",
+        "action": "Configurar las copias"
+      },
+      "search": {
+        "title": "Deja que tus asistentes busquen en la web",
+        "text": "No hay ningún buscador configurado. Con uno, los asistentes pueden encontrar información actual para todas las personas de este servidor.",
+        "action": "Configurar la búsqueda"
+      },
+      "phone": {
+        "title": "Lleva Yana contigo",
+        "text": "La app de Yana para iPhone y Android lleva tus asistentes a tu teléfono y te avisa cuando uno te necesita.",
+        "action": "Conectar tu teléfono"
+      },
+      "analytics": {
+        "title": "¿Quieres ayudar a mejorar Yana?",
+        "text": "Un informe anónimo al mes muestra qué funciones se usan, y así sabemos qué mejorar. Nunca incluye mensajes, nombres de personas ni archivos.",
+        "action": "Ver qué se envía"
+      },
+      "routines": {
+        "title": "Deja que un asistente trabaje mientras no estás",
+        "text": "Una rutina hace una tarea de forma programada, como un resumen cada mañana o un recordatorio cada viernes.",
+        "action": "Ver las rutinas"
+      },
+      "plugins": {
+        "title": "Conecta los servicios que usas",
+        "text": "Con los plugins, tus asistentes pueden trabajar con tu correo, tu calendario y otros servicios.",
+        "action": "Ver los plugins"
+      },
+      "voice": {
+        "title": "Convierte la voz en texto con tu propio modelo",
+        "text": "El dictado usa el servicio de voz de cada teléfono. En su lugar, puedes elegir para todos un modelo de tus conexiones de IA.",
+        "action": "Elegir un modelo"
+      },
+      "pictures": {
+        "title": "Crea imágenes y videos con Yana",
+        "text": "Tus asistentes pueden crear ambos cuando hay un modelo conectado para cada uno. Falta al menos uno.",
+        "action": "Ver IA y voz"
+      },
+      "twoStep": {
+        "title": "Protege tu cuenta",
+        "text": "Con la verificación en dos pasos, la contraseña sola no basta para entrar en tu cuenta.",
+        "action": "Configurar la verificación"
+      },
+      "aboutYou": {
+        "title": "Ayuda a tus asistentes a conocerte",
+        "text": "Escribe unas líneas sobre ti una sola vez. Todos tus asistentes las leen y no tendrás que repetirlo.",
+        "action": "Escribir Sobre ti"
+      },
+      "remote": {
+        "title": "Usa Yana fuera de casa",
+        "text": "Este servidor todavía no tiene una dirección pública. Con una, todos pueden usar sus asistentes desde cualquier lugar.",
+        "action": "Configurar el acceso"
+      },
+      "spaces": {
+        "title": "Separa el trabajo de la vida personal",
+        "text": "Tienes varios asistentes en un solo espacio. Otro espacio tiene sus propios asistentes, caja fuerte y notas sobre ti.",
+        "action": "Nuevo espacio"
+      },
+      "groups": {
+        "title": "Reúne a tus asistentes",
+        "text": "En un grupo, varios asistentes trabajan contigo en un mismo chat y pueden pedirse ayuda entre sí.",
+        "action": "Nuevo grupo"
+      },
+      "vault": {
+        "title": "Guarda contraseñas y claves en la caja fuerte",
+        "text": "Tus asistentes pueden usar lo que guardes para iniciar sesión por ti, sin ver el secreto.",
+        "action": "Abrir la caja fuerte"
+      },
+      "places": {
+        "title": "Empieza el trabajo al llegar",
+        "text": "Guarda lugares como Casa o Trabajo. Una rutina puede empezar cuando tu teléfono llega o sale de allí.",
+        "action": "Añadir un lugar"
+      }
+    }
   },
   "share": {
     "star": "Dar una estrella en GitHub",

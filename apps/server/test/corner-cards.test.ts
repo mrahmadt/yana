@@ -1,8 +1,9 @@
-import type { CornerCard } from '@app/contracts';
+import { type CornerCard, FEATURE_TIPS } from '@app/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CornerCards } from '../src/cards/corner-cards';
-import { assistants, chats, messages, user } from '../src/db/schema';
+import { FeatureTips } from '../src/cards/feature-tips';
+import { assistants, chats, messages, shownCards, spaces, user } from '../src/db/schema';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
 import { UpdatesService } from '../src/updates/updates.service';
@@ -76,6 +77,9 @@ beforeEach(async () => {
   runs('1.0.0');
   await newest(null);
   await yana.db.db.delete(chats);
+  await yana.db.db.delete(shownCards);
+  // The tips have their own tests below.
+  vi.spyOn(yana.app.get(FeatureTips), 'next').mockResolvedValue(null);
   await yana.db.db
     .update(user)
     .set({ updateCardClosed: null, supported: false, supportClosedAt: null, supportClosedVersion: null });
@@ -216,4 +220,108 @@ it('is for signed-in people', async () => {
   expect((await nobody.get(API)).status).toBe(401);
   expect((await nobody.post(`${API}/close`, { kind: 'support' })).status).toBe(401);
   expect((await person.post(`${API}/close`, { kind: 'other' })).status).toBe(400);
+});
+
+describe('tips about features that are not used', () => {
+  const tipOf = async (id: string, role: 'admin' | 'user' = 'user') => {
+    const card = await yana.app.get(CornerCards).card({ id, role }, false);
+    return card?.kind === 'tip' ? card.tip : card;
+  };
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    await wrote(ids.person, 14.1);
+    await wrote(ids.admin, 14.1);
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+
+  it('start two weeks after the first message', async () => {
+    await wrote(ids.person, 13.9);
+    expect(await tipOf(ids.person)).toBeNull();
+    await wrote(ids.person, 14.1);
+    expect(await tipOf(ids.person)).toBe('phone');
+  });
+
+  it('about the server are for admins only', async () => {
+    expect(await tipOf(ids.admin, 'admin')).toBe('backups');
+    expect(await tipOf(ids.person)).toBe('phone');
+  });
+
+  it('come once each, two weeks after the one before was closed', async () => {
+    expect(await tipOf(ids.person)).toBe('phone');
+    later(1);
+    expect(await tipOf(ids.person)).toBe('phone');
+    vi.useRealTimers();
+    expect((await person.post(`${API}/close`, { kind: 'tip', tip: 'phone' })).status).toBe(204);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    expect(await tipOf(ids.person)).toBeNull();
+    later(13.9);
+    expect(await tipOf(ids.person)).toBeNull();
+    later(0.2);
+    expect(await tipOf(ids.person)).toBe('routines');
+  });
+
+  it('go away by themselves after three days and do not come back', async () => {
+    expect(await tipOf(ids.person)).toBe('phone');
+    later(3);
+    expect(await tipOf(ids.person)).toBeNull();
+    later(11);
+    expect(await tipOf(ids.person)).toBe('routines');
+  });
+
+  it('go away once the feature is used, and skip what is used', async () => {
+    await yana.app.get(SettingsStore).update({ backups: { on: true } });
+    expect(await tipOf(ids.admin, 'admin')).toBe('search');
+    await yana.app.get(SettingsStore).update({ search: { engine: 'searxng' } });
+    expect(await tipOf(ids.admin, 'admin')).toBeNull();
+    await yana.app.get(SettingsStore).update({ backups: null, search: null });
+  });
+
+  it('ask about another space only with several assistants in the only one', async () => {
+    const tips = yana.app.get(FeatureTips);
+    const who = { id: ids.person, role: 'user' as const };
+    const { db } = yana.db;
+    const [space] = await db.select().from(spaces).where(eq(spaces.userId, ids.person));
+    expect(await tips.helps('spaces', who)).toBe(false);
+    expect(await tips.helps('groups', who)).toBe(false);
+    const more = ['Ada', 'Leo'].map((name) => ({ userId: ids.person, spaceId: space?.id ?? '', name }));
+    const made = await db.insert(assistants).values(more).returning();
+    expect(await tips.helps('spaces', who)).toBe(true);
+    expect(await tips.helps('groups', who)).toBe(true);
+    for (const { id } of made) await db.delete(assistants).where(eq(assistants.id, id));
+  });
+
+  it('respect pictures and videos that the admin turned off', async () => {
+    const tips = yana.app.get(FeatureTips);
+    const settings = yana.app.get(SettingsStore);
+    const who = { id: ids.admin, role: 'admin' as const };
+    expect(await tips.helps('pictures', who)).toBe(true);
+    await settings.update({ aiDefaults: { pictures: { kind: 'off' }, videos: { kind: 'off' } } });
+    expect(await tips.helps('pictures', who)).toBe(false);
+    await settings.update({ aiDefaults: {} });
+  });
+
+  it('check every feature without a failure', async () => {
+    const tips = yana.app.get(FeatureTips);
+    const unused = [];
+    for (const tip of FEATURE_TIPS) if (await tips.helps(tip, { id: ids.admin, role: 'admin' })) unused.push(tip);
+    expect(unused).toEqual(FEATURE_TIPS.filter((tip) => tip !== 'spaces' && tip !== 'groups'));
+  });
+
+  it('keep their distance from the card that asks for support', async () => {
+    expect(await whenPublic(ids.person)).toEqual({ kind: 'support' });
+    later(5);
+    await yana.app.get(CornerCards).close(ids.person, { kind: 'support' });
+    later(13);
+    expect(await whenPublic(ids.person)).toBeNull();
+    later(1);
+    expect(await whenPublic(ids.person)).toEqual({ kind: 'tip', tip: 'phone' });
+  });
+
+  it('take the place of a support card that nobody closed for two weeks', async () => {
+    expect(await whenPublic(ids.person)).toEqual({ kind: 'support' });
+    later(14);
+    expect(await whenPublic(ids.person)).toEqual({ kind: 'tip', tip: 'phone' });
+    later(4);
+    expect(await whenPublic(ids.person)).toBeNull();
+  });
 });

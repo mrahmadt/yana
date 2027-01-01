@@ -186,7 +186,7 @@ export function AppShell() {
           </Notice>
         )}
         {me.data.user.role === 'admin' && <SecurityNotice userId={me.data.user.id} />}
-        <CornerCards userId={me.data.user.id} />
+        <CornerCards userId={me.data.user.id} space={space} />
         <main id="main" tabIndex={-1} className="page-area">
           <Outlet context={{ me: me.data, space, drawerButton, accessPaused: Boolean(pause) } satisfies ShellContext} />
         </main>
