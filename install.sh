@@ -40,6 +40,8 @@ yes() {
 # Runs something long with its output in install.log. A dot every ten seconds shows that it goes on.
 dots=""
 trap 'if [ -n "$dots" ]; then kill "$dots" 2>/dev/null || true; fi' EXIT
+# Docker answers Ctrl-C with an ordinary failure, after which this script would go on.
+trap 'exit 130' INT
 quiet() {
   local result=0
   printf '  %s…' "$1"
@@ -134,7 +136,7 @@ if ! docker info >/dev/null 2>&1; then
       say ""
       say "  Your account ($me) needs permission to use Docker."
       say "  This gives it full control of this machine, like an administrator."
-      yes "Allow it?" || stop "Yana needs an account that can use Docker." "Run it with an account that can:  $again"
+      yes "Allow it?" || stop "Yana needs an account that can use Docker." "To allow it after all, run this and answer y:  $again"
       sudo usermod -aG docker "$me" || stop "Your account could not get the permission." \
         "1. Ask an administrator to run:  sudo usermod -aG docker $me" "2. Sign out of this machine and sign in again." "3. Run:  $again"
     fi
