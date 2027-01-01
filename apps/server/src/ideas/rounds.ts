@@ -81,6 +81,8 @@ export class IdeaRounds {
               );
           }
         } catch (error) {
+          // Its model may have been called: it counts as one of this look.
+          made += 1;
           this.logger.warn(`A round of ideas broke: ${noteError('ai', error)}`);
         }
       }
