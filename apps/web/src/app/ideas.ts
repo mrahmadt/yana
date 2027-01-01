@@ -122,7 +122,7 @@ export function linkPath(spaceId: string, link: IdeaLink): string {
 }
 
 // Router state that puts an idea's message in the box of its assistant's chat, not sent.
-export type IdeaState = { idea: { id: string; message: string } };
-export const ideaState = (idea: Pick<Idea, 'id' | 'message'>): IdeaState => ({
-  idea: { id: idea.id, message: idea.message },
+export type IdeaState = { idea: { id: string; message: string; assistantId: string } };
+export const ideaState = (idea: Pick<Idea, 'id' | 'message' | 'assistantId'>): IdeaState => ({
+  idea: { id: idea.id, message: idea.message, assistantId: idea.assistantId },
 });

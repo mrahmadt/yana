@@ -52,14 +52,16 @@ export class IdeaRounds {
 
   // Makes the rounds that are due, a few at a time. Each is claimed before its model is called: a server that stops
   // during the call loses that round, and nothing is paid twice.
-  async sweep(force = false): Promise<void> {
+  // `first`: the person's page that was opened now, whose round is made before the others.
+  async sweep(force = false, first?: { userId: string; spaceId: string }): Promise<void> {
     if (this.sweeping || (!force && Date.now() - this.swept < SWEEP_MS)) return;
     this.sweeping = true;
     this.swept = Date.now();
     try {
       // Read again before each round: the one before took its time.
       for (let made = 0, looks = 0; made < SWEEP_MAX && looks < SWEEP_MAX * 4; looks += 1) {
-        const due = (await this.due()).find((each) => Date.now() - (this.waiting.get(keyOf(each)) ?? 0) >= WAIT_MS);
+        const ready = (await this.due()).filter((each) => Date.now() - (this.waiting.get(keyOf(each)) ?? 0) >= WAIT_MS);
+        const due = (first && ready.find((each) => keyOf(each) === keyOf(first))) ?? ready[0];
         if (!due) break;
         const claimed = await this.claim(due);
         if (!claimed) continue;

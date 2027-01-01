@@ -22,6 +22,7 @@ import {
 } from '../src/db/schema';
 import { checkIdeas, type IdeaInput, type IdeaItem } from '../src/ideas/input';
 import { IdeaRounds } from '../src/ideas/rounds';
+import { RoutineScheduler } from '../src/routines/scheduler';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -42,6 +43,8 @@ const ai = {
   asked: [] as string[],
   status: 200,
   answer: (_prompt: string): string | Promise<string> => JSON.stringify({ ideas: [] }),
+  // How long a reply in a chat takes.
+  slow: 0,
   url: '',
   server: null as Server | null,
 };
@@ -71,6 +74,12 @@ let rounds: IdeaRounds;
 const chatOf: Record<string, string> = {};
 
 const run = () => rounds.run(miraId, spaceId);
+// Waits for what the server does by itself: for `done` to hold.
+const until = async (done: () => boolean | Promise<boolean>) => {
+  for (let tries = 0; tries < 200 && !(await done()); tries += 1) await new Promise((wait) => setTimeout(wait, 50));
+};
+// No look for due rounds is going on: opening the page starts one that nobody waits for.
+const idle = () => until(() => !(rounds as unknown as { sweeping: boolean }).sweeping);
 // A time zone where it is now this hour of the day.
 const zoneAt = (hour: number) => {
   const behind = (((new Date().getUTCHours() - hour) % 24) + 24) % 24;
@@ -177,7 +186,7 @@ beforeAll(async () => {
           return void response.end(JSON.stringify({ error: { message: 'The model is down' } }));
         }
         content = await ai.answer((JSON.parse(body).messages as { content: string }[])[1]?.content ?? '');
-      }
+      } else if (ai.slow) await new Promise((done) => setTimeout(done, ai.slow));
       const said = { id: 'chatcmpl-1', created: 0, model: 'test-model' };
       const usage = { prompt_tokens: 900, completion_tokens: 100, total_tokens: 1000 };
       if (!body.includes('"stream":true'))
@@ -258,7 +267,9 @@ beforeEach(async () => {
   });
   ai.asked = [];
   ai.status = 200;
+  ai.slow = 0;
   ai.answer = () => JSON.stringify({ ideas: [] });
+  await idle();
   (rounds as unknown as { waiting: Map<string, number> }).waiting.clear();
   await db.update(spaces).set({ timeZone: zoneAt(12) });
 });
@@ -783,7 +794,10 @@ describe('a round of ideas', () => {
 });
 
 describe('the rounds that are due', () => {
-  const sweep = () => rounds.sweep(true);
+  const sweep = async () => {
+    await idle();
+    await rounds.sweep(true);
+  };
   const round = async () => (await yana.db.db.select().from(ideaRounds).where(eq(ideaRounds.spaceId, spaceId)))[0];
   // Enough of the person in the space for a first round: ten messages, the first more than a week ago.
   const chatty = async (count = 10, daysAgo = 8) => {
@@ -973,6 +987,27 @@ describe('the rounds that are due', () => {
     expect(ai.asked).toHaveLength(2);
   });
 
+  it('makes a due round when the person opens the page, and by itself with the reminders', async () => {
+    await chatty();
+    ai.answer = one;
+    await mira.post(`/api/spaces/${spaceId}/ideas/seen`, { ids: [] });
+    await until(async () => (await titles()).length === 1);
+    expect(ai.asked).toHaveLength(1);
+    // The page is opened, the week is over and the person wrote: the reminders' own look finds it.
+    await idle();
+    await mira.post(`/api/spaces/${spaceId}/ideas/seen`, { ids: [] });
+    await idle();
+    await say(nora, 'user', 'Something new.', 0);
+    await ago(8 * DAY_MS);
+    await yana.db.db.update(ideaRounds).set({ openedAt: new Date() });
+    (rounds as unknown as { swept: number }).swept = 0;
+    await yana.app.get(RoutineScheduler).check();
+    await until(() => ai.asked.length === 2);
+    await idle();
+    expect(ai.asked).toHaveLength(2);
+    expect((await round())?.outcome).toBe('ideas');
+  });
+
   it('makes none while ideas are off, for the person or for the server', async () => {
     await chatty();
     await settings({ every: 'off' });
@@ -1024,6 +1059,89 @@ describe('the rounds that are due', () => {
     expect(ai.asked).toHaveLength(5);
     await sweep();
     expect(ai.asked).toHaveLength(5);
+  });
+});
+
+describe('an idea that the person takes up', () => {
+  // Three ideas on the page: two of Nora and one of Maya.
+  const three = async () => {
+    await yana.db.db.update(user).set({ aboutYou: 'I teach piano to children.' }).where(eq(user.id, miraId));
+    await say(nora, 'user', 'The spring recital is in April.');
+    ai.answer = () =>
+      JSON.stringify({
+        ideas: [
+          written({ title: 'Plan the recital', text: 'You [[teach piano|about-you]]. Nora can plan the recital.' }),
+          written({ title: 'Write to the parents', text: 'You [[teach piano|about-you]]. Nora can draft a note.' }),
+          written({
+            title: 'Set the lesson fees',
+            text: 'You [[teach piano|about-you]]. Maya can work out the fees.',
+            assistant: 'a2',
+          }),
+        ],
+      });
+    expect(await run()).toBe('ideas');
+    return Object.fromEntries((await page()).ideas.map((idea) => [idea.title, idea.id]));
+  };
+  const send = (assistantId: string, body: object) => mira.post(`/api/chats/${chatOf[assistantId]}/messages`, body);
+  // The replies have ended: nothing is written while the next test starts.
+  const replied = () => until(async () => (await yana.db.db.$count(messages, eq(messages.status, 'streaming'))) === 0);
+  const states = async () =>
+    Object.fromEntries((await yana.db.db.select().from(ideas)).map((idea) => [idea.title, idea.state]));
+
+  it('ends the idea when its message is sent, and two ideas with one message', async () => {
+    const id = await three();
+    // A message of the person's own ends none.
+    expect((await send(nora, { text: 'Hello Nora.' })).status).toBe(201);
+    await replied();
+    expect(await titles()).toHaveLength(3);
+    const sent = await send(nora, {
+      text: 'Plan the recital and show me first.\nDraft a note to the parents.',
+      ideas: [id['Plan the recital'], id['Write to the parents']],
+    });
+    expect(sent.status).toBe(201);
+    await replied();
+    expect(await titles()).toEqual(['Set the lesson fees']);
+    expect(await states()).toMatchObject({ 'Plan the recital': 'done', 'Write to the parents': 'done' });
+    // A round does not make it again.
+    ai.answer = () =>
+      JSON.stringify({
+        ideas: [written({ title: 'Plan the recital!', text: 'You [[teach piano|about-you]]. Nora can plan it.' })],
+      });
+    await say(nora, 'user', 'Something new.', 0);
+    await run();
+    expect(await titles()).toEqual(['Set the lesson fees']);
+  });
+
+  it('ends the idea with a message that waits for the reply being written', async () => {
+    const id = await three();
+    ai.slow = 1500;
+    const first = await send(nora, { text: 'Hello Nora.' });
+    expect(first.json.reply).not.toBeNull();
+    const waiting = await send(nora, { text: 'Plan the recital and show me first.', ideas: [id['Plan the recital']] });
+    expect(waiting.status).toBe(201);
+    expect(waiting.json.reply).toBeNull();
+    expect(await states()).toMatchObject({ 'Plan the recital': 'done', 'Write to the parents': 'new' });
+    ai.slow = 0;
+    await replied();
+  });
+
+  it('keeps the idea when the message was not sent, and an idea that is not this chat’s', async () => {
+    const id = await three();
+    // No words: refused.
+    expect((await send(nora, { text: '', ideas: [id['Plan the recital']] })).status).toBe(400);
+    // Another person's chat.
+    expect(
+      (await admin.post(`/api/chats/${chatOf[nora]}/messages`, { text: 'Hello.', ideas: [id['Plan the recital']] }))
+        .status,
+    ).toBe(404);
+    // Maya's idea in Nora's chat, and an idea that does not exist.
+    const sent = await send(nora, {
+      text: 'Work out the fees.',
+      ideas: [id['Set the lesson fees'], '11111111-1111-4111-8111-111111111111'],
+    });
+    expect(sent.status).toBe(201);
+    await replied();
+    expect(await titles()).toHaveLength(3);
   });
 });
 

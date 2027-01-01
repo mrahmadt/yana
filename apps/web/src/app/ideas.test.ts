@@ -76,7 +76,7 @@ describe('the Ideas page', () => {
 
   it('carries the idea and its message to the chat', () => {
     expect(ideaState(idea('a'))).toEqual({
-      idea: { id: 'a', message: 'List the steps to renew my passport, and show me first.' },
+      idea: { id: 'a', message: 'List the steps to renew my passport, and show me first.', assistantId: 'nora' },
     });
   });
 

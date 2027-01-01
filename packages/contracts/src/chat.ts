@@ -28,6 +28,8 @@ export const SendMessageSchema = z
       .optional(),
     // In a group's chat, a message sent with Reply: the reply of an assistant that it answers.
     replyTo: z.uuid().optional(),
+    // The ideas whose message the person sends with this one, from the Ideas page: they are done once it is saved.
+    ideas: z.array(z.uuid()).max(10).optional(),
   })
   .refine((body) => body.text !== '' || (body.files?.length ?? 0) > 0, {
     message: problem('validation.writeMessage'),

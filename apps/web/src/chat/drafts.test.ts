@@ -2,6 +2,7 @@ import type { FileView } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   type Attachment,
+  addIdea,
   addPicked,
   addReady,
   afterRefusal,
@@ -49,6 +50,48 @@ describe('afterRefusal', () => {
   it('keeps files attached meanwhile, also while they upload, without the old words', () => {
     const now: Draft = { text: '', attached: [{ key: 'x', name: 'other.txt', file: null, error: null }] };
     expect(afterRefusal(now, sent)).toBe(now);
+  });
+});
+
+describe('addIdea', () => {
+  const idea = { id: 'i1', message: 'List the steps to renew my passport, and show me first.' };
+  const other = { id: 'i2', message: 'Draft the notice for my landlord.' };
+
+  it('puts the idea’s message in an empty box', () => {
+    expect(addIdea(emptyDraft, idea)).toEqual({ text: idea.message, attached: [], ideas: ['i1'] });
+  });
+
+  it('keeps the words and the files that are in the box, with the message under them', () => {
+    const now: Draft = { text: 'Before I forget:  \n', attached: sent.attached };
+    expect(addIdea(now, idea)).toEqual({
+      text: `Before I forget:\n${idea.message}`,
+      attached: sent.attached,
+      ideas: ['i1'],
+    });
+  });
+
+  it('holds two ideas in one box, and each one once', () => {
+    const both = addIdea(addIdea(emptyDraft, idea), other);
+    expect(both).toEqual({ text: `${idea.message}\n${other.message}`, attached: [], ideas: ['i1', 'i2'] });
+    // The same button again changes nothing.
+    expect(addIdea(both, idea)).toBe(both);
+    // Its message was deleted from the box meanwhile: it comes back, and the idea is held once.
+    const without: Draft = { ...both, text: other.message };
+    expect(addIdea(without, idea)).toEqual({
+      text: `${other.message}\n${idea.message}`,
+      attached: [],
+      ideas: ['i1', 'i2'],
+    });
+  });
+
+  it('goes with the box to another page and back, through a refused send too, and leaves an emptied box', () => {
+    const held = addIdea(emptyDraft, idea);
+    keepDraft('a9', held);
+    expect(draftOf('a9')).toEqual(held);
+    expect(afterRefusal(emptyDraft, held)).toBe(held);
+    keepDraft('a9', { ...held, text: '  ', attached: sent.attached });
+    expect(draftOf('a9').ideas).toBeUndefined();
+    keepDraft('a9', emptyDraft);
   });
 });
 

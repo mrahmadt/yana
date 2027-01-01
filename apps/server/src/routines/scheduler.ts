@@ -6,6 +6,7 @@ import { enqueueWork } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, routineRuns, routines, serverSettings, spaces, user } from '../db/schema';
+import { IdeaRounds } from '../ideas/rounds';
 import { AssistantReviews } from '../plugins/review';
 import { kindOf, noteError } from '../quiet-errors';
 import { DB } from '../tokens';
@@ -78,6 +79,7 @@ export class RoutineScheduler implements OnModuleDestroy {
     @Inject(VaultReminders) private readonly vaultReminders: VaultReminders,
     @Inject(PageWatches) private readonly pages: PageWatches,
     @Inject(AssistantReviews) private readonly reviews: AssistantReviews,
+    @Inject(IdeaRounds) private readonly ideas: IdeaRounds,
   ) {
     runner = this;
   }
@@ -109,6 +111,8 @@ export class RoutineScheduler implements OnModuleDestroy {
     void this.pages.sweep();
     // Nor a review, which waits for a model.
     void this.reviews.sweep();
+    // Nor the ideas of the people whose round is due.
+    void this.ideas.sweep();
     const rows = await dueRows(this.db);
     for (const { occurrence } of rows) {
       if (this.closing) return;

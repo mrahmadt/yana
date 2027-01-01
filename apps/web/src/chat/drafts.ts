@@ -20,7 +20,8 @@ const imagesIn = (list: Attachment[]) =>
   list.filter((item) => item.error === null && (item.file ? item.file.kind === 'image' : item.image)).length;
 
 // What the person has in an assistant's message box: the words and the files waiting to go with them, in order.
-export type Draft = { text: string; attached: Attachment[] };
+// `ideas`: the ideas of the Ideas page whose message is among the words; they are done when the message is sent.
+export type Draft = { text: string; attached: Attachment[]; ideas?: string[] };
 
 export const emptyDraft: Draft = { text: '', attached: [] };
 
@@ -32,7 +33,13 @@ export const draftOf = (assistantId: string): Draft => drafts.get(assistantId) ?
 
 export function keepDraft(assistantId: string, draft: Draft): void {
   // Only ready files are kept: an upload belongs to the page that started it, and a refusal was already read.
-  const kept = { text: draft.text, attached: draft.attached.filter((item) => item.file !== null) };
+  // A box without words holds no idea.
+  const ideas = draft.text.trim() === '' ? [] : (draft.ideas ?? []);
+  const kept: Draft = {
+    text: draft.text,
+    attached: draft.attached.filter((item) => item.file !== null),
+    ...(ideas.length > 0 && { ideas }),
+  };
   if (kept.text === '' && kept.attached.length === 0) drafts.delete(assistantId);
   else drafts.set(assistantId, kept);
 }
@@ -41,6 +48,17 @@ export function keepDraft(assistantId: string, draft: Draft): void {
 // is still as the send left it. Anything typed or attached since stays as it is.
 export function afterRefusal(now: Draft, sent: Draft): Draft {
   return now.text === '' && now.attached.length === 0 ? sent : now;
+}
+
+// An idea's message put in the box, not sent: under the words that are there, and once. The idea goes with the draft.
+export function addIdea(now: Draft, idea: { id: string; message: string }): Draft {
+  const ideas = now.ideas ?? [];
+  if (ideas.includes(idea.id) && now.text.includes(idea.message)) return now;
+  return {
+    ...now,
+    text: now.text.trim() ? `${now.text.trimEnd()}\n${idea.message}` : idea.message,
+    ideas: ideas.includes(idea.id) ? ideas : [...ideas, idea.id],
+  };
 }
 
 let counter = 0;
