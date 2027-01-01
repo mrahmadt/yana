@@ -96,6 +96,8 @@ this folder says what is allowed.
 Gabarito and Rethink Sans are free under the SIL Open Font License 1.1. Their licence texts are in `fonts/` and
 travel with the font files.
 
+The Android robot on a button of the README is Google's, under the Creative Commons 3.0 Attribution License.
+
 ## Not in this kit
 
 - Applying it to the product: the apps' icons, favicons and assistant picker follow with the apps.
