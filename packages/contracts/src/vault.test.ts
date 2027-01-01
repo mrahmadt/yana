@@ -121,6 +121,7 @@ describe('card checks', () => {
     expect(cardBrand('4')).toBe('visa');
     expect(cardBrand('3')).toBe('other');
     expect(cardBrand('37')).toBe('amex');
+    expect(cardBrand('2223')).toBe('mastercard');
   });
 
   it('writes the expiry as MM/YY', () => {
