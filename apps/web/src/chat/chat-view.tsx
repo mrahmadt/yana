@@ -165,6 +165,7 @@ import {
   changeAttached,
   type Draft,
   draftOf,
+  holdDropped,
   ideasAt,
   imagesFull,
   isUploading,
@@ -174,7 +175,6 @@ import {
   uploadEnded,
   uploadQueue,
   watchAttached,
-  whileUploading,
 } from './drafts';
 import { listenToChats } from './events';
 import { inUse, onUse } from './in-use';
@@ -556,7 +556,9 @@ export function ChatView({
         uploadEnded(ownerId, chip.key, { error: errorText(cause), computerOff: needsComputer(cause) });
       }
     });
-    await whileUploading(ownerId, () => queue.current.add(tasks));
+    const release = holdDropped(ownerId);
+    await queue.current.add(tasks);
+    release();
   }
   const paperclip = useRef<HTMLButtonElement>(null);
   const [photosDenied, setPhotosDenied] = useState(false);
@@ -871,6 +873,7 @@ export function ChatView({
     haptic('light');
     // The box empties at once, for the next message. A message that was not sent comes back with its files, unless
     // something was written or attached meanwhile. Refused files are not sent, and go.
+    const release = holdDropped(ownerId);
     setDraft('');
     setAttached(() => []);
     setIdeas([]);
@@ -901,6 +904,7 @@ export function ChatView({
       setIdeas(back.ideas ?? []);
       setReplyingTo((later) => later ?? answers);
     }
+    release();
   }
 
   async function stop() {

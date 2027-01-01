@@ -168,8 +168,9 @@ export function settleUpload(
     .map((item) => (item.key === key ? { ...item, name: result.name, file } : item));
 }
 
-// Each box's batches of uploads under way, and the files on the server that it let go of meanwhile. The same file picked
-// twice is one file there, so none is deleted while an upload may still give it to another chip.
+// Each box's uploads and sends under way, and the files on the server that it let go of meanwhile. The same file picked
+// twice is one file there, so none is deleted while an upload may still give it to another chip, or a message that is
+// being sent may carry it.
 const uploads = new Map<string, { running: number; dropped: Set<string> }>();
 
 function uploadsOf(assistantId: string) {
@@ -189,14 +190,15 @@ function deleteDropped(assistantId: string): void {
     if (!holds(assistantId, id)) void api('DELETE', `/api/files/${id}/unsent`).catch(() => undefined);
 }
 
-// Runs a batch of uploads of a box.
-export async function whileUploading(assistantId: string, batch: () => Promise<void>): Promise<void> {
+// Nothing that a box let go of is deleted until what is given back here is called: once a batch of uploads ended, or a
+// message was sent, or is back in the box.
+export function holdDropped(assistantId: string): () => void {
   const its = uploadsOf(assistantId);
   its.running += 1;
-  await batch().finally(() => {
+  return () => {
     its.running -= 1;
     deleteDropped(assistantId);
-  });
+  };
 }
 
 // An upload of a box ended. Its file is let go of when no chip holds it: taken off meanwhile, or a picture too many.

@@ -10,6 +10,7 @@ import {
   type Draft,
   draftOf,
   emptyDraft,
+  holdDropped,
   ideasAt,
   isUploading,
   keepDraft,
@@ -20,7 +21,6 @@ import {
   uploadEnded,
   uploadQueue,
   watchAttached,
-  whileUploading,
 } from './drafts';
 
 vi.mock('../api', () => ({ api: vi.fn(async () => undefined) }));
@@ -212,45 +212,55 @@ describe('keepDraft', () => {
 
 describe('a file that the box lets go of', () => {
   const deleted = () => vi.mocked(api).mock.calls.map(([method, path]) => `${method} ${path}`);
-  // A batch of uploads that ends when the test says so.
-  const batch = (owner: string) => {
-    let end = () => {};
-    const ended = whileUploading(owner, () => new Promise<void>((resolve) => (end = resolve)));
-    return () => (end(), ended);
-  };
   beforeEach(() => vi.mocked(api).mockClear());
 
-  it('is deleted on ×, and after its upload when × came first', async () => {
+  it('is deleted on ×, and after its upload when × came first', () => {
     keepDraft('b1', { text: 'x', attached: [ready('f1'), waiting('late')] });
     takeOff('b1', ready('f1'));
     expect(deleted()).toEqual(['DELETE /api/files/f1/unsent']);
-    const end = batch('b1');
+    const end = holdDropped('b1');
     takeOff('b1', waiting('late'));
     uploadEnded('b1', 'late', view('f2', 'late.txt'));
-    await end();
+    end();
     expect(deleted().slice(1)).toEqual(['DELETE /api/files/f2/unsent']);
     expect(draftOf('b1').attached).toEqual([]);
   });
 
-  it('stays while another upload may give the same file to another chip', async () => {
+  it('stays while another upload may give the same file to another chip', () => {
     keepDraft('b2', { text: 'x', attached: [waiting('first'), waiting('again')] });
-    const end = batch('b2');
+    const end = holdDropped('b2');
     takeOff('b2', waiting('first'));
     uploadEnded('b2', 'first', view('f1', 'same.txt'));
     expect(deleted()).toEqual([]);
     uploadEnded('b2', 'again', view('f1', 'same.txt'));
-    await end();
+    end();
     expect(deleted()).toEqual([]);
     expect(readyFiles(draftOf('b2').attached).map((item) => item.id)).toEqual(['f1']);
   });
 
-  it('is deleted when it was a picture too many', async () => {
+  it('stays while a message that may carry it is being sent, and when that message comes back', () => {
+    keepDraft('b4', { text: 'x', attached: [ready('f1'), waiting('again')] });
+    const uploaded = holdDropped('b4');
+    takeOff('b4', waiting('again'));
+    const now = draftOf('b4');
+    const settled = holdDropped('b4');
+    keepDraft('b4', emptyDraft);
+    uploadEnded('b4', 'again', view('f1', 'same.txt'));
+    uploaded();
+    expect(deleted()).toEqual([]);
+    keepDraft('b4', afterRefusal(draftOf('b4'), now));
+    settled();
+    expect(deleted()).toEqual([]);
+    keepDraft('b4', emptyDraft);
+  });
+
+  it('is deleted when it was a picture too many', () => {
     const pictures = Array.from({ length: MESSAGE_IMAGES_MAX }, (_, at) => ({ ...ready(`p${at}`), image: true }));
     for (const each of pictures) each.file = { ...file, id: each.key, kind: 'image' };
     keepDraft('b3', { text: 'x', attached: [...pictures, waiting('ninth')] });
-    const end = batch('b3');
+    const end = holdDropped('b3');
     uploadEnded('b3', 'ninth', { ...view('f9', 'ninth'), kind: 'image' });
-    await end();
+    end();
     expect(deleted()).toEqual(['DELETE /api/files/f9/unsent']);
     expect(draftOf('b3').attached.at(-1)).toMatchObject({ file: null, error: expect.any(String) });
   });
