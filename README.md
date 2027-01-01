@@ -149,3 +149,7 @@ Please do not report a security problem in a public issue. [SECURITY.md](SECURIT
 
 Yana is open source under the [Apache License 2.0](LICENSE). The name Yana, its logo and its assistant kites are not part of that
 license: see [brand/LICENSE](brand/LICENSE).
+
+Android is a trademark of Google LLC. The Android robot is reproduced or modified from work created and shared by Google
+and used according to terms described in the [Creative Commons 3.0 Attribution
+License](https://creativecommons.org/licenses/by/3.0/).

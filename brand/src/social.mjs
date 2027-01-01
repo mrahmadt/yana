@@ -90,15 +90,19 @@ const ICONS = {
   server:
     '<rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/><path stroke-width="3" d="M7.5 7.5h.01M7.5 16.5h.01"/>',
   monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/>',
+  // Apple does not allow its logo here, so iOS has a phone until the official badge of the App Store can be used.
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18h2"/>',
+  // Google's Android robot, under CC BY 3.0: the README has the line that Google asks for.
+  android:
+    '<path fill="currentColor" stroke="none" d="M18.4395 5.5586c-.675 1.1664-1.352 2.3318-2.0274 3.498-.0366-.0155-.0742-.0286-.1113-.043-1.8249-.6957-3.484-.8-4.42-.787-1.8551.0185-3.3544.4643-4.2597.8203-.084-.1494-1.7526-3.021-2.0215-3.4864a1.1451 1.1451 0 0 0-.1406-.1914c-.3312-.364-.9054-.4859-1.379-.203-.475.282-.7136.9361-.3886 1.5019 1.9466 3.3696-.0966-.2158 1.9473 3.3593.0172.031-.4946.2642-1.3926 1.0177C2.8987 12.176.452 14.772 0 18.9902h24c-.119-1.1108-.3686-2.099-.7461-3.0683-.7438-1.9118-1.8435-3.2928-2.7402-4.1836a12.1048 12.1048 0 0 0-2.1309-1.6875c.6594-1.122 1.312-2.2559 1.9649-3.3848.2077-.3615.1886-.7956-.0079-1.1191a1.1001 1.1001 0 0 0-.8515-.5332c-.5225-.0536-.9392.3128-1.0488.5449zm-.0391 8.461c.3944.5926.324 1.3306-.1563 1.6503-.4799.3197-1.188.0985-1.582-.4941-.3944-.5927-.324-1.3307.1563-1.6504.4727-.315 1.1812-.1086 1.582.4941zM7.207 13.5273c.4803.3197.5506 1.0577.1563 1.6504-.394.5926-1.1038.8138-1.584.4941-.48-.3197-.5503-1.0577-.1563-1.6504.4008-.6021 1.1087-.8106 1.584-.4941z"/>',
 };
 const BUTTONS = [
   { name: 'server', width: 600, icon: 'server', title: 'Install the server', note: 'Show the command', main: true },
-  { name: 'desktop', width: 480, icon: 'monitor', title: 'Yana Desktop', note: 'For Mac and Windows' },
-  { name: 'ios', width: 480, icon: 'phone', title: 'Yana for iOS', note: 'Coming soon' },
-  { name: 'android', width: 480, icon: 'phone', title: 'Yana for Android', note: 'Coming soon' },
+  { name: 'desktop', width: 480, icon: 'monitor', title: 'Yana Desktop', note: 'For Mac and Windows', app: true },
+  { name: 'ios', width: 480, icon: 'phone', title: 'iOS', note: 'Coming soon for', app: true },
+  { name: 'android', width: 480, icon: 'android', title: 'Android', note: 'Coming soon for', app: true },
 ];
-export const README_BUTTONS = BUTTONS.flatMap(({ name, width, icon, title, note, main }) =>
+export const README_BUTTONS = BUTTONS.flatMap(({ name, width, icon, title, note, main, app }) =>
   ['light', 'dark'].map((mode) => {
     const onSaffron = { background: CORE.saffron, color: CORE.deepSky, quiet: CORE.deepSky };
     const plain = {
@@ -107,6 +111,10 @@ export const README_BUTTONS = BUTTONS.flatMap(({ name, width, icon, title, note,
     };
     const look = main ? onSaffron : plain[mode];
     const height = 128;
+    // An app's button reads like that of a store: a small line, then the name in large letters.
+    const size = app ? 72 : 56;
+    const big = `<p style="font-size:${app ? 42 : 34}px;line-height:${app ? 46 : 42}px;font-weight:700">${title}</p>`;
+    const small = `<p style="font-size:${app ? 24 : 26}px;line-height:${app ? 30 : 34}px;font-weight:600;color:${look.quiet}">${note}</p>`;
     return {
       name: `readme-button-${name}-${mode}`,
       width,
@@ -119,8 +127,8 @@ export const README_BUTTONS = BUTTONS.flatMap(({ name, width, icon, title, note,
           background: 'transparent',
           color: look.color,
           body: `<div class="fill" style="align-items:center;justify-content:center;gap:24px;border-radius:32px;background:${look.background}">
-<svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</svg>
-<div><p style="font-size:34px;line-height:42px;font-weight:700">${title}</p><p style="font-size:26px;line-height:34px;font-weight:600;color:${look.quiet}">${note}</p></div></div>`,
+<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</svg>
+<div>${app ? small + big : big + small}</div></div>`,
         }),
     };
   }),
