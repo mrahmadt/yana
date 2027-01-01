@@ -2486,6 +2486,8 @@
         "source": "This Yana is built from its source. It is off for a few minutes during the update. Make a backup first: this way of updating does not go back by itself.",
         "button": "Install",
         "ask": "Install Yana {{version}}?",
+        "noBackup": "This update does not make a backup.",
+        "backUpFirst": "Back up first",
         "computers": "The Install button works only while the service for the assistants’ computers runs. It is off on this server or does not answer."
       },
       "run": {

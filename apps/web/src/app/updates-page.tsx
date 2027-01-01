@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
 import { Markdown } from '../chat/markdown';
@@ -114,10 +115,18 @@ function InstallDialog({
         <>
           <p>{t('settings.updates.install.back')}</p>
           {computers && <p>{t('settings.updates.computers')}</p>}
+          <p>{t('settings.updates.install.noBackup')}</p>
           {backups && (
             <p className="supporting">
               {last ? t('settings.backups.last', { time: backupTime(last.createdAt) }) : t('settings.backups.noneGood')}
             </p>
+          )}
+          {backups && !last && (
+            <div className="row">
+              <Link className="button secondary" to="/settings/server/backups">
+                {t('settings.updates.install.backUpFirst')}
+              </Link>
+            </div>
           )}
         </>
       }

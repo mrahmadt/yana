@@ -3556,11 +3556,13 @@ export default interface Resources {
         "install": {
           "ask": "Install Yana {{version}}?",
           "back": "Yana is off for a few minutes, and work in progress is interrupted. If the new version does not start, the present one comes back with its data.",
+          "backUpFirst": "Back up first",
           "button": "Install",
           "computers": "The Install button works only while the service for the assistants’ computers runs. It is off on this server or does not answer.",
           "copied": "Copied.",
           "copy": "Copy command",
           "copyFailed": "The command could not be copied. Select it and copy it yourself.",
+          "noBackup": "This update does not make a backup.",
           "run": "On the server machine, open the Yana folder and run:",
           "source": "This Yana is built from its source. It is off for a few minutes during the update. Make a backup first: this way of updating does not go back by itself.",
           "title": "Install the update"

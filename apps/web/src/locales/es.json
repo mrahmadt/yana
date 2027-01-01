@@ -2532,6 +2532,8 @@
         "source": "Esta Yana se compila desde su código fuente. Se apaga unos minutos durante la actualización. Haz antes una copia de seguridad: esta forma de actualizar no vuelve atrás por sí sola.",
         "button": "Instalar",
         "ask": "¿Instalar Yana {{version}}?",
+        "noBackup": "Esta actualización no hace una copia de seguridad.",
+        "backUpFirst": "Hacer primero una copia",
         "computers": "El botón Instalar solo funciona mientras está en marcha el servicio de las computadoras de los asistentes. En este servidor está desactivado o no responde."
       },
       "run": {
