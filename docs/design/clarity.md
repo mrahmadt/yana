@@ -153,6 +153,7 @@ Accessibility:
   boundary on a light surface.
 - Focus: a 2px gap in the surrounding surface color, then a 2px `focus` ring (`--focus-ring-gap`,
   `--focus-ring-width`). Keep it visible in forced-colors mode. Never remove an outline without a working replacement.
+  A title that gets the focus when its view opens, for screen readers, is no control and has no ring.
 - Text needs at least 4.5:1 against its actual surface; control boundaries, meaningful icons and the focus ring need
   3:1. The package test checks the reference pairs; check blends, overlays and images on the real screen.
 - Never show state, selection or status by color alone. Disabled controls stay identifiable and are really disabled.

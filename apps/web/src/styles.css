@@ -133,6 +133,11 @@ a {
   outline-offset: var(--focus-ring-gap);
 }
 
+/* A title that gets the focus when its view opens, for screen readers. It is no control: Safari would draw a box. */
+:is(h1, h2, h3)[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
 .supporting {
   color: var(--color-ink-muted);
   font-size: var(--text-supporting-size);
@@ -520,6 +525,17 @@ a {
 .textarea {
   padding-block: var(--space-8);
   resize: vertical;
+}
+
+/* On an iPhone, a date or a time in Safari's own look is wider than its place and covers the field beside it. */
+@supports (-webkit-touch-callout: none) {
+  .input:is([type="date"], [type="time"]) {
+    appearance: none;
+  }
+
+  .input::-webkit-date-and-time-value {
+    text-align: start;
+  }
 }
 
 .input[aria-invalid="true"],
@@ -6693,15 +6709,6 @@ a.file-card:hover {
   font-size: var(--text-section-title-size);
   line-height: var(--text-section-title-line-height);
   font-weight: var(--text-section-title-weight);
-}
-
-.routine-view-title:focus {
-  outline: none;
-}
-
-.routine-view-title:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-focus);
-  outline-offset: var(--focus-ring-gap);
 }
 
 .choice-cards {

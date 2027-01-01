@@ -74,7 +74,7 @@ export function PlaceFields({
   if (places.data.length === 0)
     return (
       <Notice>
-        {t('routines.atPlace.none')} <Link to="/settings/places">{t('routines.atPlace.addPlace')}</Link>
+        {t('routines.atPlace.none')} <Link to="/settings/account/places">{t('routines.atPlace.addPlace')}</Link>
       </Notice>
     );
   return (
