@@ -1,6 +1,6 @@
 import { ReminderInputSchema, WorkInputSchema } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { IDEAS, ideaStart, ownIdeaStart, todayIn } from './routine-ideas';
+import { IDEAS, ideaStart, ownIdeaStart, todayIn, usualStart } from './routine-ideas';
 
 describe('routine ideas', () => {
   it('gives today in the space, across midnight', () => {
@@ -49,5 +49,22 @@ describe('routine ideas', () => {
       onlyWhenNeeded: false,
       openWork: false,
     });
+  });
+});
+
+describe('the usual start of a new routine', () => {
+  const now = new Date('2027-01-01T20:55:30Z');
+  it('is now for an interval and in ten minutes for the others, on the day it is there', () => {
+    expect(usualStart({ kind: 'interval', unit: 'minutes', every: 30 }, 'Asia/Riyadh', now)).toEqual({
+      date: '2027-01-01',
+      time: '23:55',
+    });
+    expect(usualStart(null, 'Asia/Riyadh', now)).toEqual({ date: '2027-01-02', time: '00:05' });
+    expect(usualStart({ kind: 'daily' }, 'UTC', now)).toEqual({ date: '2027-01-01', time: '21:05' });
+  });
+
+  it('is the morning for a part of the day, so that it comes before the end', () => {
+    const part = { kind: 'interval', unit: 'hours', every: 1, days: [1], until: '17:00' } as const;
+    expect(usualStart({ ...part, days: [1] }, 'UTC', now)).toEqual({ date: '2027-01-01', time: '09:00' });
   });
 });

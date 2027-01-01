@@ -12,6 +12,10 @@ import { dirOf } from './direction';
 import { firstWord, type Mentionable, mentionPieces, type Piece } from './mentions';
 
 // What the chat and its menus use of the box, as a textarea has it.
+// On a phone or a tablet the keyboard's Return key makes a new line, as its Shift cannot be held for one: the Send
+// button sends, and so does Ctrl or Cmd with Return on a real keyboard.
+export const returnMakesLine = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
 export type MessageBoxHandle = {
   focus: () => void;
   // Where the caret is, or was when the box was left.
@@ -421,7 +425,7 @@ export function MessageBox({
       className={`message-box ${oneLineHint ? 'hint-one-line' : ''}`}
       contentEditable={disabled ? false : 'plaintext-only'}
       suppressContentEditableWarning
-      enterKeyHint="send"
+      enterKeyHint={returnMakesLine() ? 'enter' : 'send'}
       data-placeholder={value === '' ? placeholder : undefined}
       // As the bubble will show it: by the script that most of its words are in.
       dir={value === '' ? undefined : dirOf(value)}

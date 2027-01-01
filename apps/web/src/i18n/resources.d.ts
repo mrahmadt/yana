@@ -943,6 +943,11 @@ export default interface Resources {
       "renameTitle": "Rename file",
       "search": "Search files",
       "searchHint": "Name, description or assistant",
+      "share": "Share",
+      "shareFailed": "Couldn’t get the file ready.",
+      "sharePreparing": "Getting {{name}} ready…",
+      "shareReady": "{{name}} is ready to share.",
+      "shareTitle": "Share file",
       "showMore_one": "Show {{count}} more",
       "showMore_other": "Show {{count}} more",
       "showingRows_one": "Showing {{shown}} of {{count}} row",
@@ -966,7 +971,6 @@ export default interface Resources {
       "uploadOne": "Upload a file",
       "uploading": "Uploading…",
       "useInChat": "Use in chat",
-      "useNamedInChat": "Use {{name}} in chat",
       "versions": {
         "changed": "Changed by an assistant, {{date}}",
         "changedBy": "Changed by {{name}}, {{date}}",
@@ -1450,6 +1454,7 @@ export default interface Resources {
       "openingAssistant": "Opening your assistant…",
       "openingChat": "Opening the chat…",
       "optionsFor": "Options for {{name}}",
+      "settings": "Settings",
       "settingsOf": "{{name}}’s settings",
       "tabs": {
         "chat": "Chat",
