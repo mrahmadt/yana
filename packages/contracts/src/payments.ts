@@ -4,8 +4,9 @@ import { z } from 'zod';
 // Payments that assistants made with a press the person allowed, and a space's limits on them. Amounts are in
 // thousandths of the currency, so that dinars and rials with three decimals fit.
 
-// By code: the form lists them in this order.
+// The US dollar, then by code: the form lists them in this order.
 export const PAY_CURRENCIES = [
+  'USD',
   'AED',
   'AUD',
   'BHD',
@@ -41,7 +42,6 @@ export const PAY_CURRENCIES = [
   'THB',
   'TND',
   'TRY',
-  'USD',
   'ZAR',
 ] as const;
 export const PAY_PERIODS = ['day', 'week', 'month'] as const;
