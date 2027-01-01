@@ -94,8 +94,8 @@ curl -fsSL https://github.com/mrahmadt/yana/releases/download/server-latest/inst
 Open the private setup link the installer prints, and finish the setup in your browser. Keep the link and the generated
 `.env` file private.
 
-If the installer adds Docker, it may stop and ask you to give your account access to it. Do what it says, sign in again, then
-run `./install.sh` in the `yana` folder.
+If Docker is missing on Ubuntu or Debian, the installer asks before it installs Docker and gives your account access to it.
+If the installer stops, it says what to do next.
 
 For Mac and Windows there is also an app, [Yana Desktop](https://github.com/mrahmadt/yana/releases/latest). It needs a
 running Yana server. All versions are on the [releases page](https://github.com/mrahmadt/yana/releases).

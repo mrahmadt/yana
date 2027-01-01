@@ -10,9 +10,9 @@ from inside `yana/` to resume. Use an interactive terminal on a trusted network.
 
 On Ubuntu and Debian, if Docker is missing, the installer asks before adding Docker's official APT
 repository and key and installing Docker Engine, containerd, Buildx, Compose, curl and CA certificates.
-Decline to leave the system unchanged. If Docker starts but your account lacks access, ask your
-administrator. Adding yourself with `sudo usermod -aG docker "$USER"` grants root-level access
-and takes effect after you sign out and back in. Yana never adds you automatically.
+Decline to leave the system unchanged. If your account cannot use Docker, the installer asks before adding it
+to the `docker` group, which grants root-level access. It then goes on by itself. In other terminals the access
+counts after you sign out and back in. The messages of Docker are in `yana/install.log`.
 Removing Yana leaves Docker installed. If no other applications use Docker, follow Docker's
 [Ubuntu](https://docs.docker.com/engine/install/ubuntu/#uninstall-docker-engine) or
 [Debian](https://docs.docker.com/engine/install/debian/#uninstall-docker-engine) removal instructions.
@@ -24,7 +24,7 @@ open the setup through SSH instead.
 
 1. In your cloud provider's firewall, block incoming TCP ports `3000` and `3443`. Keep SSH open. Don't rely on
    `ufw` or `firewalld` on the server: [ports that Docker publishes bypass them](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
-2. Run the install command on the server. At **Change these settings?**, answer `yes`. Keep port `3000` and enter
+2. Run the install command on the server. At **Use these settings?**, answer `n`. Keep port `3000` and enter
    `http://localhost:3000` for **Address people open in a browser**. If the installer suggests another port because
    `3000` is taken, use that port in every step here.
 3. On your own computer, run this command with your server's sign-in details, and leave it running:
