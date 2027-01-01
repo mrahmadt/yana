@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { IDEA_DAYS, IDEA_READING_CALLS, IDEAS_MAX } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
@@ -15,10 +16,11 @@ import { IdeaSources, KINDS } from './sources';
 const DAY_MS = 24 * 60 * 60 * 1000;
 // How long a round's one call may take. What it may write is the share of the model's window that any call has.
 const TIMEOUT_MS = 5 * 60_000;
-// How long a round that reads by itself may take in all, and the most characters of one thing that it reads. With less
-// room than a short answer needs, it reads nothing by itself.
+// How long a round that reads by itself may take in all, the most characters of one thing that it reads, and the tokens
+// that its instructions for reading and its calls take of the model's window.
 const READING_MS = 10 * 60_000;
-const READ_CHARS = { max: 12_000, min: 1_500 };
+const READ_CHARS = 12_000;
+const READING_FIXED = 2_000;
 const LAST_LINE = 'Nothing more can be read. Answer now with the JSON object of the ideas.';
 
 // How often the due rounds are looked for, how many are made in one look (each waits for a model), and how long a
@@ -214,32 +216,30 @@ export class IdeaRounds {
       return this.save(userId, spaceId, 'failed', read.newest, [], earlier);
     }
     const { input, newest } = read;
-    // Nothing of the person to work from: no call is paid for.
-    if (!hasMatter(input)) return this.save(userId, spaceId, 'none', newest, [], earlier);
-    // What the round may read by itself, within what the request leaves of the model's window: a quarter of it for one
-    // answer of a tool, at three characters a token.
+    // What the round may read by itself, within what the request leaves of the model's window.
     const timeout = AbortSignal.timeout(READING_MS);
-    const chars = Math.min(READ_CHARS.max, Math.floor(((room - whole(input)) * 3) / 4));
-    let offer: Offered | null = null;
-    if (chars >= READ_CHARS.min)
-      offer = await this.reading
-        .offer(
-          userId,
-          input.assistants.map((assistant) => assistant.id),
-          {
-            plugins: !own.sourcesOff.includes('plugins'),
-            pluginsOff: own.pluginsOff,
-            web: !own.sourcesOff.includes('web'),
-            calls: IDEA_READING_CALLS,
-            chars,
-          },
-          timeout,
-        )
-        .catch((error) => {
-          this.logger.warn(`A round of ideas reads nothing by itself: ${noteError('plugins', error)}`);
-          return null;
-        });
+    const offer: Offered | null = await this.reading
+      .offer(
+        userId,
+        input.assistants.map((assistant) => assistant.id),
+        {
+          plugins: !own.sourcesOff.includes('plugins'),
+          pluginsOff: own.pluginsOff,
+          web: !own.sourcesOff.includes('web'),
+          calls: IDEA_READING_CALLS,
+          chars: READ_CHARS,
+          room: room - whole(input) - READING_FIXED,
+          size,
+        },
+        timeout,
+      )
+      .catch((error) => {
+        this.logger.warn(`A round of ideas reads nothing by itself: ${noteError('plugins', error)}`);
+        return null;
+      });
     const reads = offer && Object.keys(offer.tools).length > 0 ? offer : null;
+    // Nothing of the person to work from, in Yana or in a plugin: no call is paid for.
+    if (!hasMatter(input) && !reads?.plugins.length) return this.save(userId, spaceId, 'none', newest, [], earlier);
     const meta = { kind: 'ideas' as const, userId, spaceId };
     const maxOutputTokens = outputShare(window, maxOutput);
     let answer = '';
@@ -262,18 +262,19 @@ export class IdeaRounds {
             maxOutputTokens,
             maxRetries: 0,
             fit: { room, size },
-            // One call of the model after the last thing read, without tools, also when it reads one thing at a time.
+            // The calls that read are the only limit: once nothing more can be read, the model is called one last
+            // time, without tools. (`failed` says so of the turn that just ended, whatever its calls gave.)
             effort: {
               turns: IDEA_READING_CALLS + 1,
               callsPerTurn: IDEA_READING_CALLS,
-              stuckRepeats: 3,
-              stuckFailedTurns: 3,
+              stuckRepeats: IDEA_READING_CALLS + 1,
+              stuckFailedTurns: 1,
               lastLine: LAST_LINE,
-              failed: () => false,
+              failed: () => reads.ended(),
             },
           },
           timeout,
-          meta,
+          { ...meta, session: randomUUID() },
         );
         // The answer is what the model wrote after the last thing it read.
         for await (const part of parts) {

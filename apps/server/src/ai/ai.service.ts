@@ -1216,7 +1216,9 @@ export class AiService implements OnApplicationBootstrap {
     ref: ModelRef,
     request: Parameters<typeof streamReply>[2],
     signal: AbortSignal,
-    meta: UsageMeta & { estimate?: number },
+    // `session`: what the calls of one piece of work that is no chat and no routine share, so that the provider can
+    // keep what they repeat.
+    meta: UsageMeta & { estimate?: number; session?: string },
   ): AsyncGenerator<ReplyPart> {
     const { row, credential, save } = await this.credential(ref.connectionId);
     // The provider's count of several calls together is not compared with Yana's estimate of the first.
@@ -1231,14 +1233,16 @@ export class AiService implements OnApplicationBootstrap {
       );
     // Routine usage must survive Stop during a subsequent tool. A recovered provider call has the
     // same workflow and step, so its usage row is counted once.
-    const input = meta.routineRunId ? { ...request, onModelUsage: record } : request;
+    // The same for a round of ideas, whose time may run out during a plugin's call.
+    const early = Boolean(meta.routineRunId) || meta.kind === 'ideas';
+    const input = early ? { ...request, onModelUsage: record } : request;
     for await (const part of streamReply(credential(), ref.model, input, {
       onCredentialChange: save,
       reasoningEffort: ref.effort ?? undefined,
-      session: meta.routineRunId ?? meta.chatId ?? undefined,
+      session: meta.routineRunId ?? meta.chatId ?? meta.session ?? undefined,
       signal,
     })) {
-      if (part.type === 'usage' && !meta.routineRunId) void record(part.step, part.usage, part.wentOn);
+      if (part.type === 'usage' && !early) void record(part.step, part.usage, part.wentOn);
       yield part;
     }
   }

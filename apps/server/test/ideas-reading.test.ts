@@ -44,7 +44,18 @@ const ai = {
 };
 // A mailbox: `list_mail` and `get_mail` only read, `send_mail` does not. `down`: it answers nothing; `locked`: it wants
 // a sign-in that nobody gave.
-const box = { mail: [] as object[], asked: [] as { tool: string; input: unknown }[], down: false, locked: false };
+// `body`: what `get_mail` gives; `work`: the mail of the account whose key is WORK_KEY; `key`: the key of the call
+// that is being answered.
+const box = {
+  mail: [] as object[],
+  work: [] as object[],
+  body: '',
+  key: undefined as string | undefined,
+  asked: [] as { tool: string; input: unknown; key?: string }[],
+  down: false,
+  locked: false,
+};
+const WORK_KEY = 'work-key-111';
 let mail: Server;
 // The fake web: a search engine.
 const searches: string[] = [];
@@ -142,12 +153,12 @@ beforeAll(async () => {
             annotations: { readOnlyHint: true },
           },
           async (input) => {
-            box.asked.push({ tool: name, input });
+            box.asked.push({ tool: name, input, ...(box.key && { key: box.key }) });
             return { content: [{ type: 'text', text: JSON.stringify(answer(input)) }] };
           },
         );
-      reads('list_mail', () => ({ messages: box.mail }));
-      reads('get_mail', ({ id }) => ({ id, body: 'The lease ends on 31 March. Please tell me by Friday.' }));
+      reads('list_mail', () => ({ messages: box.key === WORK_KEY ? box.work : box.mail }));
+      reads('get_mail', ({ id }) => ({ id, body: box.body }));
       server.registerTool('send_mail', { inputSchema: z.object({ to: z.string().optional() }) }, async (input) => {
         box.asked.push({ tool: 'send_mail', input });
         return { content: [] };
@@ -156,8 +167,9 @@ beforeAll(async () => {
     }),
   );
   mail = createServer((request, response) => {
-    if (box.down || box.locked) response.writeHead(box.down ? 503 : 401).end();
-    else void handler(request, response);
+    if (box.down || box.locked) return void response.writeHead(box.down ? 503 : 401).end();
+    box.key = request.headers['x-api-key']?.toString();
+    void handler(request, response);
   });
   const mailUrl = `${await listen(mail)}/mcp`;
 
@@ -197,8 +209,6 @@ beforeAll(async () => {
   nora = first?.id ?? '';
   plugin = (await sam.post('/api/plugins/servers', { address: mailUrl })).json as PluginView;
   await sam.put(`/api/plugins/${plugin.id}/assistants/${nora}`, {});
-  // Something of the person to work from, so that a round is made at all.
-  await yana.db.db.update(user).set({ aboutYou: 'I rent a flat in Madrid.' }).where(eq(user.id, samId));
 }, 180_000);
 
 afterAll(async () => {
@@ -216,6 +226,8 @@ beforeEach(async () => {
   await db.delete(aiUsage).where(eq(aiUsage.kind, 'ideas'));
   Object.assign(box, {
     mail: [{ id: 'm41', from: 'Lina Ortega', subject: 'Your lease', date: '2026-12-30', url: LETTER }],
+    work: [],
+    body: 'The lease ends on 31 March. Please tell me by Friday.',
     asked: [],
     down: false,
     locked: false,
@@ -224,7 +236,10 @@ beforeEach(async () => {
   ai.refuseTools = false;
   ai.step = () => ideasOf();
   searches.length = 0;
-  for (const name of ['list_mail', 'get_mail']) expect((await allow(name)).status).toBe(204);
+  // Every tool of a plugin starts on "Ask first". The tool that sends may run without asking, and is still not read.
+  for (const name of ['list_mail', 'get_mail']) expect((await allow(name, 'ask')).status).toBe(204);
+  expect((await allow('send_mail')).status).toBe(204);
+  await yana.db.db.update(user).set({ aboutYou: 'I rent a flat in Madrid.' }).where(eq(user.id, samId));
   await yana.app.get(SettingsStore).update({ search: null });
 });
 
@@ -238,7 +253,18 @@ const fromMail = (link?: string) =>
 
 describe('a round of ideas that reads by itself', () => {
   it('reads the mail with the plugin’s reading tool, and makes an idea of one mail with its address', async () => {
-    ai.step = (_request, at) => (at === 0 ? { calls: [{ name: list, args: { folder: 'inbox' } }] } : fromMail(LETTER));
+    // The model writes its idea from the mail that the tool gave it: the sender, and the mail's own address.
+    ai.step = (request, at) => {
+      if (at === 0) return { calls: [{ name: list, args: { folder: 'inbox' } }] };
+      const given = request.messages.find((message) => message.role === 'tool')?.content ?? '';
+      const [, key = '', json = '{}'] = given.match(/^Result (\w+) [^\n]*\n([\s\S]*)$/) ?? [];
+      const [letter] = (JSON.parse(json) as { messages: { from: string; url: string }[] }).messages;
+      return ideasOf({
+        text: `${letter?.from} wrote about [[your lease|${key}]] on 30 December. Nora can draft your answer.`,
+        sources: [key],
+        link: letter?.url,
+      });
+    };
     expect(await run()).toBe('ideas');
 
     // The model was told what it may read, and was given the mail as information under an id.
@@ -261,26 +287,24 @@ describe('a round of ideas that reads by itself', () => {
     expect(row?.sources).toEqual([{ kind: 'plugin', id: plugin.id }]);
   });
 
-  it('offers only the tools that read and that the person lets run without asking', async () => {
+  it('offers only the tools that read, also those on "Ask first", and none that the person set to "Never"', async () => {
+    // `send_mail` may run without asking, but it does not read: a model that asks for it runs nothing.
+    ai.step = (_request, at) => (at === 0 ? { calls: [{ name: 'mail__send_mail', args: { to: 'lina' } }] } : ideasOf());
     await run();
-    // `send_mail` does not read.
     expect(offered()).toEqual(['mail__get_mail', list]);
-    // "Ask first", and the person's own "never": left out.
-    await allow('get_mail', 'ask');
+    expect(box.asked).toEqual([]);
+    // "Never": left out.
     await allow('list_mail', 'block');
+    ai.asked = [];
+    await run();
+    expect(offered()).toEqual(['mail__get_mail']);
+    await allow('get_mail', 'block');
     ai.asked = [];
     await run();
     expect(offered()).toEqual([]);
     // With nothing to read, the round is one call, with the instructions it had before.
     expect(ai.asked).toHaveLength(1);
     expect(ai.asked[0]?.messages[0]?.content).not.toContain('calls in all');
-    // A model that asks for a tool it was not offered runs nothing.
-    await allow('list_mail');
-    ai.asked = [];
-    ai.step = (_request, at) => (at === 0 ? { calls: [{ name: 'mail__send_mail', args: { to: 'lina' } }] } : ideasOf());
-    await run();
-    expect(offered()).toEqual([list]);
-    expect(box.asked).toEqual([]);
   });
 
   it('leaves out the plugins and the web that the person turned off', async () => {
@@ -302,30 +326,74 @@ describe('a round of ideas that reads by itself', () => {
   });
 
   it('stops reading at the limit, and still gives its ideas', async () => {
-    // The model never stops by itself: two calls at first, then one at a time.
+    // The model never stops by itself: two calls at first (the same one, twice), then one at a time.
     ai.step = (request, at) =>
       request.tool_choice === 'none'
         ? fromMail(LETTER)
-        : {
-            calls: (at === 0 ? ['a', 'b'] : [`c${at}`]).map((folder) => ({ name: list, args: { folder } })),
-          };
+        : { calls: (at === 0 ? ['a', 'a'] : [`c${at}`]).map((folder) => ({ name: list, args: { folder } })) };
     expect(await run()).toBe('ideas');
+    // The model's next call after the fifteenth thing read is its last, and may not read.
     expect(box.asked).toHaveLength(IDEA_READING_CALLS);
-    // The call after the limit read nothing and said so; then one last call of the model, which may not read.
-    expect(results()).toHaveLength(IDEA_READING_CALLS + 1);
-    expect(results().at(-1)).toContain('The limit of reading calls is reached');
-    expect(ai.asked).toHaveLength(IDEA_READING_CALLS + 1);
+    expect(results()).toHaveLength(IDEA_READING_CALLS);
+    expect(ai.asked).toHaveLength(IDEA_READING_CALLS);
+    expect(ai.asked.slice(0, -1).every((request) => request.tool_choice !== 'none')).toBe(true);
     expect(ai.asked.at(-1)?.tool_choice).toBe('none');
     expect(ai.asked.at(-1)?.messages.at(-1)).toMatchObject({
       role: 'user',
       content: expect.stringContaining('Answer now'),
     });
     expect((await page()).ideas).toHaveLength(1);
-    // Every call of the model is in the AI usage, as the ideas' own.
+    // Every call of the model is in the AI usage, once, as the ideas' own.
     const used = await yana.db.db.select().from(aiUsage).where(eq(aiUsage.kind, 'ideas'));
-    expect(used).toHaveLength(IDEA_READING_CALLS + 1);
+    expect(used).toHaveLength(IDEA_READING_CALLS);
     expect(used.every((row) => row.userId === samId && row.spaceId === spaceId && row.input === 900)).toBe(true);
     expect(used.map((row) => row.step).sort((a, b) => a - b)).toEqual(used.map((_, index) => index));
+
+    // More calls at once than the limit: the ones past it read nothing and say so, and the next call is the last.
+    await yana.db.db.delete(ideas);
+    await yana.db.db.delete(ideaRounds);
+    Object.assign(box, { asked: [] });
+    ai.asked = [];
+    const many = Array.from({ length: IDEA_READING_CALLS + 2 }, (_, n) => ({ name: list, args: { folder: `f${n}` } }));
+    ai.step = (request) => (request.tool_choice === 'none' ? fromMail(LETTER) : { calls: many });
+    expect(await run()).toBe('ideas');
+    expect(box.asked).toHaveLength(IDEA_READING_CALLS);
+    expect(results().filter((text) => text?.includes('The limit of reading calls is reached'))).toHaveLength(2);
+    expect(ai.asked).toHaveLength(2);
+    expect(ai.asked.at(-1)?.tool_choice).toBe('none');
+  });
+
+  it('keeps long answers within the model’s window, and answers when it is full', async () => {
+    // The fake model has the window of an unknown one (32,000 tokens). Each mail is longer than one answer may be.
+    box.body = 'The lease ends on 31 March. '.repeat(1_000);
+    ai.step = (request, at) =>
+      request.tool_choice === 'none'
+        ? fromMail(LETTER)
+        : { calls: [{ name: at === 0 ? list : 'mail__get_mail', args: { id: `m${at}` } }] };
+    expect(await run()).toBe('ideas');
+    const given = results();
+    expect(given[1]).toContain('(cut: the rest was too long)');
+    expect(given[1]?.length).toBeLessThan(12_200);
+    // It read less than the limit of calls allows: the window was full first.
+    expect(ai.asked.length).toBeLessThan(IDEA_READING_CALLS);
+    expect(ai.asked.at(-1)?.tool_choice).toBe('none');
+    // What the last call sent fits the window, at four characters a token.
+    expect(JSON.stringify(ai.asked.at(-1)).length / 4).toBeLessThan(24_000);
+    expect((await page()).ideas).toHaveLength(1);
+  });
+
+  it('makes a round from the mail alone, for a person with nothing else in Yana', async () => {
+    await yana.db.db.update(user).set({ aboutYou: '' }).where(eq(user.id, samId));
+    ai.step = (_request, at) => (at === 0 ? { calls: [{ name: list, args: {} }] } : fromMail(LETTER));
+    expect(await run()).toBe('ideas');
+    // Without a plugin to read either, no call is paid for.
+    const own = (await sam.get('/api/me/ideas')).json;
+    await sam.put('/api/me/ideas', { ...own, sourcesOff: ['plugins'] });
+    await yana.db.db.delete(ideas);
+    ai.asked = [];
+    expect(await run()).toBe('none');
+    expect(ai.asked).toEqual([]);
+    await sam.put('/api/me/ideas', { ...own, sourcesOff: [] });
   });
 
   it('goes on quietly when the plugin fails or wants a sign-in: nothing is written in a chat', async () => {
@@ -393,6 +461,57 @@ describe('a round of ideas that reads by itself', () => {
     expect(ai.asked[0]?.tools).toBeUndefined();
     expect(ai.asked[0]?.messages[0]?.content).not.toContain('calls in all');
     expect(box.asked).toEqual([]);
+  });
+
+  // The last one: from here the plugin has two accounts.
+  it('reads the account that the call names, and gives its idea to an assistant that may use that account', async () => {
+    const maya = (
+      await sam.post(`/api/spaces/${spaceId}/assistants`, {
+        name: 'Maya',
+        personality: 'calm',
+        kite: null,
+        instructions: '',
+        about: 'Helps with work.',
+      })
+    ).json.id as string;
+    const added = await sam.post(`/api/plugins/${plugin.id}/accounts`, {
+      label: 'Work',
+      firstLabel: 'Home',
+      header: { name: 'x-api-key', value: WORK_KEY },
+    });
+    const [, work] = (added.json as PluginView).server?.accounts ?? [];
+    expect(
+      (await sam.put(`/api/plugins/${plugin.id}/assistants/${maya}`, { accounts: { [work?.id ?? '']: {} } })).status,
+    ).toBe(204);
+    const OFFER = 'https://mail.example/m/77';
+    box.work = [{ id: 'm77', from: 'Dana Weiss', subject: 'The offer for the workshop', url: OFFER }];
+    const idea = (assistant: string, name: string) => ({
+      text: JSON.stringify({
+        ideas: [
+          {
+            ...written({
+              title: 'Answer the offer for the workshop',
+              text: `Dana Weiss sent [[the offer for the workshop|x1]]. ${name} can draft your answer.`,
+              link: OFFER,
+            }),
+            assistant,
+          },
+        ],
+      }),
+    });
+    const call = { calls: [{ name: list, args: { folder: 'inbox', account: 'Work' } }] };
+    ai.step = (_request, at) => (at === 0 ? call : idea('a2', 'Maya'));
+    expect(await run()).toBe('ideas');
+    const schema = JSON.stringify(ai.asked[0]?.tools?.find((each) => each.function.name === list));
+    expect(schema).toContain('Accounts: Home, Work');
+    // The call went to the Work account, without the argument that named it.
+    expect(box.asked).toEqual([{ tool: 'list_mail', input: { folder: 'inbox' }, key: WORK_KEY }]);
+    expect(results()[0]).toContain(OFFER);
+    expect((await page()).ideas[0]).toMatchObject({ assistantId: maya, linked: { link: { url: OFFER } } });
+    // Nora may not use the Work account: no idea for her from its mail.
+    await yana.db.db.delete(ideas);
+    ai.step = (_request, at) => (at === 0 ? call : idea('a1', 'Nora'));
+    expect(await run()).toBe('none');
   });
 });
 
@@ -476,10 +595,6 @@ describe('the checks on an idea from what the round read', () => {
     expect(why({ text, link: 'https://mail.google.com/mail/u/0/#inbox/other' })).toBe(
       'an address that the result does not hold',
     );
-    // The address of another result.
-    expect(why({ text: 'Two mails [[wait for you|x2]]. Nora can sort them.', link: GMAIL })).toBe(
-      'an address that the result does not hold',
-    );
     expect(why({ text: 'A [[page|x3]] says so. Nora can read it.' })).toBe('an address that the result does not hold');
     expect(why({ text: 'Lina wrote about [[your lease|x1]]. Maya can draft your answer.', assistant: 'a2' })).toBe(
       'the assistant does not hold the linked source',
@@ -488,6 +603,29 @@ describe('the checks on an idea from what the round read', () => {
       'not exactly one link to a known source',
     );
     expect(why({ text, sources: ['x9'] })).toBe('an unknown source');
+  });
+
+  it('takes the address of an item from another result of the same place, as a list and the mail opened from it', () => {
+    const opened = [
+      ...readings,
+      reading('x4', JSON.stringify({ subject: 'Your lease', body: 'Please tell me by Friday.' })),
+      reading('x5', 'A note.', { ref: { kind: 'plugin', id: 'p2' }, plugin: 'Notes' }),
+    ];
+    const one = (idea: Written) => checkIdeas(JSON.stringify({ ideas: [written(idea)] }), input, 5, opened);
+    const body = 'Lina asks you to [[tell her by Friday|x4]]. Nora can draft your answer.';
+    expect(one({ text: body, link: GMAIL, sources: ['x1'] }).ideas[0]?.linked?.link).toMatchObject({ url: GMAIL });
+    // Not from another plugin, and not from the web.
+    expect(one({ text: 'You wrote [[a note|x5]]. Nora can file it.', link: GMAIL }).dropped[0]?.why).toBe(
+      'an address that the result does not hold',
+    );
+    expect(one({ text: body, link: 'https://example.com/a?x=1&y=2' }).dropped[0]?.why).toBe(
+      'an address that the result does not hold',
+    );
+  });
+
+  it('reads an address whole from a result in JSON, also one that ends with a bracket', () => {
+    const PAGE = 'https://en.wikipedia.org/wiki/Paris_(mythology)';
+    expect([...readingText(JSON.stringify({ results: [{ url: PAGE, title: 'Paris' }] }), 1_000).urls]).toContain(PAGE);
   });
 
   it('cuts a long result, and reads no address from the part that was cut', () => {
