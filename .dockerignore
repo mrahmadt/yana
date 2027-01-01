@@ -9,6 +9,7 @@
 !.env.example
 .git
 /backups
+/install.log
 /release
 docs
 brand/brand-book.pdf

@@ -18,10 +18,15 @@ tar -czf "$tmp/archive" -C "$tmp" yana
 cat >"$tmp/bin/docker" <<'EOF'
 #!/bin/bash
 case "$*" in
+  info) [[ -z "${NO_DOCKER:-}" ]] ;;
   "context inspect"*) echo tcp://fixture ;;
   "volume ls"*) echo "${EXISTING:-}" ;;
   "compose exec -T server yana setup-link") echo 'private setup link' ;;
-  "compose up"*) touch "$FIXTURE/started" ;;
+  "compose up"*)
+    echo 'a long message of Docker'
+    if [[ -n "${BUSY:-}" ]]; then echo 'Bind for 0.0.0.0:3000 failed: port is already allocated'; exit 1; fi
+    touch "$FIXTURE/started"
+    ;;
 esac
 EOF
 cat >"$tmp/bin/curl" <<'EOF'
@@ -53,12 +58,12 @@ grep -qi 'checksum' ../out
 test ! -e yana
 mv "$tmp/good" "$tmp/archive"
 if EXISTING=yana_postgres script -qec 'cat ../start | bash' /dev/null >../out 2>&1 <<<""; then exit 1; fi
-grep -q 'existing' ../out
+grep -q 'earlier Yana' ../out
 test ! -e yana/.env
 test ! -e ../started
 test -f yana/extra-file
 mv yana stopped
-printf 'yes\n38100\n38101\nhttps://example.org\n\n' | timeout 10 script -qec 'cat ../start | bash' /dev/null >../out 2>&1
+printf 'n\n38100\n38101\nhttps://example.org\n\n' | timeout 10 script -qec 'cat ../start | bash' /dev/null >../out 2>&1
 grep -q 'private setup link' ../out
 grep -Fxq 'PUBLIC_URL=https://example.org' yana/.env
 grep -Fxq 'YANA_PORT=38100' yana/.env
@@ -77,9 +82,19 @@ grep -q '^YANA_DIRECT_PORT=3444$' .env
 grep -q '^PUBLIC_URL=http://.*:3001$' .env
 cp .env ../../saved
 if script -qec 'cat ../../start | bash' /dev/null >../../out 2>&1 <<<""; then exit 1; fi
-grep -q 'already exist' ../../out
+grep -q 'already a yana folder' ../../out
+grep -Fq "cd $PWD && ./install.sh" ../../out
 printf '\n' | ./install.sh >../../out 2>&1
 cmp .env ../../saved
+# Docker's messages are in the log only, until something fails; an end always says what to do next.
+! grep -q 'a long message' ../../out || exit 1
+grep -q 'a long message' install.log
+if printf '\n' | BUSY=1 ./install.sh >../../out 2>&1; then exit 1; fi
+grep -q 'already allocated' ../../out
+grep -q 'What to do next' ../../out
+grep -q 'Another program uses a port' ../../out
+if DOCKER_HOST=tcp://fixture NO_DOCKER=1 ./install.sh </dev/null >../../out 2>&1; then exit 1; fi
+grep -Fq "cd $PWD && ./install.sh" ../../out
 printf 'n\n38001\n38002\nhttps://example.org\n/data/backup files\n' | ./install.sh >../../out 2>&1
 grep -Fxq 'PUBLIC_URL=https://example.org' .env
 grep -Fxq 'BACKUP_DIR="/data/backup files"' .env

@@ -8,15 +8,56 @@ if [ "${1:-}" = restore ]; then exec "$(dirname "$0")/scripts/restore.sh" "${2:-
 
 cd "$(dirname "$0")"
 
+log="$PWD/install.log"
+# What a person types to run this again from any folder.
+again="cd $(printf '%q' "$PWD") && ./install.sh"
+bold="" plain=""
+if [ -t 1 ]; then bold=$'\033[1m' plain=$'\033[0m'; fi
+
 say() { printf '%s\n' "$*"; }
-fail() {
-  printf 'Error: %s\n' "$*" >&2
+heading() { printf '\n%s%s%s\n' "$bold" "$*" "$plain"; }
+# Ends with what is wrong, then what to do about it, one line for each further argument.
+stop() {
+  {
+    printf '\n%s%s%s\n\nWhat to do next:\n\n' "$bold" "$1" "$plain"
+    shift
+    printf '  %s\n' "$@"
+    printf '\n'
+  } >&2
   exit 1
 }
 ask() {
   local prompt="$1" default="$2" answer
-  read -r -p "$prompt [$default]: " answer || fail "Input ended. Run ./install.sh again in a terminal."
+  read -r -p "  $prompt [$default]: " answer || stop "The installer needs your answers." "Run it in a terminal:  $again"
   printf '%s' "${answer:-$default}"
+}
+# Enter says yes.
+yes() {
+  local answer
+  read -r -p "  $1 [Y/n] " answer || stop "The installer needs your answers." "Run it in a terminal:  $again"
+  case "$answer" in [Nn]*) return 1 ;; esac
+}
+# Runs something long with its output in install.log. A dot every ten seconds shows that it goes on.
+dots=""
+trap 'if [ -n "$dots" ]; then kill "$dots" 2>/dev/null || true; fi' EXIT
+quiet() {
+  local result=0
+  printf '  %s…' "$1"
+  shift
+  while sleep 10 >/dev/null 2>&1; do printf .; done &
+  dots=$!
+  "$@" >>"$log" 2>&1 </dev/null || result=$?
+  kill "$dots" 2>/dev/null || true
+  wait "$dots" 2>/dev/null || true
+  dots=""
+  if [ "$result" = 0 ]; then say " done"; else say " failed"; fi
+  return "$result"
+}
+show_log() {
+  printf '\nThe last messages (all of them are in %s):\n\n' "$log" >&2
+  # Without the progress of downloads.
+  { grep -vE ' (Waiting|Downloading|Extracting|Pulling|Download complete|Pull complete|Verifying)' "$log" || true; } |
+    uniq | tail -n 15 | sed 's/^/  | /' >&2
 }
 random() {
   if command -v openssl >/dev/null 2>&1; then
@@ -59,27 +100,69 @@ docker_socket() {
 # Installs a newer version, the newest one unless a number is given:  ./install.sh update [1.2.0]
 if [ "${1:-}" = update ]; then SOCKET="$(docker_socket || true)" exec ./scripts/update.sh "${2:-}"; fi
 
-say "Yana installer"
-say ""
+[ -f compose.yaml ] || stop "This is not the Yana folder." "Run install.sh from the folder that has compose.yaml."
+[ ! -f .update/step ] || stop "An update did not finish." "Go on with it:  $again update"
+[ ! -f .env.restored ] || stop "A restore did not finish." "Run it again:  $again restore <backup folder>"
 
-command -v docker >/dev/null 2>&1 || bash scripts/install-docker.sh
-command -v curl >/dev/null 2>&1 || fail "Install curl, then run ./install.sh again."
-docker info >/dev/null 2>&1 || fail "Docker is not running, or this user cannot use it. Start Docker and try again."
-docker compose version >/dev/null 2>&1 || fail "Docker Compose is missing. Install the Docker Compose plugin and try again."
-[ -f compose.yaml ] || fail "Run this script from the Yana folder."
-[ ! -f .update/step ] || fail "An update did not finish. Go on with it:  ./install.sh update"
-[ ! -f .env.restored ] || fail "A restore did not finish. Run it again:  ./install.sh restore <backup folder>"
+# Set when this script started itself again, below.
+docker_access="${YANA_DOCKER_ACCESS:-}"
+if [ -z "$docker_access" ]; then
+  (umask 077 && : >"$log")
+  heading "Step 1 of 3: Docker"
+fi
+if ! command -v docker >/dev/null 2>&1; then
+  reason="$(bash scripts/install-docker.sh check)"
+  [ -z "$reason" ] || stop "Yana runs in Docker, which is not on this machine yet. $reason" \
+    "1. Install Docker Engine with Docker Compose:  https://docs.docker.com/engine/install/" "2. Run:  $again"
+  say "  Yana runs in Docker, which is not on this machine yet."
+  say "  Yana can install it from Docker's official packages. You may be asked for your password."
+  yes "Install Docker now?" || stop "Yana needs Docker." \
+    "1. Install Docker Engine with Docker Compose:  https://docs.docker.com/engine/install/" "2. Run:  $again"
+  if [ "$(id -u)" != 0 ]; then sudo -v || stop "Docker was not installed: this needs an administrator." "Run it with an account that can use sudo:  $again"; fi
+  if ! quiet "Installing Docker, this takes a few minutes" bash scripts/install-docker.sh install; then
+    show_log
+    stop "Docker could not be installed." "1. Solve the problem above, or install Docker yourself:  https://docs.docker.com/engine/install/" "2. Run:  $again"
+  fi
+fi
+command -v curl >/dev/null 2>&1 || stop "curl is missing on this machine." "1. Install curl." "2. Run:  $again"
+if ! docker info >/dev/null 2>&1; then
+  me="$(id -un)"
+  # Docker lets in the members of the group `docker`.
+  if [ -z "$docker_access${DOCKER_HOST:-}" ] && [ -S /var/run/docker.sock ] && [ ! -w /var/run/docker.sock ] &&
+    command -v sudo >/dev/null 2>&1 && getent group docker >/dev/null 2>&1; then
+    if ! grep -qw docker <<<"$(id -nG "$me")"; then
+      say ""
+      say "  Your account ($me) needs permission to use Docker."
+      say "  This gives it full control of this machine, like an administrator."
+      yes "Allow it?" || stop "Yana needs an account that can use Docker." "Run it with an account that can:  $again"
+      sudo usermod -aG docker "$me" || stop "Your account could not get the permission." \
+        "1. Ask an administrator to run:  sudo usermod -aG docker $me" "2. Sign out of this machine and sign in again." "3. Run:  $again"
+    fi
+    # The permission counts from the next sign-in. sudo reads it now, so the installer goes on by itself.
+    sudo -u "$me" true || stop "Your account can use Docker from your next sign-in." "1. Sign out of this machine and sign in again." "2. Run:  $again"
+    exec sudo -u "$me" env YANA_DOCKER_ACCESS=new bash ./install.sh
+  fi
+  stop "Docker does not answer." "1. Start Docker. On Linux:  sudo systemctl start docker    On a Mac: open Docker Desktop." \
+    "2. Check that your account can use it:  docker info" "3. Run:  $again"
+fi
+docker compose version >/dev/null 2>&1 || stop "Docker Compose is missing." "1. Install its plugin:  https://docs.docker.com/compose/install/linux/" "2. Run:  $again"
+say "  Docker is ready."
 
+heading "Step 2 of 3: Settings"
 write_env=yes
 if [ -f .env ]; then
-  keep="$(ask "Yana is already set up here. Keep the current settings?" "yes")"
-  case "$keep" in [Nn]*) write_env=yes ;; *) write_env=no ;; esac
+  say "  Yana is already set up here."
+  if yes "Keep the current settings?"; then write_env=no; fi
 else
   volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-yana}")
-  [ -z "$volumes" ] || fail "Found existing Yana volumes. Use the original installation folder and its .env. If lost, recover from a backup on a clean host. Removing volumes permanently deletes data."
+  [ -z "$volumes" ] || stop "Docker still has the data of an earlier Yana, but this folder has no settings for it." \
+    "Run install.sh in the folder of that Yana, which has the file .env." \
+    "If that folder is lost, put Yana back from a backup on another machine." \
+    "Do not remove Docker's volumes: that deletes the data for good."
 fi
 
 if [ "$write_env" = yes ]; then
+  invalid() { stop "$1" "Run:  $again"; }
   # The present answers are offered again.
   kept() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -1 | sed 's/^"\(.*\)"$/\1/' || true; }
   name="$(kept SERVER_NAME)" port="$(kept YANA_PORT)" address="$(kept PUBLIC_URL)" backups="$(kept BACKUP_DIR)"
@@ -96,30 +179,29 @@ if [ "$write_env" = yes ]; then
     direct=$(available_port 3443 "$port")
     address="http://$(local_address):$port"
     backups=./backups
-    say "Browser address: $address"
-    say "Ports: $port (web), $direct (direct connections). Both are published on all interfaces."
-    say "HTTP is unencrypted. Press Ctrl-C now if you need to restrict outside access before starting Yana."
-    say "Backups: $PWD/backups"
-    change=$(ask "Change these settings?" "no")
-    case "$change" in [Yy]*) ;; *) edit=no ;; esac
+    say "  Address  $address"
+    say "  Backups  $PWD/backups"
+    say ""
+    say "  This address is not encrypted. Keep ports $port and $direct closed to the internet."
+    if yes "Use these settings?"; then edit=no; fi
   fi
   if [ "$edit" = yes ]; then
     old_port="$port"
     port="$(ask "Web port" "${port:-3000}")"
     direct="$(ask "Direct connections port" "${direct:-3443}")"
     for p in "$port" "$direct"; do
-      [[ "$p" =~ ^[1-9][0-9]{0,4}$ && $p -le 65535 ]] || fail "Use a port from 1 to 65535."
+      [[ "$p" =~ ^[1-9][0-9]{0,4}$ && $p -le 65535 ]] || invalid "Use a port from 1 to 65535."
     done
-    [ "$port" != "$direct" ] || fail "Choose different ports for web and direct connections."
+    [ "$port" != "$direct" ] || invalid "Choose different ports for web and direct connections."
     if [ -n "$old_port" ]; then address="${address/%:$old_port/:$port}"; fi
     address="$(ask "Address people open in a browser" "${address:-http://$(local_address):$port}")"
     backups="$(ask "Dedicated folder for backups on this machine" "${backups:-./backups}")"
   fi
-  [[ "$address" =~ ^https?://[a-zA-Z0-9._-]+(:[0-9]+)?/?$ || "$address" =~ ^https?://\[[0-9a-fA-F:]+\](:[0-9]+)?/?$ ]] || fail "Enter a browser address such as https://yana.example.org without a path."
-  [[ "$backups" != *['"$\:']* && "$backups" != / ]] || fail "Use a dedicated backup folder without quotes, colons, backslashes or dollar signs."
+  [[ "$address" =~ ^https?://[a-zA-Z0-9._-]+(:[0-9]+)?/?$ || "$address" =~ ^https?://\[[0-9a-fA-F:]+\](:[0-9]+)?/?$ ]] || invalid "Enter a browser address such as https://yana.example.org without a path."
+  [[ "$backups" != *['"$\:']* && "$backups" != / ]] || invalid "Use a dedicated backup folder without quotes, colons, backslashes or dollar signs."
   case "$backups" in
   /* | ./backups) ;;
-  *) fail "The backup folder must be a full path that starts with /, or ./backups." ;;
+  *) invalid "The backup folder must be a full path that starts with /, or ./backups." ;;
   esac
 
   # Every other setting stays, above all the secrets: with new ones Yana could not open its database.
@@ -142,7 +224,6 @@ YANA_DIRECT_PORT=$direct
 BACKUP_DIR="$backups"
 EOF
   mv .env.new .env
-  say "Saved the settings in .env."
 fi
 
 # Assistants' computers: the computer service needs the path of Docker's socket on this machine and a secret of its
@@ -156,41 +237,38 @@ if ! grep -qE '^COMPUTERS_SECRET=.+' .env; then
       printf 'DOCKER_SOCKET=%s\n' "$socket"
       printf 'COMPUTERS_SECRET=%s\n' "$(random hex 32)"
     } >>.env
-    say "Assistants' computers are on. The first start makes their image ready, which takes about 10 minutes."
   else
-    say "Assistants' computers stay off: Docker's socket was not found on this machine."
+    say "  Assistants' computers stay off: Docker's socket was not found on this machine."
   fi
 fi
 
 # What assistants' computers reach. Asked once; later: sudo ./scripts/restrict-computers.sh on (or off).
 restrict=./scripts/restrict-computers.sh
 restrict_computers() {
-  if ! sudo "$restrict" on quiet; then
+  if sudo "$restrict" on quiet >/dev/null; then
+    say "  Done."
+  else
     "$restrict" open failed
-    say "The block could not be set, so computers reach your private network. Try again later:  sudo $restrict on"
+    say "  This did not work, so computers can reach your network. Try again later:  sudo $restrict on"
   fi
 }
 if grep -qE '^COMPUTERS_SECRET=.+' .env; then
   if grep -q '^COMPUTERS_NETWORK=restricted' .env; then
     # A newer version of the rules.
     if ! cmp -s "$restrict" /usr/local/sbin/yana-restrict-computers; then
-      say "Updating the rules that keep computers off your private network. This needs sudo."
-      sudo "$restrict" on quiet || say "The rules could not be updated. Try again later:  sudo $restrict on"
+      say "  Updating the rules that keep assistants' computers away from your network. You may be asked for your password."
+      sudo "$restrict" on quiet >/dev/null || say "  This did not work. Try again later:  sudo $restrict on"
     fi
   elif ! grep -q '^COMPUTERS_NETWORK=' .env; then
     reason="$("$restrict" check)"
     if [ -n "$reason" ]; then
       "$restrict" open "$reason"
-      say "Assistants' computers can reach your private network: this server cannot block it (see Settings, Computers)."
+      say "  Assistants' computers can reach your network: this machine cannot block it (see Settings, Computers)."
     else
       say ""
-      say "Assistants' computers can be kept off this server and its private network (your router, file servers and smart"
-      say "home). They still reach the internet. This adds firewall rules and needs sudo."
-      block=$(ask "Keep them off the private network?" "yes")
-      case "$block" in
-      [Nn]*) "$restrict" open chosen ;;
-      *) restrict_computers ;;
-      esac
+      say "  Yana can keep assistants' computers away from your network: your router, file servers and smart home."
+      say "  They still reach the internet. You may be asked for your password."
+      if yes "Keep them away? (recommended)"; then restrict_computers; else "$restrict" open chosen; fi
     fi
   fi
 fi
@@ -198,26 +276,35 @@ fi
 port="$(grep -E '^YANA_PORT=' .env | cut -d= -f2)"
 port="${port:-3000}"
 
-say ""
+heading "Step 3 of 3: Download and start"
+say "  The first time can take 10 minutes or more."
 if grep -q '^x-yana-version:' compose.yaml; then
-  get=pull
-  say "Downloading and starting Yana. The first time takes a few minutes…"
+  get=pull label="Downloading"
 else
-  get=build
+  get=build label="Building"
   # The debug report names it. Not known without Git.
   YANA_COMMIT="$(git describe --always --dirty --abbrev=8 --exclude '*' 2>/dev/null || true)"
   export YANA_COMMIT
-  say "Building and starting Yana. The first time takes a few minutes…"
 fi
 # The computers' image needs the internet and about 3 GB of disk. When it cannot be built, Yana is still updated, with
 # computers off until the next run.
-if grep -qE '^COMPOSE_PROFILES=.*computers' .env && ! docker compose "$get" computer-image computers; then
+# A connection that breaks off is common in a download this large. A second try goes on with what is there.
+computers_ready() {
+  docker compose "$get" computer-image computers || docker compose "$get" computer-image computers
+}
+if grep -qE '^COMPOSE_PROFILES=.*computers' .env && ! quiet "$label assistants' computers" computers_ready; then
+  show_log
   say ""
-  say "The computers' image could not be made ready (see above). Yana starts without computers; run ./install.sh again later."
+  say "  Yana starts without assistants' computers. To turn them on, run this later:  $again"
   export COMPOSE_PROFILES=
 fi
-docker compose up -d --build || fail "Yana did not start (see above). When it says that a port is in use:
-Run ./install.sh again, answer no to keeping the settings, and choose a different web or direct connections port."
+if ! quiet "$label Yana" docker compose up -d --build; then
+  show_log
+  if grep -qE 'port is already allocated|address already in use|ports are not available' "$log"; then
+    stop "Another program uses a port that Yana needs." "1. Run:  $again" "2. At \"Keep the current settings?\" answer n, then enter another port."
+  fi
+  stop "Yana did not start." "1. Solve the problem above." "2. Run:  $again"
+fi
 
 # The server runs as user 1000 in its container. Docker makes a new backup folder for root, and without root it maps
 # users, so the owner is set from inside.
@@ -225,21 +312,27 @@ if ! docker compose exec -T server test -w /data/backups 2>/dev/null; then
   backup_path=$(sed -n 's/^BACKUP_DIR=//p' .env | tail -1 | tr -d '"')
   if [[ ${BACKUP_DIR:-${backup_path:-./backups}} != ./backups ]] ||
     ! docker compose exec -T --user 0 server chown 1000:1000 /data/backups 2>/dev/null; then
-    say "Yana cannot write backups. Give the server container's user (1000:1000) write access to the dedicated backup folder. See install.md, step 5."
+    say "  Yana cannot write backups. Give user 1000:1000 write access to the backup folder. See install.md, step 5."
   fi
 fi
 
-say "Waiting for Yana to start…"
-for _ in $(seq 1 120); do
-  if curl -fsS "http://localhost:$port/api/setup/status" >/dev/null 2>&1; then
-    say ""
-    if ! docker compose exec -T server yana setup-link; then
-      say "Open $(grep -E '^PUBLIC_URL=' .env | cut -d= -f2) and sign in."
-    fi
-    say "To get a new setup link later:  docker compose exec server yana setup-link"
-    exit 0
-  fi
-  sleep 2
-done
+answers() {
+  for _ in $(seq 1 120); do
+    if curl -fsS "http://localhost:$port/api/setup/status" >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+if ! quiet "Starting" answers; then
+  docker compose logs --tail 15 server >&2 || true
+  stop "Yana did not start." "1. See what happened:  cd $(printf '%q' "$PWD") && docker compose logs server" "2. Try again:  $again"
+fi
 
-fail "Yana did not start. See what happened with:  docker compose logs server"
+heading "Yana is ready."
+say ""
+if docker compose exec -T server yana setup-link; then
+  say "For a new link later:  cd $(printf '%q' "$PWD") && docker compose exec server yana setup-link"
+  if [ -n "$docker_access" ]; then say "Before that, sign out of this machine and sign in again once, so that your account can use Docker."; fi
+else
+  say "Open $(grep -E '^PUBLIC_URL=' .env | cut -d= -f2) and sign in."
+fi

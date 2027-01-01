@@ -4,6 +4,7 @@ dist/
 .turbo/
 .env
 /backups/
+/install.log
 .env.new
 .env.restored
 /.update/
