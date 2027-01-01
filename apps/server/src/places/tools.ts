@@ -65,9 +65,9 @@ const addressOf = (found: PlaceFound, where?: string) => {
   const text = found.address ?? where ?? null;
   return text && !/^https?:\/\//i.test(text) ? text.slice(0, PLACE_ADDRESS_MAX) : null;
 };
-// A call's line is all that later replies see of it, so it carries the facts they need: names and points.
+// A point, for a choice between matches. The line of a saved place has only its name: a later reply that needs the point
+// reads it with places_list.
 const at = (point: { lat: number; lng: number }) => `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
-const line = (place: Place) => `${place.name} (${at(place)}, ${place.radiusM} m)`;
 const errorText = (error: unknown) =>
   error instanceof HttpException ? error.message : 'Something went wrong, so nothing changed.';
 
@@ -137,7 +137,7 @@ export function placesTools(
           output: { places: all.map(view) },
           status: 'done',
           // Later replies see only this line of the call, so it names the places.
-          summary: all.length ? `Saved places: ${all.map(line).join(' · ')}` : 'No saved places',
+          summary: all.length ? `Saved places: ${all.map((place) => place.name).join(' · ')}` : 'No saved places',
         };
       },
     },
@@ -183,7 +183,7 @@ export function placesTools(
             radiusM: input.radiusM ?? PLACE_RADIUS_MIN,
             address: addressOf(at.found, input.where),
           });
-          return { output: { saved: view(saved) }, status: 'done', summary: `Saved place: ${line(saved)}` };
+          return { output: { saved: view(saved) }, status: 'done', summary: `Saved place: ${saved.name}` };
         } catch (error) {
           return failed(errorText(error), 'Couldn’t save the place.');
         }
@@ -227,7 +227,7 @@ export function placesTools(
             ...(at && { lat: at.found.lat, lng: at.found.lng, address: addressOf(at.found, input.where) }),
             ...(input.radiusM && { radiusM: input.radiusM }),
           });
-          return { output: { saved: view(saved) }, status: 'done', summary: `Changed place: ${line(saved)}` };
+          return { output: { saved: view(saved) }, status: 'done', summary: `Changed place: ${saved.name}` };
         } catch (error) {
           return failed(errorText(error), 'Couldn’t change the place.');
         }

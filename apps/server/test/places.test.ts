@@ -129,7 +129,7 @@ describe('places', () => {
     expect(choice.summary).toBe('Found 2 matches, none saved: 1. One (1.00000, 1.00000) · 2. Two (2.00000, 2.00000)');
     const same = await run('place_save', { name: 'Tower', where: 'Same tower' });
     expect(same).toMatchObject({
-      summary: 'Saved place: Tower (7.00000, 8.00000, 150 m)',
+      summary: 'Saved place: Tower',
       output: { saved: { address: 'Tower A' } },
     });
     expect((await run('place_delete', { name: 'Tower' })).status).toBe('done');
@@ -160,6 +160,6 @@ describe('places', () => {
     expect((await run('place_delete', { name: 'Work' })).status).toBe('failed');
     const listed = await run('places_list', {});
     expect(listed.output).toMatchObject({ places: [{ name: 'Cafe' }, { name: 'Home' }] });
-    expect(listed.summary).toBe('Saved places: Cafe (5.50000, 6.50000, 150 m) · Home (24.70000, 46.60000, 150 m)');
+    expect(listed.summary).toBe('Saved places: Cafe · Home');
   });
 });
