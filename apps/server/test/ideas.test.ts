@@ -151,6 +151,10 @@ it('leaves out an idea that ended or is older than two weeks, and shows five at 
   const round = new Date();
   for (let rank = 5; rank >= 0; rank -= 1) await idea('home', `New ${rank}`, { createdAt: round, rank });
   expect(await titles(mira, space.home)).toEqual(['New 0', 'New 1', 'New 2', 'New 3', 'New 4']);
+  // The number counts only the five on the page: the sixth waits unseen behind them.
+  const second = (await page(mira, space.home)).ideas[1]?.id;
+  await mira.post(`/api/spaces/${space.home}/ideas/seen`, { ids: [second] });
+  expect(await fresh(mira, space.home)).toBe(4);
 });
 
 it('counts an idea as seen once the person opened the page, in that space only', async () => {
@@ -272,7 +276,7 @@ it('takes the ideas of a source off every page for good when the person turns th
   expect(await titles(mira, space.home)).toEqual(['From a memory']);
   expect(await titles(mira, space.work)).toEqual([]);
   expect(await titles(admin, space.admins)).toEqual(['Of another person']);
-  await mira.put('/api/me/ideas', IDEAS_DEFAULTS);
+  expect((await mira.put('/api/me/ideas', IDEAS_DEFAULTS)).status).toBe(204);
   expect(await titles(mira, space.home)).toEqual(['From a memory']);
   const left = await yana.db.db.select({ state: ideas.state }).from(ideas).where(eq(ideas.title, 'From a file'));
   expect(left).toEqual([{ state: 'gone' }]);
