@@ -188,6 +188,22 @@ export function textParts(idea: Pick<Idea, 'text' | 'linked'>): { before: string
   };
 }
 
+// A piece of an idea's text around its assistant's name, where it comes first: the mark goes before that word. In Arabic
+// a letter may stand on the name ("لسارة"), which stays whole. Null: the name is not there.
+export function aroundName(text: string, name: string): { before: string; word: string; after: string } | null {
+  for (let at = text.indexOf(name); name && at >= 0; at = text.indexOf(name, at + 1)) {
+    const end = at + name.length;
+    // Not within a longer word, such as Neo in Neon.
+    if (/^\p{L}/u.test(text.slice(end))) continue;
+    const start = at - (/\p{L}*$/u.exec(text.slice(0, at))?.[0].length ?? 0);
+    if (start < at && !/\p{Script=Arabic}/u.test(name)) continue;
+    // Only the first word of the name stays beside the mark: a long name may go on in the next line.
+    const first = name.split(/\s/)[0]?.length ?? name.length;
+    return { before: text.slice(0, start), word: text.slice(start, at + first), after: text.slice(at + first) };
+  }
+  return null;
+}
+
 // The address outside Yana that the link of an idea opens: the mail, event or file of a plugin, or a page of the web.
 // Null: the link leads to a page of Yana, or the plugin gave no address (the words then stay plain).
 export function linkAddress(link: IdeaLink): string | null {

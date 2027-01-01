@@ -7,6 +7,7 @@ import { Link, useNavigate, useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
 import { dirOf } from '../chat/direction';
 import { inUse, onUse } from '../chat/in-use';
+import { AssistantMark } from '../components/kite';
 import { Loading, Waiting } from '../components/loading';
 import { RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
@@ -17,6 +18,7 @@ import { isolate } from '../i18n/format';
 import { useAssistants } from './data';
 import { FILES } from './files-page';
 import {
+  aroundName,
   ideaState,
   linkAddress,
   linkPath,
@@ -147,6 +149,23 @@ function Ideas({ space }: { space: SpaceView }) {
         <ul ref={list} className="list-plain ideas">
           {shown.map((idea) => {
             const parts = textParts(idea);
+            // The assistant's mark stands before its name, once.
+            const assistant = assistants.data?.find((each) => each.id === idea.assistantId);
+            const early = assistant && aroundName(parts.before, assistant.name);
+            const late = assistant && !early ? aroundName(parts.after, assistant.name) : null;
+            const named = (around: ReturnType<typeof aroundName> | undefined, text: string) =>
+              assistant && around ? (
+                <>
+                  {around.before}
+                  <span className="idea-assistant">
+                    <AssistantMark assistant={assistant} size="small" />
+                    {around.word}
+                  </span>
+                  {around.after}
+                </>
+              ) : (
+                text
+              );
             const link = idea.linked?.link;
             const file = link?.kind === 'file' ? files.data?.find((each) => each.id === link.fileId) : undefined;
             const address = link ? linkAddress(link) : null;
@@ -170,7 +189,7 @@ function Ideas({ space }: { space: SpaceView }) {
                   />
                 </div>
                 <p className="idea-text" dir={dirOf(idea.text)}>
-                  {parts.before}
+                  {named(early, parts.before)}
                   {link &&
                     (file ? (
                       <button
@@ -189,7 +208,7 @@ function Ideas({ space }: { space: SpaceView }) {
                     ) : (
                       parts.linked
                     ))}
-                  {parts.after}
+                  {named(late, parts.after)}
                 </p>
                 <button
                   type="button"

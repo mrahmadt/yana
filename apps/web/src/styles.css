@@ -6437,6 +6437,18 @@ form + .file-versions {
   overflow-wrap: anywhere;
 }
 
+/* The assistant's mark before its name, as high as the words and never apart from them. */
+.idea-assistant {
+  white-space: nowrap;
+}
+
+.idea-assistant > .assistant-mark {
+  inline-size: 1.2em;
+  block-size: 1.2em;
+  margin-inline-end: var(--space-4);
+  vertical-align: -0.25em;
+}
+
 @media (max-width: 47.99rem) {
   .idea {
     gap: var(--space-12);
@@ -6714,6 +6726,10 @@ a.file-card:hover {
   gap: var(--space-16);
   min-block-size: var(--control-touch-target);
   cursor: pointer;
+}
+
+.switch-row > .assistant-mark + .switch-text {
+  flex: 1;
 }
 
 .switch-text {
