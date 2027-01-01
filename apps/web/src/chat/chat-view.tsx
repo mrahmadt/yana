@@ -115,6 +115,7 @@ import { MenuButton, TextToggle } from '../components/overlay';
 import { PageState } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { ComputerNeeded } from '../files/computer-needed';
+import { DropHint, useFileDrop } from '../files/drop';
 import {
   AttachChip,
   type AttachState,
@@ -518,7 +519,6 @@ export function ChatView({
     );
     if (!assistant) return;
     void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
-    void queryClient.invalidateQueries({ queryKey: ['assistant-counts', assistant.id] });
   }
   const paperclip = useRef<HTMLButtonElement>(null);
   const [photosDenied, setPhotosDenied] = useState(false);
@@ -883,8 +883,15 @@ export function ChatView({
     requestAnimationFrame(() => element?.setSelectionRange(text.length, text.length));
   };
 
+  const drop = useFileDrop((files, folders) => {
+    void attach(files);
+    if (folders.length > 0) setAttachProblem(t('files.noFolders'));
+    box.current?.focus();
+  }, chat.phase !== 'ready');
+
   return (
-    <div className={`chat ${fresh && assistant ? 'fresh' : ''}`}>
+    <div className={`chat ${fresh && assistant ? 'fresh' : ''}`} {...drop.zone}>
+      {drop.over && <DropHint text={t('files.dropToAttach')} />}
       <div className="chat-body">
         <section
           ref={scroller}

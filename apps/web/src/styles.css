@@ -5693,7 +5693,46 @@ form + .file-versions {
 
 /* The Files page: a tile for each file, with its picture; what can be done with it is in its ⋯ menu. */
 .files-page {
+  position: relative;
+  flex: 1 0 auto;
   container: files / inline-size;
+}
+
+/* Files can be dropped below the last one too. */
+.assistant-tab > .files-page {
+  min-block-size: 100%;
+}
+
+/* While files are held over a place that takes them (files/drop.tsx). What is under it stays what the files are dropped
+   on: a browser can lose a drop on something that has just appeared. */
+.drop-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border: 2px dashed var(--color-ink);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--color-canvas) 85%, transparent);
+  pointer-events: none;
+}
+
+/* A plugin's view would take the files itself. */
+.drop-hint ~ * iframe {
+  pointer-events: none;
+}
+
+.drop-hint > p {
+  position: sticky;
+  inset-block-start: 40%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  inline-size: fit-content;
+  margin-inline: auto;
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+  font-weight: var(--text-section-title-weight);
 }
 
 .files-content,

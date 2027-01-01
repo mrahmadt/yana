@@ -36,6 +36,7 @@ import { PageHead } from '../components/page-head';
 import { LoadProblem, PageState } from '../components/page-state';
 import { Button, Field, Notice } from '../components/ui';
 import { ComputerNeeded } from '../files/computer-needed';
+import { DropHint, useFileDrop } from '../files/drop';
 import {
   attachState,
   downloadAddress,
@@ -116,6 +117,7 @@ export function FilesPage() {
   // The folder chip chosen; null shows every file.
   const [folder, setFolder] = useState<string | null>(null);
   const chat = groupId ? `/s/${spaceId}/g/${groupId}` : `/s/${spaceId}/a/${assistantId}`;
+  const drop = useFileDrop((dropped, folders) => void upload(dropped, folders), uploading);
 
   if ((groupId ? groups.isPending : assistant.isPending) || files.isPending)
     return <Loading shape="rows" label={t('files.loading')} page />;
@@ -137,13 +139,17 @@ export function FilesPage() {
   const shownFolder = folder !== null && folders.some((item) => item.name === folder) ? folder : null;
   const shown = inFolder(files.data, shownFolder);
 
-  // Files picked are uploaded one request each, three at a time.
-  const upload = async (picked: File[]) => {
-    if (picked.length === 0) return;
+  // Files picked or dropped are uploaded one request each, three at a time. A dropped folder is refused.
+  async function upload(picked: File[], folders: string[] = []) {
+    if (picked.length + folders.length === 0) return;
     setUploading(true);
     setRefused([]);
     setComputerOn(false);
-    const failed: typeof refused = [];
+    const failed: typeof refused = folders.map((name) => ({
+      name,
+      reason: t('files.noFolders'),
+      computerOff: false,
+    }));
     await runLimited(
       picked.map((file) => async () => {
         try {
@@ -156,14 +162,15 @@ export function FilesPage() {
     setRefused(failed);
     setUploading(false);
     await queryClient.invalidateQueries({ queryKey: FILES });
-  };
+  }
 
   // Its assistant can open the files that Yana cannot read; in a group, one of its assistants can.
   const computer = group ? withComputer(group, assistants.data) : openComputer !== null;
   const whose = { id: assistantId, name, group: groupId !== '', computer, chat };
 
   return (
-    <div className="files-page">
+    <div className="files-page" {...drop.zone}>
+      {drop.over && <DropHint text={t('files.dropToUpload')} />}
       <div className="files-content stack-24">
         <PageHead
           // An assistant's files are a tab beside its chat; a group's are opened from its menu.

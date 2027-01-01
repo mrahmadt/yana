@@ -57,7 +57,7 @@ import { ChatSnapshot } from '../chat/events';
 import { lastMessages } from '../chat/last-message';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
-import { aiUsage, approvals, assistants, chats, files, messages, openWork, routines, spaces, user } from '../db/schema';
+import { aiUsage, approvals, assistants, chats, messages, openWork, routines, spaces, user } from '../db/schema';
 import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '../errors';
 import { DescribeService } from '../files/describe';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
@@ -494,12 +494,11 @@ export class AppController {
   @UseGuards(SignedInGuard)
   async counts(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<AssistantCounts> {
     const { row } = await this.ownAssistant(request, id);
-    const [ofFiles, ofOpenWork, ofRoutines] = await Promise.all([
-      this.db.$count(files, eq(files.assistantId, row.id)),
+    const [ofOpenWork, ofRoutines] = await Promise.all([
       this.db.$count(openWork, and(eq(openWork.assistantId, row.id), eq(openWork.status, 'open'))),
       this.db.$count(routines, eq(routines.assistantId, row.id)),
     ]);
-    return { files: ofFiles, openWork: ofOpenWork, routines: ofRoutines };
+    return { openWork: ofOpenWork, routines: ofRoutines };
   }
 
   // Changes the assistant's settings that are sent; the others stay. Null for the models, the effort level and the

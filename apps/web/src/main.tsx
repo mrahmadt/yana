@@ -59,7 +59,10 @@ import { PluginsPage } from './plugins/plugins-page';
 import { SignInBackPage } from './plugins/sign-in';
 import { SetupPage } from './setup/setup-page';
 import './styles.css';
+import { guardDrops } from './files/drop';
 import { startI18n } from './i18n';
+
+guardDrops();
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
 
