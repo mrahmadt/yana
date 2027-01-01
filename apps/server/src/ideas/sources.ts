@@ -483,7 +483,12 @@ export class IdeaSources {
               .innerJoin(chats, eq(chats.id, messages.chatId))
               .where(and(inArray(messages.id, ids), gt(messages.seq, chats.deletedThrough))),
           ),
-          kept('routine', (ids) => this.db.select({ id: routines.id }).from(routines).where(inArray(routines.id, ids))),
+          kept('routine', (ids) =>
+            this.db
+              .select({ id: routines.id })
+              .from(routines)
+              .where(and(inArray(routines.id, ids), eq(routines.enabled, true), eq(routines.done, false))),
+          ),
           // What the person wrote about themselves, or about the space, while it is not empty.
           kept('aboutYou', (ids) =>
             this.db

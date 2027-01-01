@@ -556,7 +556,7 @@ describe('a round of ideas', () => {
     // Many short messages: what is collected shrinks until the request fits.
     await yana.db.db.delete(messages);
     await yana.db.db.delete(ideaRounds);
-    for (let n = 0; n < 100; n += 1) await say(nora, 'user', `Short ${n}: ${'word '.repeat(9)}`);
+    for (let n = 0; n < 100; n += 1) await say(nora, 'user', `Short ${n}: ${'word '.repeat(7)}`);
     expect(await run()).toBe('none');
     expect(prompt()).toContain('Short 99:');
     expect(prompt()).not.toContain('Short 0:');
@@ -757,7 +757,7 @@ describe('a round of ideas', () => {
       });
     expect(await run()).toBe('ideas');
     expect(await titles()).toEqual(['Send the lease notice in time']);
-    await yana.db.db.delete(routines);
+    await yana.db.db.update(routines).set({ enabled: false });
     expect(await titles()).toEqual([]);
     // A refused title goes to the model only while what it rests on is there.
     await yana.db.db.update(ideas).set({ state: 'refused' });

@@ -46,9 +46,12 @@ export class IdeaRounds {
     const whole = (input: IdeaInput) => size(IDEAS_SYSTEM + ideasPrompt(input));
     const fixed = size(IDEAS_SYSTEM) + 500;
     let read = await this.sources.read(userId, spaceId, own);
-    for (let share = 1, tries = 0; read && whole(read.input) > room && tries < 8; tries += 1) {
-      share *= Math.max(0, (room - fixed) / (whole(read.input) - fixed)) * 0.9;
+    for (let share = 1, tries = 0; read && whole(read.input) > room && tries < 12; tries += 1) {
+      const before = whole(read.input);
+      share *= Math.max(0, (room - fixed) / (before - fixed)) * 0.9;
       read = await this.sources.read(userId, spaceId, own, share);
+      // A share that is still above what was collected changes nothing: go down faster.
+      if (read && whole(read.input) >= before) share /= 2;
     }
     if (!read) return null;
     if (whole(read.input) > room) {
