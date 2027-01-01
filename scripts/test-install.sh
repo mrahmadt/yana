@@ -2,6 +2,8 @@
 # Exercise the packaged installer with no registry, host firewall or daemon access.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The bash 3.2 of macOS takes the first byte of a letter such as … for a part of the name before it: ${name}…
+if LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*['$'\x80''-'$'\xff'']' install.sh scripts/*.sh scripts/updater/*.sh; then exit 1; fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'echo "Failed at line $LINENO" >&2; tail -20 "$tmp/out" >&2' ERR
