@@ -30,7 +30,11 @@ matters and keeps working while you are away. You use them in a browser, on your
 <summary><picture><source media="(prefers-color-scheme: dark)" srcset="brand/social/readme-button-server-dark.png"><img src="brand/social/readme-button-server-light.png" alt="Install the server: show the command" width="300"></picture></summary>
 <div align="left">
 
-Run this on the computer or server that will run Yana, then open the link it prints ([more about installing](#install)):
+You need Docker; on Ubuntu and Debian the installer can add it. On a rented cloud server, read
+[the steps that keep the setup private](docs/install.md#guided-setup-on-a-rented-cloud-server) first.
+
+On the computer or server that will run Yana, on a network you trust, run this in the folder where Yana should live. Then
+open the link it prints. [More about installing](#install)
 
 ```sh
 curl -qfsSL --proto "=https" https://github.com/mrahmadt/yana/releases/download/server-latest/install.sh | bash
