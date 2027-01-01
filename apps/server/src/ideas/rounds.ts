@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { AiError } from '@app/ai';
 import { IDEA_DAYS, IDEA_READING_CALLS, IDEAS_MAX } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
@@ -228,8 +229,11 @@ export class IdeaRounds {
           web: !own.sourcesOff.includes('web'),
           calls: IDEA_READING_CALLS,
           chars: READ_CHARS,
-          // Counted as the model's calls are: the request as a message, in JSON.
-          room: room - size(IDEAS_SYSTEM) - size(JSON.stringify(ideasPrompt(input))) - READING_FIXED,
+          // Counted as the model's calls are: the request as a message, in JSON. A fifth of what is left stays free
+          // for what the model writes between its calls.
+          room: Math.floor(
+            (room - size(IDEAS_SYSTEM) - size(JSON.stringify(ideasPrompt(input))) - READING_FIXED) * 0.8,
+          ),
           size,
         },
         timeout,
@@ -279,9 +283,31 @@ export class IdeaRounds {
           { ...meta, session: randomUUID() },
         );
         // The answer is what the model wrote after the last thing it read.
-        for await (const part of parts) {
-          if (part.type === 'text') answer += part.text;
-          else if (part.type === 'tool-call') answer = '';
+        try {
+          for await (const part of parts) {
+            if (part.type === 'text') answer += part.text;
+            else if (part.type === 'tool-call') answer = '';
+          }
+        } catch (error) {
+          // The window filled though the count left room, as with a model that writes much between its calls: one
+          // last call, from what was read, cut to what fits.
+          if (!(error instanceof AiError) || error.code !== 'context') throw error;
+          const prompt = ideasPrompt(input);
+          const given = reads.readings.map((each) => ({ head: each.head, text: each.text }));
+          const left = room - size(system) - size(prompt) - READING_FIXED;
+          const takes = given.reduce((sum, each) => sum + size(each.head + each.text), 0);
+          const share = takes > left ? Math.max(0, left) / takes : 1;
+          const request = {
+            system,
+            prompt: [
+              prompt,
+              'What was read for this round:',
+              ...given.map((each) => each.head + each.text.slice(0, Math.floor(each.text.length * share))),
+              LAST_LINE,
+            ].join('\n\n'),
+            maxOutputTokens,
+          };
+          answer = (await this.ai.generate(ref, { ...request, timeoutMs: TIMEOUT_MS, once: true }, meta)).text;
         }
         if (timeout.aborted) throw new Error('it took too long');
       } else {
