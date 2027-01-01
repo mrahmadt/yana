@@ -117,7 +117,7 @@ export class IdeasService {
       .select({ outcome: ideaRounds.outcome })
       .from(ideaRounds)
       .where(and(eq(ideaRounds.userId, userId), eq(ideaRounds.spaceId, spaceId)));
-    return round?.outcome === 'failed' ? 'failed' : 'ready';
+    return round?.outcome === 'failed' || round?.outcome === 'failedAgain' ? 'failed' : 'ready';
   }
 
   private async mine(userId: string, spaceId: string): Promise<void> {
