@@ -536,6 +536,11 @@ a {
   .input::-webkit-date-and-time-value {
     text-align: start;
   }
+
+  /* Its own look ignores a smallest height. */
+  .select {
+    block-size: var(--control-height);
+  }
 }
 
 .input[aria-invalid="true"],

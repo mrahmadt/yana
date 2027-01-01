@@ -82,7 +82,7 @@ import { modelName, useModelChoices } from './model-names';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { type AgendaGroup, agenda, urgent } from './routine-agenda';
 import { CheckFilter, HookDetails } from './routine-hook';
-import { IDEAS, ideaStart, ownIdeaStart, type RoutineStart } from './routine-ideas';
+import { IDEAS, ideaStart, ownIdeaStart, type RoutineStart, usualStart } from './routine-ideas';
 import { dayTime, duration, OUTCOME_ICON, OUTCOME_TONE, type Outcome, outcomeOf, RunUsage } from './routine-runs';
 import { useAssistantDetail } from './settings-nav';
 import type { ShellContext } from './shell';
@@ -1289,10 +1289,15 @@ function Editor({
     JSON.stringify(repeat) === JSON.stringify(original.repeat);
   const schedule = { date, time, repeat, version: when?.occurrenceId };
   const windowed = repeat?.kind === 'interval' && repeat.days;
+  // The date and time of a new schedule fill themselves in, until the person chooses their own.
+  const [ownStart, setOwnStart] = useState(!!original.date);
+  const usual = (rule: typeof repeat) => (ownStart ? {} : usualStart(rule, timeZone));
+  const startOf = (rule: typeof repeat) => (rule?.kind === 'interval' ? `interval ${!!rule.days}` : rule?.kind);
   const repeatProps = {
     repeat: repeat ?? null,
     busy,
-    set: (rule: typeof repeat) => setDraft({ ...draft, repeat: rule }),
+    set: (rule: typeof repeat) =>
+      setDraft({ ...draft, repeat: rule, ...(startOf(rule) !== startOf(repeat) && usual(rule)) }),
   };
   const valid = RoutinePreviewSchema.safeParse(schedule).success;
   const preview = useQuery({
@@ -1390,6 +1395,7 @@ function Editor({
     if (view === 'summary') return save();
     if (!stepReady) return;
     if (from) return done();
+    if (view === 'what') setDraft({ ...draft, ...usual(repeat) });
     go(view === 'type' ? 'what' : view === 'what' ? 'when' : 'summary');
   };
   const stopsAfterMatch = ((scheduled && !!repeat) || watching || !!check) && onlyWhenNeeded && endAfterReport;
@@ -1415,7 +1421,10 @@ function Editor({
                 required
                 readOnly={busy}
                 value={draft.date}
-                onChange={(event) => setDraft({ ...draft, date: event.target.value })}
+                onChange={(event) => {
+                  setOwnStart(true);
+                  setDraft({ ...draft, date: event.target.value });
+                }}
               />
             )}
           </Field>
@@ -1428,7 +1437,10 @@ function Editor({
                 required
                 readOnly={busy}
                 value={draft.time}
-                onChange={(event) => setDraft({ ...draft, time: event.target.value })}
+                onChange={(event) => {
+                  setOwnStart(true);
+                  setDraft({ ...draft, time: event.target.value });
+                }}
               />
             )}
           </Field>
@@ -1755,6 +1767,7 @@ function Editor({
                     checked={kind === 'schedule' ? scheduled : trigger === kind}
                     onChange={() => {
                       setTrigger(kind);
+                      if (kind === 'schedule') setDraft({ ...draft, ...usual(repeat) });
                       // Allowed for one kind of start only: others can write on a page than call an address.
                       setComputer(!!task?.computer && kind === started);
                       setReadsFiles(!!task?.files && kind === started);

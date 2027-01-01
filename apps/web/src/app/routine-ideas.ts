@@ -37,6 +37,16 @@ export function todayIn(timeZone: string, now = new Date()): string {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+// When a new routine starts unless the person says otherwise: an interval now, a part of the day at its usual start, and
+// all others in ten minutes.
+export function usualStart(repeat: Repeat | null | undefined, timeZone: string, now = new Date()) {
+  const interval = repeat?.kind === 'interval';
+  if (interval && repeat.days) return { date: todayIn(timeZone, now), time: '09:00' };
+  const at = interval ? now : new Date(now.getTime() + 10 * 60_000);
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return { date: todayIn(timeZone, at), time: time.format(at) };
+}
+
 // The Add form's starting values for an idea: today as the start, as the server then finds the next time.
 export function ideaStart(
   id: IdeaId,
