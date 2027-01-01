@@ -63,7 +63,7 @@ export const attachState = (assistantId: string, file: FileRef): AttachState => 
 // Adds a file to an assistant's Files, or to a group's (`groupId`), which every assistant of the group reads. A file
 // larger than Yana reads is taken only where an assistant can open it on its computer: asked first, so that a large
 // one is not sent to be refused.
-// `from`: the Files page, or the message box, whose files are described only once their message is sent.
+// `from`: the Files page, or the message box, whose files are in Files, and described, only once their message is sent.
 export async function uploadFile(
   owner: string | { groupId: string },
   file: File,
@@ -290,7 +290,7 @@ export function MessageFiles({ files, onOpen }: { files: MessageFile[]; onOpen?:
   );
 }
 
-// The file waiting to go with the next message. While it uploads it shows so; × only takes it off the message.
+// The file waiting to go with the next message. While it uploads it shows so; × takes it off the message.
 export function AttachChip({
   name,
   kind,
@@ -302,7 +302,7 @@ export function AttachChip({
 }: {
   name: string;
   kind: FileKind | null;
-  // The file once it is in Files: a picture shows its thumbnail.
+  // The file once it is uploaded: a picture shows its thumbnail.
   fileId?: string | null;
   uploading: boolean;
   // Why the file was not added; × takes the chip away.

@@ -1,4 +1,5 @@
 import { type FileView, MESSAGE_FILES_MAX, MESSAGE_IMAGES_MAX } from '@app/contracts';
+import { api } from '../api';
 import type { FileRef } from '../files/files';
 import { i18n } from '../i18n';
 
@@ -25,23 +26,39 @@ export type Draft = { text: string; attached: Attachment[]; ideas?: string[] };
 
 export const emptyDraft: Draft = { text: '', attached: [] };
 
-// Each assistant's message box while the app is open, so that visiting its Files and coming back keeps it. Not kept
-// across a reload.
+// Each assistant's message box while the app is open, so that visiting its Files and coming back keeps it, with the
+// files that upload meanwhile. Not kept across a reload.
 const drafts = new Map<string, Draft>();
+// The open chats, told when the files of their box change.
+const watching = new Map<string, Set<() => void>>();
 
 export const draftOf = (assistantId: string): Draft => drafts.get(assistantId) ?? emptyDraft;
 
 export function keepDraft(assistantId: string, draft: Draft): void {
-  // Only ready files are kept: an upload belongs to the page that started it, and a refusal was already read.
+  const before = draftOf(assistantId).attached;
   // A box without words holds no idea.
   const ideas = draft.text.trim() === '' ? [] : (draft.ideas ?? []);
   const kept: Draft = {
     text: draft.text,
-    attached: draft.attached.filter((item) => item.file !== null),
+    attached: draft.attached,
     ...(ideas.length > 0 && { ideas }),
   };
   if (kept.text === '' && kept.attached.length === 0) drafts.delete(assistantId);
   else drafts.set(assistantId, kept);
+  if (draftOf(assistantId).attached !== before) for (const told of watching.get(assistantId) ?? []) told();
+}
+
+export function watchAttached(assistantId: string, told: () => void): () => void {
+  const all = watching.get(assistantId) ?? new Set();
+  watching.set(assistantId, all.add(told));
+  return () => void all.delete(told);
+}
+
+// Changes the files of a box, whether its chat is open or not.
+export function changeAttached(assistantId: string, change: (list: Attachment[]) => Attachment[]): void {
+  const now = draftOf(assistantId);
+  const attached = change(now.attached);
+  if (attached !== now.attached) keepDraft(assistantId, { ...now, attached });
 }
 
 // The box after a send was refused: the words and the files of that send come back together, but only into a box that
@@ -149,6 +166,52 @@ export function settleUpload(
   return list
     .filter((item, at) => at === index || item.file?.id !== result.id)
     .map((item) => (item.key === key ? { ...item, name: result.name, file } : item));
+}
+
+// Each box's uploads and sends under way, and the files on the server that it let go of meanwhile. The same file picked
+// twice is one file there, so none is deleted while an upload may still give it to another chip, or a message that is
+// being sent may carry it.
+const uploads = new Map<string, { running: number; dropped: Set<string> }>();
+
+function uploadsOf(assistantId: string) {
+  const its = uploads.get(assistantId) ?? { running: 0, dropped: new Set<string>() };
+  uploads.set(assistantId, its);
+  return its;
+}
+
+const holds = (assistantId: string, id: string) => draftOf(assistantId).attached.some((item) => item.file?.id === id);
+
+// The server keeps one that is in Files. One that could not be deleted now goes by itself after a week.
+function deleteDropped(assistantId: string): void {
+  const { running, dropped } = uploadsOf(assistantId);
+  if (running > 0) return;
+  uploads.delete(assistantId);
+  for (const id of dropped)
+    if (!holds(assistantId, id)) void api('DELETE', `/api/files/${id}/unsent`).catch(() => undefined);
+}
+
+// Nothing that a box let go of is deleted until what is given back here is called: once a batch of uploads ended, or a
+// message was sent, or is back in the box.
+export function holdDropped(assistantId: string): () => void {
+  const its = uploadsOf(assistantId);
+  its.running += 1;
+  return () => {
+    its.running -= 1;
+    deleteDropped(assistantId);
+  };
+}
+
+// An upload of a box ended. Its file is let go of when no chip holds it: taken off meanwhile, or a picture too many.
+export function uploadEnded(assistantId: string, key: string, result: Parameters<typeof settleUpload>[2]): void {
+  changeAttached(assistantId, (list) => settleUpload(list, key, result));
+  if (!('error' in result) && !holds(assistantId, result.id)) uploadsOf(assistantId).dropped.add(result.id);
+}
+
+// × on a chip.
+export function takeOff(assistantId: string, chip: Attachment): void {
+  changeAttached(assistantId, (list) => list.filter((item) => item.key !== chip.key));
+  if (chip.file) uploadsOf(assistantId).dropped.add(chip.file.id);
+  deleteDropped(assistantId);
 }
 
 // The ids that go with the message, in the order of the chips.

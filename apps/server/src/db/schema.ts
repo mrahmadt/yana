@@ -1186,6 +1186,9 @@ export const files = pgTable(
     origin: text('origin', { enum: ['files', 'chat', 'assistant'] })
       .notNull()
       .default('files'),
+    // Added in the message box, and no message carried it yet: only the box shows it. Not in Files, and no assistant
+    // finds it. Send puts it in Files; taken off the message, or left for a week, it is deleted.
+    unsent: boolean('unsent').notNull().default(false),
     // When the person viewed, downloaded or used it in the chat, or the assistant read it.
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     // The number of the content it has now, from 1. The one that it had before is in `file_versions`.

@@ -847,6 +847,93 @@ describe('the versions of a file', () => {
   });
 });
 
+// A file added in the message box is in Files only once its message is sent.
+describe('a file that waits in the message box', () => {
+  const upload = async (name: string, from: 'chat' | 'files' = 'chat', base = `/api/assistants/${assistant}`) =>
+    (await owner.upload(`${base}/files?from=${from}`, name, Buffer.from(`About ${name}`))).json as FileView;
+  const names = async (base: string) =>
+    ((await owner.get(`${base}/files`)).json as FileView[]).map((file) => file.name);
+  const takeOff = async (id: string) => (await owner.raw('DELETE', `/api/files/${id}/unsent`)).status;
+  const there = async (id: string) => (await owner.raw('GET', `/api/files/${id}/content`)).status === 200;
+  const filesDir = () => yana.app.get<Config>(CONFIG).FILES_DIR;
+
+  it('is in no list and no search until it is sent, and × deletes it', async () => {
+    const own = `/api/assistants/${assistant}`;
+    const waits = await upload('unsent-plan.txt');
+    // The box shows it.
+    expect(await there(waits.id)).toBe(true);
+    expect(await names(own)).not.toContain('unsent-plan.txt');
+    expect(await names(`/api/spaces/${spaceId}`)).not.toContain('unsent-plan.txt');
+    await upload('unsent-plan-of-files.txt', 'files');
+    ai.script = [{ name: 'files_find', args: { query: 'unsent-plan' } }];
+    await say(chat, { text: 'Find my plan.' });
+    expect(lastAsked()).toContain('unsent-plan-of-files.txt');
+    expect(lastAsked()).not.toContain('unsent-plan.txt');
+
+    expect(await takeOff(waits.id)).toBe(204);
+    expect(await there(waits.id)).toBe(false);
+    expect(readdirSync(filesDir())).not.toContain(waits.id);
+
+    const sent = await upload('sent-plan.txt');
+    await say(chat, { text: 'Read it.', files: [sent.id] });
+    expect(await names(own)).toContain('sent-plan.txt');
+    expect(await names(`/api/spaces/${spaceId}`)).toContain('sent-plan.txt');
+    // Attached again and taken off: it is in Files, and stays.
+    expect((await upload('sent-plan.txt')).id).toBe(sent.id);
+    expect(await takeOff(sent.id)).toBe(204);
+    expect(await there(sent.id)).toBe(true);
+  });
+
+  it('comes into Files when it is added there too', async () => {
+    const waits = await upload('both.txt');
+    expect((await upload('both.txt', 'files')).id).toBe(waits.id);
+    expect(await names(`/api/assistants/${assistant}`)).toContain('both.txt');
+    await takeOff(waits.id);
+    expect(await there(waits.id)).toBe(true);
+  });
+
+  it('is the same in a group', async () => {
+    const about = { personality: null, kite: null, instructions: INSTRUCTIONS, about: '' };
+    const other = (await owner.post(`/api/spaces/${spaceId}/assistants`, { name: 'Omar', ...about })).json.id;
+    const made = await owner.post(`/api/spaces/${spaceId}/groups`, { name: 'Box', assistantIds: [assistant, other] });
+    const group = made.json as GroupView;
+    const base = `/api/groups/${group.id}`;
+    const gone = await upload('group-gone.txt', 'chat', base);
+    const sent = await upload('group-sent.txt', 'chat', base);
+    expect(await names(base)).not.toContain('group-sent.txt');
+    await takeOff(gone.id);
+    expect(await there(gone.id)).toBe(false);
+    await say(group.chatId, { text: '@Nora Read it', files: [sent.id] }, `${base}/chat`);
+    expect(await names(base)).toContain('group-sent.txt');
+  });
+
+  it('goes by itself after a week; one that was sent stays', async () => {
+    const old = await upload('old.txt');
+    const recent = await upload('recent.txt');
+    const sent = await upload('sent-long-ago.txt');
+    await say(chat, { text: 'Read it.', files: [sent.id] });
+    await yana.db.pool.query(`update files set created_at = now() - interval '8 days' where id = any($1)`, [
+      [old.id, sent.id],
+    ]);
+    utimesSync(`${filesDir()}/${old.id}`, new Date(0), new Date(0));
+    await yana.app.get(FilesService).sweep();
+    expect([await there(old.id), await there(recent.id), await there(sent.id)]).toEqual([false, true, true]);
+    expect(readdirSync(filesDir())).not.toContain(old.id);
+  });
+
+  it('is not taken off by another person', async () => {
+    const waits = await upload('mine.txt');
+    expect((await yana.browser().raw('DELETE', `/api/files/${waits.id}/unsent`)).status).toBe(401);
+    const stranger = yana.browser();
+    const sara = { name: 'Sara', email: 'sara@example.com', password: 'correct horse 3' };
+    await owner.post('/api/people', sara);
+    const signedIn = await stranger.post('/api/auth/sign-in/email', { email: sara.email, password: sara.password });
+    expect(signedIn.status).toBe(200);
+    expect((await stranger.raw('DELETE', `/api/files/${waits.id}/unsent`)).status).toBe(204);
+    expect(await there(waits.id)).toBe(true);
+  });
+});
+
 describe('file_to_computer', () => {
   const upload = async (name: string, bytes: Buffer) =>
     (await owner.upload(`/api/assistants/${assistant}/files?from=files`, name, bytes)).json.id as string;

@@ -150,6 +150,8 @@ const NO_LONGER_UNUSED = 'files.noLongerUnused';
 // Folders without a row are deleted when they are older than this: an upload in progress has no row yet.
 const SWEEP_AFTER_MS = 60 * 60_000;
 const SWEEP_EVERY_MS = 60 * 60_000;
+// How long a file added in the message box waits there for its message.
+const UNSENT_KEPT = sql`interval '7 days'`;
 // The total of an assistant's files that brings the notice (a notice, not a block), and the most files a card of
 // unused files lists.
 export const STORAGE_NOTICE = 1024 * 1024 * 1024;
@@ -315,7 +317,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const rows = await this.db
       .select()
       .from(files)
-      .where(and(eq(files.userId, userId), ownedBy(whose)))
+      .where(and(eq(files.userId, userId), ownedBy(whose), eq(files.unsent, false)))
       .orderBy(desc(files.createdAt));
     return rows.map(fileView);
   }
@@ -334,6 +336,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       .where(
         and(
           eq(files.userId, userId),
+          eq(files.unsent, false),
           or(
             inArray(
               files.assistantId,
@@ -349,8 +352,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
 
   // Keeps a file that the person adds, as it comes: written to the disk first, so that a large one is never held in
   // memory. The same bytes under the same name give back the file kept before, so an upload that is retried makes no
-  // second one. `origin`: added in Files, or in the chat's message box, where it is described only once a message
-  // carries it. `computer`: whether the assistant can open one that Yana cannot read, or one larger than Yana reads.
+  // second one. `origin`: added in Files, or in the chat's message box, where it is in Files, and described, only once
+  // a message carries it. `computer`: whether the assistant can open one that Yana cannot read, or one larger than Yana reads.
   async upload(
     userId: string,
     owner: FileOwner,
@@ -412,7 +415,35 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       'groupId' in whose
         ? await this.groupOf(userId, whose.groupId)
         : await this.assistantOf(userId, whose.assistantId);
-    const same = await this.same(userId, whose, name, sha256);
+    const stateOf = (kind: string) =>
+      // One that an assistant wrote comes with its description.
+      assistant.describeFiles && origin !== 'assistant' && !isUnreadable(kind)
+        ? origin === 'chat'
+          ? 'draft'
+          : 'waiting'
+        : 'done';
+    // The file when it is there already. One that waits in the message box waits on from now, or, added in any other
+    // way, is in Files from now. Undefined when there is none, also when it was just sent or taken off the message.
+    const again = async (): Promise<FileRow | undefined> => {
+      const same = await this.same(userId, whose, name, sha256);
+      if (!same?.unsent) return same;
+      const [row] = await this.db
+        .update(files)
+        .set({
+          createdAt: new Date(),
+          ...(origin !== 'chat' && {
+            unsent: false,
+            origin,
+            changedIn: writer?.replyId,
+            descriptionState: stateOf(same.kind),
+          }),
+        })
+        .where(and(eq(files.id, same.id), eq(files.unsent, true)))
+        .returning();
+      if (row && !row.unsent) await this.added(userId, whose, row);
+      return row;
+    };
+    const same = await again();
     if (same) return fileView(same);
     const content = await read();
     const id = randomUUID();
@@ -430,14 +461,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
             name,
             ...content.columns,
             origin,
+            unsent: origin === 'chat',
             changedIn: writer?.replyId,
-            // One that an assistant wrote comes with its description.
-            descriptionState:
-              assistant.describeFiles && origin !== 'assistant' && !isUnreadable(content.columns.kind)
-                ? origin === 'chat'
-                  ? 'draft'
-                  : 'waiting'
-                : 'done',
+            descriptionState: stateOf(content.columns.kind),
           })
           .onConflictDoNothing()
           .returning();
@@ -450,19 +476,29 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       throw error;
     }
     if (saved) {
-      // The file is kept: a failure of the notice is logged, never undone into the upload.
-      await this.checkStorage(userId, whose).catch((error) => {
-        noteError('files', error);
-        this.logger.warn(`The storage notice could not be checked: ${error instanceof Error ? error.message : error}`);
-      });
-      if (saved.descriptionState === 'waiting') this.onWaiting?.(whose);
+      if (!saved.unsent) await this.added(userId, whose, saved);
       return fileView(saved);
     }
     // The same upload, at the same moment, won.
     await rm(folder, { recursive: true, force: true });
-    const won = await this.same(userId, whose, name, sha256);
+    const won = await again();
     if (!won) throw new NotFoundException(GONE);
     return fileView(won);
+  }
+
+  // After a file came into Files. It is kept: a failure of the notice is logged, never undone into the upload.
+  private async added(userId: string, owner: FileOwner, row?: FileRow): Promise<void> {
+    await this.checkStorage(userId, owner).catch((error) => {
+      noteError('files', error);
+      this.logger.warn(`The storage notice could not be checked: ${error instanceof Error ? error.message : error}`);
+    });
+    if (row?.descriptionState === 'waiting') this.onWaiting?.(owner);
+  }
+
+  // After a message put the files of its box in Files: an open Files page reads its list again.
+  async sent(userId: string, owner: FileOwner): Promise<void> {
+    this.changed(userId, { assistantId: null, groupId: null, ...owner });
+    await this.added(userId, owner);
   }
 
   // What a file holds, read and checked: a picture and a PDF by their bytes, whatever the name. It throws, in words for
@@ -885,7 +921,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       const alike = await this.db
         .select()
         .from(files)
-        .where(and(eq(files.userId, userId), ownedBy(owner), eq(files.sha256, sha256)));
+        .where(and(eq(files.userId, userId), ownedBy(owner), eq(files.sha256, sha256), eq(files.unsent, false)));
       const same = alike.find((row) => plain(shownName(row)) === plain(wanted));
       if (same) return { name: shownName(same), result: 'same' };
       const name = await this.freeName(userId, owner, wanted);
@@ -934,6 +970,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         and(
           eq(files.userId, userId),
           ownedBy(owner),
+          eq(files.unsent, false),
           sql`lower(coalesce(${files.displayName}, ${files.name})) = lower(${name})`,
         ),
       )
@@ -948,7 +985,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         await this.db
           .select({ name: files.name, displayName: files.displayName })
           .from(files)
-          .where(and(eq(files.userId, userId), ownedBy(owner)))
+          .where(and(eq(files.userId, userId), ownedBy(owner), eq(files.unsent, false)))
       ).map((row) => shownName(row).toLowerCase()),
     );
     const [, stem = wanted, extension = ''] = /^(.*?)(\.[^.]*)?$/.exec(wanted) ?? [];
@@ -1207,7 +1244,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const [row] = await this.db
       .select({ id: files.id })
       .from(files)
-      .where(and(eq(files.userId, userId), ownedBy(owner)))
+      .where(and(eq(files.userId, userId), ownedBy(owner), eq(files.unsent, false)))
       .limit(1);
     return Boolean(row);
   }
@@ -1221,7 +1258,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     limit: number,
   ): Promise<{ matched: boolean; files: FoundFile[] }> {
     const words = searchWords(query);
-    const own = and(eq(files.userId, userId), ownedBy(owner));
+    const own = and(eq(files.userId, userId), ownedBy(owner), eq(files.unsent, false));
     const found = (rows: { row: FileRow; matchAt: number | null; page?: number }[]) =>
       rows.map(({ row, matchAt, page }) => ({ ...fileView(row), chars: row.chars, matchAt, ...(page && { page }) }));
     if (words.length > 0) {
@@ -1285,6 +1322,15 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     await rm(this.folderOf(row.id), { recursive: true, force: true });
     const owner = ownerIn(row);
     if (owner) await this.refreshUnused(userId, owner);
+  }
+
+  // Deletes a file that was taken off the message before it was sent. One that is in Files stays.
+  async removeUnsent(userId: string, fileId: string): Promise<void> {
+    const [row] = await this.db
+      .delete(files)
+      .where(and(eq(files.id, fileId), eq(files.userId, userId), eq(files.unsent, true)))
+      .returning({ id: files.id });
+    if (row) await rm(this.folderOf(row.id), { recursive: true, force: true });
   }
 
   // Which of these files still exist.
@@ -1355,7 +1401,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         .select({ bytes: sql<string>`coalesce(sum(${files.size} + coalesce(${fileVersions.size}, 0)), 0)` })
         .from(files)
         .leftJoin(fileVersions, eq(fileVersions.fileId, files.id))
-        .where(and(eq(files.userId, userId), ownedBy(owner)));
+        .where(and(eq(files.userId, userId), ownedBy(owner), eq(files.unsent, false)));
       if (Number(total?.bytes ?? 0) < STORAGE_NOTICE) return false;
       const [recent] = await tx
         .select({ id: fileNotices.id })
@@ -1549,10 +1595,11 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     }
   }
 
-  // Deletes folders that no file has any more: those of an assistant, space or account that was deleted (their rows
-  // go with them), and of an upload that broke off.
+  // Deletes the files that waited too long for their message, and the folders that no file has any more: theirs, those
+  // of an assistant, space or account that was deleted (their rows go with them), and of an upload that broke off.
   async sweep(): Promise<void> {
     try {
+      await this.db.delete(files).where(and(eq(files.unsent, true), sql`${files.createdAt} < now() - ${UNSENT_KEPT}`));
       const names = await readdir(this.config.FILES_DIR).catch(() => [] as string[]);
       const ids = names.filter((name) => /^[0-9a-f-]{36}$/.test(name));
       if (ids.length === 0) return;

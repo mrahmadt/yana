@@ -57,8 +57,8 @@ export function partOf(range: string | undefined, size: number): { start: number
 }
 
 // An uploaded file: the body as it comes, its name from X-File-Name, and where it was added. `?from=files`: on the
-// Files page, described at once. Else (the message box, or a page of before that does not say) a draft, described only
-// once a message carries it.
+// Files page, described at once. Else (the message box, or a page of before that does not say) a draft, in Files and
+// described only once a message carries it.
 function sent(request: AuthedRequest): { name: string; content: Readable; from: 'files' | 'chat' } {
   if (!(request.body instanceof Readable))
     throw new BadRequestException(untranslated('Send the file as application/octet-stream'));
@@ -267,6 +267,13 @@ export class FilesController {
   @HttpCode(204)
   async close(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.files.closeNotice(userId(request), id);
+  }
+
+  // × on a file in the message box: deleted unless it is in Files.
+  @Delete('files/:id/unsent')
+  @HttpCode(204)
+  removeUnsent(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.files.removeUnsent(userId(request), id);
   }
 
   @Delete('files/:id')

@@ -1069,7 +1069,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .returning();
           if (attached.length > 0 && waiting[0]) {
             await tx.insert(messageFiles).values(fileRows(waiting[0].id));
-            await tx.update(files).set({ lastUsedAt: new Date() }).where(inArray(files.id, fileIds));
+            await tx.update(files).set({ lastUsedAt: new Date(), unsent: false }).where(inArray(files.id, fileIds));
             await this.sentWith(tx, fileIds, waiting[0].id);
           }
           await takeUp(tx);
@@ -1105,7 +1105,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const person = saved.find((row) => row.role === 'user');
         if (attached.length > 0 && person) {
           await tx.insert(messageFiles).values(fileRows(person.id));
-          await tx.update(files).set({ lastUsedAt: new Date() }).where(inArray(files.id, fileIds));
+          await tx.update(files).set({ lastUsedAt: new Date(), unsent: false }).where(inArray(files.id, fileIds));
           await this.sentWith(tx, fileIds, person.id);
         }
         await takeUp(tx);
@@ -1128,6 +1128,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     // Files used now drop off an open card of unused files.
     if (attached.length > 0) await this.files.refreshUnused(userId, filesOf(chat));
+    if (attached.some((row) => row.unsent)) await this.files.sent(userId, filesOf(chat));
     const message = rows.find((row) => row.role === 'user');
     const reply = rows.find((row) => row.id === run.id);
     if (message?.delivery === 'waiting') {

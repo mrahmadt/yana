@@ -98,6 +98,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { Trans, useTranslation } from 'react-i18next';
@@ -161,15 +162,19 @@ import {
   addPicked,
   addReady,
   afterRefusal,
+  changeAttached,
   type Draft,
   draftOf,
+  holdDropped,
   ideasAt,
   imagesFull,
   isUploading,
   keepDraft,
   readyFiles,
-  settleUpload,
+  takeOff,
+  uploadEnded,
   uploadQueue,
+  watchAttached,
 } from './drafts';
 import { listenToChats } from './events';
 import { inUse, onUse } from './in-use';
@@ -351,14 +356,30 @@ export function ChatView({
     after: number;
     quote?: MessageQuote;
   } | null>(null);
-  // The files that go with the next message, in order: uploading, ready or refused.
-  const [attached, setAttached] = useState<Draft['attached']>(() => draftOf(ownerId).attached);
+  // The files that go with the next message, in order: uploading, ready or refused. They are kept outside this page, so
+  // that an upload goes on while the person is on another one.
+  const attached = useSyncExternalStore(
+    useCallback((told) => watchAttached(ownerId, told), [ownerId]),
+    () => draftOf(ownerId).attached,
+  );
+  const setAttached = (change: (list: Draft['attached']) => Draft['attached']) => changeAttached(ownerId, change);
+  // A refusal was read once the person leaves; one that comes while they are away is there when they come back.
+  useEffect(
+    () => () =>
+      changeAttached(ownerId, (list) =>
+        list.some((item) => item.error !== null) ? list.filter((item) => item.error === null) : list,
+      ),
+    [ownerId],
+  );
   // The box as it is now, for an answer that comes later; kept for the assistant while the person is on another page.
   // The ideas of the Ideas page whose message is in the box: they go with the message, and leave with its words.
   const [ideas, setIdeas] = useState<string[]>(() => draftOf(ownerId).ideas ?? []);
   const now = useRef<Draft>({ text: draft, attached, ideas });
   now.current = { text: draft, attached, ideas };
-  useEffect(() => keepDraft(ownerId, { text: draft, attached, ideas }), [ownerId, draft, attached, ideas]);
+  useEffect(
+    () => keepDraft(ownerId, { text: draft, attached: draftOf(ownerId).attached, ideas }),
+    [ownerId, draft, ideas],
+  );
   // The words at which the box's ideas changed, for Undo and Redo, and the words before the last change.
   const ideasKnown = useRef(new Map<string, string[]>());
   const draftWas = useRef(draft);
@@ -497,8 +518,8 @@ export function ChatView({
 
   const queryClient = useQueryClient();
 
-  // Files picked in the box are added to the assistant's Files at once (in a group's chat, to the group's), three at
-  // a time, and wait there for the message. Each chip shows how its own upload went.
+  // Files picked in the box are uploaded at once, three at a time, and wait on the server for the message, which puts
+  // them in the assistant's Files (in a group's chat, in the group's). Each chip shows how its own upload went.
   async function attach(picked: (File | LaterFile)[]) {
     const to = assistant?.id ?? (group && { groupId: group.id });
     if (!to || picked.length === 0) return;
@@ -506,42 +527,38 @@ export function ChatView({
       attached: next,
       added,
       from,
-      left,
+      left: over,
       imagesLeft,
     } = addPicked(
-      now.current.attached,
+      draftOf(ownerId).attached,
       picked.map((file) => ({ name: file.name, image: IMAGE_TYPES.includes(file.type) })),
     );
-    setAttached(next);
+    setAttached(() => next);
     setComputerOn(false);
     setAttachProblem(
-      left > 0
+      over > 0
         ? t('files.tooMany', { max: MESSAGE_FILES_MAX })
         : imagesLeft > 0
           ? t('files.tooManyImages', { max: MESSAGE_IMAGES_MAX })
           : null,
     );
-    await queue.current.add(
-      added.map((chip, index) => async () => {
-        const one = picked[from[index] ?? -1];
-        if (!one) return;
-        const file = one instanceof File ? one : await one.read().catch(() => null);
-        if (!file) {
-          setAttached((list) => settleUpload(list, chip.key, { error: t('chat.photos.failed'), computerOff: false }));
-          return;
-        }
-        try {
-          const view = await uploadFile(to, file, 'chat');
-          setAttached((list) => settleUpload(list, chip.key, view));
-        } catch (cause) {
-          setAttached((list) =>
-            settleUpload(list, chip.key, { error: errorText(cause), computerOff: needsComputer(cause) }),
-          );
-        }
-      }),
-    );
-    if (!assistant) return;
-    void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
+    const tasks = added.map((chip, index) => async () => {
+      const one = picked[from[index] ?? -1];
+      if (!one) return;
+      const file = one instanceof File ? one : await one.read().catch(() => null);
+      if (!file) {
+        uploadEnded(ownerId, chip.key, { error: t('chat.photos.failed'), computerOff: false });
+        return;
+      }
+      try {
+        uploadEnded(ownerId, chip.key, await uploadFile(to, file, 'chat'));
+      } catch (cause) {
+        uploadEnded(ownerId, chip.key, { error: errorText(cause), computerOff: needsComputer(cause) });
+      }
+    });
+    const release = holdDropped(ownerId);
+    await queue.current.add(tasks);
+    release();
   }
   const paperclip = useRef<HTMLButtonElement>(null);
   const [photosDenied, setPhotosDenied] = useState(false);
@@ -856,8 +873,9 @@ export function ChatView({
     haptic('light');
     // The box empties at once, for the next message. A message that was not sent comes back with its files, unless
     // something was written or attached meanwhile. Refused files are not sent, and go.
+    const release = holdDropped(ownerId);
     setDraft('');
-    setAttached([]);
+    setAttached(() => []);
     setIdeas([]);
     setAttachProblem(null);
     setPhotosDenied(false);
@@ -882,10 +900,11 @@ export function ChatView({
     } else if (!sent) {
       const back = afterRefusal(now.current, { text, attached: kept, ideas: taken });
       setDraft(back.text);
-      setAttached(back.attached);
+      setAttached(() => back.attached);
       setIdeas(back.ideas ?? []);
       setReplyingTo((later) => later ?? answers);
     }
+    release();
   }
 
   async function stop() {
@@ -1350,7 +1369,7 @@ export function ChatView({
                   error={item.error}
                   onOpen={item.file ? () => item.file && setPreviewing(item.file) : undefined}
                   onRemove={() => {
-                    setAttached((list) => list.filter((other) => other.key !== item.key));
+                    takeOff(ownerId, item);
                     box.current?.focus();
                   }}
                 />

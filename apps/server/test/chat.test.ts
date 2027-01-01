@@ -3495,7 +3495,7 @@ describe('a routine that reads Files', () => {
       expect((await runs())[0]).toMatchObject({ status: 'complete' });
     };
     const upload = async (name: string, bytes: Buffer): Promise<string> =>
-      (await admin.upload(`/api/assistants/${id}/files`, name, bytes)).json.id;
+      (await admin.upload(`/api/assistants/${id}/files?from=files`, name, bytes)).json.id;
     return { id, work, item, run, runs, settled, upload };
   };
   const system = () => String(ai.requests.at(-1)?.messages[0]?.content);
@@ -6669,7 +6669,7 @@ describe('files', () => {
   const asked = () =>
     (ai.requests.at(-1)?.messages ?? []).filter((message) => message.role === 'user').map((m) => m.content);
   const upload = (name: string, bytes: Buffer | string, to = assistant, person = admin) =>
-    person.upload(`/api/assistants/${to}/files`, name, Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes));
+    person.upload(`/api/assistants/${to}/files?from=files`, name, Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes));
   const windowIs = (tokens: number | null) =>
     yana.db.pool.query(
       `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
@@ -6690,6 +6690,8 @@ describe('files', () => {
       ).json.id as string;
     assistant = await make('Filer');
     other = await make('Other');
+    // Descriptions have their own tests: here they would take room from what files_find gives.
+    await admin.patch(`/api/assistants/${assistant}`, { describeFiles: false });
     chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId;
   });
 
@@ -8544,7 +8546,7 @@ describe('pdfs', () => {
   // What the newest tool result gave (this test server writes a result's parts as text).
   const lastResult = () => textOf(sentOf().findLast((message) => message.role === 'tool')?.content ?? '');
   const upload = (name: string, bytes: Buffer, person = admin) =>
-    person.upload(`/api/assistants/${assistant}/files`, name, bytes);
+    person.upload(`/api/assistants/${assistant}/files?from=files`, name, bytes);
   // The test model as a route that takes PDFs (OpenAI's own package), or OpenRouter, which takes their text.
   const route = (provider: 'openai' | 'openrouter' | 'openai-compatible') =>
     yana.db.pool.query(`update ai_connections set provider = $2, limits = '{}'::jsonb where id = $1`, [

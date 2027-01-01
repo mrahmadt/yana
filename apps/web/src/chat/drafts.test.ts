@@ -1,5 +1,6 @@
-import type { FileView } from '@app/contracts';
-import { describe, expect, it } from 'vitest';
+import { type FileView, MESSAGE_IMAGES_MAX } from '@app/contracts';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../api';
 import {
   type Attachment,
   addIdea,
@@ -9,14 +10,20 @@ import {
   type Draft,
   draftOf,
   emptyDraft,
+  holdDropped,
   ideasAt,
   isUploading,
   keepDraft,
   readyFiles,
   runLimited,
   settleUpload,
+  takeOff,
+  uploadEnded,
   uploadQueue,
+  watchAttached,
 } from './drafts';
+
+vi.mock('../api', () => ({ api: vi.fn(async () => undefined) }));
 
 const texts = (names: string[]) => names.map((name) => ({ name, image: false }));
 const file = { id: 'f1', name: 'car-policy.txt', kind: 'text' as const };
@@ -26,6 +33,7 @@ const ready = (id: string, name = `${id}.txt`): Attachment => ({
   file: { id, name, kind: 'text' },
   error: null,
 });
+const waiting = (key: string): Attachment => ({ key, name: `${key}.txt`, file: null, error: null });
 const sent: Draft = { text: 'When does it end?', attached: [ready('f1', file.name)] };
 const view = (id: string, name: string): FileView => ({
   id,
@@ -181,17 +189,80 @@ describe('keepDraft', () => {
     expect(draftOf('a1')).toBe(emptyDraft);
   });
 
-  it('keeps only the files that are ready, in order', () => {
-    keepDraft('a3', {
-      text: 'x',
-      attached: [
-        ready('f1'),
-        { key: 'u', name: 'big.txt', file: null, error: null },
-        { key: 'e', name: 'scan.jpg', file: null, error: 'Only text files can be attached for now.' },
-        ready('f2'),
-      ],
-    });
-    expect(draftOf('a3').attached.map((item) => item.file?.id)).toEqual(['f1', 'f2']);
+  it('gives the uploads that end while the person is on another page to the box, in order', () => {
+    keepDraft('a3', { text: 'x', attached: [waiting('one'), ready('f1'), waiting('two'), waiting('bad')] });
+    uploadEnded('a3', 'two', view('f2', 'two.txt'));
+    uploadEnded('a3', 'bad', { error: 'This file is larger than 10 MB.' });
+    // The chat is open again, and hears of the upload that is still under way.
+    const told = vi.fn();
+    const stop = watchAttached('a3', told);
+    expect(isUploading(draftOf('a3').attached)).toBe(true);
+    uploadEnded('a3', 'one', view('f0', 'one.txt'));
+    expect(told).toHaveBeenCalledTimes(1);
+    stop();
+    expect(draftOf('a3').attached.map((item) => item.file?.id ?? item.error)).toEqual([
+      'f0',
+      'f1',
+      'f2',
+      'This file is larger than 10 MB.',
+    ]);
+    keepDraft('a3', emptyDraft);
+  });
+});
+
+describe('a file that the box lets go of', () => {
+  const deleted = () => vi.mocked(api).mock.calls.map(([method, path]) => `${method} ${path}`);
+  beforeEach(() => vi.mocked(api).mockClear());
+
+  it('is deleted on ×, and after its upload when × came first', () => {
+    keepDraft('b1', { text: 'x', attached: [ready('f1'), waiting('late')] });
+    takeOff('b1', ready('f1'));
+    expect(deleted()).toEqual(['DELETE /api/files/f1/unsent']);
+    const end = holdDropped('b1');
+    takeOff('b1', waiting('late'));
+    uploadEnded('b1', 'late', view('f2', 'late.txt'));
+    end();
+    expect(deleted().slice(1)).toEqual(['DELETE /api/files/f2/unsent']);
+    expect(draftOf('b1').attached).toEqual([]);
+  });
+
+  it('stays while another upload may give the same file to another chip', () => {
+    keepDraft('b2', { text: 'x', attached: [waiting('first'), waiting('again')] });
+    const end = holdDropped('b2');
+    takeOff('b2', waiting('first'));
+    uploadEnded('b2', 'first', view('f1', 'same.txt'));
+    expect(deleted()).toEqual([]);
+    uploadEnded('b2', 'again', view('f1', 'same.txt'));
+    end();
+    expect(deleted()).toEqual([]);
+    expect(readyFiles(draftOf('b2').attached).map((item) => item.id)).toEqual(['f1']);
+  });
+
+  it('stays while a message that may carry it is being sent, and when that message comes back', () => {
+    keepDraft('b4', { text: 'x', attached: [ready('f1'), waiting('again')] });
+    const uploaded = holdDropped('b4');
+    takeOff('b4', waiting('again'));
+    const now = draftOf('b4');
+    const settled = holdDropped('b4');
+    keepDraft('b4', emptyDraft);
+    uploadEnded('b4', 'again', view('f1', 'same.txt'));
+    uploaded();
+    expect(deleted()).toEqual([]);
+    keepDraft('b4', afterRefusal(draftOf('b4'), now));
+    settled();
+    expect(deleted()).toEqual([]);
+    keepDraft('b4', emptyDraft);
+  });
+
+  it('is deleted when it was a picture too many', () => {
+    const pictures = Array.from({ length: MESSAGE_IMAGES_MAX }, (_, at) => ({ ...ready(`p${at}`), image: true }));
+    for (const each of pictures) each.file = { ...file, id: each.key, kind: 'image' };
+    keepDraft('b3', { text: 'x', attached: [...pictures, waiting('ninth')] });
+    const end = holdDropped('b3');
+    uploadEnded('b3', 'ninth', { ...view('f9', 'ninth'), kind: 'image' });
+    end();
+    expect(deleted()).toEqual(['DELETE /api/files/f9/unsent']);
+    expect(draftOf('b3').attached.at(-1)).toMatchObject({ file: null, error: expect.any(String) });
   });
 });
 
