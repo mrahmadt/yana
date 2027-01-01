@@ -30,9 +30,11 @@ export function guardDrops() {
   window.addEventListener('dragstart', () => {
     ownDrag = true;
   });
-  window.addEventListener('dragend', () => {
-    ownDrag = false;
-  });
+  // The pointer does not move during a drag. No `dragend` comes when what was dragged has left the page meanwhile.
+  for (const over of ['dragend', 'pointermove', 'pointerdown'])
+    window.addEventListener(over, () => {
+      ownDrag = false;
+    });
   const refuse = (event: DragEvent) => {
     if (event.defaultPrevented || !carriesFiles(event.dataTransfer)) return;
     // The browser's own file fields take files by themselves.
