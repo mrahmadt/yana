@@ -29,7 +29,7 @@ import { leaveNotes } from './notes';
 import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
-import { pathOf, pushToken } from './push';
+import { pathOf, pushToken, tapOf } from './push';
 import { recentPhoto, recentPhotos } from './recent-photos';
 import { endShare, isShared, newShare, readShared, SHARE_PATH, sharedFile } from './shares';
 import { unlock } from './sign-in-screen';
@@ -172,17 +172,21 @@ export function ServerScreen({
   }, []);
 
   // A tapped notification opens its chat: as the first page when it started the app.
-  const tapped = Notifications.useLastNotificationResponse();
-  // Read here: the hook knows it only after the first render, before there is a page to tell.
   const [start] = useState(() => Notifications.getLastNotificationResponse());
   const [first] = useState(() => (isShared() ? SHARE_PATH : (open ?? (start && pathOf(start)) ?? '')));
-  const opened = useRef(start?.notification.request.identifier);
+  const opened = useRef(start && tapOf(start));
   useEffect(() => {
-    if (!tapped || tapped.notification.request.identifier === opened.current) return;
-    opened.current = tapped.notification.request.identifier;
-    const path = pathOf(tapped);
-    if (path) go(path);
-  }, [tapped, go]);
+    const follow = (tapped: Notifications.NotificationResponse | null) => {
+      if (!tapped || tapOf(tapped) === opened.current) return;
+      opened.current = tapOf(tapped);
+      const path = pathOf(tapped);
+      if (path) go(path);
+    };
+    // One that came since the first render. Not the library's hook: it passes over a later notification with the same id.
+    follow(Notifications.getLastNotificationResponse());
+    const listener = Notifications.addNotificationResponseReceivedListener(follow);
+    return () => listener.remove();
+  }, [go]);
   useEffect(() => {
     const listener = onAction(go);
     return () => listener.remove();

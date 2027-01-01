@@ -1264,6 +1264,7 @@ export default interface Resources {
         "ideas": "You have new ideas",
         "ideasIn_one": "{{count}} new idea in {{name}}",
         "ideasIn_other": "{{count}} new ideas in {{name}}",
+        "ideasSeen": "You have seen these ideas",
         "location": "Share your location once?",
         "needsYou": "An assistant needs you",
         "notAnswered": "Your answer wasn’t sent",

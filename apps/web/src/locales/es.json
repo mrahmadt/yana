@@ -4912,6 +4912,7 @@
       "reminder": "Tienes un recordatorio",
       "result": "Una rutina tiene un resultado",
       "ideas": "Tienes ideas nuevas",
+      "ideasSeen": "Ya viste estas ideas",
       "ideasIn_one": "{{count}} idea nueva en {{name}}",
       "ideasIn_many": "{{count}} ideas nuevas en {{name}}",
       "ideasIn_other": "{{count}} ideas nuevas en {{name}}",
