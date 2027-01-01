@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes a release of the server from the present commit:  scripts/release.sh <file with the release notes>
 # The version is that of apps/server/package.json. Images go to $REGISTRY; the release on GitHub stays a draft until
-# somebody publishes it there. Needs `docker login` for the registry, and `gh`.
+# scripts/publish-server.sh publishes it. Needs `docker login` for the registry, and `gh`.
 #   ARM64_DOCKER_HOST   the Docker of an ARM machine, such as unix:///tmp/arm.sock; without it, only this machine's kind
 #   REGISTRY            another registry (for a try); then nothing is made on GitHub
 #   BEFORE              yana-release.json of the release before; without it, that of the newest one on GitHub
@@ -99,5 +99,5 @@ if [ "$registry" = "$OFFICIAL" ]; then
 fi
 printf 'Yana %s is ready in %s/.\n' "$version" "$out"
 if [ "$registry" = "$OFFICIAL" ]; then
-  printf 'To publish it:  gh release edit server-v%s --draft=false --latest=false\n' "$version"
+  printf 'To publish it:  scripts/publish-server.sh %s\n' "$version"
 fi
