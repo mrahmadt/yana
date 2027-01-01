@@ -1,4 +1,4 @@
-import { httpSites, type VaultItem, type VaultUnlock, type VaultValue } from '@app/contracts';
+import { type CardBrand, httpSites, type VaultItem, type VaultUnlock, type VaultValue } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Contact,
@@ -21,6 +21,7 @@ import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
+import { CARD_LOGOS } from '../components/card-logos';
 import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { withoutMarks } from '../i18n/format';
@@ -52,6 +53,17 @@ export function KindTile({ kind }: { kind: VaultItem['kind'] }) {
   return (
     <span className="vault-icon" data-kind={kind}>
       <Icon size={18} className={kind === 'login' ? 'flip-rtl' : undefined} aria-hidden="true" />
+    </span>
+  );
+}
+
+// A payment card's tile: the logo of its type, or the usual icon when the type is not known.
+export function CardTile({ brand }: { brand: CardBrand }) {
+  const { t } = useTranslation();
+  if (brand === 'other') return <KindTile kind="card" />;
+  return (
+    <span className="vault-icon card-logo">
+      <img src={CARD_LOGOS[brand]} alt={t(`vault.card.brands.${brand}`)} />
     </span>
   );
 }

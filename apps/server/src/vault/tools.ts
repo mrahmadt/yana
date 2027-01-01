@@ -239,7 +239,15 @@ export const takesCode = (ask: { tool: string; action: string }) =>
 const NO_CARD = 'There is no such card for you. Call vault_list to see the cards you may use, and pass a card’s id.';
 const NO_DOCUMENT =
   'There is no such document for you. Call vault_list to see the documents you may use, and pass a document’s id.';
-const BRANDS: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'American Express' };
+const BRANDS: Record<string, string> = {
+  visa: 'Visa',
+  mastercard: 'Mastercard',
+  amex: 'American Express',
+  discover: 'Discover',
+  diners: 'Diners Club',
+  jcb: 'JCB',
+  unionpay: 'UnionPay',
+};
 export const CARD_WORDS: Record<CardDetail, string> = {
   number: 'number',
   expiry: 'expiry',

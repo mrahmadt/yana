@@ -132,7 +132,7 @@ is never a link, status or focus color.
 | `information`, `information-soft` | Context that is not an error |
 | `github`, `on-github` | GitHub's button look: its fill, and the words and mark on it |
 | `linkedin`, `facebook`, `reddit`, `whatsapp` | The mark of that site on a link to it, and nothing else. Changed a little where the site's own color is hard to see, for 3:1. The X mark is `ink` |
-| `logo-tile` | Behind a plugin's logo, white in every look and theme, as most logos are drawn for white |
+| `logo-tile` | Behind a plugin's logo or a payment card's, white in every look and theme, as most logos are drawn for white |
 
 Surfaces:
 
@@ -273,6 +273,7 @@ empty `alt`), `--space-48` wide, and no other screen uses these pictures.
 | Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. On a phone the settings button opens the menu as a page of its own, on the canvas, with every group closed and each a white card. |
 | File tile | `FileTile` in `apps/web/src/app/files-page.tsx`. A file as a picture (a thumbnail, or the icon and ending of its kind), its name, short details and the start of its description. The whole tile opens it; everything else is in its ⋯ menu, with Delete last. Two in a row on a phone. |
 | Computer window | `ScreenPanel` in `apps/web/src/chat/screen-panel.tsx`. An assistant's computer with two tabs: Screen, live, and Files, its newest files (`ComputerFilesView`), each with Download and a ⋯ menu. The screen stays connected while Files is open, so that the person's control stays too. |
+| Card logo | `CardTile` in `apps/web/src/app/vault-parts.tsx`. A payment card of the vault shows the logo of its type (Visa, Mastercard and so on) on a `logo-tile` tile, and in its form as the number is typed. A type that is not known keeps the card icon. The logos are in `apps/web/src/components/card-logos`. |
 | One row for each fact | Basic memory in `apps/web/src/app/memory-page.tsx`. A box at the top adds one; each row is changed or deleted by itself and saved at once. |
 | Agenda | Routines in `apps/web/src/app/routines-page.tsx`, in the order of `routine-agenda.ts`: what needs the person, what runs now, then day by day, and last what has no day. The time starts the row; the icon's color tells a task (`information`) from a reminder (`warning`). A row says how the last run went only when it failed. |
 | Filter chips | `FilterChips` in `apps/web/src/components/filter-chips.tsx`. Choices over a list, one chosen and filled with `ink`, with counts where they are known. They wrap; on a phone they are one line that scrolls sideways. For Files, Vault and Activity. |

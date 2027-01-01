@@ -2013,6 +2013,7 @@ SOFTWARE.
 ================================================================================
 
 @opentelemetry/api 1.9.1 (Apache-2.0)
+Logos of payment cards of github.com/aaronfagan/svg-credit-card-payment-icons, cropped for Yana (Apache-2.0)
 Skills of github.com/anthropics/skills, changed for Yana, in the assistants' computers (Apache-2.0)
 baseline-browser-mapping 2.11.46 (Apache-2.0)
 cssomnom 0.1.12 (Apache-2.0)
