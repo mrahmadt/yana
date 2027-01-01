@@ -3,7 +3,6 @@ import {
   IDEAS_DEFAULTS,
   IDEAS_MAX,
   type Idea,
-  type IdeaSource,
   type IdeasPage,
   type IdeasServerSettings,
   type IdeasSettings,
@@ -15,10 +14,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { type IdeaSourceRef, ideaRounds, ideas, spaces, user } from '../db/schema';
+import { ideaRounds, ideas, spaces, user } from '../db/schema';
 import { NotFoundException } from '../errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
+import { IdeaSources, KINDS } from './sources';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -34,17 +34,6 @@ const onPage = (userId: string, spaceId: string) =>
 // The page's order: the newest round first, and each round in its own order.
 const ORDER = [desc(ideas.createdAt), asc(ideas.rank), asc(ideas.id)];
 
-// What an idea of each source rests on. Plugins come with their own kind.
-const KINDS: Record<IdeaSource, IdeaSourceRef['kind'][]> = {
-  chats: ['message'],
-  memory: ['memory'],
-  openWork: ['openWork'],
-  routines: ['routine'],
-  files: ['file'],
-  aboutYou: ['aboutYou', 'spaceAbout'],
-  plugins: [],
-};
-
 // The Ideas page of a person in a space, and their settings for it. The rounds that make ideas are apart.
 @Injectable()
 export class IdeasService {
@@ -52,6 +41,7 @@ export class IdeasService {
     @Inject(DB) private readonly db: Db,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(AiService) private readonly ai: AiService,
+    @Inject(IdeaSources) private readonly sources: IdeaSources,
   ) {}
 
   // The admin's setting for the whole server.
@@ -144,6 +134,8 @@ export class IdeasService {
     await this.mine(userId, spaceId);
     const state = await this.state(userId, spaceId);
     if (state === 'off' || state === 'notAllowed') return { state, ideas: [] };
+    // An idea leaves with what it rests on.
+    await this.sources.sweep(userId, spaceId);
     const rows = await this.db
       .select()
       .from(ideas)

@@ -198,10 +198,10 @@ export class UsageService {
     return this.snapshot(async (tx) => {
       const report = await this.report(tx, period, timeZone, eq(aiUsage.spaceId, space.id));
       const rows = await tx
-        .select({ assistantId: aiUsage.assistantId, ...totals })
+        .select({ assistantId: aiUsage.assistantId, ideas: sql<boolean>`${aiUsage.kind} = 'ideas'`, ...totals })
         .from(aiUsage)
         .where(report.where)
-        .groupBy(aiUsage.assistantId);
+        .groupBy(aiUsage.assistantId, sql`${aiUsage.kind} = 'ideas'`);
       const ids = rows.flatMap((row) => (row.assistantId ? [row.assistantId] : []));
       const found = ids.length
         ? await tx
@@ -210,12 +210,15 @@ export class UsageService {
             .where(and(inArray(assistants.id, ids), eq(assistants.spaceId, space.id)))
         : [];
       const byId = new Map(found.map((row) => [row.id, row]));
-      // A deleted assistant's calls stay in the space, together, as deleted assistants.
-      const merged = new Map<string | null, UsageTotals & { assistantId: string | null }>();
+      // A deleted assistant's calls stay in the space, together, as deleted assistants. The ideas of the space are a line
+      // of their own: no assistant makes them.
+      const merged = new Map<string | null, UsageTotals & { assistantId: string | null; ideas: boolean }>();
       for (const row of rows) {
         const id = row.assistantId && byId.has(row.assistantId) ? row.assistantId : null;
-        const before = merged.get(id);
-        merged.set(id, before ? { ...add(before, pick(row)), assistantId: id } : { ...pick(row), assistantId: id });
+        const ideas = row.ideas && id === null;
+        const key = ideas ? 'ideas' : id;
+        const before = merged.get(key);
+        merged.set(key, { ...(before ? add(before, pick(row)) : pick(row)), assistantId: id, ideas });
       }
       return {
         ...report.body,
@@ -225,6 +228,7 @@ export class UsageService {
             return {
               ...pick(row),
               assistantId: row.assistantId,
+              ideas: row.ideas,
               name: assistant?.name ?? null,
               kite: row.assistantId ? (assistant?.kite ?? defaultKite(row.assistantId)) : null,
               photo: assistant?.photo ?? null,

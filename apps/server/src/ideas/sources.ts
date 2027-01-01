@@ -1,0 +1,486 @@
+import { createHash } from 'node:crypto';
+import { IDEA_DAYS, type IdeaSource, type IdeasSettings } from '@app/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import type { Db } from '../db';
+import {
+  assistantPlugins,
+  assistants,
+  chats,
+  files,
+  fileTexts,
+  type IdeaSourceRef,
+  ideas,
+  memoryFacts,
+  memoryNotes,
+  messages,
+  openWork,
+  plugins,
+  routines,
+  spaces,
+  user,
+} from '../db/schema';
+import { describeSecret } from '../files/secrets';
+import { MemoryService } from '../memory/memory.service';
+import { looksLikeSecret } from '../memory/secret-like';
+import { SettingsStore } from '../settings/settings-store';
+import { DB } from '../tokens';
+import type { IdeaInput, IdeaItem } from './input';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// How much one round reads, in characters: each item, and each source in all (the newest are kept).
+const SIZES = {
+  about: 4_000,
+  memory: 600,
+  memories: 12_000,
+  openWork: 8_000,
+  routines: 6_000,
+  fileList: 12_000,
+  file: 6_000,
+  files: 30_000,
+  message: 1_500,
+  chats: 40_000,
+};
+// All of it, when every source is full: what a model's window must hold.
+export const IDEAS_INPUT_MAX =
+  2 * SIZES.about + SIZES.memories + SIZES.openWork + SIZES.routines + SIZES.fileList + SIZES.files + SIZES.chats;
+// How many rows of a source are looked at, at most.
+const ROWS = { memories: 300, openWork: 50, routines: 50, files: 200, messages: 600 };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The name of a line of Basic memory, which has no id of its own: its assistant and its words.
+const noteId = (assistantId: string, line: string) =>
+  `${assistantId}:${createHash('sha256').update(line).digest('hex').slice(0, 16)}`;
+// How long an idea that was made keeps the same one from coming again.
+const MADE_DAYS = 90;
+
+// What an idea of each source rests on.
+export const KINDS: Record<IdeaSource, IdeaSourceRef['kind'][]> = {
+  chats: ['message'],
+  memory: ['memory'],
+  openWork: ['openWork'],
+  routines: ['routine'],
+  files: ['file'],
+  aboutYou: ['aboutYou', 'spaceAbout'],
+  // Plugins come with their own kind.
+  plugins: [],
+};
+
+const dayIn = (at: Date, timeZone: string) => {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+  } catch {
+    // A zone that is no longer supported after an update.
+    return at.toISOString().slice(0, 10);
+  }
+};
+const cut = (text: string, max: number) => [...text].slice(0, max).join('');
+const oneLine = (text: string, max: number) => cut(text.replace(/\s+/g, ' ').trim(), max);
+
+// The newest items that fit within `max` characters in all, in their first order. `items` is oldest first.
+function newestWithin<T>(items: T[], size: (item: T) => number, max: number): T[] {
+  let left = max;
+  const kept = new Set<T>();
+  for (const item of [...items].reverse()) {
+    if (size(item) > left) break;
+    left -= size(item);
+    kept.add(item);
+  }
+  return items.filter((item) => kept.has(item));
+}
+
+const item = (key: string, ref: IdeaSourceRef, assistantId: string | null, link: IdeaItem['link']): IdeaItem => ({
+  key,
+  ref,
+  assistantId,
+  link,
+});
+
+// What a round may read of a person in a space: the sources that are on, within their dates and sizes, without what
+// looks like a secret.
+@Injectable()
+export class IdeaSources {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(SettingsStore) private readonly settings: SettingsStore,
+    @Inject(MemoryService) private readonly memory: MemoryService,
+  ) {}
+
+  // `room`: how much of the sizes to use, from 0 to 1, for a model with a small window. Null: the person, the space or
+  // its assistants are gone. `newest`: the seq of the person's newest message in the space, whatever the Chats switch
+  // says.
+  async read(
+    userId: string,
+    spaceId: string,
+    own: IdeasSettings,
+    room = 1,
+  ): Promise<{ input: IdeaInput; newest: number } | null> {
+    const on = (source: IdeaSource) => !own.sourcesOff.includes(source);
+    const size = (max: number) => Math.max(0, Math.floor(max * Math.min(1, room)));
+    const [row] = await this.db
+      .select({ person: user, space: spaces })
+      .from(spaces)
+      .innerJoin(user, eq(user.id, spaces.userId))
+      .where(and(eq(spaces.id, spaceId), eq(spaces.userId, userId)));
+    const team = await this.db
+      .select({ id: assistants.id, name: assistants.name, about: assistants.about })
+      .from(assistants)
+      .where(and(eq(assistants.spaceId, spaceId), eq(assistants.userId, userId)))
+      .orderBy(asc(assistants.createdAt), asc(assistants.id));
+    if (!row || !team.length) return null;
+    const { person, space } = row;
+    const ids = team.map((assistant) => assistant.id);
+    const timeZone = space.timeZone ?? person.timeZone ?? (await this.settings.get()).timeZone;
+    const now = new Date();
+    const since = new Date(now.getTime() - IDEA_DAYS * DAY_MS);
+    const used = await this.db
+      .select({ assistantId: assistantPlugins.assistantId, name: plugins.name })
+      .from(assistantPlugins)
+      .innerJoin(plugins, eq(plugins.id, assistantPlugins.pluginId))
+      .where(inArray(assistantPlugins.assistantId, ids))
+      .orderBy(asc(plugins.name));
+
+    const about = (text: string, key: string, kind: 'aboutYou' | 'spaceAbout') => {
+      const kept = cut(text.trim(), size(SIZES.about));
+      if (!on('aboutYou') || !kept || looksLikeSecret(kept)) return null;
+      return { ...item(key, { kind, id: kind === 'aboutYou' ? userId : spaceId }, null, { kind }), text: kept };
+    };
+
+    return {
+      newest: await this.newest(ids),
+      input: {
+        today: dayIn(now, timeZone),
+        language: person.language ?? 'en',
+        name: person.name,
+        aboutYou: about(person.aboutYou, 'about-you', 'aboutYou'),
+        spaceName: space.name,
+        spaceAbout: about(space.aboutYou, 'about-space', 'spaceAbout'),
+        assistants: team.map((assistant) => ({
+          id: assistant.id,
+          name: assistant.name,
+          main: assistant.id === space.mainAssistantId,
+          about: oneLine(assistant.about, 300),
+          uses: used.filter((plugin) => plugin.assistantId === assistant.id).map((plugin) => plugin.name),
+        })),
+        memories: on('memory') ? await this.memories(ids, size(SIZES.memories)) : [],
+        openWork: on('openWork') ? await this.openWork(ids, timeZone, size(SIZES.openWork)) : [],
+        routines: on('routines') ? await this.routines(ids, size(SIZES.routines)) : [],
+        files: on('files') ? await this.files(ids, since, timeZone, size) : [],
+        messages: on('chats') ? await this.messages(ids, since, timeZone, size) : [],
+        ...(await this.before(userId, spaceId, own)),
+      },
+    };
+  }
+
+  private async newest(ids: string[]): Promise<number> {
+    const [row] = await this.db
+      .select({ seq: sql<number>`coalesce(max(${messages.seq}), 0)`.mapWith(Number) })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(
+        and(
+          inArray(chats.assistantId, ids),
+          eq(messages.role, 'user'),
+          isNull(messages.routine),
+          gt(messages.seq, chats.deletedThrough),
+        ),
+      );
+    return row?.seq ?? 0;
+  }
+
+  private async memories(ids: string[], max: number): Promise<IdeaInput['memories']> {
+    const mode = await this.memory.mode();
+    if (mode === 'off') return [];
+    const rows =
+      mode === 'advanced'
+        ? (
+            await this.db
+              .select({
+                id: memoryFacts.id,
+                assistantId: memoryFacts.assistantId,
+                kind: memoryFacts.kind,
+                text: memoryFacts.content,
+              })
+              .from(memoryFacts)
+              .where(inArray(memoryFacts.assistantId, ids))
+              .orderBy(desc(memoryFacts.updatedAt))
+              .limit(ROWS.memories)
+          ).reverse()
+        : (
+            await this.db
+              .select({ assistantId: memoryNotes.assistantId, content: memoryNotes.content })
+              .from(memoryNotes)
+              .where(inArray(memoryNotes.assistantId, ids))
+          ).flatMap(({ assistantId, content }) =>
+            content
+              .split('\n')
+              .map((line) => line.trim())
+              .filter(Boolean)
+              // A note has no id of its own: its assistant and its words name it, so that forgetting it is seen.
+              .map((text) => ({
+                id: noteId(assistantId, oneLine(text, SIZES.memory)),
+                assistantId,
+                kind: 'note' as const,
+                text,
+              })),
+          );
+    const kept = rows
+      .map((memory) => ({ ...memory, text: oneLine(memory.text, SIZES.memory) }))
+      .filter((memory) => memory.text && !looksLikeSecret(memory.text));
+    return newestWithin(kept, (memory) => memory.text.length, max).map((memory, index) => ({
+      ...item(`m${index + 1}`, { kind: 'memory', id: memory.id }, memory.assistantId, {
+        kind: 'memory',
+        assistantId: memory.assistantId,
+      }),
+      kind: memory.kind,
+      text: memory.text,
+    }));
+  }
+
+  private async openWork(ids: string[], timeZone: string, max: number): Promise<IdeaInput['openWork']> {
+    const rows = await this.db
+      .select()
+      .from(openWork)
+      .where(and(inArray(openWork.assistantId, ids), eq(openWork.status, 'open')))
+      .orderBy(desc(openWork.updatedAt))
+      .limit(ROWS.openWork);
+    const kept = rows
+      .reverse()
+      .filter((work) => !looksLikeSecret(`${work.title}\n${work.notes}`))
+      .map((work) => ({ ...work, title: oneLine(work.title, 200), notes: oneLine(work.notes, 600) }));
+    return newestWithin(kept, (work) => work.title.length + work.notes.length, max).map((work, index) => ({
+      ...item(`w${index + 1}`, { kind: 'openWork', id: work.id }, work.assistantId, {
+        kind: 'openWork',
+        assistantId: work.assistantId,
+      }),
+      title: work.title,
+      notes: work.notes,
+      updated: dayIn(work.updatedAt, timeZone),
+    }));
+  }
+
+  private async routines(ids: string[], max: number): Promise<IdeaInput['routines']> {
+    const rows = await this.db
+      .select({ id: routines.id, assistantId: routines.assistantId, name: routines.name, message: routines.message })
+      .from(routines)
+      .where(and(inArray(routines.assistantId, ids), eq(routines.enabled, true), eq(routines.done, false)))
+      .orderBy(asc(routines.id))
+      .limit(ROWS.routines);
+    const kept = rows
+      .filter((routine) => !looksLikeSecret(`${routine.name ?? ''}\n${routine.message}`))
+      .map((routine) => ({
+        ...routine,
+        name: oneLine(routine.name ?? routine.message, 80),
+        message: oneLine(routine.message, 400),
+      }));
+    return newestWithin(kept, (routine) => routine.name.length + routine.message.length, max).map((routine, index) => ({
+      ...item(`r${index + 1}`, { kind: 'routine', id: routine.id }, routine.assistantId, {
+        kind: 'routine',
+        assistantId: routine.assistantId,
+      }),
+      name: routine.name,
+      message: routine.message,
+    }));
+  }
+
+  // The files of the assistants, the newest first: each with its name and description, and those that changed lately
+  // with their text. A file that waits in the message box is not the person's yet.
+  private async files(
+    ids: string[],
+    since: Date,
+    timeZone: string,
+    size: (max: number) => number,
+  ): Promise<IdeaInput['files']> {
+    const changed = sql<Date>`coalesce(${files.changedAt}, ${files.createdAt})`.mapWith(files.createdAt);
+    const all = (
+      await this.db
+        .select({
+          id: files.id,
+          assistantId: files.assistantId,
+          name: sql<string>`coalesce(${files.displayName}, ${files.name})`,
+          description: files.description,
+          changed,
+          // Only the start of a recent file's text leaves the database.
+          text: sql<
+            string | null
+          >`case when ${changed} > ${since} then left(${fileTexts.text}, ${SIZES.file}) else null end`,
+        })
+        .from(files)
+        .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
+        .where(and(inArray(files.assistantId, ids), ne(files.descriptionState, 'draft')))
+        .orderBy(desc(changed))
+        .limit(ROWS.files)
+    )
+      .reverse()
+      .map((file) => ({ ...file, name: oneLine(file.name, 200), description: oneLine(file.description ?? '', 300) }))
+      .filter((file) => !describeSecret(`${file.name}\n${file.description}`));
+    const rows = newestWithin(all, (file) => file.name.length + file.description.length, size(SIZES.fileList));
+    const texts = new Set(
+      newestWithin(
+        rows.filter((file) => file.text?.trim() && !describeSecret(file.text)),
+        (file) => Math.min(file.text?.length ?? 0, size(SIZES.file)),
+        size(SIZES.files),
+      ),
+    );
+    return rows.map((file, index) => ({
+      ...item(`f${index + 1}`, { kind: 'file', id: file.id }, file.assistantId, { kind: 'file', fileId: file.id }),
+      name: file.name,
+      description: file.description,
+      changed: dayIn(file.changed, timeZone),
+      text: texts.has(file) ? cut(file.text ?? '', size(SIZES.file)).trim() : null,
+    }));
+  }
+
+  // The person's messages and the assistants' finished replies in their private chats. An exchange (what the person
+  // wrote and the replies to it) that looks like it holds a secret is left out whole, as a chat's search does.
+  private async messages(
+    ids: string[],
+    since: Date,
+    timeZone: string,
+    size: (max: number) => number,
+  ): Promise<IdeaInput['messages']> {
+    const rows = (
+      await this.db
+        .select({
+          id: messages.id,
+          seq: messages.seq,
+          assistantId: chats.assistantId,
+          role: messages.role,
+          text: messages.text,
+          at: messages.createdAt,
+        })
+        .from(messages)
+        .innerJoin(chats, eq(chats.id, messages.chatId))
+        .where(
+          and(
+            inArray(chats.assistantId, ids),
+            gt(messages.createdAt, since),
+            // Not what the person cleared from the chat.
+            gt(messages.seq, chats.deletedThrough),
+            isNull(messages.routine),
+            or(eq(messages.role, 'user'), eq(messages.status, 'complete')),
+            ne(messages.text, ''),
+          ),
+        )
+        .orderBy(desc(messages.seq))
+        .limit(ROWS.messages)
+    ).reverse();
+    const exchanges: (typeof rows)[] = [];
+    const last = new Map<string, typeof rows>();
+    for (const message of rows) {
+      const chat = message.assistantId ?? '';
+      const open = last.get(chat);
+      // A new exchange begins when the person writes after a reply.
+      if (open && !(message.role === 'user' && open.at(-1)?.role === 'assistant')) open.push(message);
+      else {
+        const begun = [message];
+        exchanges.push(begun);
+        last.set(chat, begun);
+      }
+    }
+    const safe = exchanges
+      .filter((exchange) => !looksLikeSecret(exchange.map((message) => message.text).join('\n')))
+      .filter((exchange) => !exchange.some((message) => looksLikeSecret(message.text)))
+      .flat()
+      .sort((a, b) => a.seq - b.seq)
+      .map((message) => ({ ...message, text: oneLine(message.text, size(SIZES.message)) }))
+      .filter((message) => message.text);
+    return newestWithin(safe, (message) => message.text.length, size(SIZES.chats)).map((message, index) => {
+      const assistantId = message.assistantId ?? '';
+      return {
+        ...item(`c${index + 1}`, { kind: 'message', id: message.id }, assistantId, {
+          kind: 'message',
+          assistantId,
+          messageId: message.id,
+        }),
+        date: dayIn(message.at, timeZone),
+        by: message.role === 'user' ? ('person' as const) : ('assistant' as const),
+        text: message.text,
+      };
+    });
+  }
+
+  // Ends the ideas on the person's page in the space whose file, message, open work or memory is no longer there: a file
+  // that was deleted, a chat that was cleared, a memory that was forgotten.
+  async sweep(userId: string, spaceId: string): Promise<void> {
+    const rows = await this.db
+      .select({ id: ideas.id, sources: ideas.sources })
+      .from(ideas)
+      .where(and(eq(ideas.userId, userId), eq(ideas.spaceId, spaceId), inArray(ideas.state, ['new', 'seen'])));
+    const refs = rows.flatMap((row) => row.sources);
+    const of = (kind: IdeaSourceRef['kind']) => [
+      ...new Set(refs.filter((ref) => ref.kind === kind).map((ref) => ref.id)),
+    ];
+    const uuids = (kind: IdeaSourceRef['kind']) => of(kind).filter((id) => UUID.test(id));
+    const there = async (kind: 'file' | 'openWork', table: typeof files | typeof openWork) => {
+      const ids = uuids(kind);
+      if (!ids.length) return [];
+      const found = await this.db.select({ id: table.id }).from(table).where(inArray(table.id, ids));
+      return found.map((row) => `${kind}:${row.id}`);
+    };
+    const said = async () => {
+      const ids = uuids('message');
+      if (!ids.length) return [];
+      const found = await this.db
+        .select({ id: messages.id })
+        .from(messages)
+        .innerJoin(chats, eq(chats.id, messages.chatId))
+        .where(and(inArray(messages.id, ids), gt(messages.seq, chats.deletedThrough)));
+      return found.map((row) => `message:${row.id}`);
+    };
+    const memories = async () => {
+      const ids = of('memory');
+      const mode = ids.length ? await this.memory.mode() : 'off';
+      if (mode === 'off') return [];
+      if (mode === 'advanced') {
+        const facts = ids.filter((id) => UUID.test(id));
+        if (!facts.length) return [];
+        const found = await this.db
+          .select({ id: memoryFacts.id })
+          .from(memoryFacts)
+          .where(inArray(memoryFacts.id, facts));
+        return found.map((row) => `memory:${row.id}`);
+      }
+      const holders = [...new Set(ids.map((id) => id.split(':')[0] ?? '').filter((id) => UUID.test(id)))];
+      if (!holders.length) return [];
+      const notes = await this.db.select().from(memoryNotes).where(inArray(memoryNotes.assistantId, holders));
+      return notes.flatMap((note) =>
+        note.content
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((line) => `memory:${noteId(note.assistantId, oneLine(line, SIZES.memory))}`),
+      );
+    };
+    const kept = new Set(
+      (await Promise.all([there('file', files), there('openWork', openWork), said(), memories()])).flat(),
+    );
+    const checked = new Set<IdeaSourceRef['kind']>(['file', 'message', 'openWork', 'memory']);
+    const lost = rows
+      .filter((row) => row.sources.some((ref) => checked.has(ref.kind) && !kept.has(`${ref.kind}:${ref.id}`)))
+      .map((row) => row.id);
+    if (lost.length)
+      await this.db
+        .update(ideas)
+        .set({ state: 'gone', endedAt: new Date() })
+        .where(and(inArray(ideas.id, lost), inArray(ideas.state, ['new', 'seen'])));
+  }
+
+  // The ideas that must not come again.
+  private async before(userId: string, spaceId: string, own: IdeasSettings) {
+    const rows = await this.db
+      .select({ title: ideas.title, state: ideas.state, sources: ideas.sources, createdAt: ideas.createdAt })
+      .from(ideas)
+      .where(and(eq(ideas.userId, userId), eq(ideas.spaceId, spaceId)))
+      .orderBy(desc(ideas.createdAt))
+      .limit(500);
+    const off = new Set(own.sourcesOff.flatMap((source) => KINDS[source]));
+    const refused = rows.filter((row) => row.state === 'refused');
+    const recent = Date.now() - MADE_DAYS * DAY_MS;
+    return {
+      // A refused title goes to the model only while what it rested on may still be read.
+      refused: refused.filter((row) => !row.sources.some((ref) => off.has(ref.kind))).map((row) => row.title),
+      quiet: refused.filter((row) => row.sources.some((ref) => off.has(ref.kind))).map((row) => row.title),
+      made: rows.filter((row) => row.state !== 'refused' && row.createdAt.getTime() > recent).map((row) => row.title),
+    };
+  }
+}

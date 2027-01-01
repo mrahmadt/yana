@@ -4140,6 +4140,7 @@ export default interface Resources {
         "describe": "File descriptions",
         "draft": "Assistant drafts",
         "embed": "Indexing and searching memories and chats",
+        "ideas": "Ideas",
         "image": "Making pictures",
         "judge": "Safety checks",
         "learn": "Learning from chats",

@@ -1038,6 +1038,7 @@ export const aiUsage = pgTable(
         'select',
         'image',
         'video',
+        'ideas',
       ],
     }).notNull(),
     connectionId: uuid('connection_id').references(() => aiConnections.id, { onDelete: 'set null' }),

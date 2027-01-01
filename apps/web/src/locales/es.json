@@ -3044,7 +3044,8 @@
       "select": "Elección de quién responde en un grupo",
       "image": "Creación de imágenes",
       "video": "Creación de videos",
-      "judge": "Controles de seguridad"
+      "judge": "Controles de seguridad",
+      "ideas": "Ideas"
     },
     "route": {
       "chatgpt": "ChatGPT · tarifas de la API de OpenAI",

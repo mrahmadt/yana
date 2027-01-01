@@ -91,6 +91,8 @@ export type UsageMeta = {
   kind: (typeof aiUsage.$inferInsert)['kind'];
   userId?: string | null;
   assistantId?: string | null;
+  // The space of a call that is for no assistant, as the ideas of a space.
+  spaceId?: string | null;
   chatId?: string | null;
   messageId?: string | null;
   attempt?: number | null;
@@ -1252,7 +1254,7 @@ export class AiService implements OnApplicationBootstrap {
   // The same, with whether it ended as the model meant it to.
   async generate(
     ref: ModelRef,
-    request: { system: string; prompt: string; maxOutputTokens?: number; timeoutMs?: number },
+    request: { system: string; prompt: string; maxOutputTokens?: number; timeoutMs?: number; once?: boolean },
     meta: UsageMeta,
   ): Promise<GeneratedReply> {
     const { row, credential, save } = await this.credential(ref.connectionId);
@@ -1323,7 +1325,7 @@ export class AiService implements OnApplicationBootstrap {
           kind: meta.kind,
           userId: meta.userId ?? (assistantId ? owner : null),
           assistantId,
-          spaceId: assistantId ? space : null,
+          spaceId: assistantId ? space : (meta.spaceId ?? null),
           cost,
           chatId: meta.chatId ?? null,
           messageId: meta.messageId ?? null,

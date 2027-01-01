@@ -1,0 +1,699 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { IDEAS_DEFAULTS, type IdeaSource, type IdeasPage, type SpaceUsage } from '@app/contracts';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  aiUsage,
+  assistants,
+  chats,
+  files,
+  fileTexts,
+  ideaRounds,
+  ideas,
+  memoryFacts,
+  memoryNotes,
+  messages,
+  openWork,
+  routines,
+  spaces,
+  user,
+} from '../src/db/schema';
+import { checkIdeas, type IdeaInput, type IdeaItem } from '../src/ideas/input';
+import { IdeaRounds } from '../src/ideas/rounds';
+import { SettingsStore } from '../src/settings/settings-store';
+import { createSetupLink } from '../src/setup/links';
+import { PUBLIC_URL, startYana, type Yana } from './harness';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+type Written = {
+  title?: string;
+  text: string;
+  action?: string;
+  message?: string;
+  assistant?: string;
+  picture?: string;
+  sources?: string[];
+};
+// A model server that speaks the OpenAI chat API. For a round of ideas it answers with what `answer` makes of the
+// request, which the tests read too.
+const ai = {
+  asked: [] as string[],
+  status: 200,
+  answer: (_prompt: string): string | Promise<string> => JSON.stringify({ ideas: [] }),
+  url: '',
+  server: null as Server | null,
+};
+const written = (idea: Written) => ({
+  title: 'Send the lease notice in time',
+  action: 'Draft the notice',
+  message: 'Draft the notice for my landlord and show it to me first.',
+  assistant: 'a1',
+  picture: 'home',
+  ...idea,
+});
+// The id that the request gives to the line with these words.
+const keyOf = (prompt: string, words: string) => {
+  const line = prompt.split('\n').find((each) => each.includes(words)) ?? '';
+  return line.match(/\b(?:id )?([a-z]\d+|about-you|about-space)\b/)?.[1] ?? '';
+};
+
+let yana: Yana;
+let admin: ReturnType<Yana['browser']>;
+let mira: ReturnType<Yana['browser']>;
+let miraId = '';
+let spaceId = '';
+let nora = '';
+let maya = '';
+let connectionId = '';
+let rounds: IdeaRounds;
+const chatOf: Record<string, string> = {};
+
+const run = () => rounds.run(miraId, spaceId);
+const prompt = () => (JSON.parse(ai.asked.at(-1) ?? '{}').messages as { role: string; content: string }[])[1]?.content;
+const page = async () => (await mira.get(`/api/spaces/${spaceId}/ideas`)).json as IdeasPage;
+const titles = async () => (await page()).ideas.map((idea) => idea.title);
+const settings = (values: Partial<typeof IDEAS_DEFAULTS>) =>
+  mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, ...values });
+
+async function say(assistantId: string, role: 'user' | 'assistant', text: string, daysAgo = 1) {
+  const [row] = await yana.db.db
+    .insert(messages)
+    .values({
+      chatId: chatOf[assistantId] ?? '',
+      role,
+      text,
+      assistantId: role === 'assistant' ? assistantId : null,
+      createdAt: new Date(Date.now() - daysAgo * DAY_MS),
+    })
+    .returning();
+  return row?.id ?? '';
+}
+async function file(assistantId: string, name: string, description: string, text: string | null, daysAgo = 1) {
+  const [row] = await yana.db.db
+    .insert(files)
+    .values({
+      userId: miraId,
+      assistantId,
+      name,
+      kind: 'text',
+      mediaType: 'text/plain',
+      size: 10,
+      chars: 10,
+      sha256: name,
+      description,
+      createdAt: new Date(Date.now() - daysAgo * DAY_MS),
+    })
+    .returning();
+  if (text !== null) await yana.db.db.insert(fileTexts).values({ fileId: row?.id ?? '', text });
+  return row?.id ?? '';
+}
+const fact = async (assistantId: string, content: string) =>
+  (
+    await yana.db.db
+      .insert(memoryFacts)
+      .values({ assistantId, userId: miraId, content, kind: 'fact', source: 'chat' })
+      .returning()
+  )[0]?.id ?? '';
+const memoryMode = (mode: 'off' | 'basic' | 'advanced') =>
+  yana.app.get(SettingsStore).update({
+    memory:
+      mode === 'advanced'
+        ? {
+            mode,
+            memoryModel: { connectionId, model: 'test-model' },
+            embeddingModel: { connectionId, model: 'test-model' },
+          }
+        : { mode },
+  });
+
+// Mira's things in the space, one of each source.
+async function things() {
+  await yana.db.db.update(user).set({ aboutYou: 'I teach piano to children.' }).where(eq(user.id, miraId));
+  await yana.db.db.update(spaces).set({ aboutYou: 'This space is for the flat.' }).where(eq(spaces.id, spaceId));
+  await memoryMode('advanced');
+  const memory = await fact(nora, 'The lease of the flat ends on 31 March.');
+  const [work] = await yana.db.db
+    .insert(openWork)
+    .values({ assistantId: nora, userId: miraId, title: 'Compare movers', notes: 'Two quotes are in.' })
+    .returning();
+  await yana.db.db
+    .insert(routines)
+    .values({ userId: miraId, assistantId: nora, name: 'Rent reminder', message: 'Remind me to pay the rent.' });
+  const lease = await file(nora, 'lease.pdf', 'The lease of the flat.', 'Notice must be given 30 days before the end.');
+  const question = await say(nora, 'user', 'When do I have to give notice for the flat?');
+  const reply = await say(nora, 'assistant', 'Thirty days before the lease ends.');
+  return { memory, work: work?.id ?? '', lease, question, reply };
+}
+
+beforeAll(async () => {
+  ai.server = createServer((request, response) => {
+    response.setHeader('content-type', 'application/json');
+    if (request.url === '/v1/models') return void response.end(JSON.stringify({ data: [{ id: 'test-model' }] }));
+    let body = '';
+    request.on('data', (part) => {
+      body += part;
+    });
+    request.on('end', async () => {
+      let content = 'ok';
+      if (body.includes('You choose ideas for what')) {
+        ai.asked.push(body);
+        if (ai.status !== 200) {
+          response.statusCode = ai.status;
+          return void response.end(JSON.stringify({ error: { message: 'The model is down' } }));
+        }
+        content = await ai.answer((JSON.parse(body).messages as { content: string }[])[1]?.content ?? '');
+      }
+      const said = { id: 'chatcmpl-1', created: 0, model: 'test-model' };
+      const usage = { prompt_tokens: 900, completion_tokens: 100, total_tokens: 1000 };
+      if (!body.includes('"stream":true'))
+        return void response.end(
+          JSON.stringify({
+            ...said,
+            object: 'chat.completion',
+            choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+            usage,
+          }),
+        );
+      response.setHeader('content-type', 'text/event-stream');
+      const part = { ...said, object: 'chat.completion.chunk' };
+      const delta = { role: 'assistant', content };
+      response.write(`data: ${JSON.stringify({ ...part, choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
+      const end = { index: 0, delta: {}, finish_reason: 'stop' };
+      response.write(`data: ${JSON.stringify({ ...part, choices: [end] })}\n\n`);
+      response.end(`data: ${JSON.stringify({ ...part, choices: [], usage })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise<void>((resolve) => ai.server?.listen(0, '127.0.0.1', resolve));
+  ai.url = `http://127.0.0.1:${(ai.server.address() as AddressInfo).port}/v1`;
+  yana = await startYana();
+  rounds = yana.app.get(IdeaRounds);
+  admin = yana.browser();
+  const link = await createSetupLink(yana.db.db, PUBLIC_URL);
+  await admin.post(
+    '/api/auth/sign-up/email',
+    { name: 'Sam', email: 'sam@example.com', password: 'correct horse 1' },
+    { 'x-setup-token': new URL(link ?? '').searchParams.get('token') ?? '' },
+  );
+  await admin.put('/api/setup/server', { name: 'Home', timeZone: 'Europe/Madrid' });
+  connectionId = (await admin.post('/api/ai/connections', { provider: 'openai-compatible', baseUrl: ai.url })).json.id;
+  await admin.post('/api/people', { name: 'Mira', email: 'mira@example.com', password: 'correct horse 2' });
+  mira = yana.browser();
+  await mira.post('/api/auth/sign-in/email', { email: 'mira@example.com', password: 'correct horse 2' });
+  miraId = ((await mira.get('/api/me')).json as { user: { id: string } }).user.id;
+  spaceId = (await mira.post('/api/spaces', { name: 'Home', assistantName: 'Nora' })).json.id;
+  const [first] = await yana.db.db.select().from(assistants).where(eq(assistants.spaceId, spaceId));
+  nora = first?.id ?? '';
+  maya = (
+    await mira.post(`/api/spaces/${spaceId}/assistants`, {
+      name: 'Maya',
+      personality: 'calm',
+      kite: null,
+      instructions: '',
+      about: 'Helps with money.',
+    })
+  ).json.id;
+  for (const assistantId of [nora, maya]) {
+    const found = await yana.db.db
+      .select()
+      .from(chats)
+      .where(and(eq(chats.userId, miraId), eq(chats.assistantId, assistantId)));
+    const chat = found[0] ?? (await yana.db.db.insert(chats).values({ userId: miraId, assistantId }).returning())[0];
+    chatOf[assistantId] = chat?.id ?? '';
+  }
+}, 180_000);
+
+afterAll(async () => {
+  ai.server?.closeAllConnections();
+  ai.server?.close();
+  await yana?.close();
+});
+
+beforeEach(async () => {
+  const { db } = yana.db;
+  for (const table of [ideas, ideaRounds, messages, fileTexts, files, memoryFacts, memoryNotes, openWork, routines])
+    await db.delete(table);
+  await db.delete(aiUsage).where(eq(aiUsage.kind, 'ideas'));
+  await db.update(chats).set({ deletedThrough: 0 });
+  await db.update(user).set({ ideas: null, aboutYou: '', language: null });
+  await db.update(spaces).set({ aboutYou: '' });
+  await yana.app.get(SettingsStore).update({
+    ideas: null,
+    memory: { mode: 'off' },
+    aiDefaults: { assistantModel: { connectionId, model: 'test-model' } },
+  });
+  ai.asked = [];
+  ai.status = 200;
+  ai.answer = () => JSON.stringify({ ideas: [] });
+});
+
+describe('a round of ideas', () => {
+  it('reads every source of the person in the space, and saves what the model found', async () => {
+    const made = await things();
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [
+          written({
+            text: `You asked [[when to give notice|${keyOf(request, 'When do I have to give notice')}]] and the lease ends on 31 March. Nora can draft the notice.`,
+            sources: [keyOf(request, 'The lease of the flat ends'), keyOf(request, 'Rent reminder')],
+          }),
+          written({
+            title: 'Pick a mover this week',
+            text: `Two quotes are in for [[Compare movers|${keyOf(request, 'Compare movers')}]]. Nora can put them side by side.`,
+            picture: 'no such picture',
+          }),
+        ],
+      });
+    expect(await run()).toBe('ideas');
+
+    const request = prompt() ?? '';
+    for (const words of [
+      'Today: ',
+      'Write in: English',
+      'I teach piano to children.',
+      'This space is for the flat.',
+      '- a1 Nora (the main one)',
+      '- a2 Maya: Helps with money.',
+      '(Nora, fact): The lease of the flat ends on 31 March.',
+      'Compare movers. Two quotes are in.',
+      'Rent reminder. Remind me to pay the rent.',
+      'lease.pdf: The lease of the flat.',
+      'Notice must be given 30 days before the end.',
+      'Mira: When do I have to give notice for the flat?',
+      'Nora: Thirty days before the lease ends.',
+    ])
+      expect(request).toContain(words);
+
+    const shown = await page();
+    expect(shown.state).toBe('ready');
+    expect(shown.ideas).toMatchObject([
+      {
+        assistantId: nora,
+        picture: 'home',
+        title: 'Send the lease notice in time',
+        text: 'You asked when to give notice and the lease ends on 31 March. Nora can draft the notice.',
+        linked: { start: 10, end: 29, link: { kind: 'message', assistantId: nora, messageId: made.question } },
+        action: 'Draft the notice',
+        fresh: true,
+      },
+      // A picture that Yana does not have becomes the general one.
+      { title: 'Pick a mover this week', picture: 'idea', linked: { link: { kind: 'openWork', assistantId: nora } } },
+    ]);
+    const [first] = await yana.db.db.select().from(ideas).where(eq(ideas.title, 'Send the lease notice in time'));
+    expect(first?.sources.map((ref) => ref.kind).sort()).toEqual(['memory', 'message', 'routine']);
+    expect(first?.sources.find((ref) => ref.kind === 'memory')?.id).toBe(made.memory);
+    const [round] = await yana.db.db.select().from(ideaRounds);
+    expect(round).toMatchObject({ userId: miraId, spaceId, outcome: 'ideas' });
+    expect(round?.messageSeq).toBeGreaterThan(0);
+  });
+
+  it('counts the call as Ideas in the usage of the person and of the space, for no assistant', async () => {
+    const made = await things();
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [written({ text: `[[lease.pdf|${keyOf(request, 'lease.pdf:')}]] asks for notice. Nora can draft it.` })],
+      });
+    await run();
+    expect(made.lease).not.toBe('');
+    await expect
+      .poll(async () => (await yana.db.db.select().from(aiUsage).where(eq(aiUsage.kind, 'ideas'))).length)
+      .toBe(1);
+    const [row] = await yana.db.db.select().from(aiUsage).where(eq(aiUsage.kind, 'ideas'));
+    expect(row).toMatchObject({ userId: miraId, spaceId, assistantId: null, input: 900, output: 100 });
+    const usage = (await mira.get(`/api/spaces/${spaceId}/usage?period=all`)).json as SpaceUsage;
+    expect(usage.assistants.filter((line) => line.ideas)).toMatchObject([{ assistantId: null, ideas: true, calls: 1 }]);
+    const server = (await admin.get('/api/settings/usage?period=all')).json;
+    expect(JSON.stringify(server.people)).toContain(miraId);
+  });
+
+  it('leaves out each source that the person turned off', async () => {
+    await things();
+    const marks: Record<Exclude<IdeaSource, 'plugins'>, string[]> = {
+      chats: ['When do I have to give notice'],
+      memory: ['The lease of the flat ends on 31 March.'],
+      openWork: ['Compare movers'],
+      routines: ['Rent reminder'],
+      files: ['lease.pdf', 'Notice must be given'],
+      aboutYou: ['I teach piano', 'This space is for the flat.'],
+    };
+    for (const source of Object.keys(marks) as IdeaSource[]) {
+      await yana.db.db.delete(ideaRounds);
+      expect((await settings({ sourcesOff: [source] })).status).toBe(204);
+      await run();
+      for (const [other, theirs] of Object.entries(marks))
+        for (const each of theirs)
+          if (other === source) expect(prompt(), `${source} off`).not.toContain(each);
+          else expect(prompt(), `${source} off`).toContain(each);
+    }
+  });
+
+  it('reads the memory of the server’s mode: facts, the lines of the notes, or none', async () => {
+    await say(nora, 'user', 'Hello there, I am moving soon.');
+    await fact(nora, 'A fact of Advanced memory.');
+    await yana.db.db
+      .insert(memoryNotes)
+      .values({ assistantId: maya, userId: miraId, content: 'A line of Basic memory.\n\nA second line.' });
+    await memoryMode('advanced');
+    await run();
+    expect(prompt()).toContain('(Nora, fact): A fact of Advanced memory.');
+    expect(prompt()).not.toContain('Basic memory');
+    await memoryMode('basic');
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [
+          written({
+            text: `You keep [[a note|${keyOf(request, 'A second line.')}]] there. Maya can sort it.`,
+            assistant: 'a2',
+          }),
+        ],
+      });
+    await run();
+    expect(prompt()).toContain('(Maya, note): A line of Basic memory.');
+    expect(prompt()).not.toContain('Advanced memory');
+    expect(await titles()).toEqual(['Send the lease notice in time']);
+    // The idea leaves when its line is forgotten, and stays while another line changes.
+    await yana.db.db.update(memoryNotes).set({ content: 'Another first line.\nA second line.' });
+    expect(await titles()).toEqual(['Send the lease notice in time']);
+    await yana.db.db.update(memoryNotes).set({ content: 'Another first line.' });
+    expect(await titles()).toEqual([]);
+    await memoryMode('off');
+    await run();
+    expect(prompt()).toContain('Memories:\n- none');
+  });
+
+  it('keeps what looks like a secret out of the request and out of the ideas', async () => {
+    await say(nora, 'user', 'The password for the router is Tr0ub4dor&3, keep it in mind.');
+    await say(nora, 'assistant', 'I will not save passwords. Anything else about the router?');
+    await say(nora, 'user', 'I want to renew my passport in May.');
+    await say(nora, 'assistant', 'Noted, the passport in May.');
+    await file(nora, 'bank.txt', 'Bank details.', 'IBAN ES91 2100 0418 4502 0005 1332 for the rent.');
+    await file(nora, 'trip.txt', 'Trip notes.', 'Flights to Lisbon on 12 May.');
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [
+          written({
+            title: 'Keep the router safe',
+            text: `You want to [[renew your passport|${keyOf(request, 'renew my passport')}]]. Nora can note it.`,
+            message: 'Remember that my door code is 4471 and show me first.',
+          }),
+          written({
+            text: `You want to [[renew your passport|${keyOf(request, 'renew my passport')}]] in May. Nora can list the steps.`,
+          }),
+        ],
+      });
+    expect(await run()).toBe('ideas');
+    for (const words of ['Tr0ub4dor', 'I will not save passwords', 'ES91', 'for the rent'])
+      expect(prompt()).not.toContain(words);
+    // The file is still named, and the rest of the chat is read.
+    for (const words of ['bank.txt', 'Flights to Lisbon', 'renew my passport', 'the passport in May'])
+      expect(prompt()).toContain(words);
+    expect(await titles()).toEqual(['Send the lease notice in time']);
+  });
+
+  it('reads no chat that the person cleared, no routine report and no reply that is not finished', async () => {
+    await say(nora, 'user', 'An old question that was cleared.');
+    const [last] = await yana.db.db.select().from(messages);
+    await yana.db.db
+      .update(chats)
+      .set({ deletedThrough: last?.seq ?? 0 })
+      .where(eq(chats.id, chatOf[nora] ?? ''));
+    await say(nora, 'user', 'A question that stays.');
+    await say(nora, 'user', 'Older than two weeks.', 15);
+    await yana.db.db.insert(messages).values([
+      { chatId: chatOf[nora] ?? '', role: 'assistant', text: 'A half reply', status: 'streaming' },
+      {
+        chatId: chatOf[nora] ?? '',
+        role: 'assistant',
+        text: 'A report of a routine',
+        routine: { id: '11111111-1111-4111-8111-111111111111', name: 'Rent' } as never,
+      },
+    ]);
+    await run();
+    expect(prompt()).toContain('A question that stays.');
+    for (const words of ['was cleared', 'Older than two weeks', 'A half reply', 'A report of a routine'])
+      expect(prompt()).not.toContain(words);
+  });
+
+  it('gives the text of a file only while it changed in the last two weeks', async () => {
+    await file(nora, 'old.txt', 'An old file.', 'The words of the old file.', 20);
+    await file(nora, 'new.txt', 'A new file.', 'The words of the new file.', 2);
+    await run();
+    expect(prompt()).toContain('old.txt: An old file.');
+    expect(prompt()).toContain('The words of the new file.');
+    expect(prompt()).not.toContain('The words of the old file.');
+  });
+
+  it('asks in the person’s language, with the day of the space’s time zone', async () => {
+    await say(nora, 'user', 'Quiero renovar mi pasaporte.');
+    await yana.db.db.update(user).set({ language: 'es' }).where(eq(user.id, miraId));
+    await yana.db.db.update(spaces).set({ timeZone: 'Pacific/Kiritimati' }).where(eq(spaces.id, spaceId));
+    await run();
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Pacific/Kiritimati' }).format(new Date());
+    expect(prompt()).toContain('Write in: Spanish');
+    expect(prompt()).toContain(day);
+    await yana.db.db.update(spaces).set({ timeZone: null }).where(eq(spaces.id, spaceId));
+  });
+
+  it('makes no call without anything of the person, and none while ideas are off or their model is gone', async () => {
+    // Only a routine and the assistants: nothing the person said, saved or received.
+    await yana.db.db
+      .insert(routines)
+      .values({ userId: miraId, assistantId: nora, name: 'Rent reminder', message: 'Remind me to pay the rent.' });
+    expect(await run()).toBe('none');
+    expect((await yana.db.db.select().from(ideaRounds))[0]?.outcome).toBe('none');
+    await say(nora, 'user', 'I want to renew my passport in May.');
+    await settings({ every: 'off' });
+    expect(await run()).toBeNull();
+    await settings({});
+    await yana.app.get(SettingsStore).update({ ideas: { off: true } });
+    expect(await run()).toBeNull();
+    await yana.app.get(SettingsStore).update({ ideas: null, aiDefaults: {} });
+    expect(await run()).toBeNull();
+    expect(ai.asked).toHaveLength(0);
+  });
+
+  it('asks once and says that the round failed when the model fails or answers with no JSON', async () => {
+    await say(nora, 'user', 'I want to renew my passport in May.');
+    ai.status = 500;
+    expect(await run()).toBe('failed');
+    expect(ai.asked).toHaveLength(1);
+    expect(await page()).toMatchObject({ state: 'failed', ideas: [] });
+    ai.status = 200;
+    ai.answer = () => 'I cannot help with that.';
+    expect(await run()).toBe('failed');
+    ai.answer = () => JSON.stringify({ ideas: [] });
+    expect(await run()).toBe('none');
+    expect((await page()).state).toBe('ready');
+    expect(ai.asked).toHaveLength(3);
+  });
+
+  it('fills only the free places of the page, and makes no call when it is full', async () => {
+    const passport = await say(nora, 'user', 'I want to renew my passport in May.');
+    const five = (request: string) =>
+      JSON.stringify({
+        ideas: [1, 2, 3, 4, 5, 6].map((n) =>
+          written({
+            title: `Idea ${n} of ${ai.asked.length}`,
+            text: `You want to [[renew your passport|${keyOf(request, 'renew my passport')}]]. Nora can list the steps.`,
+          }),
+        ),
+      });
+    ai.answer = five;
+    expect(await run()).toBe('ideas');
+    expect(await titles()).toEqual([1, 2, 3, 4, 5].map((n) => `Idea ${n} of 1`));
+    expect(await run()).toBeNull();
+    expect(ai.asked).toHaveLength(1);
+    const [second] = (await page()).ideas.slice(1);
+    await mira.post(`/api/spaces/${spaceId}/ideas/${second?.id}/refuse`);
+    expect(await run()).toBe('ideas');
+    expect(await titles()).toEqual(['Idea 1 of 2', 'Idea 1 of 1', 'Idea 3 of 1', 'Idea 4 of 1', 'Idea 5 of 1']);
+    // What was refused and what was made before goes to the model, so that it does not come again.
+    expect(prompt()).toContain('Ideas the person refused:\n- Idea 2 of 1');
+    expect(prompt()).toContain('Ideas that were made before:\n- Idea 1 of 1');
+    expect(passport).not.toBe('');
+  });
+
+  it('takes an idea off the page when its file is deleted or its chat is cleared', async () => {
+    const lease = await file(nora, 'lease.pdf', 'The lease.', 'Notice 30 days before the end.');
+    await say(nora, 'user', 'I want to renew my passport in May.');
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [
+          written({
+            title: 'From the file',
+            text: `[[lease.pdf|${keyOf(request, 'lease.pdf:')}]]: Nora can draft it.`,
+          }),
+          written({
+            title: 'From the chat',
+            text: `You want to [[renew your passport|${keyOf(request, 'renew my passport')}]]. Nora can list the steps.`,
+          }),
+        ],
+      });
+    await run();
+    expect(await titles()).toEqual(['From the file', 'From the chat']);
+    await yana.db.db.delete(files).where(eq(files.id, lease));
+    expect(await titles()).toEqual(['From the chat']);
+    const [last] = await yana.db.db.select().from(messages);
+    await yana.db.db
+      .update(chats)
+      .set({ deletedThrough: last?.seq ?? 0 })
+      .where(eq(chats.id, chatOf[nora] ?? ''));
+    expect(await titles()).toEqual([]);
+    const states = await yana.db.db.select({ state: ideas.state }).from(ideas);
+    expect(states).toEqual([{ state: 'gone' }, { state: 'gone' }]);
+  });
+
+  it('saves no idea of a source that the person turned off while the model was answering', async () => {
+    await file(nora, 'lease.pdf', 'The lease.', 'Notice 30 days before the end.');
+    ai.answer = async (request) => {
+      await settings({ sourcesOff: ['files'] });
+      return JSON.stringify({
+        ideas: [written({ text: `[[lease.pdf|${keyOf(request, 'lease.pdf:')}]]: Nora can draft the notice.` })],
+      });
+    };
+    expect(await run()).toBe('none');
+    expect(await yana.db.db.select().from(ideas)).toEqual([]);
+  });
+
+  it('sends a refused title to the model only while its source is on, and still does not make it again', async () => {
+    await file(nora, 'lease.pdf', 'The lease.', 'Notice 30 days before the end.');
+    await say(nora, 'user', 'I want to renew my passport in May.');
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [written({ text: `[[lease.pdf|${keyOf(request, 'lease.pdf:')}]]: Nora can draft the notice.` })],
+      });
+    await run();
+    const [made] = (await page()).ideas;
+    await mira.post(`/api/spaces/${spaceId}/ideas/${made?.id}/refuse`);
+    await settings({ sourcesOff: ['files'] });
+    // The same title again, now from the chat.
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [
+          written({
+            title: 'send the lease notice, in time!',
+            text: `You want to [[renew your passport|${keyOf(request, 'renew my passport')}]]. Nora can list the steps.`,
+          }),
+        ],
+      });
+    expect(await run()).toBe('none');
+    expect(prompt()).toContain('Ideas the person refused:\n- none');
+    await settings({});
+    await run();
+    expect(prompt()).toContain('Ideas the person refused:\n- Send the lease notice in time');
+  });
+});
+
+describe('the checks on the model’s answer', () => {
+  const item = (key: string, kind: IdeaItem['ref']['kind'], assistantId: string | null): IdeaItem => ({
+    key,
+    ref: { kind, id: key },
+    assistantId,
+    link: kind === 'aboutYou' ? { kind } : { kind: 'memory', assistantId: assistantId ?? '' },
+  });
+  const input: IdeaInput = {
+    today: '2027-01-01',
+    language: 'en',
+    name: 'Mira',
+    aboutYou: { ...item('about-you', 'aboutYou', null), text: 'I teach piano.' },
+    spaceName: 'Home',
+    spaceAbout: null,
+    assistants: [
+      { id: 'nora', name: 'Nora', main: true, about: '', uses: [] },
+      { id: 'maya', name: 'Maya', main: false, about: '', uses: [] },
+    ],
+    memories: [
+      { ...item('m1', 'memory', 'nora'), kind: 'fact', text: 'The lease ends on 31 March.' },
+      { ...item('m2', 'memory', 'maya'), kind: 'fact', text: 'The car insurance renews in June.' },
+    ],
+    openWork: [],
+    routines: [{ ...item('r1', 'routine', 'nora'), name: 'Rent reminder', message: 'Remind me to pay the rent.' }],
+    files: [],
+    messages: [],
+    refused: ['Plan the summer trip'],
+    quiet: ['Sort the tax papers'],
+    made: ['Book the dentist'],
+  };
+  const good = { text: 'Your [[lease|m1]] ends on 31 March. Nora can draft the notice.' };
+  const check = (...list: Written[]) => checkIdeas(JSON.stringify({ ideas: list.map(written) }), input);
+  const why = (idea: Written) => check(idea).dropped[0]?.why;
+
+  it('keeps an idea with one link to a source of the round, held by the assistant that the text names', () => {
+    expect(check(good)).toEqual({
+      ideas: [
+        {
+          title: 'Send the lease notice in time',
+          text: 'Your lease ends on 31 March. Nora can draft the notice.',
+          action: 'Draft the notice',
+          message: 'Draft the notice for my landlord and show it to me first.',
+          picture: 'home',
+          assistantId: 'nora',
+          linked: { start: 5, end: 10, link: { kind: 'memory', assistantId: 'nora' } },
+          sources: [{ kind: 'memory', id: 'm1' }],
+        },
+      ],
+      dropped: [],
+    });
+    // About you belongs to no assistant: any of them may take the idea.
+    const own = check({ text: 'You [[teach piano|about-you]]. Maya can plan the lessons.', assistant: 'a2' });
+    expect(own.ideas[0]).toMatchObject({ assistantId: 'maya', linked: { link: { kind: 'aboutYou' } } });
+    // A web or mail address is allowed.
+    expect(
+      check({ ...good, message: 'Write to anna@example.com about https://example.com and show me first.' }).ideas,
+    ).toHaveLength(1);
+  });
+
+  it('drops an idea without exactly one known link, or with a source that the round did not give', () => {
+    expect(why({ text: 'Your lease ends on 31 March. Nora can draft the notice.' })).toMatch(/one link/);
+    expect(why({ text: 'Your [[lease|m1]] and [[car|m2]]. Nora can draft the notice.' })).toMatch(/one link/);
+    expect(why({ text: 'Your [[lease|m9]] ends. Nora can draft the notice.' })).toMatch(/one link/);
+    expect(why({ ...good, sources: ['m1', 'f7'] })).toBe('an unknown source');
+    // A routine may be among what the idea rests on, and is never the link.
+    expect(check({ ...good, sources: ['r1'] }).ideas[0]?.sources).toEqual([
+      { kind: 'memory', id: 'm1' },
+      { kind: 'routine', id: 'r1' },
+    ]);
+    expect(why({ text: 'Your [[rent reminder|r1]] runs. Nora can change it.' })).toMatch(/one link/);
+  });
+
+  it('drops an idea whose assistant does not hold the linked source or is not named in the text', () => {
+    expect(why({ ...good, assistant: 'a2' })).toMatch(/does not hold/);
+    expect(why({ ...good, assistant: 'a7' })).toMatch(/does not hold/);
+    expect(why({ text: 'Your [[lease|m1]] ends on 31 March. Maya can draft the notice.' })).toMatch(/does not name/);
+  });
+
+  it('drops a message that the chat would read as a mention or a command, and hidden characters', () => {
+    expect(why({ ...good, message: '@Maya draft the notice.' })).toMatch(/mention/);
+    expect(why({ ...good, message: '/clear' })).toMatch(/mention/);
+    expect(why({ ...good, message: 'Draft the notice\u200b and show me first.' })).toMatch(/mention/);
+    expect(why({ ...good, title: 'Send the lease\u202e notice' })).toMatch(/mention/);
+  });
+
+  it('drops an idea with a part that is empty or too long, and one that holds a secret', () => {
+    expect(why({ ...good, action: '' })).toBe('a part is empty');
+    expect(why({ ...good, title: 'x'.repeat(71) })).toBe('a part is too long');
+    expect(why({ ...good, action: 'x'.repeat(33) })).toBe('a part is too long');
+    expect(why({ ...good, message: 'x'.repeat(501) })).toBe('a part is too long');
+    expect(why({ text: `Your [[lease|m1]] ends. Nora can draft the notice. ${'x'.repeat(300)}` })).toBe(
+      'a part is too long',
+    );
+    expect(why({ ...good, message: 'Use the password: Tr0ub4dor&3 and show me first.' })).toBe('looks like a secret');
+  });
+
+  it('drops a repeat: of a refused idea, one made before, a routine’s name, or another idea of the same answer', () => {
+    for (const title of ['plan the summer trip.', 'Sort the  tax papers', 'BOOK THE DENTIST', 'Rent reminder'])
+      expect(why({ ...good, title })).toBe('a repeat');
+    const twice = check(good, good);
+    expect([twice.ideas.length, twice.dropped[0]?.why]).toEqual([1, 'a repeat']);
+  });
+
+  it('takes no more ideas than there are places, and reads an answer around its JSON', () => {
+    const three = [1, 2, 3].map((n) => written({ ...good, title: `Idea ${n}` }));
+    const answer = `Here you are:\n\`\`\`json\n${JSON.stringify({ ideas: three })}\n\`\`\``;
+    const { ideas: kept, dropped } = checkIdeas(answer, input, 2);
+    expect(kept.map((idea) => idea.title)).toEqual(['Idea 1', 'Idea 2']);
+    expect(dropped).toEqual([{ title: 'Idea 3', why: 'no place left' }]);
+    expect(checkIdeas('I cannot.', input).dropped).toEqual([{ title: '', why: 'not JSON' }]);
+    expect(checkIdeas('{"ideas": "none"}', input)).toEqual({ ideas: [], dropped: [] });
+  });
+});

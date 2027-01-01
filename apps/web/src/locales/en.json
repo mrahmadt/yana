@@ -2983,7 +2983,8 @@
       "select": "Choosing who answers in a group",
       "image": "Making pictures",
       "video": "Making videos",
-      "judge": "Safety checks"
+      "judge": "Safety checks",
+      "ideas": "Ideas"
     },
     "route": {
       "chatgpt": "ChatGPT · OpenAI API rates",

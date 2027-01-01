@@ -38,7 +38,6 @@ async function idea(where: keyof typeof space, title: string, values: Partial<ty
       linked: { start: 4, end: 9, link: { kind: 'file', fileId: '11111111-1111-4111-8111-111111111111' } },
       action: 'Draft the notice',
       message: 'Draft the notice and show it to me first.',
-      sources: [{ kind: 'file', id: '11111111-1111-4111-8111-111111111111' }],
       ...values,
     })
     .returning();
@@ -261,23 +260,31 @@ it('pauses when the chosen model is gone, without moving to another, and still l
 });
 
 it('takes the ideas of a source off every page for good when the person turns that source off', async () => {
-  await idea('home', 'From a file');
-  await idea('work', 'From a file, other space');
+  const file = { sources: [{ kind: 'file' as const, id: '11111111-1111-4111-8111-111111111111' }] };
+  await idea('home', 'From a file', file);
+  await idea('work', 'From a file, other space', file);
   await idea('home', 'From a chat and a file', {
     sources: [
       { kind: 'message', id: 'm' },
       { kind: 'file', id: 'f' },
     ],
   });
-  await idea('home', 'From a memory', { sources: [{ kind: 'memory', id: 'x' }] });
+  await idea('home', 'From a routine', { sources: [{ kind: 'routine', id: 'x' }] });
   await idea('home', 'About the space', { sources: [{ kind: 'spaceAbout', id: 'about' }] });
   await idea('admins', 'Of another person');
   await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, sourcesOff: ['files', 'aboutYou'] });
-  expect(await titles(mira, space.home)).toEqual(['From a memory']);
+  const ended = await yana.db.db.select({ title: ideas.title }).from(ideas).where(eq(ideas.state, 'gone'));
+  expect(ended.map((row) => row.title).sort()).toEqual([
+    'About the space',
+    'From a chat and a file',
+    'From a file',
+    'From a file, other space',
+  ]);
+  expect(await titles(mira, space.home)).toEqual(['From a routine']);
   expect(await titles(mira, space.work)).toEqual([]);
   expect(await titles(admin, space.admins)).toEqual(['Of another person']);
   expect((await mira.put('/api/me/ideas', IDEAS_DEFAULTS)).status).toBe(204);
-  expect(await titles(mira, space.home)).toEqual(['From a memory']);
+  expect(await titles(mira, space.home)).toEqual(['From a routine']);
   const left = await yana.db.db.select({ state: ideas.state }).from(ideas).where(eq(ideas.title, 'From a file'));
   expect(left).toEqual([{ state: 'gone' }]);
 });
