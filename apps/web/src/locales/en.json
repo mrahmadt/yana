@@ -4469,9 +4469,9 @@
         "action": "See plugins"
       },
       "voice": {
-        "title": "Turn speech into text with your own model",
-        "text": "Dictation uses each phone’s own speech service. You can choose a model from your AI connections for everyone instead.",
-        "action": "Choose a model"
+        "title": "Turn speech into text with a model",
+        "text": "Dictation uses each phone’s own speech service. With a speech-to-text model connected, everyone can use that instead.",
+        "action": "See AI and voice"
       },
       "pictures": {
         "title": "Make pictures and videos with Yana",

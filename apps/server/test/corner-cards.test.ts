@@ -246,6 +246,24 @@ describe('tips about features that are not used', () => {
     expect(await tipOf(ids.person)).toBe('phone');
   });
 
+  it('about the server never reach a person who is no admin', async () => {
+    const tips = yana.app.get(FeatureTips);
+    const seen = new Set<string>();
+    for (let tip = await tips.next({ id: ids.person, role: 'user' }, seen); tip; ) {
+      seen.add(tip);
+      tip = await tips.next({ id: ids.person, role: 'user' }, seen);
+    }
+    expect([...seen]).toEqual(['phone', 'routines', 'plugins', 'twoStep', 'aboutYou', 'vault', 'places']);
+  });
+
+  it('wait two weeks after a support card that was closed before Yana kept the cards it showed', async () => {
+    await yana.db.db.update(user).set({ supportClosedAt: new Date(), supportClosedVersion: '1.0.0' });
+    later(13);
+    expect(await whenPublic(ids.person)).toBeNull();
+    later(1);
+    expect(await whenPublic(ids.person)).toEqual({ kind: 'tip', tip: 'phone' });
+  });
+
   it('come once each, two weeks after the one before was closed', async () => {
     expect(await tipOf(ids.person)).toBe('phone');
     later(1);
@@ -323,5 +341,7 @@ describe('tips about features that are not used', () => {
     expect(await whenPublic(ids.person)).toEqual({ kind: 'tip', tip: 'phone' });
     later(4);
     expect(await whenPublic(ids.person)).toBeNull();
+    later(10);
+    expect(await whenPublic(ids.person)).toEqual({ kind: 'support' });
   });
 });

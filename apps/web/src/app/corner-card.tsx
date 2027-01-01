@@ -123,7 +123,15 @@ export function CornerCards({ userId, space }: { userId: string; space: SpaceVie
             ) : card.kind === 'tip' ? (
               <div className="row">
                 {leadsTo ? (
-                  <Link className="button primary" to={leadsTo} onClick={() => close(card)}>
+                  <Link
+                    className="button primary"
+                    to={leadsTo}
+                    onClick={() => {
+                      // The card is gone on the next page, before it is closed.
+                      document.getElementById('main')?.focus();
+                      close(card);
+                    }}
+                  >
                     {t(`cards.tips.${card.tip}.action`)}
                   </Link>
                 ) : (

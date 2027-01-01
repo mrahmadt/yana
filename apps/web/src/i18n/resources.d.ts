@@ -318,9 +318,9 @@ export default interface Resources {
           "title": "Keep passwords and keys in the vault"
         },
         "voice": {
-          "action": "Choose a model",
-          "text": "Dictation uses each phone’s own speech service. You can choose a model from your AI connections for everyone instead.",
-          "title": "Turn speech into text with your own model"
+          "action": "See AI and voice",
+          "text": "Dictation uses each phone’s own speech service. With a speech-to-text model connected, everyone can use that instead.",
+          "title": "Turn speech into text with a model"
         }
       },
       "updateText": "This server has Yana {{version}}. See what is new, then install it from Settings."

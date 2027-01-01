@@ -4561,9 +4561,9 @@
         "action": "Ver los plugins"
       },
       "voice": {
-        "title": "Convierte la voz en texto con tu propio modelo",
-        "text": "El dictado usa el servicio de voz de cada teléfono. En su lugar, puedes elegir para todos un modelo de tus conexiones de IA.",
-        "action": "Elegir un modelo"
+        "title": "Convierte la voz en texto con un modelo",
+        "text": "El dictado usa el servicio de voz de cada teléfono. Con un modelo de voz a texto conectado, todos pueden usarlo en su lugar.",
+        "action": "Ver IA y voz"
       },
       "pictures": {
         "title": "Crea imágenes y videos con Yana",
@@ -4603,7 +4603,7 @@
       "places": {
         "title": "Empieza el trabajo al llegar",
         "text": "Guarda lugares como Casa o Trabajo. Una rutina puede empezar cuando tu teléfono llega o sale de allí.",
-        "action": "Añadir un lugar"
+        "action": "Agregar un lugar"
       }
     }
   },
