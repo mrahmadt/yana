@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { pngInfo } from '../scripts/lib/png.mjs';
-import { SOCIAL } from '../src/social.mjs';
+import { README_BUTTONS, SOCIAL } from '../src/social.mjs';
 
 const kit = new URL('../', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, kit), 'utf8');
@@ -12,7 +12,7 @@ test('sizes', () => {
     SOCIAL.map((s) => s.name),
     ['og-image', 'readme-banner-light', 'readme-banner-dark', 'social-preview', 'docs-header', 'slide-title', 'avatar'],
   );
-  for (const { name, width, height } of SOCIAL) {
+  for (const { name, width, height } of [...SOCIAL, ...README_BUTTONS]) {
     const file = new URL(`social/${name}.png`, kit);
     assert.ok(existsSync(file), `${name}.png is missing`);
     const info = pngInfo(readFileSync(file));
