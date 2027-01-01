@@ -3436,6 +3436,11 @@ export default interface Resources {
         "requireText": "People without it must set it up the next time they use Yana.",
         "requireTextOwnFirst": "People without it must set it up the next time they use Yana. Turn it on for your own account first, in Two-step sign-in.",
         "requireTwoStep": "Require two-step sign-in for everyone",
+        "siteIcons": {
+          "label": "Ask Google for missing icons",
+          "text": "The vault shows each website's own icon. When a website gives none, or only a very small one, Yana asks Google's icon service. Google gets the website's name only, such as example.com.",
+          "title": "Website icons"
+        },
         "timeZone": "Default time zone",
         "timeZoneHint": "For people and spaces that choose none."
       },

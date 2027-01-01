@@ -394,11 +394,9 @@ const tidy = (text: string) =>
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-// Reads a public web page as text. It follows at most a few redirects, each checked as the first address was, and
-// throws a PageError with a sentence for the model when it cannot.
-export async function readPage(raw: string, options: ReadOptions = {}): Promise<Page> {
-  const deadline = AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS);
-  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+// Opens a public address. It follows at most a few redirects, each checked as the first address was, and throws a
+// PageError with a sentence for the model when the site does not answer with success.
+async function open(raw: string, options: ReadOptions, signal: AbortSignal): Promise<{ url: URL; answer: Answer }> {
   let url = checkedUrl(raw);
   for (let redirects = 0; ; redirects++) {
     let answer: Answer;
@@ -425,21 +423,63 @@ export async function readPage(raw: string, options: ReadOptions = {}): Promise<
         answer.status,
       );
     }
-    const contentType = String(answer.headers['content-type'] ?? '');
-    const type = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
-    const charset = /charset="?([\w-]+)/i.exec(contentType)?.[1];
-    if (!HTML_TYPES.has(type) && !TEXT_TYPES.has(type) && !/^application\/[\w.-]+\+json$/.test(type)) {
-      answer.body.resume();
-      throw new PageError(
-        'type',
-        `This page is ${type ? `a ${type} file` : 'of an unknown type'}, which can't be read yet.`,
-      );
-    }
-    const body = textOf(await bodyOf(answer, signal), charset);
-    if (HTML_TYPES.has(type)) return { url: url.href, ...readableText(body, url.href) };
-    // Text and JSON as they came: their spaces can mean something, as in code, Markdown or a JSON value.
-    return { url: url.href, title: '', text: body.replace(/\r\n?/g, '\n').trim(), pictures: [] };
+    return { url, answer };
   }
+}
+
+const deadlineOf = (options: ReadOptions) => {
+  const deadline = AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS);
+  return options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+};
+
+// What a public address holds, as it came, and the address it ended at: a site's icon, or the page that names it.
+export async function readBytes(raw: string, options: ReadOptions = {}): Promise<{ url: string; bytes: Buffer }> {
+  const signal = deadlineOf(options);
+  const { url, answer } = await open(raw, options, signal);
+  return { url: url.href, bytes: await bodyOf(answer, signal) };
+}
+
+// The icons that a page's head names, those said to be largest first (an SVG fits every size), and its web app
+// manifest, which may name more.
+export function iconLinks(html: string, url: string): { icons: string[]; manifest: string | null } {
+  const { document } = parseHTML(html.slice(0, MAX_HTML_CHARS).split(/<\/head\s*>/i)[0] ?? '');
+  const base = URL.parse(document.querySelector('base')?.getAttribute('href') ?? '', url)?.href ?? url;
+  const icons: { href: string; size: number }[] = [];
+  let manifest: string | null = null;
+  for (const link of document.querySelectorAll('link')) {
+    const rel = (link.getAttribute('rel') ?? '').toLowerCase().split(/\s+/);
+    const raw = link.getAttribute('href')?.trim();
+    const found = raw ? URL.parse(raw, base) : null;
+    if (!found || !/^https?:$/.test(found.protocol)) continue;
+    if (rel.includes('manifest')) manifest ??= found.href;
+    // Not "mask-icon", which is a shape in one color.
+    if (!rel.some((name: string) => /^(icon|apple-touch-icon(-precomposed)?)$/.test(name))) continue;
+    const svg = /\.svg$/i.test(found.pathname) || /svg/i.test(link.getAttribute('type') ?? '');
+    const size = svg ? Number.POSITIVE_INFINITY : Number.parseInt(link.getAttribute('sizes') ?? '', 10) || 0;
+    icons.push({ href: found.href, size });
+  }
+  icons.sort((a, b) => (a.size === b.size ? 0 : b.size - a.size));
+  return { icons: [...new Set(icons.map((icon) => icon.href))], manifest };
+}
+
+// Reads a public web page as text. It throws a PageError with a sentence for the model when it cannot.
+export async function readPage(raw: string, options: ReadOptions = {}): Promise<Page> {
+  const signal = deadlineOf(options);
+  const { url, answer } = await open(raw, options, signal);
+  const contentType = String(answer.headers['content-type'] ?? '');
+  const type = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  const charset = /charset="?([\w-]+)/i.exec(contentType)?.[1];
+  if (!HTML_TYPES.has(type) && !TEXT_TYPES.has(type) && !/^application\/[\w.-]+\+json$/.test(type)) {
+    answer.body.resume();
+    throw new PageError(
+      'type',
+      `This page is ${type ? `a ${type} file` : 'of an unknown type'}, which can't be read yet.`,
+    );
+  }
+  const body = textOf(await bodyOf(answer, signal), charset);
+  if (HTML_TYPES.has(type)) return { url: url.href, ...readableText(body, url.href) };
+  // Text and JSON as they came: their spaces can mean something, as in code, Markdown or a JSON value.
+  return { url: url.href, title: '', text: body.replace(/\r\n?/g, '\n').trim(), pictures: [] };
 }
 
 // What a single request gave: its status, its type, where a redirect leads (not followed) and its text, or null when

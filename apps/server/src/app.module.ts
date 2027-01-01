@@ -107,6 +107,7 @@ import { UpdatesController } from './updates/updates.controller';
 import { UpdatesService } from './updates/updates.service';
 import { VaultPaymentsController, VaultPaymentsService } from './vault/payments';
 import { VaultReminders } from './vault/reminders';
+import { SiteIcons, SiteIconsController } from './vault/site-icons';
 import { VaultTools } from './vault/tools';
 import { VaultUnlockController, VaultUnlocks } from './vault/unlock.controller';
 import { VaultController } from './vault/vault.controller';
@@ -141,6 +142,7 @@ export class AppModule {
         VaultController,
         VaultUnlockController,
         VaultPaymentsController,
+        SiteIconsController,
         RoutinesController,
         RoutineActivityController,
         SnoozeController,
@@ -175,6 +177,7 @@ export class AppModule {
         VaultTools,
         VaultPaymentsService,
         VaultReminders,
+        SiteIcons,
         {
           provide: AUTH,
           inject: [RemoteAccessService],

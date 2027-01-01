@@ -2225,6 +2225,11 @@
         "title": "Ideas",
         "label": "Ideas for everyone",
         "text": "Yana suggests to each person what their assistants could do next, with an AI model of this server. Each person can turn their own ideas off."
+      },
+      "siteIcons": {
+        "title": "Website icons",
+        "label": "Ask Google for missing icons",
+        "text": "The vault shows each website's own icon. When a website gives none, or only a very small one, Yana asks Google's icon service. Google gets the website's name only, such as example.com."
       }
     },
     "computers": {

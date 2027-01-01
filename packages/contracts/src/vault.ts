@@ -33,6 +33,8 @@ type VaultBase = {
   expires: string | null;
   createdAt: string;
   updatedAt: string;
+  // The website's icon, for a login or an API key in the vault's list: which one, so that a new one is read again.
+  icon?: string;
 };
 export type ApiKeyItem = VaultBase & {
   kind: 'apiKey';
@@ -129,7 +131,12 @@ export type VaultItem =
   | ContactItem
   | VariableItem
   | NoteItem;
-export type VaultList = { items: VaultItem[]; limit: number };
+// `finding`: Yana still looks for the icon of some of the websites.
+export type VaultList = { items: VaultItem[]; limit: number; finding: boolean };
+
+// The admin's setting: whether an outside service is asked for an icon that a website does not give itself.
+export const SiteIconSettingsSchema = z.object({ outside: z.boolean() });
+export type SiteIconSettings = z.output<typeof SiteIconSettingsSchema>;
 
 const text = (max: number) => z.string().trim().max(max);
 export const ApiKeyInputSchema = z.object({
