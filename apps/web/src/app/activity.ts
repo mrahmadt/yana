@@ -7,6 +7,7 @@ import {
   laterRead,
   laterReply,
   type Me,
+  type NotificationKind,
   needsYouOf,
   newsOf,
   type ReadMark,
@@ -321,7 +322,7 @@ function tellOfGroup(
 const pictureOf = (assistant?: Named) => assistant && (assistant.photo ?? smallKiteUrl(assistant.kite));
 
 // The notifications the person turned off in Settings.
-function notificationsOff(queryClient: QueryClient): News[] {
+function notificationsOff(queryClient: QueryClient): NotificationKind[] {
   for (const [, me] of queryClient.getQueriesData<Me | null>({ queryKey: ['me'] }))
     if (me) return me.user.notificationsOff;
   return [];

@@ -7,6 +7,7 @@ import { AiService } from '../ai/ai.service';
 import { outputShare, rawTokens, roomOf } from '../chat/size';
 import type { Db } from '../db';
 import { assistants, ideaRounds, ideas } from '../db/schema';
+import { PhonesService } from '../phones/phones.service';
 import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { IdeasService, RUNNING_MS } from './ideas.service';
@@ -29,8 +30,8 @@ const LAST_LINE = 'Nothing more can be read. Answer now with the JSON object of 
 const SWEEP_MS = 5 * 60_000;
 const SWEEP_MAX = 3;
 const WAIT_MS = 60 * 60_000;
-// A round runs from this hour of the person's day, so that the ideas are there in the morning.
-const FROM_HOUR = 5;
+// A round runs from this hour of the person's day: in the morning, and not before, as it notifies their phone.
+const FROM_HOUR = 8;
 // The first round comes after the person's first week with this many messages in the space.
 const FIRST = { days: 7, messages: 10 };
 
@@ -61,6 +62,7 @@ export class IdeaRounds {
     @Inject(IdeaSources) private readonly sources: IdeaSources,
     @Inject(AiService) private readonly ai: AiService,
     @Inject(IdeaReading) private readonly reading: IdeaReading,
+    @Inject(PhonesService) private readonly phones: PhonesService,
   ) {}
 
   // Makes the rounds that are due, a few at a time. Each is claimed before its model is called: a server that stops
@@ -425,7 +427,7 @@ export class IdeaRounds {
     noTools?: boolean,
   ): Promise<RoundOutcome> {
     const now = new Date();
-    return this.db.transaction(async (tx) => {
+    const saved = await this.db.transaction(async (tx) => {
       const own = await this.service.settingsOf(spaceId);
       const off = new Set(own.sourcesOff.flatMap((source) => KINDS[source]));
       const team = found.length
@@ -474,5 +476,7 @@ export class IdeaRounds {
         .onConflictDoUpdate({ target: [ideaRounds.userId, ideaRounds.spaceId], set: row });
       return ended;
     });
+    if (saved === 'ideas') this.phones.tellIdeas(userId, spaceId);
+    return saved;
   }
 }

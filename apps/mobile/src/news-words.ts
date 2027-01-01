@@ -1,4 +1,4 @@
-import type { PhoneNews } from '@app/contracts';
+import type { PhoneIdeas, PhoneNews } from '@app/contracts';
 
 // The words of a push notification, by the name of the push's kind (`needs-you` travels as `needs_you`): the kind's
 // own words, shown when the phone's server does not answer, and those with the assistant's name.
@@ -34,6 +34,8 @@ type Mobile = Record<
   | 'signIn'
   | 'places'
   | 'security'
+  | 'ideas'
+  | 'ideasIn_other'
   | 'repliedText',
   string
 >;
@@ -68,6 +70,10 @@ export function pushWords(named: Desktop, plain: Mobile) {
     sign_in: plain.signIn,
     places_changed: plain.places,
     security_notice: plain.security,
+    ideas: plain.ideas,
+    // With the space's name, one for each plural form of the language.
+    ideasIn_other: plain.ideasIn_other,
+    ...Object.fromEntries(Object.entries(plain).filter(([key]) => key.startsWith('ideasIn_'))),
     someone: named.someone,
     // An answer on a notification that did not reach the server.
     unsent: plain.unsent,
@@ -113,7 +119,15 @@ export const digits = (typed: string): string =>
   typed.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660)).replace(/\D/g, '');
 
 // As NotificationService.swift does on iOS.
-export function newsWords(words: ReturnType<typeof pushWords>, news: PhoneNews): { title: string; body: string } {
+export function newsWords(
+  words: ReturnType<typeof pushWords>,
+  news: PhoneNews | PhoneIdeas,
+): { title: string; body: string } {
+  if (news.kind === 'ideas') {
+    // The app can be in another language than the server knew, without this form.
+    const title = (words as Record<string, string>)[`ideasIn_${news.form}`] ?? words.ideasIn_other;
+    return { title: fill(title, { name: news.name, count: String(news.count) }), body: news.text };
+  }
   const key = WORD_KEYS[news.kind];
   const title = words[news.group === null ? (`${key}_by` as const) : (`${key}_in_group` as const)];
   return {

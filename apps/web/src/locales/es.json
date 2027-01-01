@@ -2046,7 +2046,9 @@
       "reminder": "Recordatorios",
       "reminderText": "Llegó un recordatorio, a su hora o en un lugar guardado.",
       "result": "Resultados",
-      "resultText": "Una rutina tiene algo que contarte."
+      "resultText": "Una rutina tiene algo que contarte.",
+      "ideas": "Ideas nuevas",
+      "ideasText": "Yana encontró ideas nuevas para ti. Solo en teléfonos y tabletas."
     },
     "watch": {
       "title": "Apple Watch",
@@ -4909,6 +4911,10 @@
       "waiting": "Un asistente te espera",
       "reminder": "Tienes un recordatorio",
       "result": "Una rutina tiene un resultado",
+      "ideas": "Tienes ideas nuevas",
+      "ideasIn_one": "{{count}} idea nueva en {{name}}",
+      "ideasIn_many": "{{count}} ideas nuevas en {{name}}",
+      "ideasIn_other": "{{count}} ideas nuevas en {{name}}",
       "location": "¿Compartir tu ubicación una vez?",
       "signIn": "¿Aprobar un inicio de sesión?",
       "places": "Toca para actualizar tus lugares en este dispositivo",

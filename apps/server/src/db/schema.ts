@@ -1526,6 +1526,8 @@ export const phones = pgTable(
     relayToken: text('relay_token'),
     // The relay's token for the iPhone's widgets; null: there are none, or iOS is older than 26.
     widgetsToken: text('widgets_token'),
+    // Whether the app can show a notification of new ideas.
+    ideas: boolean('ideas').notNull().default(false),
     secretHash: text('secret_hash').notNull().unique(),
     // Whether the person approves sign-ins elsewhere on it.
     approves: boolean('approves').notNull().default(false),

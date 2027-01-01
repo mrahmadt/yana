@@ -6,11 +6,11 @@ import {
   type ChatMessage,
   defaultKite,
   isUnread,
-  type NotificationKind,
   needsYouOf,
   newsOf,
   type PhoneCaptureSchema,
   type PhoneGlance,
+  type PhoneIdeas,
   type PhoneInputSchema,
   type PhoneNews,
   type PhoneRegistered,
@@ -30,6 +30,7 @@ import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, chats, groups, messages, phones, session, spaces, user, watchGrants } from '../db/schema';
 import { ConflictException, NotFoundException } from '../errors';
+import { IdeasService } from '../ideas/ideas.service';
 import { CONFIG, DB } from '../tokens';
 
 // A phone on which the app was not opened for this long gets no more notifications and its secret no more answers.
@@ -69,6 +70,7 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(ChatEvents) private readonly events: ChatEvents,
+    @Inject(IdeasService) private readonly ideas: IdeasService,
   ) {}
 
   onModuleInit() {
@@ -84,10 +86,17 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
   async register(
     userId: string,
     sessionId: string,
-    { platform, relayToken, watchLink }: z.output<typeof PhoneInputSchema>,
+    { platform, relayToken, watchLink, ideas }: z.output<typeof PhoneInputSchema>,
   ): Promise<PhoneRegistered> {
     const secret = randomBytes(32).toString('base64url');
-    const values = { userId, platform, relayToken, secretHash: hash(secret), seenAt: new Date() };
+    const values = {
+      userId,
+      platform,
+      relayToken,
+      ideas: ideas === true,
+      secretHash: hash(secret),
+      seenAt: new Date(),
+    };
     await this.db
       .insert(phones)
       .values({ sessionId, ...values })
@@ -184,6 +193,32 @@ export class PhonesService implements OnModuleInit, BeforeApplicationShutdown {
       .innerJoin(user, eq(user.id, phones.userId))
       .where(and(eq(user.role, 'admin'), isNotNull(phones.relayToken), gt(phones.seenAt, IDLE)));
     for (const { phone } of found) void this.push(phone, { kind: 'security_notice', id });
+  }
+
+  // A round made ideas: one notification for all of them, unless the person sees them meanwhile. Its id is the space's,
+  // so that a later round's takes the place of one that is still there.
+  tellIdeas(userId: string, spaceId: string) {
+    this.later(`ideas ${spaceId}`, async () => {
+      const reachable = (await this.reachable(userId)).filter((phone) => phone.ideas);
+      if (reachable.length === 0) return;
+      const [person] = await this.db.select({ off: user.notificationsOff }).from(user).where(eq(user.id, userId));
+      if (person?.off.includes('ideas') || !(await this.newIdeas(userId, spaceId))) return;
+      for (const phone of reachable) void this.push(phone, { kind: 'ideas', id: spaceId, ids: { space: spaceId } });
+    });
+  }
+
+  // What that notification says; null when the person has seen them.
+  async newIdeas(userId: string, spaceId: string): Promise<PhoneIdeas | null> {
+    const fresh = await this.ideas.fresh(userId, spaceId);
+    const [first] = fresh;
+    const [row] = await this.db
+      .select({ name: spaces.name, language: user.language })
+      .from(spaces)
+      .innerJoin(user, eq(user.id, spaces.userId))
+      .where(eq(spaces.id, spaceId));
+    if (!first || !row) return null;
+    const form = new Intl.PluralRules(row.language ?? 'en').select(fresh.length);
+    return { kind: 'ideas', name: row.name, text: first.title, path: `/s/${spaceId}/ideas`, count: fresh.length, form };
   }
 
   async setApproves(sessionId: string, on: boolean): Promise<boolean> {
@@ -580,7 +615,7 @@ const markOf = (message: ChatMessage): ReplyMark => ({
 });
 
 // What no notification tells, but marks its chat all the same.
-function quietly(routine: RoutineMessage | null): NotificationKind {
+function quietly(routine: RoutineMessage | null): PhoneNews['kind'] {
   if (routine?.kind === 'failure') return 'couldnt-finish';
   return routine?.kind === 'vault' ? 'needs-you' : 'replied';
 }
@@ -589,7 +624,7 @@ function quietly(routine: RoutineMessage | null): NotificationKind {
 // on only when the person writes; and a reminder, until a snooze changes it: it is told when it is sent again. A
 // task's report is its result; a failure is told only when it paused the routine, which then stays quiet. A video that
 // is ready, or could not be made, is told as a reply is.
-function newsOfRoutine(routine: RoutineMessage, tools: ChatMessage['tools']): NotificationKind | null {
+function newsOfRoutine(routine: RoutineMessage, tools: ChatMessage['tools']): PhoneNews['kind'] | null {
   if (routine.kind === 'job') return routine.waits ? 'waiting' : null;
   if (routine.kind === 'reminder') return routine.revision ? null : 'reminder';
   if (routine.kind === 'work') return 'result';

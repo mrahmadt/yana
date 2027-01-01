@@ -1,4 +1,4 @@
-import type { PhoneNews } from '@app/contracts';
+import type { PhoneIdeas, PhoneNews } from '@app/contracts';
 import Constants from 'expo-constants';
 import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
@@ -49,19 +49,24 @@ export function nameChannel(name: string): void {
   });
 }
 
-// `message`: what it is news of; none for a question that only the app can show. `assistant`: whom it is from.
-type Push = { kind: string; message: string | null; assistant: string | null };
+// `message`: what it is news of; none for a question that only the app can show. `assistant`: whom it is from. `space`:
+// where the new ideas are.
+type Push = { kind: string; message: string | null; assistant: string | null; space: string | null };
 
 function messageOf(data: Record<string, unknown>): Push | null {
   try {
     const body =
       typeof data.body === 'string' ? data.body : (JSON.parse(String(data.dataString)) as { body: string }).body;
-    const { kind, ids } = JSON.parse(body) as { kind?: unknown; ids?: { message?: unknown; assistant?: unknown } };
+    const { kind, ids } = JSON.parse(body) as {
+      kind?: unknown;
+      ids?: { message?: unknown; assistant?: unknown; space?: unknown };
+    };
     return typeof kind === 'string' && kind !== 'badge'
       ? {
           kind,
           message: typeof ids?.message === 'string' ? ids.message : null,
           assistant: typeof ids?.assistant === 'string' ? ids.assistant : null,
+          space: typeof ids?.space === 'string' ? ids.space : null,
         }
       : null;
   } catch {
@@ -75,28 +80,30 @@ async function show(push: Push | null) {
   const { desktop, mobile } = textsNow();
   const words = pushWords(desktop.news, mobile.news);
   // Without an answer the notification says only what kind of news there is.
-  const answer = push.message === null ? Promise.reject() : askServer(phone, 'GET', `/api/phone/news/${push.message}`);
+  const about = push.message ? `news/${push.message}` : push.space && `ideas/${push.space}`;
+  const answer = about ? askServer(phone, 'GET', `/api/phone/${about}`) : Promise.reject();
   const [news, image] = await Promise.all([
     answer.then(
-      (answer) => answer as PhoneNews,
+      (answer) => answer as PhoneNews | PhoneIdeas,
       () => null,
     ),
     push.assistant === null ? null : pictureOf(phone, push.assistant),
   ]);
+  const chat = news && news.kind !== 'ideas' ? news : null;
   const text = news
     ? newsWords(words, news)
     : { title: words[push.kind as keyof typeof words] ?? words.someone, body: '' };
   await Notifications.scheduleNotificationAsync({
-    // A newer one about the same message replaces it.
-    identifier: push.message ?? push.kind,
+    // A newer one about the same message, or the ideas of the same space, replaces it.
+    identifier: push.message ?? push.space ?? push.kind,
     // With the assistant's picture; the small icon is always Yana's (app.config.ts).
     content: {
       ...text,
       data: { path: news?.path, message: push.message },
       // Not for a request: Android shows the buttons beside its first line only, before the person can read the rest.
-      ...(news?.answers && news.answers !== 'approval' && { categoryIdentifier: news.answers }),
+      ...(chat?.answers && chat.answers !== 'approval' && { categoryIdentifier: chat.answers }),
       ...(image && { image }),
-      ...(news?.quiet && { sound: false }),
+      ...(chat?.quiet && { sound: false }),
     },
     trigger: { channelId: CHANNEL },
   });

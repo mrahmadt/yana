@@ -33,6 +33,11 @@ final class NotificationService: UNNotificationServiceExtension {
         if let news = try? JSONDecoder().decode(News.self, from: data) { self.write(news) }
       }
     }
+    if let space = ids["space"] {
+      get("ideas/\(space)", from: phone, answers) { data in
+        if let ideas = try? JSONDecoder().decode(Ideas.self, from: data) { self.write(ideas) }
+      }
+    }
     assistant = ids["assistant"]
     if let assistant {
       get("assistants/\(assistant)/picture", from: phone, answers) { self.picture = $0 }
@@ -67,10 +72,23 @@ final class NotificationService: UNNotificationServiceExtension {
     // Its buttons, which the app made (src/answers.ts). A server from before them sends none.
     if let answers = news.answers { content?.categoryIdentifier = answers }
     if news.quiet == true { content?.sound = nil }
-    // Read by the app when the notification is tapped (src/push.ts).
+    lead(to: news.path, approval: news.approval)
+  }
+
+  private func write(_ ideas: Ideas) {
+    let values = ["name": ideas.name, "count": String(ideas.count)]
+    // The app can be in another language than the server knew, without this form: iOS then gives the key back.
+    let key = "ideasIn_\(ideas.form)"
+    content?.title = words(words(key) == key ? "ideasIn_other" : key, values)
+    content?.body = ideas.text
+    lead(to: ideas.path)
+  }
+
+  // Read by the app when the notification is tapped (src/push.ts).
+  private func lead(to path: String, approval: String? = nil) {
     var body = content?.userInfo["body"] as? [String: Any] ?? [:]
-    body["path"] = news.path
-    body["approval"] = news.approval
+    body["path"] = path
+    body["approval"] = approval
     content?.userInfo["body"] = body
   }
 
@@ -132,6 +150,15 @@ private struct News: Decodable {
   let answers: String?
   let approval: String?
   let quiet: Bool?
+}
+
+// GET /api/phone/ideas/:space (`PhoneIdeas` in packages/contracts).
+private struct Ideas: Decodable {
+  let name: String
+  let text: String
+  let path: String
+  let count: Int
+  let form: String
 }
 
 // What the app saved with expo-secure-store in the keychain group that both share.

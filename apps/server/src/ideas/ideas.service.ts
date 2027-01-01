@@ -229,18 +229,18 @@ export class IdeasService {
     };
   }
 
-  // How many ideas of the page the person has not seen yet: the number on the side menu.
-  async fresh(userId: string, spaceId: string): Promise<number> {
+  // The ideas of the page that the person has not seen yet: the number on the side menu, and a phone's notification.
+  async fresh(userId: string, spaceId: string): Promise<{ title: string }[]> {
     await this.mine(userId, spaceId);
-    if ((await this.server()).off || (await this.settingsOf(spaceId)).every === 'off') return 0;
+    if ((await this.server()).off || (await this.settingsOf(spaceId)).every === 'off') return [];
     await this.sources.sweep(userId, spaceId);
     const rows = await this.db
-      .select({ state: ideas.state })
+      .select({ state: ideas.state, title: ideas.title })
       .from(ideas)
       .where(onPage(userId, spaceId))
       .orderBy(...ORDER)
       .limit(IDEAS_MAX);
-    return rows.filter((row) => row.state === 'new').length;
+    return rows.filter((row) => row.state === 'new');
   }
 
   // The person opened the page and saw these ideas. Opening it counts without any idea too: the next round waits for it.

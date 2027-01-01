@@ -5,6 +5,7 @@ import {
   type PhoneCaptured,
   PhoneCaptureSchema,
   type PhoneGlance,
+  type PhoneIdeas,
   PhoneInputSchema,
   type PhoneNews,
   type PhoneRegistered,
@@ -160,6 +161,14 @@ export class PhoneController {
     if (!news) throw new NotFoundException(untranslated('This is no longer news'));
     const { chatId: _chat, assistantId: _assistant, createdAt: _created, ...words } = news;
     return words;
+  }
+
+  @Get('ideas/:space')
+  @UseGuards(PhoneGuard)
+  async ideas(@Req() request: PhoneRequest, @Param('space', ParseUUIDPipe) space: string): Promise<PhoneIdeas> {
+    const ideas = await this.phones.newIdeas(request.phone?.userId ?? '', space);
+    if (!ideas) throw new NotFoundException(untranslated('These are no longer news'));
+    return ideas;
   }
 
   @Put('widgets')

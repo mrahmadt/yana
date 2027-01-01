@@ -2005,7 +2005,9 @@
       "reminder": "Reminders",
       "reminderText": "A reminder arrived, at its time or at a saved place.",
       "result": "Results",
-      "resultText": "A routine has something to report."
+      "resultText": "A routine has something to report.",
+      "ideas": "New ideas",
+      "ideasText": "Yana found new ideas for you. On phones and tablets only."
     },
     "watch": {
       "title": "Apple Watch",
@@ -4817,6 +4819,9 @@
       "waiting": "An assistant is waiting for you",
       "reminder": "You have a reminder",
       "result": "A routine has a result",
+      "ideas": "You have new ideas",
+      "ideasIn_one": "{{count}} new idea in {{name}}",
+      "ideasIn_other": "{{count}} new ideas in {{name}}",
       "location": "Share your location once?",
       "signIn": "Approve a sign-in?",
       "places": "Tap to update your places on this device",

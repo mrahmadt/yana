@@ -8,6 +8,8 @@ export const PhoneInputSchema = z.strictObject({
   platform: z.enum(['ios', 'android']),
   relayToken: z.string().min(1).max(4096).nullable(),
   watchLink: z.uuid().optional(),
+  // The app can show a notification of new ideas; one from before them cannot.
+  ideas: z.literal(true).optional(),
 });
 export type PhoneInput = z.output<typeof PhoneInputSchema>;
 // PUT /api/phone/widgets, from the iPhone's widgets themselves: the relay's token for pushes that make them ask again;
@@ -21,7 +23,7 @@ export type PhoneRegistered = { secret: string; person: string };
 // when the assistant is deleted. `text`: the start of a finished reply, a reminder or a routine's result, or a
 // whole request for approval; empty otherwise. `answers`: what the person can do on the notification itself. `approval`: the request.
 export type PhoneNews = {
-  kind: NotificationKind;
+  kind: Exclude<NotificationKind, 'ideas'>;
   name: string | null;
   group: string | null;
   text: string;
@@ -31,6 +33,10 @@ export type PhoneNews = {
   // It answers a note spoken to the phone, and needs nothing: without a sound.
   quiet?: true;
 };
+// GET /api/phone/ideas/:space: the ideas of a space that the person has not seen. `name`: the space's. `text`: the title
+// of the first one. `form`: which of the plural forms of the person's language the count takes, as the iPhone's
+// notification extension cannot tell it.
+export type PhoneIdeas = { kind: 'ideas'; name: string; text: string; path: string; count: number; form: string };
 
 // GET /api/phone/glance, for a widget of the phone: how many chats wait for the person, as on Yana's icon, and what is
 // newest in the newest three of them, over all spaces. `text` is empty as in `PhoneNews`; `at`: when the message came.
@@ -102,7 +108,7 @@ function linesOf(detail: string): string[] {
 export function newsOf(
   before: ReplyMark | null,
   after: ReplyMark | null,
-): Exclude<NotificationKind, 'waiting' | 'reminder' | 'result'> | null {
+): Exclude<NotificationKind, 'waiting' | 'reminder' | 'result' | 'ideas'> | null {
   if (!after) return null;
   const sameReply = before?.id === after.id && before.attempt === after.attempt;
   if (sameReply && before.status === 'streaming' && after.status === 'complete') return 'replied';
