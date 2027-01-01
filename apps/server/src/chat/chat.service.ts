@@ -677,6 +677,11 @@ const NO_CODE = {
   earlier: 'The person chose Not now for a code earlier in this reply.',
   message: NOT_ALLOWED.message.reason,
 } as const;
+// Why a place was not added, on a card that asks for one.
+const NO_PLACE = {
+  person: 'The person chose Not now on the card for the place, so it was not added.',
+  earlier: 'The person chose Not now for a place earlier in this reply.',
+} as const;
 // The same for a Needs you that the person did not do: Skip, a new message, no answer, Stop.
 const SKIPPED = {
   person: { reason: 'The person chose Skip.', line: (why: string) => `Skipped: ${why}` },
@@ -3627,6 +3632,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           status: 'failed',
           summary:
             how === 'message' ? 'No code: you wrote instead' : `No code for ${ask.codeAsk.host}: you chose Not now`,
+        });
+      if (ask.placeAsk && (how === 'person' || how === 'earlier'))
+        return refuse({
+          output: deniedResult(NO_PLACE[how]),
+          status: 'failed',
+          summary: `Not added: the place “${ask.placeAsk.name}”`,
         });
       return refuse({
         output: deniedResult(NOT_ALLOWED[how].reason, how === 'message'),

@@ -1324,7 +1324,7 @@ describe('rules of server tools', () => {
       const [call] = (await chat.ended(id)).tools;
       expect(call).toMatchObject({
         status: 'failed',
-        summary: decision === 'deny' ? 'Not allowed: add the place “Office”' : 'No place was added',
+        summary: decision === 'deny' ? 'Not added: the place “Office”' : 'No place was added',
       });
     }
     expect((await admin.put('/api/me/approvals', { mode: 'ask' })).status).toBe(204);
