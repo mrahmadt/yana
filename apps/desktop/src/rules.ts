@@ -24,6 +24,10 @@ export function isYanaStatus(body: unknown): boolean {
   return typeof state === 'string' && typeof serverName === 'string';
 }
 
+// Whether an HTTP status says that the server itself did not answer: a proxy or Yana Cloud answers for one that is off or
+// gone (as the phone app reads it, apps/mobile/src/server-screen.tsx).
+export const serverIsAway = (status: number): boolean => status >= 502 && status <= 504;
+
 // The relative path of a file of the app's own page for a yana-app:// address, or null when the address is of
 // another host or leaves the page's folder. The caller joins it to the folder.
 export function pageFile(host: string, pathname: string): string | null {
