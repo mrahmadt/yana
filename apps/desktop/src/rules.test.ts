@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { allowPermission, linkTarget, noteOf, pageFile, readPin, serverOrigin } from './rules';
+import { allowPermission, linkTarget, noteOf, pageFile, readPin, serverIsAway, serverOrigin } from './rules';
 
 const ORIGIN = 'http://192.168.1.10:3000';
+
+describe('serverIsAway', () => {
+  it('knows the answers of a proxy for a server that is off, and nothing that Yana says itself', () => {
+    for (const status of [502, 503, 504]) expect(serverIsAway(status)).toBe(true);
+    for (const status of [-1, 200, 304, 401, 404, 500]) expect(serverIsAway(status)).toBe(false);
+  });
+});
 
 describe('serverOrigin', () => {
   it('takes the origin of a web address', () => {

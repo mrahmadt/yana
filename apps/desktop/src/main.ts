@@ -23,7 +23,16 @@ import { startedAtLogin } from './login';
 import { setMenu } from './menu';
 import { closeNotes, showNote } from './notes';
 import { MIN_HEIGHT, MIN_WIDTH, placeWindow } from './place';
-import { allowPermission, type HomePin, linkTarget, noteOf, pageFile, readPin, serverOrigin } from './rules';
+import {
+  allowPermission,
+  type HomePin,
+  linkTarget,
+  noteOf,
+  pageFile,
+  readPin,
+  serverIsAway,
+  serverOrigin,
+} from './rules';
 import { readSettings, writeSettings } from './settings';
 import { setLanguage, shownLanguage, text } from './text';
 import { createTray } from './tray';
@@ -287,9 +296,14 @@ function openWindow(first?: ConnectStart, hidden = false): void {
       showConnect({ mode: 'unreachable', server });
     }
   });
-  // The server's page arrived. The app's page leaves the window's history, so Back never returns to it.
-  mainWindow.webContents.on('did-navigate', (_event, address) => {
+  // The server's page arrived: the app's page leaves the window's history, so Back never returns to it. Or a proxy or
+  // Yana Cloud answered for a server that is off or gone: as one that did not load.
+  mainWindow.webContents.on('did-navigate', (_event, address, status) => {
     if (!server || serverOrigin(address) !== server) return;
+    if (serverIsAway(status)) {
+      showConnect({ mode: 'unreachable', server });
+      return;
+    }
     stopWaiting();
     if (leavingAppPage) mainWindow?.webContents.navigationHistory.clear();
     leavingAppPage = false;
