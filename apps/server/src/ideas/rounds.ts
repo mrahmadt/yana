@@ -46,7 +46,7 @@ export class IdeaRounds {
     const whole = (input: IdeaInput) => size(IDEAS_SYSTEM + ideasPrompt(input));
     const fixed = size(IDEAS_SYSTEM) + 500;
     let read = await this.sources.read(userId, spaceId, own);
-    for (let share = 1, tries = 0; read && whole(read.input) > room && tries < 4; tries += 1) {
+    for (let share = 1, tries = 0; read && whole(read.input) > room && tries < 8; tries += 1) {
       share *= Math.max(0, (room - fixed) / (whole(read.input) - fixed)) * 0.9;
       read = await this.sources.read(userId, spaceId, own, share);
     }

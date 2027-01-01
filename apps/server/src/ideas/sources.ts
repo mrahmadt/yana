@@ -163,7 +163,7 @@ export class IdeaSources {
         routines: on('routines') ? await this.routines(ids, size(SIZES.routines)) : [],
         files: on('files') ? await this.files(ids, since, timeZone, size) : [],
         messages: on('chats') ? await this.messages(ids, since, timeZone, size) : [],
-        ...(await this.before(userId, spaceId, own)),
+        ...(await this.before(userId, spaceId, own, Math.min(1, room))),
       },
     };
   }
@@ -296,10 +296,8 @@ export class IdeaSources {
           name: sql<string>`coalesce(${files.displayName}, ${files.name})`,
           description: files.description,
           changed,
-          // Only the start of a recent file's text leaves the database.
-          text: sql<
-            string | null
-          >`case when ${changed} > ${since} then left(${fileTexts.text}, ${SIZES.file}) else null end`,
+          // Only the start of a file's text leaves the database.
+          sample: sql<string | null>`left(${fileTexts.text}, ${SIZES.file})`,
         })
         .from(files)
         .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
@@ -317,12 +315,21 @@ export class IdeaSources {
         .limit(ROWS.files)
     )
       .reverse()
-      .map((file) => ({ ...file, name: oneLine(file.name, 200), description: oneLine(file.description ?? '', 300) }))
+      .map((file) => {
+        // A file whose text holds a secret gives only its name, at any age.
+        const secret = !!file.sample && describeSecret(file.sample);
+        return {
+          ...file,
+          name: oneLine(file.name, 200),
+          description: secret ? '' : oneLine(file.description ?? '', 300),
+          text: !secret && file.changed.getTime() > since.getTime() ? file.sample : null,
+        };
+      })
       .filter((file) => !describeSecret(`${file.name}\n${file.description}`));
     const rows = newestWithin(all, (file) => file.name.length + file.description.length, size(SIZES.fileList));
     const texts = new Set(
       newestWithin(
-        rows.filter((file) => file.text?.trim() && !describeSecret(file.text)),
+        rows.filter((file) => file.text?.trim()),
         (file) => Math.min(file.text?.length ?? 0, size(SIZES.file)),
         size(SIZES.files),
       ),
@@ -330,8 +337,7 @@ export class IdeaSources {
     return rows.map((file, index) => ({
       ...item(`f${index + 1}`, { kind: 'file', id: file.id }, file.assistantId, { kind: 'file', fileId: file.id }),
       name: file.name,
-      // A file whose text holds a secret gives only its name.
-      description: file.text && describeSecret(file.text) ? '' : file.description,
+      description: file.description,
       changed: dayIn(file.changed, timeZone),
       text: texts.has(file) ? cut(file.text ?? '', size(SIZES.file)).trim() : null,
     }));
@@ -425,14 +431,15 @@ export class IdeaSources {
         .where(and(inArray(ideas.id, lost), inArray(ideas.state, ['new', 'seen'])));
   }
 
-  // Tells of each of these sources whether it is still there. About you and a routine always are.
+  // Tells of each of these sources whether it is still there.
   private async present(refs: IdeaSourceRef[]): Promise<(ref: IdeaSourceRef) => boolean> {
     const of = (kind: IdeaSourceRef['kind']) => [
       ...new Set(refs.filter((ref) => ref.kind === kind).map((ref) => ref.id)),
     ];
     const uuids = (kind: IdeaSourceRef['kind']) => of(kind).filter((id) => UUID.test(id));
-    const kept = async (kind: 'file' | 'openWork' | 'message', find: (ids: string[]) => Promise<{ id: string }[]>) => {
-      const ids = uuids(kind);
+    const kept = async (kind: IdeaSourceRef['kind'], find: (ids: string[]) => Promise<{ id: string }[]>) => {
+      // A person's id is no UUID.
+      const ids = kind === 'aboutYou' ? of(kind) : uuids(kind);
       return ids.length ? (await find(ids)).map((row) => `${kind}:${row.id}`) : [];
     };
     const memories = async () => {
@@ -476,17 +483,30 @@ export class IdeaSources {
               .innerJoin(chats, eq(chats.id, messages.chatId))
               .where(and(inArray(messages.id, ids), gt(messages.seq, chats.deletedThrough))),
           ),
+          kept('routine', (ids) => this.db.select({ id: routines.id }).from(routines).where(inArray(routines.id, ids))),
+          // What the person wrote about themselves, or about the space, while it is not empty.
+          kept('aboutYou', (ids) =>
+            this.db
+              .select({ id: user.id })
+              .from(user)
+              .where(and(inArray(user.id, ids), ne(user.aboutYou, ''))),
+          ),
+          kept('spaceAbout', (ids) =>
+            this.db
+              .select({ id: spaces.id })
+              .from(spaces)
+              .where(and(inArray(spaces.id, ids), ne(spaces.aboutYou, ''))),
+          ),
           memories(),
         ])
       ).flat(),
     );
-    const checked = new Set<IdeaSourceRef['kind']>(['file', 'message', 'openWork', 'memory']);
-    return (ref) => !checked.has(ref.kind) || found.has(`${ref.kind}:${ref.id}`);
+    return (ref) => found.has(`${ref.kind}:${ref.id}`);
   }
 
   // The ideas that must not come again: every one that was refused or made is compared in code. The model is told the
-  // newest of them, and only while what they rest on is still there and on.
-  private async before(userId: string, spaceId: string, own: IdeasSettings) {
+  // newest of them (fewer for a model with a small window), and only while what they rest on is still there and on.
+  private async before(userId: string, spaceId: string, own: IdeasSettings, share: number) {
     const rows = await this.db
       .select({ title: ideas.title, state: ideas.state, sources: ideas.sources })
       .from(ideas)
@@ -495,8 +515,8 @@ export class IdeaSources {
     const off = new Set(own.sourcesOff.flatMap((source) => KINDS[source]));
     const on = rows.filter((row) => !row.sources.some((ref) => off.has(ref.kind)));
     const newest = [
-      ...on.filter((row) => row.state === 'refused').slice(0, TOLD.refused),
-      ...on.filter((row) => row.state !== 'refused').slice(0, TOLD.made),
+      ...on.filter((row) => row.state === 'refused').slice(0, Math.ceil(TOLD.refused * share)),
+      ...on.filter((row) => row.state !== 'refused').slice(0, Math.ceil(TOLD.made * share)),
     ];
     const there = await this.present(newest.flatMap((row) => row.sources));
     const told = new Set(newest.filter((row) => row.sources.every(there)));

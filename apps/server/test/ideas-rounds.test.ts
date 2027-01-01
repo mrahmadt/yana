@@ -402,6 +402,7 @@ describe('a round of ideas', () => {
     // A number that is no card stays.
     await say(nora, 'user', 'My order 114 2233445 6677881 has not arrived.');
     await file(nora, 'bank.txt', 'Bank details of the landlord.', 'IBAN ES91 2100 0418 4502 0005 1332 for the rent.');
+    await file(nora, 'old-bank.txt', 'Older bank details.', 'IBAN ES91 2100 0418 4502 0005 1332 again.', 30);
     await file(nora, 'trip.txt', 'Trip notes.', 'Flights to Lisbon on 12 May.');
     ai.answer = (request) =>
       JSON.stringify({
@@ -426,10 +427,18 @@ describe('a round of ideas', () => {
       'ES91',
       'for the rent',
       'Bank details of the landlord',
+      'Older bank details',
     ])
       expect(prompt()).not.toContain(words);
     // The file is still named, and the rest of the chat is read.
-    for (const words of ['bank.txt', 'Flights to Lisbon', 'renew my passport', 'the passport in May', '114 2233445'])
+    for (const words of [
+      'bank.txt',
+      'old-bank.txt',
+      'Flights to Lisbon',
+      'renew my passport',
+      'the passport in May',
+      '114 2233445',
+    ])
       expect(prompt()).toContain(words);
     expect(await titles()).toEqual(['Send the lease notice in time']);
   });
@@ -544,6 +553,13 @@ describe('a round of ideas', () => {
     expect(less).toBeLessThan(whole / 3);
     // 8,000 tokens, less a quarter for the answer, at two tokens for four bytes while the model was never counted.
     expect(less + (JSON.parse(ai.asked.at(-1) ?? '{}').messages[0].content as string).length).toBeLessThan(12_000);
+    // Many short messages: what is collected shrinks until the request fits.
+    await yana.db.db.delete(messages);
+    await yana.db.db.delete(ideaRounds);
+    for (let n = 0; n < 100; n += 1) await say(nora, 'user', `Short ${n}: ${'word '.repeat(9)}`);
+    expect(await run()).toBe('none');
+    expect(prompt()).toContain('Short 99:');
+    expect(prompt()).not.toContain('Short 0:');
     await yana.db.pool.query(
       `update ai_connections set models = jsonb_set(models, '{0}', (models->0) - 'contextWindow')`,
     );
@@ -724,6 +740,38 @@ describe('a round of ideas', () => {
     await run();
     expect(prompt()).toContain('Ideas that were made before:\n- none');
   });
+
+  it('forgets an idea when About you is emptied or its routine is deleted', async () => {
+    await yana.db.db.update(user).set({ aboutYou: 'I teach piano to children.' }).where(eq(user.id, miraId));
+    await yana.db.db
+      .insert(routines)
+      .values({ userId: miraId, assistantId: nora, name: 'Rent reminder', message: 'Remind me to pay the rent.' });
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [
+          written({
+            text: `You [[teach piano|${keyOf(request, 'About the person')}]]. Nora can plan the term.`,
+            sources: [keyOf(request, 'Rent reminder')],
+          }),
+        ],
+      });
+    expect(await run()).toBe('ideas');
+    expect(await titles()).toEqual(['Send the lease notice in time']);
+    await yana.db.db.delete(routines);
+    expect(await titles()).toEqual([]);
+    // A refused title goes to the model only while what it rests on is there.
+    await yana.db.db.update(ideas).set({ state: 'refused' });
+    ai.answer = () => JSON.stringify({ ideas: [] });
+    await run();
+    expect(prompt()).toContain('Ideas the person refused:\n- none');
+    await yana.db.db.update(ideas).set({ sources: [{ kind: 'aboutYou', id: miraId }] });
+    await run();
+    expect(prompt()).toContain('Ideas the person refused:\n- Send the lease notice in time');
+    await yana.db.db.update(user).set({ aboutYou: '' });
+    await say(nora, 'user', 'I want to renew my passport in May.');
+    await run();
+    expect(prompt()).toContain('Ideas the person refused:\n- none');
+  });
 });
 
 describe('the checks on the model’s answer', () => {
@@ -793,6 +841,8 @@ describe('the checks on the model’s answer', () => {
     expect(why({ text: 'Your [[lease|m1]] and [[car|m2]]. Nora can draft the notice.' })).toMatch(/one link/);
     expect(why({ text: 'Your [[lease|m9]] ends. Nora can draft the notice.' })).toMatch(/one link/);
     expect(why({ ...good, sources: ['m1', 'f7'] })).toBe('an unknown source');
+    expect(why({ ...good, sources: 'f7' as never })).toBe('an unknown source');
+    expect(why({ ...good, title: { a: 1 } as never })).toBe('a part is empty');
     // A routine may be among what the idea rests on, and is never the link.
     expect(check({ ...good, sources: ['r1'] }).ideas[0]?.sources).toEqual([
       { kind: 'memory', id: 'm1' },

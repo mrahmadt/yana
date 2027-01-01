@@ -269,7 +269,7 @@ it('takes the ideas of a source off every page for good when the person turns th
       { kind: 'file', id: 'f' },
     ],
   });
-  await idea('home', 'From a routine', { sources: [{ kind: 'routine', id: 'x' }] });
+  await idea('home', 'From something else');
   await idea('home', 'About the space', { sources: [{ kind: 'spaceAbout', id: 'about' }] });
   await idea('admins', 'Of another person');
   await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, sourcesOff: ['files', 'aboutYou'] });
@@ -280,11 +280,11 @@ it('takes the ideas of a source off every page for good when the person turns th
     'From a file',
     'From a file, other space',
   ]);
-  expect(await titles(mira, space.home)).toEqual(['From a routine']);
+  expect(await titles(mira, space.home)).toEqual(['From something else']);
   expect(await titles(mira, space.work)).toEqual([]);
   expect(await titles(admin, space.admins)).toEqual(['Of another person']);
   expect((await mira.put('/api/me/ideas', IDEAS_DEFAULTS)).status).toBe(204);
-  expect(await titles(mira, space.home)).toEqual(['From a routine']);
+  expect(await titles(mira, space.home)).toEqual(['From something else']);
   const left = await yana.db.db.select({ state: ideas.state }).from(ideas).where(eq(ideas.title, 'From a file'));
   expect(left).toEqual([{ state: 'gone' }]);
 });

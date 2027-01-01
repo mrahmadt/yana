@@ -194,8 +194,9 @@ export function checkIdeas(
     ].map(String);
     const linked = items.get((links[0]?.[2] ?? '').trim());
     const assistant = short.get(String(raw.assistant));
+    const texts = [raw.title, raw.text, raw.action, raw.message].every((part) => typeof part === 'string');
     const why =
-      !idea.title || !idea.text || !idea.action || !idea.message
+      !texts || !idea.title || !idea.text || !idea.action || !idea.message
         ? 'a part is empty'
         : [...idea.title].length > LIMITS.title ||
             [...idea.text].length > LIMITS.text ||
@@ -204,7 +205,8 @@ export function checkIdeas(
           ? 'a part is too long'
           : links.length !== 1 || !linked || !(links[0]?.[1] ?? '').trim() || /\[\[|\]\]/.test(text)
             ? 'not exactly one link to a known source'
-            : keys.some((key) => !items.has(key) && !routines.has(key))
+            : (raw.sources !== undefined && !Array.isArray(raw.sources)) ||
+                keys.some((key) => !items.has(key) && !routines.has(key))
               ? 'an unknown source'
               : !assistant || (linked.assistantId !== null && linked.assistantId !== assistant.id)
                 ? 'the assistant does not hold the linked source'
