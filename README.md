@@ -37,7 +37,7 @@ On the computer or server that will run Yana, on a network you trust, run this i
 open the link it prints. [More about installing](#install)
 
 ```sh
-curl -qfsSL --proto "=https" https://github.com/mrahmadt/yana/releases/download/server-latest/install.sh | bash
+curl -fsSL https://yana-assistants.com/install.sh | bash
 ```
 
 </div>
@@ -88,7 +88,7 @@ On the computer or server that will run Yana, on a network you trust, open a ter
 and run:
 
 ```sh
-curl -qfsSL --proto "=https" https://github.com/mrahmadt/yana/releases/download/server-latest/install.sh | bash
+curl -fsSL https://yana-assistants.com/install.sh | bash
 ```
 
 Open the private setup link the installer prints, and finish the setup in your browser. Keep the link and the generated
