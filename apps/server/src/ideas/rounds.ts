@@ -157,9 +157,9 @@ export class IdeaRounds {
   }
 
   // The rounds that are due, the longest waiting first. A round is due by the person's setting, counted in days of the
-  // space's time zone (then the person's, then the server's); a failed one is tried again the next day, once. None
-  // without a new message of the person since the last round, and none while the ideas of the last round were never
-  // opened.
+  // space's time zone (then the person's, then the server's), from FROM_HOUR of the person's own day on, wherever the
+  // space is; a failed one is tried again the next day, once. None without a new message of the person since the last
+  // round, and none while the ideas of the last round were never opened.
   private async due(): Promise<Due[]> {
     await this.db.execute(
       sql`insert into idea_rounds (user_id, space_id) select user_id, id from spaces on conflict do nothing`,
@@ -178,6 +178,7 @@ export class IdeaRounds {
       cross join server_settings st
       cross join lateral (select coalesce(s.ideas->>'every', 'weekly') as every,
         now() at time zone coalesce(s.time_zone, u.time_zone, st.time_zone) as local_now,
+        now() at time zone coalesce(u.time_zone, st.time_zone) as person_now,
         due.ran_at at time zone coalesce(s.time_zone, u.time_zone, st.time_zone) as local_ran) own
       cross join lateral (select coalesce(max(m.seq), 0) as seq, count(*) as said, min(m.created_at) as first
         from messages m join chats c on c.id = m.chat_id join assistants a on a.id = c.assistant_id
@@ -187,7 +188,7 @@ export class IdeaRounds {
       where coalesce((st.ideas->>'off')::boolean, false) = false
         and own.every <> 'off'
         and person.seq > due.message_seq
-        and extract(hour from own.local_now) >= ${FROM_HOUR}::int
+        and extract(hour from own.person_now) >= ${FROM_HOUR}::int
         and case when due.ran_at is null
           then person.said >= ${FIRST.messages}::int and person.first <= now() - make_interval(days => ${FIRST.days}::int)
           else own.local_now::date >= own.local_ran::date + case
