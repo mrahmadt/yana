@@ -22,7 +22,8 @@ type Asked = {
   tools?: { function: { name: string } }[];
   tool_choice?: unknown;
 };
-type Step = { calls: { name: string; args: Record<string, unknown> }[] } | { text: string };
+// `say`: what the model writes before its calls.
+type Step = { calls: { name: string; args: Record<string, unknown> }[]; say?: string } | { text: string };
 type Written = { text: string; sources?: string[]; link?: string; title?: string; message?: string };
 const written = (idea: Written) => ({
   title: 'Answer the landlord about the lease',
@@ -125,9 +126,11 @@ beforeAll(async () => {
       if ('calls' in next) {
         send(response, {
           role: 'assistant',
+          ...(next.say && { content: next.say }),
           tool_calls: next.calls.map((call, index) => ({
             index,
-            id: `call_${ai.asked.length}_${index}`,
+            // As long as a provider's own ids.
+            id: `call_${'0'.repeat(18)}_${ai.asked.length}_${index}`.slice(0, 40),
             type: 'function',
             function: { name: call.name, arguments: JSON.stringify(call.args) },
           })),
@@ -388,31 +391,65 @@ describe('a round of ideas that reads by itself', () => {
     expect((await page()).ideas).toHaveLength(1);
   });
 
-  it('still answers after fifteen mails of a usual length, with a model of 32,000 tokens', async () => {
+  // The fake model has the window of an unknown one: 32,000 tokens.
+  const mails = (chars: number) => {
     box.mail = Array.from({ length: 14 }, (_, n) => ({
       id: `m${n}`,
       from: 'Lina Ortega',
       subject: `Mail ${n}`,
       url: LETTER,
     }));
-    box.body = '"The lease" ends on 31 March.\n'.repeat(82);
+    box.body = '"The lease" ends on 31 March.\n'.repeat(Math.ceil(chars / 30)).slice(0, chars);
+  };
+  const again = async () => {
+    await yana.db.db.delete(ideas);
+    await yana.db.db.delete(ideaRounds);
+    Object.assign(box, { asked: [] });
+    ai.asked = [];
+  };
+  const one = (at: number) => ({ name: at === 0 ? list : 'mail__get_mail', args: { id: `m${at}` } });
+  const all = Array.from({ length: 15 }, (_, at) => one(at));
+
+  it('still answers after fifteen mails, one at a time or all at once, with a small model', async () => {
+    mails(1_000);
+    ai.step = (request, at) => (request.tool_choice === 'none' ? fromMail(LETTER) : { calls: [one(at)] });
+    expect(await run()).toBe('ideas');
+    expect(box.asked).toHaveLength(IDEA_READING_CALLS);
+    expect(results().every((text) => text?.startsWith('Result x'))).toBe(true);
+    await again();
+    ai.step = (request) => (request.tool_choice === 'none' ? fromMail(LETTER) : { calls: all });
+    expect(await run()).toBe('ideas');
+    expect(box.asked).toHaveLength(IDEA_READING_CALLS);
+    expect(ai.asked).toHaveLength(2);
+  });
+
+  it('still answers when the window fills before the limit of calls', async () => {
+    // Mails of a usual length, and a model that writes a little before each call.
+    mails(2_100);
     ai.step = (request, at) =>
       request.tool_choice === 'none'
         ? fromMail(LETTER)
-        : { calls: [{ name: at === 0 ? list : 'mail__get_mail', args: { id: `m${at}` } }] };
+        : { calls: [one(at)], say: 'Let me look at the next one. '.repeat(9) };
     expect(await run()).toBe('ideas');
-    expect(ai.asked.at(-1)?.tool_choice).toBe('none');
-    // The same, asked for at once.
-    await yana.db.db.delete(ideas);
-    await yana.db.db.delete(ideaRounds);
-    ai.asked = [];
-    const all = [
-      { name: list, args: {} },
-      ...Array.from({ length: 14 }, (_, n) => ({ name: 'mail__get_mail', args: { id: `m${n}` } })),
-    ];
+    // Long mails, asked for at once: the first ones are read, the others are told that nothing more fits.
+    await again();
+    mails(12_000);
     ai.step = (request) => (request.tool_choice === 'none' ? fromMail(LETTER) : { calls: all });
     expect(await run()).toBe('ideas');
-    expect(ai.asked).toHaveLength(2);
+    expect(box.asked.length).toBeLessThan(IDEA_READING_CALLS);
+    expect(results().filter((text) => text?.includes('Nothing more fits'))).not.toHaveLength(0);
+    // A model that writes much between its calls fills the window by itself: one last call, from what was read.
+    await again();
+    mails(2_100);
+    ai.step = (request, at) =>
+      request.tools ? { calls: [one(at)], say: 'I am thinking about this mail. '.repeat(250) } : fromMail(LETTER);
+    expect(await run()).toBe('ideas');
+    const last = ai.asked.at(-1);
+    expect(last?.tools).toBeUndefined();
+    expect(last?.messages).toHaveLength(2);
+    expect(last?.messages[1]?.content).toContain('What was read for this round:\n\nResult x1 (');
+    expect(last?.messages[1]?.content).toContain('Answer now with the JSON object');
+    expect((await page()).ideas).toHaveLength(1);
   });
 
   it('records a call of the model also when the round’s time runs out during a plugin’s call', async () => {
@@ -634,6 +671,7 @@ describe('the checks on an idea from what the round read', () => {
   const GMAIL = 'https://mail.google.com/mail/u/0/#inbox/FMfcgzQcqHVkzXjTnRmWvLqGkBpTzWlS';
   const reading = (key: string, text: string, from: Partial<Reading> = {}): Reading => ({
     key,
+    head: '',
     ref: { kind: 'plugin', id: 'p1' },
     plugin: 'Mail',
     account: 'home',
