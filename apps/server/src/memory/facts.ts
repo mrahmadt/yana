@@ -32,9 +32,9 @@ export type FactResult =
 
 export const FACT_MAX_CHARS = 500;
 export const FACTS_MAX = 2000;
-// How many facts that fit a message are recalled, and how many preferences come with them.
+// How many facts that fit a message are recalled, and how many preferences come with them: in normal use, all.
 const RECALL = 8;
-const PREFERENCES = 5;
+const PREFERENCES = 30;
 // Facts embedded after a reply, at most, when they have no embedding from the current model.
 const FILL = 20;
 
@@ -159,6 +159,21 @@ export class FactsService {
       await tx.delete(memoryFacts).where(eq(memoryFacts.id, factId));
       await this.dropNote(tx, assistantId, fact);
       return true;
+    });
+  }
+
+  // Makes a fact a preference, or a preference a fact, as the person asks on the Memory page. Its text stays, and so do
+  // its embedding and its line in Basic's notes.
+  async setKind(assistantId: string, factId: string, kind: Fact['kind']): Promise<boolean> {
+    this.touched.set(assistantId, Date.now());
+    return this.db.transaction(async (tx) => {
+      await this.lock(tx, assistantId);
+      const changed = await tx
+        .update(memoryFacts)
+        .set({ kind, updatedAt: new Date() })
+        .where(and(eq(memoryFacts.id, factId), eq(memoryFacts.assistantId, assistantId)))
+        .returning({ id: memoryFacts.id });
+      return changed.length > 0;
     });
   }
 

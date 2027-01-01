@@ -403,6 +403,18 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
     await reload();
   };
 
+  const changeKind = async (fact: MemoryFact) => {
+    setError(null);
+    try {
+      await api('PATCH', `/api/assistants/${assistantId}/memory/facts/${fact.id}`, {
+        kind: fact.kind === 'preference' ? 'fact' : 'preference',
+      });
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+    await reload();
+  };
+
   return (
     <div className="stack-24">
       <form className="card stack memory-add" onSubmit={add} noValidate>
@@ -470,7 +482,13 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
                     </div>
                     <RowMenu
                       label={t('memory.moreActions', { fact: fact.content })}
-                      items={[{ label: t('common.delete'), danger: true, onSelect: () => setDeleting(fact) }]}
+                      items={[
+                        {
+                          label: t(kind === 'preference' ? 'memory.changeToFact' : 'memory.changeToPreference'),
+                          onSelect: () => void changeKind(fact),
+                        },
+                        { label: t('common.delete'), danger: true, onSelect: () => setDeleting(fact) },
+                      ]}
                     />
                   </li>
                 ))}

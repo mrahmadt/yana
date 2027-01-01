@@ -220,6 +220,8 @@
       "notes": "De notas anteriores"
     },
     "moreActions": "Más acciones para {{fact}}",
+    "changeToPreference": "Cambiar a preferencia",
+    "changeToFact": "Cambiar a dato",
     "deleteTitle": "¿Eliminar este dato?",
     "deleteBody": "{{name}} ya no sabrá: «{{fact}}». Puede que aún lo vea en la parte anterior del chat.",
     "deleteConfirm": "Eliminar dato",

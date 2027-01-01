@@ -1099,6 +1099,8 @@ export default interface Resources {
       "advancedIntro": "{{name}} remembers things about you. Only you can see them. Don’t save passwords or codes.",
       "backToList": "Back to the list",
       "basicIntro": "{{name}} adds to this as you chat. Only you can see it. Don’t save passwords or codes.",
+      "changeToFact": "Change to fact",
+      "changeToPreference": "Change to preference",
       "characters": "{{used}} of {{max}} characters",
       "deleteBody": "{{name}} will no longer know: “{{fact}}”. It may still see it in the earlier part of the chat.",
       "deleteConfirm": "Delete fact",
