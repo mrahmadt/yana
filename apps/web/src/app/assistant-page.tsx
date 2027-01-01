@@ -16,6 +16,7 @@ import {
   CalendarClock,
   ClipboardList,
   Folder,
+  LayoutGrid,
   MessageCircle,
   Monitor,
   MonitorX,
@@ -32,6 +33,7 @@ import { type ComputerTab, OpenScreen, type ScreenFor } from '../chat/needs-you-
 import { useChat } from '../chat/use-chat';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
+import { MenuButton } from '../components/overlay';
 import { Gone, LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
 import { activityWords } from './activity';
@@ -51,7 +53,7 @@ type AssistantContext = ShellContext & {
   place: { current: number | null };
 };
 
-// An assistant: its head and tabs, and under them its chat, files, open work, routines or memory.
+// An assistant: its head and tabs (on a phone a menu in the head), and under them its chat, files, open work, routines or memory.
 export function AssistantPage() {
   const { t } = useTranslation();
   const { assistantId = '' } = useParams();
@@ -115,6 +117,7 @@ function AssistantFrame({
     },
   });
   const base = `/s/${space.id}/a/${assistantId}`;
+  const pages = usePages(assistantId, base, context.me.memoryMode !== 'off');
   const inChat = pathname.replace(/\/$/, '') === base;
   if (assistant.isPending)
     return inChat ? (
@@ -138,6 +141,12 @@ function AssistantFrame({
     (view.isMain ? t('pages.yourMain') : view.about.trim().split('\n')[0]?.trim() || null);
   const inUse = usesComputer(chat.messages);
   const computerName = t(inUse ? 'screen.openInUse' : 'screen.open');
+  const news = !inChat && isUnread(view.newest, view.read, view.routineSeq);
+  const kept = saved.data?.some((mark: SavedReplyMark) => mark.assistantId === view.id);
+  const keptPath = `/s/${space.id}/saved-replies?assistant=${view.id}`;
+  const settingsPath = `/settings/assistant/${view.id}/profile`;
+  // On a phone the tabs are in a menu: the line under the name says which page is open.
+  const openPage = inChat ? null : pages.find((page) => pathname.startsWith(page.to) && page.to !== base)?.label;
   // The page's own title is the h1 of the other tabs.
   const Name = inChat ? 'h1' : 'p';
 
@@ -149,7 +158,8 @@ function AssistantFrame({
           <AssistantMark key={view.id} assistant={view} size="small" />
           <div className="chat-title">
             <Name className="chat-name">{view.name}</Name>
-            {words && <bdi className="chat-words nav-name">{words}</bdi>}
+            {words && <bdi className={`chat-words nav-name ${openPage ? 'with-tabs' : ''}`}>{words}</bdi>}
+            {openPage && <span className="chat-words nav-name without-tabs">{openPage}</span>}
           </div>
           {view.computerProblem && (
             <Link
@@ -162,7 +172,65 @@ function AssistantFrame({
               <span className="computer-problem-words">{t('assistantSettings.computer.problemMark')}</span>
             </Link>
           )}
-          <div className="chat-actions">
+          <div className="chat-actions without-tabs">
+            <MenuButton
+              label={[
+                t('pages.tabsOf', { name: view.name }),
+                news && t('sidebar.state.newReply'),
+                view.computerOn && inUse && computerName,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              title={t('pages.tabsOf', { name: view.name })}
+              className="icon-button pages-button"
+              placement="down"
+              trigger={
+                <>
+                  <LayoutGrid size={18} aria-hidden="true" />
+                  {(news || (view.computerOn && inUse)) && <span className="unread-dot" aria-hidden="true" />}
+                </>
+              }
+            >
+              {(close) => (
+                <>
+                  {pages.map(({ to, label, Icon, count }) => (
+                    <NavLink key={to} role="menuitem" className="menu-item" to={to} end onClick={close}>
+                      <Icon size={16} aria-hidden="true" />
+                      <span className="nav-name">{label}</span>
+                      {to === base && news && <NewReply />}
+                      {Boolean(count) && <span className="page-tab-count">{count}</span>}
+                    </NavLink>
+                  ))}
+                  <hr className="menu-separator" />
+                  {view.computerOn && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="menu-item"
+                      onClick={() => {
+                        close();
+                        setScreen({});
+                      }}
+                    >
+                      <Monitor size={16} aria-hidden="true" />
+                      {computerName}
+                    </button>
+                  )}
+                  {kept && (
+                    <Link role="menuitem" className="menu-item" to={keptPath} onClick={close}>
+                      <Bookmark size={16} aria-hidden="true" />
+                      {t('savedReplies.title')}
+                    </Link>
+                  )}
+                  <Link role="menuitem" className="menu-item" to={settingsPath} onClick={close}>
+                    <Settings size={16} aria-hidden="true" />
+                    {t('pages.settings')}
+                  </Link>
+                </>
+              )}
+            </MenuButton>
+          </div>
+          <div className="chat-actions with-tabs">
             {view.computerOn && (
               <button
                 type="button"
@@ -176,9 +244,9 @@ function AssistantFrame({
                 {inUse && <span className="unread-dot" aria-hidden="true" />}
               </button>
             )}
-            {saved.data?.some((mark: SavedReplyMark) => mark.assistantId === view.id) && (
+            {kept && (
               <Link
-                to={`/s/${space.id}/saved-replies?assistant=${view.id}`}
+                to={keptPath}
                 className="icon-button"
                 aria-label={t('savedReplies.title')}
                 title={t('savedReplies.title')}
@@ -187,7 +255,7 @@ function AssistantFrame({
               </Link>
             )}
             <Link
-              to={`/settings/assistant/${view.id}/profile`}
+              to={settingsPath}
               className="icon-button"
               aria-label={t('pages.settingsOf', { name: view.name })}
               title={t('pages.settingsOf', { name: view.name })}
@@ -196,12 +264,7 @@ function AssistantFrame({
             </Link>
           </div>
         </div>
-        <Tabs
-          base={base}
-          assistant={view}
-          memory={context.me.memoryMode !== 'off'}
-          news={!inChat && isUnread(view.newest, view.read, view.routineSeq)}
-        />
+        <Tabs pages={pages} name={view.name} news={news} />
       </header>
       {view.computerOn && screen && (
         <Suspense fallback={null}>
@@ -235,22 +298,13 @@ function countOf(key: unknown, data: unknown): Partial<AssistantCounts> | null {
   return null;
 }
 
-function Tabs({
-  base,
-  assistant,
-  memory,
-  news,
-}: {
-  base: string;
-  assistant: AssistantView;
-  memory: boolean;
-  news: boolean;
-}) {
+// An assistant's pages, the chat first: its tabs, and on a phone the menu at the top.
+function usePages(assistantId: string, base: string, memory: boolean) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const counts = useQuery({
-    queryKey: ['assistant-counts', assistant.id],
-    queryFn: () => api<AssistantCounts>('GET', `/api/assistants/${assistant.id}/counts`),
+    queryKey: ['assistant-counts', assistantId],
+    queryFn: () => api<AssistantCounts>('GET', `/api/assistants/${assistantId}/counts`),
     refetchOnMount: 'always',
   }).data;
   // One of the lists was read again, as after a change or a delete: its number follows.
@@ -258,42 +312,58 @@ function Tabs({
     () =>
       client.getQueryCache().subscribe((event) => {
         const { queryKey, state } = event.query;
-        if (event.type !== 'updated' || event.action.type !== 'success' || !queryKey.includes(assistant.id)) return;
+        if (event.type !== 'updated' || event.action.type !== 'success' || !queryKey.includes(assistantId)) return;
         const count = countOf(queryKey[0], state.data);
         if (count)
-          client.setQueryData<AssistantCounts>(
-            ['assistant-counts', assistant.id],
-            (old) => old && { ...old, ...count },
-          );
+          client.setQueryData<AssistantCounts>(['assistant-counts', assistantId], (old) => old && { ...old, ...count });
       }),
-    [client, assistant.id],
+    [client, assistantId],
   );
-  // On the narrowest screens the tabs scroll: the open one is brought into view.
+  return [
+    { to: base, label: t('pages.tabs.chat'), Icon: MessageCircle },
+    { to: `${base}/files`, label: t('pages.tabs.files'), Icon: Folder },
+    {
+      to: `${base}/open-work`,
+      label: t('settings.pages.assistant.openWork'),
+      Icon: ClipboardList,
+      count: counts?.openWork,
+    },
+    {
+      to: `${base}/routines`,
+      label: t('settings.pages.assistant.routines'),
+      Icon: CalendarClock,
+      count: counts?.routines,
+    },
+    ...(memory ? [{ to: `${base}/memory`, label: t('settings.pages.assistant.memory'), Icon: Brain }] : []),
+  ];
+}
+
+function NewReply() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <span className="unread-dot" aria-hidden="true" />
+      <span className="visually-hidden">{t('sidebar.state.newReply')}</span>
+    </>
+  );
+}
+
+function Tabs({ pages, name, news }: { pages: ReturnType<typeof usePages>; name: string; news: boolean }) {
+  const { t } = useTranslation();
+  // Where the tabs do not all fit they scroll: the open one is brought into view.
   const nav = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   // biome-ignore lint/correctness/useExhaustiveDependencies: another tab is open.
   useEffect(() => {
     nav.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [pathname]);
-  const tabs = [
-    { path: '', label: t('pages.tabs.chat'), Icon: MessageCircle },
-    { path: '/files', label: t('pages.tabs.files'), Icon: Folder },
-    { path: '/open-work', label: t('settings.pages.assistant.openWork'), Icon: ClipboardList, count: counts?.openWork },
-    { path: '/routines', label: t('settings.pages.assistant.routines'), Icon: CalendarClock, count: counts?.routines },
-    ...(memory ? [{ path: '/memory', label: t('settings.pages.assistant.memory'), Icon: Brain }] : []),
-  ];
   return (
-    <nav ref={nav} className="page-tabs" aria-label={t('pages.tabsOf', { name: assistant.name })}>
-      {tabs.map(({ path, label, Icon, count }) => (
-        <NavLink key={path} to={`${base}${path}`} end className="page-tab">
+    <nav ref={nav} className="page-tabs with-tabs" aria-label={t('pages.tabsOf', { name })}>
+      {pages.map(({ to, label, Icon, count }, index) => (
+        <NavLink key={to} to={to} end className="page-tab">
           <Icon size={16} aria-hidden="true" />
           {label}
-          {path === '' && news && (
-            <>
-              <span className="unread-dot" aria-hidden="true" />
-              <span className="visually-hidden">{t('sidebar.state.newReply')}</span>
-            </>
-          )}
+          {index === 0 && news && <NewReply />}
           {Boolean(count) && <span className="page-tab-count">{count}</span>}
         </NavLink>
       ))}

@@ -1417,6 +1417,7 @@ export default interface Resources {
       "openingAssistant": "Opening your assistant…",
       "openingChat": "Opening the chat…",
       "optionsFor": "Options for {{name}}",
+      "settings": "Settings",
       "settingsOf": "{{name}}’s settings",
       "tabs": {
         "chat": "Chat",

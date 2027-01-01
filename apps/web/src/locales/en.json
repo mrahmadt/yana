@@ -2785,6 +2785,7 @@
       "files": "Files"
     },
     "tabsOf": "Pages of {{name}}",
+    "settings": "Settings",
     "settingsOf": "{{name}}’s settings",
     "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
     "optionsFor": "Options for {{name}}",

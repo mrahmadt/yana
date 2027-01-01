@@ -2834,6 +2834,7 @@
       "files": "Archivos"
     },
     "tabsOf": "Páginas de {{name}}",
+    "settings": "Configuración",
     "settingsOf": "Configuración de {{name}}",
     "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
     "optionsFor": "Opciones de {{name}}",

@@ -310,7 +310,9 @@ export function MenuButton({
       if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', away);
-    wrapper.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const items = wrapper.current;
+    const first = items?.querySelector<HTMLElement>('[role="menuitem"][aria-current]');
+    (first ?? items?.querySelector<HTMLElement>('[role="menuitem"]'))?.focus();
     return () => document.removeEventListener('pointerdown', away);
   }, [open]);
   const close = () => {
