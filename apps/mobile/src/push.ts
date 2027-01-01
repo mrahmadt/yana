@@ -8,7 +8,7 @@ import { type Answer, followAnswers, sendAnswer, UNSENT, withData } from './answ
 import { textsNow } from './language';
 import { isChatPath } from './messages';
 import { newsWords, pushWords } from './news-words';
-import { askServer, type Phone, readPhone } from './phone';
+import { askServer, type Phone, readPhone, ServerRefused } from './phone';
 import { reloadWidgets } from './widget';
 
 // Yana Cloud's push relay. It turns this phone's push token into one that only works for this Yana server, so the
@@ -82,13 +82,19 @@ async function show(push: Push | null) {
   // Without an answer the notification says only what kind of news there is.
   const about = push.message ? `news/${push.message}` : push.space && `ideas/${push.space}`;
   const answer = about ? askServer(phone, 'GET', `/api/phone/${about}`) : Promise.reject();
+  // The person has seen the ideas meanwhile, as when the phone was offline.
+  let seen = false;
   const [news, image] = await Promise.all([
     answer.then(
       (answer) => answer as PhoneNews | PhoneIdeas,
-      () => null,
+      (cause) => {
+        seen = push.space !== null && cause instanceof ServerRefused && cause.status === 404;
+        return null;
+      },
     ),
     push.assistant === null ? null : pictureOf(phone, push.assistant),
   ]);
+  if (seen) return;
   const chat = news && news.kind !== 'ideas' ? news : null;
   const text = news
     ? newsWords(words, news)
@@ -99,7 +105,7 @@ async function show(push: Push | null) {
     // With the assistant's picture; the small icon is always Yana's (app.config.ts).
     content: {
       ...text,
-      data: { path: news?.path, message: push.message },
+      data: { path: news?.path ?? (push.space ? ideasOf(push.space) : undefined), message: push.message },
       // Not for a request: Android shows the buttons beside its first line only, before the person can read the rest.
       ...(chat?.answers && chat.answers !== 'approval' && { categoryIdentifier: chat.answers }),
       ...(image && { image }),
@@ -169,10 +175,19 @@ export async function pushToken(server: string): Promise<string | null> {
   }
 }
 
+// One tap: a later notification about the same thing has the same id, and another date.
+export const tapOf = ({ notification }: Notifications.NotificationResponse): string =>
+  `${notification.request.identifier} ${notification.date}`;
+
 // Where in Yana a tapped notification leads.
 export function pathOf(response: Notifications.NotificationResponse): string | null {
   // An answer on the notification leads nowhere.
   if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return null;
-  const { path } = response.notification.request.content.data ?? {};
-  return isChatPath(path) ? path : null;
+  const { path, ids } = response.notification.request.content.data ?? {};
+  if (isChatPath(path)) return path;
+  // An iPhone's push of new ideas that the extension did not get to.
+  const space = (ids as { space?: unknown } | undefined)?.space;
+  return typeof space === 'string' ? ideasOf(space) : null;
 }
+
+const ideasOf = (space: string) => `/s/${space}/ideas`;

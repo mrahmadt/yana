@@ -4820,6 +4820,7 @@
       "reminder": "You have a reminder",
       "result": "A routine has a result",
       "ideas": "You have new ideas",
+      "ideasSeen": "You have seen these ideas",
       "ideasIn_one": "{{count}} new idea in {{name}}",
       "ideasIn_other": "{{count}} new ideas in {{name}}",
       "location": "Share your location once?",

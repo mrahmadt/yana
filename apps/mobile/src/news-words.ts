@@ -35,6 +35,7 @@ type Mobile = Record<
   | 'places'
   | 'security'
   | 'ideas'
+  | 'ideasSeen'
   | 'ideasIn_other'
   | 'repliedText',
   string
@@ -71,6 +72,7 @@ export function pushWords(named: Desktop, plain: Mobile) {
     places_changed: plain.places,
     security_notice: plain.security,
     ideas: plain.ideas,
+    ideas_seen: plain.ideasSeen,
     // With the space's name, one for each plural form of the language.
     ideasIn_other: plain.ideasIn_other,
     ...Object.fromEntries(Object.entries(plain).filter(([key]) => key.startsWith('ideasIn_'))),

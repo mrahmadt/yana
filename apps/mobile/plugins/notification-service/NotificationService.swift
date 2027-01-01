@@ -34,7 +34,15 @@ final class NotificationService: UNNotificationServiceExtension {
       }
     }
     if let space = ids["space"] {
-      get("ideas/\(space)", from: phone, answers) { data in
+      // Also when the server does not answer now.
+      lead(to: "/s/\(space)/ideas")
+      let seen = {
+        // iOS shows every push: without a sound or a banner, and not as news.
+        self.content?.body = self.words("ideas_seen")
+        self.content?.sound = nil
+        self.content?.interruptionLevel = .passive
+      }
+      get("ideas/\(space)", from: phone, answers, gone: seen) { data in
         if let ideas = try? JSONDecoder().decode(Ideas.self, from: data) { self.write(ideas) }
       }
     }
@@ -49,13 +57,18 @@ final class NotificationService: UNNotificationServiceExtension {
     finish()
   }
 
-  private func get(_ path: String, from phone: Phone, _ answers: DispatchGroup, _ use: @escaping (Data) -> Void) {
+  // `gone`: the server says that it is no longer news.
+  private func get(
+    _ path: String, from phone: Phone, _ answers: DispatchGroup, gone: (() -> Void)? = nil,
+    _ use: @escaping (Data) -> Void
+  ) {
     guard let url = URL(string: "\(phone.server)/api/phone/\(path)") else { return }
     var get = URLRequest(url: url, timeoutInterval: 15)
     get.setValue("Bearer \(phone.secret)", forHTTPHeaderField: "Authorization")
     answers.enter()
     server.dataTask(with: get) { data, response, _ in
-      if (response as? HTTPURLResponse)?.statusCode == 200, let data { use(data) }
+      let status = (response as? HTTPURLResponse)?.statusCode
+      if status == 200, let data { use(data) } else if status == 404 { gone?() }
       answers.leave()
     }.resume()
   }

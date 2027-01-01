@@ -29,7 +29,7 @@ import { leaveNotes } from './notes';
 import { pageScript } from './page-script';
 import { savePhone } from './phone';
 import { allowPlaces, followPlaces, here, placesStatus } from './places';
-import { pathOf, pushToken } from './push';
+import { pathOf, pushToken, tapOf } from './push';
 import { recentPhoto, recentPhotos } from './recent-photos';
 import { endShare, isShared, newShare, readShared, SHARE_PATH, sharedFile } from './shares';
 import { unlock } from './sign-in-screen';
@@ -171,18 +171,29 @@ export function ServerScreen({
     web.current?.injectJavaScript(`window.yanaPhone && window.yanaPhone.go(${JSON.stringify(path)}); true;`);
   }, []);
 
-  // A tapped notification opens its chat: as the first page when it started the app.
-  const tapped = Notifications.useLastNotificationResponse();
-  // Read here: the hook knows it only after the first render, before there is a page to tell.
-  const [start] = useState(() => Notifications.getLastNotificationResponse());
+  // A tapped notification opens its page: as the first one when it started the app.
+  const [start] = useState(() => newTap());
   const [first] = useState(() => (isShared() ? SHARE_PATH : (open ?? (start && pathOf(start)) ?? '')));
-  const opened = useRef(start?.notification.request.identifier);
-  useEffect(() => {
-    if (!tapped || tapped.notification.request.identifier === opened.current) return;
-    opened.current = tapped.notification.request.identifier;
+  const started = useRef(false);
+  const follow = useCallback(() => {
+    // Until there is a page to tell, the tap waits: the phone keeps the last one.
+    const tapped = started.current ? newTap() : null;
+    if (!tapped) return;
+    opened = tapOf(tapped);
     const path = pathOf(tapped);
     if (path) go(path);
-  }, [tapped, go]);
+  }, [go]);
+  useEffect(() => {
+    // Not the library's hook: it passes over a later notification with the same id.
+    const listener = Notifications.addNotificationResponseReceivedListener(follow);
+    return () => listener.remove();
+  }, [follow]);
+  const begin = () => {
+    if (started.current) return;
+    started.current = true;
+    if (start) opened = tapOf(start);
+    follow();
+  };
   useEffect(() => {
     const listener = onAction(go);
     return () => listener.remove();
@@ -406,6 +417,7 @@ export function ServerScreen({
           const message = readMessage(event.nativeEvent.data, key);
           if (!message) return;
           arrive();
+          begin();
           // A new page starts counting calls from one again.
           const watchPage = watch && isWatchCall(message.name) ? page.current : null;
           if (watchPage !== null && serverOrigin(event.nativeEvent.url) !== server) return;
@@ -423,7 +435,11 @@ export function ServerScreen({
         onError={onUnreachable}
         // A proxy or Yana Cloud answers for a server that is off.
         onHttpError={({ nativeEvent }) => {
-          if (nativeEvent.statusCode >= 502 && nativeEvent.statusCode <= 504) onUnreachable();
+          if (nativeEvent.statusCode >= 502 && nativeEvent.statusCode <= 504) {
+            // The page that it led to was not there: it is still wanted.
+            if (start && opened === tapOf(start)) opened = '';
+            onUnreachable();
+          }
         }}
         // The system ended the page to free memory: it loads again.
         onContentProcessDidTerminate={() => web.current?.reload()}
@@ -456,6 +472,14 @@ export function ServerScreen({
     </>
   );
 }
+
+// The last tap on a notification whose page was opened. Kept beyond the screen, which goes while the person looks at
+// another server's address.
+let opened = '';
+const newTap = () => {
+  const last = Notifications.getLastNotificationResponse();
+  return last && tapOf(last) !== opened ? last : null;
+};
 
 // Not every phone can, and then nothing happens.
 const tap = (kind: unknown) =>
