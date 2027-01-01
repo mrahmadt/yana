@@ -284,7 +284,11 @@ export class IdeaRounds {
           // for what the model writes between its calls.
           room: Math.floor((room - size(plain) - size(JSON.stringify(ideasPrompt(input))) - READING_FIXED) * 0.8),
           size,
-          own: () => this.service.settingsOf(spaceId),
+          // An admin who turns ideas off ends the reading too.
+          own: async () => {
+            const now = await this.service.settingsOf(spaceId);
+            return (await this.service.server()).off ? { ...now, every: 'off' } : now;
+          },
         },
         timeout,
       )

@@ -613,6 +613,16 @@ describe('a round of ideas that reads by itself', () => {
       expect(box.asked.map((each) => each.tool)).toEqual(['list_mail']);
     }
     await sam.put(SET, IDEAS_DEFAULTS);
+    // The admin's switch for the whole server.
+    box.asked = [];
+    ai.asked = [];
+    ai.step = async (_request, at) => {
+      if (at === 1) expect((await sam.put('/api/settings/ideas', { off: true })).status).toBe(204);
+      return at < 2 ? { calls: [{ name: at ? 'mail__get_mail' : list, args: { id: 'm1' } }] } : ideasOf();
+    };
+    await run();
+    await sam.put('/api/settings/ideas', { off: false });
+    expect(box.asked.map((each) => each.tool)).toEqual(['list_mail']);
   });
 
   it('reads as many times as the space’s settings say, and tells the page when the model takes no tools', async () => {
