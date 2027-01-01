@@ -63,8 +63,8 @@ import { ImportDialog } from './vault-import';
 import { bare, LoginDetails, LoginForm } from './vault-login';
 import { NoteDetails, NoteForm, VariableDetails, VariableForm, variableTaken } from './vault-note';
 import {
-  CardTile,
   Detail,
+  ItemTile,
   KIND_ICON,
   KindTile,
   NO_FILL,
@@ -130,7 +130,12 @@ function VaultPage({
   const { t } = useTranslation();
   const path = `/api/spaces/${spaceId}/vault`;
   const base = `/settings/space/${spaceId}/vault`;
-  const vault = useQuery({ queryKey: ['vault', spaceId], queryFn: () => api<VaultList>('GET', path) });
+  const vault = useQuery({
+    queryKey: ['vault', spaceId],
+    queryFn: () => api<VaultList>('GET', path),
+    // While Yana looks for the websites' icons, they show as they come.
+    refetchInterval: ({ state }) => (state.data?.finding ? 3000 : false),
+  });
   const team = useAssistants(spaceId);
   const assistants = team.data ?? [];
   const [editing, setEditing] = useState<VaultItem | AddableKind | null>(null);
@@ -526,7 +531,7 @@ function List({
             return (
               <li key={item.id}>
                 <Link className="vault-row" to={`${base}/${item.id}`}>
-                  {item.kind === 'card' ? <CardTile brand={item.brand} /> : <KindTile kind={item.kind} />}
+                  <ItemTile item={item} path={path} />
                   <span className="vault-row-text">
                     <span className="label">
                       <bdi>{item.title}</bdi>
@@ -683,7 +688,7 @@ function ItemPage({
           back={
             <>
               {back}
-              {item.kind === 'card' ? <CardTile brand={item.brand} /> : <KindTile kind={item.kind} />}
+              <ItemTile item={item} path={path} />
             </>
           }
           title={<bdi>{item.title}</bdi>}

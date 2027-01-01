@@ -68,6 +68,18 @@ export function CardTile({ brand }: { brand: CardBrand }) {
   );
 }
 
+// A saved item's tile: a card's logo, a website's icon when Yana found one, else its kind's.
+export function ItemTile({ item, path }: { item: VaultItem; path: string }) {
+  const [failed, setFailed] = useState<string>();
+  if (item.kind === 'card') return <CardTile brand={item.brand} />;
+  if (!item.icon || failed === item.icon) return <KindTile kind={item.kind} />;
+  return (
+    <span className="vault-icon site">
+      <img src={`${path}/${item.id}/icon?v=${item.icon}`} alt="" loading="lazy" onError={() => setFailed(item.icon)} />
+    </span>
+  );
+}
+
 // An item's name: as typed, and until then the one that its other fields suggest, such as a login's website.
 export function useName(item: { title: string } | null, suggested: string) {
   const [typed, setTyped] = useState(item?.title ?? null);

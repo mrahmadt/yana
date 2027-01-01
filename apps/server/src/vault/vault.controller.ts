@@ -33,9 +33,11 @@ import {
   Post,
   Put,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
+import type { FastifyReply } from 'fastify';
 import { ChatService } from '../chat/chat.service';
 import type { Config } from '../config';
 import type { Db } from '../db';
@@ -61,6 +63,7 @@ import { addItem, columns, contactOf, sameLogin, usableBy, variableFree, variabl
 import { recordEvent } from './events';
 import { type Prepared, pick, prepare, type Row, type SshDetails, view } from './kinds';
 import { openValue, sealValue } from './seal';
+import { SiteIcons } from './site-icons';
 import { openSsh } from './ssh';
 import { VaultUnlocks } from './unlock.controller';
 
@@ -75,6 +78,7 @@ export class VaultController {
     @Inject(VaultUnlocks) private readonly unlocks: VaultUnlocks,
     @Inject(ChatService) private readonly chat: ChatService,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(SiteIcons) private readonly icons: SiteIcons,
   ) {}
 
   // The person's own space, or 404: nobody else, the admin included, learns that a vault exists.
@@ -138,7 +142,34 @@ export class VaultController {
     const ids = rows.map((row) => row.id);
     const kept = await this.exclusions(ids);
     const given = await this.allowed(ids);
-    return { items: rows.map((row) => view(row, kept.get(row.id), given.get(row.id))), limit: VAULT_LIMIT };
+    const { icons, finding } = await this.icons.known(rows);
+    return {
+      items: rows.map((row) => ({ ...view(row, kept.get(row.id), given.get(row.id)), icon: icons.get(row.id) })),
+      limit: VAULT_LIMIT,
+      finding,
+    };
+  }
+
+  // The icon of the item's website, as the list said that there is one.
+  @Get(':id/icon')
+  async icon(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() reply: FastifyReply,
+  ) {
+    const userId = await this.owner(request, spaceId);
+    const [row] = await this.db
+      .select(columns)
+      .from(vaultItems)
+      .where(this.mine(userId, spaceId, id));
+    const png = row && (await this.icons.png(row));
+    if (!png) throw new NotFoundException('vault.itemGone');
+    return reply
+      .header('content-type', 'image/png')
+      .header('cache-control', 'private, max-age=2592000, immutable')
+      .header('x-content-type-options', 'nosniff')
+      .send(png);
   }
 
   @Get(':id')

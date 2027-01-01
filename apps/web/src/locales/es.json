@@ -2266,6 +2266,11 @@
         "title": "Ideas",
         "label": "Ideas para todas las personas",
         "text": "Yana sugiere a cada persona lo siguiente que sus asistentes podrían hacer, con un modelo de IA de este servidor. Cada persona puede desactivar sus propias ideas."
+      },
+      "siteIcons": {
+        "title": "Iconos de los sitios web",
+        "label": "Pedir a Google los iconos que faltan",
+        "text": "La caja fuerte muestra el icono de cada sitio web. Si un sitio no ofrece ninguno, o solo uno muy pequeño, Yana lo pide al servicio de iconos de Google. Google recibe solo el nombre del sitio, como example.com."
       }
     },
     "computers": {

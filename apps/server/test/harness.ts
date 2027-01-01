@@ -7,6 +7,7 @@ import { AiService } from '../src/ai/ai.service';
 import { createApp } from '../src/app';
 import type { Config } from '../src/config';
 import { createDb, migrateDb } from '../src/db';
+import { SiteIcons } from '../src/vault/site-icons';
 import { startDatabase } from './database';
 
 export const PUBLIC_URL = 'http://yana.test';
@@ -70,6 +71,8 @@ export async function startYana(options: Partial<Config> = {}, { asksWindow = fa
   const start = async () => {
     const made = await createApp(config, db.db);
     if (!asksWindow) made.get(AiService).askWindow = async () => {};
+    // No test asks the real websites of its vault's items for their icons.
+    made.get(SiteIcons).find = async () => null;
     return made;
   };
   let app: NestFastifyApplication = await start();

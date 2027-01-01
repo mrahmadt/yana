@@ -39,6 +39,7 @@ import {
 } from './app/settings-pages';
 import { SharePage } from './app/share-page';
 import { AppShell, SettingsHome } from './app/shell';
+import { SiteIconsForServer } from './app/site-icons-setting';
 import { SpaceFilesPage } from './app/space-files-page';
 import { StatusPage } from './app/status-page';
 import { UpdatesPage } from './app/updates-page';
@@ -139,7 +140,19 @@ function App() {
           </Route>
           <Route path="server">
             <Route path="people" element={<PeoplePage />} />
-            <Route path="details" element={<ServerDetailsPage more={<IdeasForServer />} />} />
+            <Route
+              path="details"
+              element={
+                <ServerDetailsPage
+                  more={
+                    <>
+                      <IdeasForServer />
+                      <SiteIconsForServer />
+                    </>
+                  }
+                />
+              }
+            />
             <Route path="status" element={<StatusPage />} />
             <Route path="ai" element={<StepPage key="ai" step="ai" />} />
             <Route path="memory" element={<StepPage key="memory" step="memory" />} />
