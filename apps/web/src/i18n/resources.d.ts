@@ -1047,7 +1047,7 @@ export default interface Resources {
     },
     "ideas": {
       "empty": {
-        "text": "Ideas come after you have used Yana for a while. Yana makes them from your chats, your files and what your assistants know about you.",
+        "text": "Ideas come after you have used Yana for a while.",
         "title": "No ideas yet"
       },
       "failed": {
@@ -3211,7 +3211,7 @@ export default interface Resources {
           "chats": "Chats",
           "chatsText": "Your messages and your assistants’ replies of the last two weeks.",
           "files": "Files",
-          "filesText": "The names of your files, and the text of those changed in the last two weeks.",
+          "filesText": "The names and descriptions of your files, and the text of those changed in the last two weeks.",
           "hint": "What Yana reads to make your ideas. It never reads the vault.",
           "memory": "Memory",
           "memoryText": "What your assistants remember about you.",

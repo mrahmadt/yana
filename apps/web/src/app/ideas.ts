@@ -16,10 +16,13 @@ export type IdeasScope = { userId: string; spaceId: string };
 const pageKey = ({ userId, spaceId }: IdeasScope) => ['ideas', userId, spaceId];
 const freshKey = ({ userId, spaceId }: IdeasScope) => ['ideas-fresh', userId, spaceId];
 
+// Read again when the person comes back to Yana, and once a minute while the page is open: new ideas come meanwhile.
 export const useIdeas = (scope: IdeasScope) =>
   useQuery({
     queryKey: pageKey(scope),
     queryFn: () => api<IdeasPage>('GET', `/api/spaces/${scope.spaceId}/ideas`),
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
   });
 
 // How many ideas the person has not seen yet: the number on the side menu. Read again when the person comes back to
@@ -37,18 +40,36 @@ export const useFreshIdeas = (scope: IdeasScope, enabled: boolean) =>
 export async function markSeen(client: QueryClient, scope: IdeasScope, shown: Idea[]): Promise<void> {
   const ids = shown.filter((idea) => idea.fresh).map((idea) => idea.id);
   await api('POST', `/api/spaces/${scope.spaceId}/ideas/seen`, { ids });
+  // A count that was asked for before this is not the newest any more.
+  await client.cancelQueries({ queryKey: freshKey(scope) });
   client.setQueryData(freshKey(scope), { count: 0 });
 }
 
-// Not for me: the idea leaves the page for good, at once. When the server did not hear it, the page is read again.
-export function refuseIdea(client: QueryClient, scope: IdeasScope, id: string): Promise<void> {
+// After a change of the settings, the person's or the server's: no page and no number shows what was read before.
+export async function forgetIdeas(client: QueryClient): Promise<void> {
+  await Promise.all([client.resetQueries({ queryKey: ['ideas'] }), client.resetQueries({ queryKey: ['ideas-fresh'] })]);
+}
+
+// Not for me: the idea leaves the page for good, at once. When the server did not hear it, the card comes back at its
+// place and the page is read again.
+export async function refuseIdea(client: QueryClient, scope: IdeasScope, id: string): Promise<void> {
   const key = pageKey(scope);
+  // A page that was asked for before this still holds the card.
+  await client.cancelQueries({ queryKey: key });
   const before = client.getQueryData<IdeasPage>(key);
   if (before) client.setQueryData<IdeasPage>(key, { ...before, ideas: before.ideas.filter((idea) => idea.id !== id) });
-  return api<void>('POST', `/api/spaces/${scope.spaceId}/ideas/${id}/refuse`).catch((error: unknown) => {
+  try {
+    await api<void>('POST', `/api/spaces/${scope.spaceId}/ideas/${id}/refuse`);
+  } catch (error) {
+    const now = client.getQueryData<IdeasPage>(key);
+    if (before && now && !now.ideas.some((idea) => idea.id === id))
+      client.setQueryData<IdeasPage>(key, {
+        ...now,
+        ideas: before.ideas.filter((idea) => idea.id === id || now.ideas.some((each) => each.id === idea.id)),
+      });
     void client.invalidateQueries({ queryKey: key });
     throw error;
-  });
+  }
 }
 
 // An idea's two sentences, cut at the words that name its source.

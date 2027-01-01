@@ -2622,18 +2622,18 @@
         "daily": "Cada día"
       },
       "sources": {
-        "title": "Se crean a partir de",
+        "title": "Fuentes de las ideas",
         "hint": "Lo que Yana lee para crear tus ideas. Nunca lee la caja fuerte.",
         "chats": "Chats",
         "chatsText": "Tus mensajes y las respuestas de tus asistentes de las últimas dos semanas.",
         "memory": "Memoria",
         "memoryText": "Lo que tus asistentes recuerdan de ti.",
         "openWork": "Trabajo pendiente",
-        "openWorkText": "El trabajo que tus asistentes mantienen pendiente.",
+        "openWorkText": "Las tareas que tus asistentes aún tienen pendientes.",
         "routines": "Rutinas",
         "routinesText": "Tus rutinas y recordatorios.",
         "files": "Archivos",
-        "filesText": "Los nombres de tus archivos y el texto de los que cambiaron en las últimas dos semanas.",
+        "filesText": "Los nombres y las descripciones de tus archivos, y el texto de los que cambiaron en las últimas dos semanas.",
         "aboutYou": "Sobre ti",
         "aboutYouText": "Lo que escribiste sobre ti y sobre cada espacio."
       },
@@ -5000,7 +5000,7 @@
     "refuse": "No me interesa",
     "empty": {
       "title": "Aún no hay ideas",
-      "text": "Las ideas llegan después de usar Yana durante un tiempo. Yana las crea a partir de tus chats, tus archivos y lo que tus asistentes saben de ti."
+      "text": "Las ideas llegan después de usar Yana durante un tiempo."
     },
     "off": {
       "title": "Las ideas están desactivadas",

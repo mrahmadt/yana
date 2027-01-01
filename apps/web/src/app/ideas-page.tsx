@@ -1,7 +1,7 @@
 import type { Idea, IdeasState, SpaceFileView, SpaceView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleOff, CloudOff, Lightbulb, type LucideIcon, ThumbsDown, Unplug } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
@@ -12,6 +12,8 @@ import { PageHead } from '../components/page-head';
 import { LoadProblem, PageState } from '../components/page-state';
 import { Notice } from '../components/ui';
 import { attachState, FilePreview, type FileRef } from '../files/files';
+import { isolate } from '../i18n/format';
+import { useAssistants } from './data';
 import { FILES } from './files-page';
 import { ideaState, linkPath, markSeen, pictureUrl, refuseIdea, textParts, useIdeas } from './ideas';
 import { FirstSpace, type ShellContext } from './shell';
@@ -43,17 +45,25 @@ function Ideas({ space }: { space: SpaceView }) {
   const shown = page.data?.ideas;
   const state = page.data?.state;
 
-  // Opening the page is told to the server, with the ideas that were new: the number on the side menu goes, and the
-  // next ideas wait for this.
-  const fresh = shown
-    ?.filter((idea) => idea.fresh)
-    .map((idea) => idea.id)
-    .join();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each set of new ideas, not for each reading.
+  const assistants = useAssistants(space.id);
+  const list = useRef<HTMLUListElement>(null);
+
+  // Opening the page is told to the server once it has read the page, with the ideas that were new: the number on the
+  // side menu goes, and the next ideas wait for this. Again only for ideas that were not told yet; one that was not
+  // heard is told with the next reading.
+  const told = useRef<Set<string> | null>(null);
+  const read = page.isFetchedAfterMount && !page.isFetching ? page.dataUpdatedAt : 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each reading of the page.
   useEffect(() => {
-    if (!shown || state === 'off' || state === 'notAllowed') return;
-    markSeen(client, scope, shown).catch(() => {});
-  }, [fresh, state]);
+    if (!read || !shown || state === 'off' || state === 'notAllowed') return;
+    const fresh = shown.filter((idea) => idea.fresh);
+    const before = told.current;
+    if (before && fresh.every((idea) => before.has(idea.id))) return;
+    told.current = new Set([...(before ?? []), ...fresh.map((idea) => idea.id)]);
+    markSeen(client, scope, fresh).catch(() => {
+      told.current = before;
+    });
+  }, [read]);
 
   // A file opens here, as a preview. Its name and kind come from the list of the space's files.
   const files = useQuery({
@@ -76,9 +86,13 @@ function Ideas({ space }: { space: SpaceView }) {
 
   const refuse = (idea: Idea) => {
     setFailed(null);
+    const at = shown.indexOf(idea);
     refuseIdea(client, scope, idea.id).catch((error: unknown) => setFailed(errorText(error)));
-    // The card is gone, and the focus with it.
-    document.getElementById('main')?.focus();
+    // The card goes, and the focus with it: to the menu of the card that takes its place, else of the one before.
+    setTimeout(() => {
+      const menus = list.current?.querySelectorAll<HTMLElement>('.idea .menu-wrapper > button');
+      (menus?.[at] ?? menus?.[at - 1] ?? document.getElementById('main'))?.focus();
+    }, 50);
   };
   const stopped = STOPPED[state];
   const admin = me.user.role === 'admin';
@@ -95,7 +109,7 @@ function Ideas({ space }: { space: SpaceView }) {
       )}
       {state === 'failed' && shown.length > 0 && <Notice tone="warning">{t('ideas.failed.text')}</Notice>}
       {shown.length > 0 ? (
-        <ul className="list-plain ideas">
+        <ul ref={list} className="list-plain ideas">
           {shown.map((idea) => {
             const parts = textParts(idea);
             const link = idea.linked?.link;
@@ -108,7 +122,7 @@ function Ideas({ space }: { space: SpaceView }) {
                     {idea.title}
                   </h2>
                   <RowMenu
-                    label={t('ideas.more', { title: idea.title })}
+                    label={t('ideas.more', { title: isolate(idea.title) })}
                     items={[
                       {
                         label: t('ideas.refuse'),
@@ -171,6 +185,7 @@ function Ideas({ space }: { space: SpaceView }) {
           previewing &&
           navigate(`/s/${space.id}/a/${previewing.assistantId}`, { state: attachState(previewing.assistantId, file) })
         }
+        computer={assistants.data?.find((each) => each.id === previewing?.assistantId)?.computerOn === true}
       />
     </div>
   );

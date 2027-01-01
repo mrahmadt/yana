@@ -1,7 +1,7 @@
 import { IDEA_PICTURES, type Idea, type IdeasPage } from '@app/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ideaState, linkPath, markSeen, pictureUrl, refuseIdea, textParts } from './ideas';
+import { forgetIdeas, ideaState, linkPath, markSeen, pictureUrl, refuseIdea, textParts } from './ideas';
 
 const scope = { userId: 'mira', spaceId: 'home' };
 const idea = (id: string, values: Partial<Idea> = {}): Idea => ({
@@ -82,21 +82,70 @@ describe('the Ideas page', () => {
     expect(asked[1]?.body).toEqual({ ids: [] });
   });
 
-  it('takes a refused idea off the page at once, and reads the page again when the server did not hear it', async () => {
+  it('keeps the number off the side menu when a count that was asked for earlier answers late', async () => {
+    const client = new QueryClient();
+    const key = ['ideas-fresh', 'mira', 'home'];
+    let answerLate: (value: { count: number }) => void = () => {};
+    const late = client
+      .fetchQuery({ queryKey: key, queryFn: () => new Promise<{ count: number }>((done) => (answerLate = done)) })
+      .catch(() => null);
+    server(() => new Response(null, { status: 204 }));
+    await markSeen(client, scope, [idea('a')]);
+    answerLate({ count: 1 });
+    await late;
+    expect(client.getQueryData(key)).toEqual({ count: 0 });
+  });
+
+  it('takes a refused idea off the page at once, also when the page that was asked for earlier answers late', async () => {
     const client = new QueryClient();
     const key = ['ideas', 'mira', 'home'];
-    const page: IdeasPage = { state: 'ready', ideas: [idea('a'), idea('b')] };
+    const page: IdeasPage = { state: 'ready', ideas: [idea('a'), idea('b'), idea('c')] };
     client.setQueryData(key, page);
-    let status = 204;
-    const asked = server(() => new Response(null, { status }));
-    const refused = refuseIdea(client, scope, 'a');
-    expect(client.getQueryData<IdeasPage>(key)?.ideas.map((each) => each.id)).toEqual(['b']);
-    await refused;
-    expect(asked).toEqual([{ method: 'POST', path: '/api/spaces/home/ideas/a/refuse', body: undefined }]);
-    expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+    let answerLate: (value: IdeasPage) => void = () => {};
+    const late = client
+      .fetchQuery({ queryKey: key, queryFn: () => new Promise<IdeasPage>((done) => (answerLate = done)) })
+      .catch(() => null);
+    const shown = () => client.getQueryData<IdeasPage>(key)?.ideas.map((each) => each.id);
+    // What the page shows while the server is asked.
+    let meanwhile: string[] | undefined;
+    const asked = server(() => {
+      meanwhile = shown();
+      return new Response(null, { status: 204 });
+    });
+    await refuseIdea(client, scope, 'b');
+    answerLate(page);
+    await late;
+    expect(meanwhile).toEqual(['a', 'c']);
+    expect(shown()).toEqual(['a', 'c']);
+    expect(asked).toEqual([{ method: 'POST', path: '/api/spaces/home/ideas/b/refuse', body: undefined }]);
+  });
 
-    status = 500;
+  it('puts a refused idea back at its place when the server did not hear it, and reads the page again', async () => {
+    const client = new QueryClient();
+    const key = ['ideas', 'mira', 'home'];
+    client.setQueryData<IdeasPage>(key, { state: 'ready', ideas: [idea('a'), idea('b'), idea('c')] });
+    const shown = () => client.getQueryData<IdeasPage>(key)?.ideas.map((each) => each.id);
+    // Not connected.
+    vi.stubGlobal('sessionStorage', { getItem: () => null });
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch');
+    });
     await expect(refuseIdea(client, scope, 'b')).rejects.toThrow();
+    expect(shown()).toEqual(['a', 'b', 'c']);
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    server(() => new Response(null, { status: 500 }));
+    await expect(refuseIdea(client, scope, 'c')).rejects.toThrow();
+    expect(shown()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('shows nothing that was read before a change of the settings', async () => {
+    const client = new QueryClient();
+    client.setQueryData<IdeasPage>(['ideas', 'mira', 'home'], { state: 'ready', ideas: [idea('a')] });
+    client.setQueryData(['ideas-fresh', 'mira', 'home'], { count: 1 });
+    client.setQueryData(['assistants', 'home'], []);
+    await forgetIdeas(client);
+    expect(client.getQueryData(['ideas', 'mira', 'home'])).toBeUndefined();
+    expect(client.getQueryData(['ideas-fresh', 'mira', 'home'])).toBeUndefined();
+    expect(client.getQueryData(['assistants', 'home'])).toEqual([]);
   });
 });

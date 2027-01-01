@@ -3,7 +3,6 @@ import {
   IDEAS_EVERY,
   type IdeaSource,
   type IdeasEvery,
-  type IdeasServerSettings,
   type IdeasSettings,
   type IdeasSettingsView,
 } from '@app/contracts';
@@ -16,7 +15,9 @@ import { Loading } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, Switch } from '../components/ui';
+import { isolate } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
+import { forgetIdeas } from './ideas';
 import { modelName, useModelChoices } from './model-names';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -55,8 +56,7 @@ export function IdeasSettingsPage() {
       await api('PUT', '/api/me/ideas', { ...own, ...change });
       client.setQueryData<IdeasSettingsView>(key, { ...own, ...change, allowed });
       // The page and the number on the side menu follow the settings.
-      await client.invalidateQueries({ queryKey: ['ideas'] });
-      await client.invalidateQueries({ queryKey: ['ideas-fresh'] });
+      await forgetIdeas(client);
     } catch (cause) {
       setFailed({ at, text: errorText(cause) });
     } finally {
@@ -73,7 +73,10 @@ export function IdeasSettingsPage() {
   const automatic = choices.data?.defaults.model ?? null;
   const used = own.model ?? automatic;
   const connection = used && choices.data?.connections.find((each) => each.id === used.connectionId);
-  const offered = connection?.models.some((each) => each.id === used?.model);
+  // As the server decides it: the model, and the effort that was chosen for it.
+  const offered = connection?.models.some(
+    (each) => each.id === used?.model && (!used.effort || each.efforts.includes(used.effort)),
+  );
 
   return (
     <SettingsPage {...frame} intro={t('settings.ideas.intro')}>
@@ -135,14 +138,16 @@ export function IdeasSettingsPage() {
               hint={
                 used && connection && offered
                   ? t('settings.ideas.model.where', {
-                      model: modelName(choices.data, used),
-                      provider: connection.label,
+                      model: isolate(modelName(choices.data, used)),
+                      provider: isolate(connection.label),
                     })
-                  : t('settings.ideas.model.none')
+                  : own.model
+                    ? t('ideas.modelGone.text')
+                    : t('settings.ideas.model.none')
               }
               empty={
                 automatic
-                  ? t('settings.ideas.model.automaticNamed', { name: modelName(choices.data, automatic) })
+                  ? t('settings.ideas.model.automaticNamed', { name: isolate(modelName(choices.data, automatic)) })
                   : t('settings.ideas.model.automatic')
               }
               emptyEffort={t('settings.ideas.model.automaticEffort')}
@@ -163,22 +168,19 @@ export function IdeasSettingsPage() {
 // The admin's switch, on the server's Details page: ideas for everyone on this server, or for nobody.
 export function IdeasForServer() {
   const { t } = useTranslation();
+  const { me } = useOutletContext<ShellContext>();
   const client = useQueryClient();
-  const key = ['ideas-server'];
-  const setting = useQuery({ queryKey: key, queryFn: () => api<IdeasServerSettings>('GET', '/api/settings/ideas') });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  if (!setting.data) return null;
   const set = async (on: boolean) => {
     setBusy(true);
     setFailed(null);
     try {
       await api('PUT', '/api/settings/ideas', { off: !on });
-      client.setQueryData<IdeasServerSettings>(key, { off: !on });
-      // The side menu shows or hides the page.
+      // The side menu shows or hides the page, and nothing shows what was read before.
       await client.invalidateQueries({ queryKey: ['me'] });
-      await client.invalidateQueries({ queryKey: ['ideas'] });
-      await client.invalidateQueries({ queryKey: ['ideas-settings'] });
+      await client.resetQueries({ queryKey: ['ideas-settings'] });
+      await forgetIdeas(client);
     } catch (cause) {
       setFailed(errorText(cause));
     } finally {
@@ -191,7 +193,7 @@ export function IdeasForServer() {
       <Switch
         label={t('settings.server.ideas.label')}
         description={t('settings.server.ideas.text')}
-        checked={!setting.data.off}
+        checked={me.ideas}
         busy={busy}
         onChange={(on) => void set(on)}
       />
