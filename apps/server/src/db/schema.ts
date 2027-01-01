@@ -807,10 +807,9 @@ export const ideas = pgTable(
     spaceId: uuid('space_id')
       .notNull()
       .references(() => spaces.id, { onDelete: 'cascade' }),
-    // The assistant whose chat the idea opens.
-    assistantId: uuid('assistant_id')
-      .notNull()
-      .references(() => assistants.id, { onDelete: 'cascade' }),
+    // The assistant whose chat the idea opens. Null once it is deleted: the idea is then off the page, and a refused
+    // one stays, so that it does not come back from another assistant.
+    assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'set null' }),
     picture: text('picture').$type<IdeaPicture>().notNull(),
     title: text('title').notNull(),
     text: text('text').notNull(),

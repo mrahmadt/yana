@@ -38,6 +38,7 @@ async function idea(where: keyof typeof space, title: string, values: Partial<ty
       linked: { start: 4, end: 9, link: { kind: 'file', fileId: '11111111-1111-4111-8111-111111111111' } },
       action: 'Draft the notice',
       message: 'Draft the notice and show it to me first.',
+      sources: [{ kind: 'file', id: '11111111-1111-4111-8111-111111111111' }],
       ...values,
     })
     .returning();
@@ -74,7 +75,10 @@ beforeAll(async () => {
       provider: 'openai-compatible',
       label: 'Test',
       credential: 'none',
-      models: [{ id: 'test-model', name: 'Test' }],
+      models: [
+        { id: 'test-model', name: 'Test', reasoningEffortLevels: ['low', 'high'] },
+        { id: 'plain-model', name: 'Plain' },
+      ],
     })
     .returning();
   connectionId = connection?.id ?? '';
@@ -84,6 +88,7 @@ beforeEach(async () => {
   await yana.db.db.delete(ideas);
   await yana.db.db.delete(ideaRounds);
   await yana.db.db.update(user).set({ ideas: null });
+  await yana.db.db.update(aiConnections).set({ disabledModels: [] });
   await yana.app
     .get(SettingsStore)
     .update({ ideas: null, aiDefaults: { assistantModel: { connectionId, model: 'test-model' } } });
@@ -135,9 +140,14 @@ it('leaves out an idea that ended or is older than two weeks, and shows five at 
   await idea('home', 'Done', { state: 'done' });
   await idea('home', 'Refused', { state: 'refused' });
   await idea('home', 'Gone', { state: 'gone' });
-  await idea('home', 'Too old', { createdAt: new Date(Date.now() - 15 * DAY_MS) });
+  const old = await idea('home', 'Too old', { createdAt: new Date(Date.now() - 15 * DAY_MS) });
   await idea('home', 'Thirteen days', { createdAt: new Date(Date.now() - 13 * DAY_MS) });
   expect(await titles(mira, space.home)).toEqual(['Thirteen days']);
+  expect(await fresh(mira, space.home)).toBe(1);
+  // An old page in another tab cannot act on an idea that left.
+  expect((await mira.post(`/api/spaces/${space.home}/ideas/${old}/refuse`)).status).toBe(404);
+  await mira.post(`/api/spaces/${space.home}/ideas/seen`, { ids: [old] });
+  expect((await yana.db.db.select().from(ideas).where(eq(ideas.id, old)))[0]?.state).toBe('new');
   const round = new Date();
   for (let rank = 5; rank >= 0; rank -= 1) await idea('home', `New ${rank}`, { createdAt: round, rank });
   expect(await titles(mira, space.home)).toEqual(['New 0', 'New 1', 'New 2', 'New 3', 'New 4']);
@@ -213,12 +223,70 @@ it('gives Yana’s settings until the person changes them, and keeps theirs', as
   expect((await yana.browser().get('/api/me/ideas')).status).toBe(401);
 });
 
-it('refuses a model that no connection offers', async () => {
-  const gone = { ...IDEAS_DEFAULTS, model: { connectionId, model: 'gone-model' } };
-  const answer = await mira.put('/api/me/ideas', gone);
-  expect(answer.status).toBe(400);
-  expect(answer.json.message).toBe('This model is no longer available. Choose another one.');
+it('takes only a model that a connection offers, with an effort that the model has', async () => {
+  const gone = await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, model: { connectionId, model: 'gone-model' } });
+  expect([gone.status, gone.json.message]).toEqual([400, 'Choose an available model']);
+  for (const model of [
+    { connectionId, model: 'test-model', effort: 'max' },
+    { connectionId, model: 'plain-model', effort: 'high' },
+  ]) {
+    const answer = await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, model });
+    expect([answer.status, answer.json.message]).toEqual([400, 'This model does not offer that reasoning effort']);
+  }
   expect((await mira.get('/api/me/ideas')).json.model).toBeNull();
+  const plain = { ...IDEAS_DEFAULTS, model: { connectionId, model: 'plain-model' } };
+  expect((await mira.put('/api/me/ideas', plain)).status).toBe(204);
+});
+
+it('pauses when the chosen model is gone, without moving to another, and still lets the person change the rest', async () => {
+  await idea('home', 'Made before');
+  const chosen = { ...IDEAS_DEFAULTS, model: { connectionId, model: 'plain-model' } };
+  await mira.put('/api/me/ideas', chosen);
+  expect((await page(mira, space.home)).state).toBe('ready');
+  // The server's own model still works.
+  await yana.db.db.update(aiConnections).set({ disabledModels: ['plain-model'] });
+  expect(await page(mira, space.home)).toMatchObject({ state: 'modelGone', ideas: [{ title: 'Made before' }] });
+  // The choice that is gone may stay while something else changes.
+  expect((await mira.put('/api/me/ideas', { ...chosen, sourcesOff: ['routines'] })).status).toBe(204);
+  expect((await mira.put('/api/me/ideas', { ...chosen, every: 'off' })).status).toBe(204);
+  expect((await page(mira, space.home)).state).toBe('off');
+  await mira.put('/api/me/ideas', { ...chosen, every: 'weekly', model: null });
+  expect((await page(mira, space.home)).state).toBe('ready');
+  // But it cannot be chosen again.
+  expect((await mira.put('/api/me/ideas', chosen)).status).toBe(400);
+});
+
+it('takes the ideas of a source off every page for good when the person turns that source off', async () => {
+  await idea('home', 'From a file');
+  await idea('work', 'From a file, other space');
+  await idea('home', 'From a chat and a file', {
+    sources: [
+      { kind: 'message', id: 'm' },
+      { kind: 'file', id: 'f' },
+    ],
+  });
+  await idea('home', 'From a memory', { sources: [{ kind: 'memory', id: 'x' }] });
+  await idea('home', 'About the space', { sources: [{ kind: 'spaceAbout', id: 'about' }] });
+  await idea('admins', 'Of another person');
+  await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, sourcesOff: ['files', 'aboutYou'] });
+  expect(await titles(mira, space.home)).toEqual(['From a memory']);
+  expect(await titles(mira, space.work)).toEqual([]);
+  expect(await titles(admin, space.admins)).toEqual(['Of another person']);
+  await mira.put('/api/me/ideas', IDEAS_DEFAULTS);
+  expect(await titles(mira, space.home)).toEqual(['From a memory']);
+  const left = await yana.db.db.select({ state: ideas.state }).from(ideas).where(eq(ideas.title, 'From a file'));
+  expect(left).toEqual([{ state: 'gone' }]);
+});
+
+it('says when the last try to make ideas failed', async () => {
+  await idea('home', 'Made before');
+  await yana.db.db
+    .insert(ideaRounds)
+    .values({ userId: miraId, spaceId: space.home, ranAt: new Date(), outcome: 'failed' });
+  expect(await page(mira, space.home)).toMatchObject({ state: 'failed', ideas: [{ title: 'Made before' }] });
+  expect((await page(mira, space.work)).state).toBe('ready');
+  await yana.db.db.update(ideaRounds).set({ outcome: 'none' });
+  expect((await page(mira, space.home)).state).toBe('ready');
 });
 
 it('shows no ideas and no number while the person turned ideas off', async () => {
@@ -250,15 +318,36 @@ it('says that no AI is connected, and still shows the ideas made before', async 
   await yana.app.get(SettingsStore).update({ aiDefaults: {} });
   expect(await page(mira, space.home)).toMatchObject({ state: 'noAi', ideas: [{ title: 'Made before' }] });
   // The person's own model is enough.
-  await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, model: { connectionId, model: 'test-model' } });
+  await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, model: { connectionId, model: 'plain-model' } });
   expect((await page(mira, space.home)).state).toBe('ready');
-  // Until its connection no longer offers it.
+  await mira.put('/api/me/ideas', IDEAS_DEFAULTS);
+  // The server's model is still named, but its connection no longer offers it.
+  await yana.app.get(SettingsStore).update({ aiDefaults: { assistantModel: { connectionId, model: 'test-model' } } });
   await yana.db.db.update(aiConnections).set({ disabledModels: ['test-model'] });
   expect((await page(mira, space.home)).state).toBe('noAi');
-  await yana.db.db.update(aiConnections).set({ disabledModels: [] });
 });
 
-it('takes the ideas away with their assistant or their space', async () => {
+it('takes an idea off the page with its assistant, and keeps a refused one', async () => {
+  const created = await mira.post(`/api/spaces/${space.home}/assistants`, {
+    name: 'Maya',
+    personality: 'calm',
+    kite: null,
+    instructions: '',
+    about: '',
+  });
+  const maya = created.json.id as string;
+  await idea('home', 'Maya’s, waiting', { assistantId: maya });
+  const refused = await idea('home', 'Maya’s, refused', { assistantId: maya });
+  await idea('home', 'Nora’s');
+  await mira.post(`/api/spaces/${space.home}/ideas/${refused}/refuse`);
+  expect((await mira.request('DELETE', `/api/assistants/${maya}`)).status).toBe(204);
+  expect(await titles(mira, space.home)).toEqual(['Nora’s']);
+  expect(await fresh(mira, space.home)).toBe(1);
+  const kept = await yana.db.db.select().from(ideas).where(eq(ideas.id, refused));
+  expect(kept[0]).toMatchObject({ state: 'refused', assistantId: null, title: 'Maya’s, refused' });
+});
+
+it('takes the ideas away with their space', async () => {
   await idea('work', 'Of the work space');
   await mira.post(`/api/spaces/${space.work}/ideas/seen`, { ids: [] });
   expect((await mira.request('DELETE', `/api/spaces/${space.work}`)).status).toBeLessThan(300);

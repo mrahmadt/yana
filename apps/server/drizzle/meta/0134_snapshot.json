@@ -1,5 +1,5 @@
 {
-  "id": "120fa85b-ff02-4e3a-a7bf-110db2552f09",
+  "id": "cdb25512-0a68-4e02-9daa-ff75065c615a",
   "prevId": "9911f764-5e6d-4e83-bc25-643bf3dc95d3",
   "version": "7",
   "dialect": "postgresql",
@@ -3205,7 +3205,7 @@
           "name": "assistant_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "picture": {
           "name": "picture",
@@ -3350,7 +3350,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

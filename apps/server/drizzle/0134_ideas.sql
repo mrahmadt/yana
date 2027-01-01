@@ -12,7 +12,7 @@ CREATE TABLE "ideas" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" text NOT NULL,
 	"space_id" uuid NOT NULL,
-	"assistant_id" uuid NOT NULL,
+	"assistant_id" uuid,
 	"picture" text NOT NULL,
 	"title" text NOT NULL,
 	"text" text NOT NULL,
@@ -33,5 +33,5 @@ ALTER TABLE "idea_rounds" ADD CONSTRAINT "idea_rounds_user_id_user_id_fk" FOREIG
 ALTER TABLE "idea_rounds" ADD CONSTRAINT "idea_rounds_space_id_spaces_id_fk" FOREIGN KEY ("space_id") REFERENCES "public"."spaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ideas" ADD CONSTRAINT "ideas_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ideas" ADD CONSTRAINT "ideas_space_id_spaces_id_fk" FOREIGN KEY ("space_id") REFERENCES "public"."spaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "ideas" ADD CONSTRAINT "ideas_assistant_id_assistants_id_fk" FOREIGN KEY ("assistant_id") REFERENCES "public"."assistants"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ideas" ADD CONSTRAINT "ideas_assistant_id_assistants_id_fk" FOREIGN KEY ("assistant_id") REFERENCES "public"."assistants"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "ideas_space_idx" ON "ideas" USING btree ("user_id","space_id","state");

@@ -168,8 +168,7 @@
     "stillReplying": "Un asistente todavía está respondiendo. Cambia los asistentes del grupo cuando termine."
   },
   "ideas": {
-    "gone": "Esta idea ya no está en la página",
-    "modelGone": "Este modelo ya no está disponible. Elige otro."
+    "gone": "Esta idea ya no está en la página"
   },
   "memory": {
     "busy": "Algo más está cambiando la memoria. Inténtalo de nuevo.",

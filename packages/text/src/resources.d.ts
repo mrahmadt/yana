@@ -169,8 +169,7 @@ export default interface Resources {
       "stillReplying": "An assistant is still replying. Change the group’s assistants when it has ended."
     },
     "ideas": {
-      "gone": "This idea is no longer on the page",
-      "modelGone": "This model is no longer available. Choose another one."
+      "gone": "This idea is no longer on the page"
     },
     "memory": {
       "busy": "Memory is being changed by something else. Try again.",

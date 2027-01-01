@@ -103,7 +103,9 @@ export type IdeaLink =
   | { kind: 'message'; assistantId: string; messageId: string }
   | { kind: 'file'; fileId: string }
   | { kind: 'openWork' | 'memory' | 'routine'; assistantId: string }
-  | { kind: 'aboutYou' };
+  | { kind: 'aboutYou' }
+  // About you of the space.
+  | { kind: 'spaceAbout' };
 
 export type Idea = {
   id: string;
@@ -121,8 +123,9 @@ export type Idea = {
   createdAt: string;
 };
 
-// Why the page has no ideas to make: ideas are off (the person's choice or the admin's), or no AI is connected.
-export type IdeasState = 'ready' | 'off' | 'notAllowed' | 'noAi';
+// Whether ideas are made for the person in the space, and why not: they are off (the person's choice or the admin's),
+// the model that the person chose is gone, no AI is connected, or the last try failed.
+export type IdeasState = 'ready' | 'off' | 'notAllowed' | 'modelGone' | 'noAi' | 'failed';
 export type IdeasPage = { state: IdeasState; ideas: Idea[] };
 
 export const IdeasSeenSchema = z.object({ ids: z.array(z.uuid()).max(50) });
