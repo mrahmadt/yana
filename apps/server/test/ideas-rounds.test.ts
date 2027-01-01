@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { IDEAS_DEFAULTS, type IdeaSource, type IdeasPage, type SpaceUsage } from '@app/contracts';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   aiUsage,
   assistants,
@@ -897,33 +897,61 @@ describe('the rounds that are due', () => {
     expect(ai.asked).toHaveLength(3);
   });
 
-  it('tries a failed round again the next day, whatever the setting', async () => {
+  it('tries a failed round again the next day, once, whatever the setting', async () => {
     await chatty();
     ai.status = 500;
     await sweep();
     expect((await round())?.outcome).toBe('failed');
     await sweep();
     expect(ai.asked).toHaveLength(1);
-    ai.status = 200;
+    // The next day, without a new message. It fails again.
     await ago(25 * HOUR_MS);
     await sweep();
     expect(ai.asked).toHaveLength(2);
+    expect((await round())?.outcome).toBe('failedAgain');
+    expect(((await mira.get(`/api/spaces/${spaceId}/ideas`)).json as IdeasPage).state).toBe('failed');
+    // After that it waits for a new message and for the person's setting, as any round does.
+    await ago(8 * DAY_MS);
+    await sweep();
+    expect(ai.asked).toHaveLength(2);
+    await say(nora, 'user', 'Something new.', 0);
+    await ago(25 * HOUR_MS);
+    await sweep();
+    expect(ai.asked).toHaveLength(2);
+    ai.status = 200;
+    await ago(8 * DAY_MS);
+    await sweep();
+    expect(ai.asked).toHaveLength(3);
     expect((await round())?.outcome).toBe('none');
   });
 
-  it('loses a round when the server stopped during its call, and does not pay for it twice', async () => {
-    await chatty();
-    await sweep();
-    await say(nora, 'user', 'Something new.', 0);
-    await ago(8 * DAY_MS);
-    // The round was claimed, and the server stopped before the answer came.
-    await yana.db.db.update(ideaRounds).set({ ranAt: new Date() });
-    await sweep();
-    expect(ai.asked).toHaveLength(1);
-    await ago(7 * DAY_MS);
-    await sweep();
-    expect(ai.asked).toHaveLength(2);
-  });
+  it.each(['ideas', 'none'] as const)(
+    'loses a round that broke after its model was called, and does not pay for it twice (the one before: %s)',
+    async (before) => {
+      await chatty();
+      if (before === 'ideas') ai.answer = one;
+      await sweep();
+      expect((await round())?.outcome).toBe(before);
+      await mira.post(`/api/spaces/${spaceId}/ideas/seen`, { ids: [] });
+      await say(nora, 'user', 'Something new.', 0);
+      await ago(8 * DAY_MS);
+      // The answer came, and the round could not be saved: as when the server stops during the call.
+      const save = vi.spyOn(rounds as unknown as { save: () => Promise<never> }, 'save');
+      save.mockRejectedValueOnce(new Error('The database is away.'));
+      await sweep();
+      save.mockRestore();
+      expect(ai.asked).toHaveLength(2);
+      expect(await round()).toMatchObject({ outcome: null });
+      // Not again later, and not after the person's days either: only with a new message.
+      await sweep();
+      await ago(8 * DAY_MS);
+      await sweep();
+      expect(ai.asked).toHaveLength(2);
+      await say(nora, 'user', 'Something newer.', 0);
+      await sweep();
+      expect(ai.asked).toHaveLength(3);
+    },
+  );
 
   it('keeps the time of a round that could not be made, and looks at it again later', async () => {
     await chatty();
@@ -963,8 +991,8 @@ describe('the rounds that are due', () => {
     await chatty();
     await Promise.all([sweep(), sweep()]);
     expect(ai.asked).toHaveLength(1);
-    // Four more spaces that are due: three in the first look, the fourth in the next.
-    for (let n = 0; n < 4; n += 1) {
+    // Five more spaces that are due.
+    for (let n = 0; n < 5; n += 1) {
       const id = (await mira.post('/api/spaces', { name: `Space ${n}`, assistantName: `Helper${n}` })).json
         .id as string;
       const [helper] = await yana.db.db.select().from(assistants).where(eq(assistants.spaceId, id));
@@ -983,6 +1011,13 @@ describe('the rounds that are due', () => {
         })),
       );
     }
+    await yana.db.db.update(spaces).set({ timeZone: zoneAt(12) });
+    // Two servers that read the same due round: one of them gets it.
+    type Inside = { due: () => Promise<object[]>; claim: (due: object) => Promise<Date | null> };
+    const [first] = await (rounds as unknown as Inside).due();
+    const taken = await Promise.all([1, 2].map(() => (rounds as unknown as Inside).claim(first ?? {})));
+    expect(taken.filter(Boolean)).toHaveLength(1);
+    // That one is claimed and never made. Of the other four, a look makes three and the next makes the last.
     await sweep();
     expect(ai.asked).toHaveLength(4);
     await sweep();
