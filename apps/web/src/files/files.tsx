@@ -25,6 +25,7 @@ import {
   MessageCircle,
   Minimize,
   Presentation,
+  Share,
   Sheet,
   X,
 } from 'lucide-react';
@@ -33,11 +34,12 @@ import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, aiOrStop, api } from '../api';
 import { Markdown } from '../chat/markdown';
 import { Loading } from '../components/loading';
-import { Dialog } from '../components/overlay';
+import { Dialog, RowMenu } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { i18n } from '../i18n';
 import { usePhone } from '../phone/bridge';
 import { parseCsv, separatorOf } from './csv';
+import { downloadFile, useShare } from './share';
 import { FileVersionsLine, fileVersions } from './versions';
 
 // A file as a card, a chip or a preview needs it.
@@ -516,92 +518,103 @@ export function FilePreview({
   const gone = text.error instanceof ApiError && text.error.status === 404;
   // A video has the player's own full screen.
   const fillable = image ? broken !== shownAs : text.isSuccess;
-  const fillLabel = t(full ? 'screen.exitFullScreen' : 'screen.fullScreen');
+  const { canShare, share, stopSharing, shareDialog } = useShare();
+  useEffect(() => {
+    if (!opened) stopSharing();
+  }, [opened, stopSharing]);
+  const shares = file !== null && canShare(file);
+  const more = file
+    ? [
+        ...(fillable ? [{ label: t('screen.fullScreen'), icon: <Maximize size={16} />, onSelect: fill }] : []),
+        ...(shares
+          ? [{ label: t('files.download'), icon: <Download size={16} />, onSelect: () => downloadFile(file) }]
+          : []),
+      ]
+    : [];
+  // Above the file, and on a narrow screen under it, near the thumb.
+  const actions = file && (
+    <>
+      <Button variant="primary" onClick={() => (shares ? share(file) : downloadFile(file))}>
+        {shares ? <Share size={16} aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
+        {t(shares ? 'files.share' : 'files.download')}
+      </Button>
+      {onUse && !other && (computer || (!video && !unread)) && (
+        <Button variant="tonal" onClick={() => onUse(file)}>
+          <MessageCircle size={16} aria-hidden="true" />
+          {t('files.useInChat')}
+        </Button>
+      )}
+      {more.length > 0 && <RowMenu label={t('files.moreActions', { name })} items={more} />}
+    </>
+  );
   return (
-    <Dialog
-      open={file !== null}
-      className={`file-preview ${full ? 'file-full' : ''}`}
-      onBack={full ? () => setFull(false) : undefined}
-      title={
-        <span className="file-preview-title">
-          {file && <FileIcon kind={file.kind} />}
-          <bdi className="file-name">{name}</bdi>
-        </span>
-      }
-      onClose={onClose}
-      actions={
-        file &&
-        !gone && (
-          <>
-            {onUse && !other && (computer || (!video && !unread)) && (
-              <>
-                <Button variant="tonal" className="wide-only" onClick={() => onUse(file)}>
-                  <MessageCircle size={16} aria-hidden="true" />
-                  {t('files.useInChat')}
-                </Button>
-                <button
-                  type="button"
-                  className="icon-button narrow-only"
-                  aria-label={t('files.useNamedInChat', { name })}
-                  title={t('files.useNamedInChat', { name })}
-                  onClick={() => onUse(file)}
-                >
-                  <MessageCircle size={18} aria-hidden="true" />
-                </button>
-              </>
-            )}
-            {(fillable || full) && (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={fillLabel}
-                title={fillLabel}
-                onClick={() => (full ? setFull(false) : fill())}
-              >
-                {full ? <Minimize size={18} aria-hidden="true" /> : <Maximize size={18} aria-hidden="true" />}
-              </button>
-            )}
-            <a
+    <>
+      <Dialog
+        open={file !== null}
+        className={`file-preview ${full ? 'file-full' : ''}`}
+        onBack={full ? () => setFull(false) : undefined}
+        title={
+          <span className="file-preview-title">
+            {file && <FileIcon kind={file.kind} />}
+            <bdi className="file-name">{name}</bdi>
+          </span>
+        }
+        onClose={onClose}
+        actions={
+          file &&
+          !gone &&
+          (full ? (
+            <button
+              type="button"
               className="icon-button"
-              href={downloadAddress(file.id, file.version)}
-              download={name}
-              aria-label={t('files.downloadNamed', { name })}
-              title={t('files.downloadNamed', { name })}
+              aria-label={t('screen.exitFullScreen')}
+              title={t('screen.exitFullScreen')}
+              onClick={() => setFull(false)}
             >
-              <Download size={18} aria-hidden="true" />
-            </a>
-          </>
-        )
-      }
-    >
-      {file && !gone && !full && <FileVersionsLine file={file} onView={setChosen} onRestored={setChosen} />}
-      <div ref={body} className={`file-preview-body ${image || video ? 'image' : ''}`}>
-        {file && image ? (
-          broken === shownAs ? (
-            <Notice>{t('files.imageFailed')}</Notice>
+              <Minimize size={18} aria-hidden="true" />
+            </button>
           ) : (
-            <img
-              className="file-image"
-              src={shownAs ?? undefined}
-              alt={name}
-              decoding="async"
-              onError={() => setBroken(shownAs)}
-            />
-          )
-        ) : null}
-        {file && video ? (
-          broken === shownAs ? (
-            <Notice>{t('files.videoFailed')}</Notice>
-          ) : (
-            <Player key={shownAs} id={file.id} version={file.version} name={name} onError={() => setBroken(shownAs)} />
-          )
-        ) : null}
-        {unread && <Notice>{t('files.notShown')}</Notice>}
-        {!image && !video && !unread && text.isPending && <Loading label={t('files.opening', { name })} />}
-        {gone && <Notice>{t('files.deleted')}</Notice>}
-        {text.isError && !gone && <Notice tone="error">{text.error.message}</Notice>}
-        {text.data && !text.isError && <FileBody file={text.data} />}
-      </div>
-    </Dialog>
+            <div className="file-preview-actions wide-only">{actions}</div>
+          ))
+        }
+      >
+        {file && !gone && !full && <FileVersionsLine file={file} onView={setChosen} onRestored={setChosen} />}
+        <div ref={body} className={`file-preview-body ${image || video ? 'image' : ''}`}>
+          {file && image ? (
+            broken === shownAs ? (
+              <Notice>{t('files.imageFailed')}</Notice>
+            ) : (
+              <img
+                className="file-image"
+                src={shownAs ?? undefined}
+                alt={name}
+                decoding="async"
+                onError={() => setBroken(shownAs)}
+              />
+            )
+          ) : null}
+          {file && video ? (
+            broken === shownAs ? (
+              <Notice>{t('files.videoFailed')}</Notice>
+            ) : (
+              <Player
+                key={shownAs}
+                id={file.id}
+                version={file.version}
+                name={name}
+                onError={() => setBroken(shownAs)}
+              />
+            )
+          ) : null}
+          {unread && <Notice>{t('files.notShown')}</Notice>}
+          {!image && !video && !unread && text.isPending && <Loading label={t('files.opening', { name })} />}
+          {gone && <Notice>{t('files.deleted')}</Notice>}
+          {text.isError && !gone && <Notice tone="error">{text.error.message}</Notice>}
+          {text.data && !text.isError && <FileBody file={text.data} />}
+        </div>
+        {file && !gone && !full && <div className="file-preview-actions under">{actions}</div>}
+      </Dialog>
+      {shareDialog}
+    </>
   );
 }

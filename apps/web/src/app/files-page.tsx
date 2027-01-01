@@ -39,7 +39,6 @@ import { ComputerNeeded } from '../files/computer-needed';
 import { DropHint, useFileDrop } from '../files/drop';
 import {
   attachState,
-  downloadAddress,
   FilePreview,
   type FileRef,
   FileThumb,
@@ -49,6 +48,7 @@ import {
   uploadFile,
   viewAddress,
 } from '../files/files';
+import { downloadFile, useShare } from '../files/share';
 import { DeleteFileBody, FileVersionsLine } from '../files/versions';
 import { formatBytes, formatDate } from '../i18n/format';
 import { useAssistants, useGroups } from './data';
@@ -309,6 +309,7 @@ export function FileTiles<Item extends FileView>({
   const [previewing, setPreviewing] = useState<{ file: FileRef; whose: WhoseFile } | null>(null);
   const [deleting, setDeleting] = useState<Item | null>(null);
   const [removing, setRemoving] = useState(false);
+  const { canShare, share, shareDialog } = useShare();
   const reload = () => queryClient.invalidateQueries({ queryKey: FILES });
 
   const remove = async (file: FileView) => {
@@ -356,6 +357,7 @@ export function FileTiles<Item extends FileView>({
                 opener={whose.computer && !whose.group ? whose.name : null}
                 onView={() => setPreviewing({ file, whose })}
                 onUse={() => sendToChat(whose, file)}
+                onShare={canShare(file) ? () => share(file) : undefined}
                 onDelete={() => setDeleting(file)}
                 onDescribe={() => setDescribing(file)}
                 onMove={() => setMoving(file)}
@@ -401,6 +403,7 @@ export function FileTiles<Item extends FileView>({
         onUse={(file) => previewing && sendToChat(previewing.whose, file)}
         computer={previewing?.whose.computer}
       />
+      {shareDialog}
       <ConfirmDialog
         open={deleting !== null}
         title={t('files.deleteTitle', { name: deleting?.name ?? '' })}
@@ -428,6 +431,7 @@ export function FileTile({
   opener = null,
   onView,
   onUse,
+  onShare,
   onDelete,
   onDescribe,
   onMove,
@@ -441,6 +445,8 @@ export function FileTile({
   opener?: string | null;
   onView: () => void;
   onUse: () => void;
+  // Left out where this browser cannot share the file.
+  onShare?: () => void;
   onDelete: () => void;
   onDescribe: () => void;
   onMove: () => void;
@@ -448,12 +454,6 @@ export function FileTile({
 }) {
   const { t } = useTranslation();
   const { name } = file;
-  const download = () => {
-    const link = document.createElement('a');
-    link.href = downloadAddress(file.id, file.version);
-    link.download = name;
-    link.click();
-  };
   const unreadable = isUnreadable(file.kind);
   const ending = /\.([^.\s]{1,5})$/.exec(name)?.[1];
   return (
@@ -512,8 +512,9 @@ export function FileTile({
         items={[
           // One that Yana cannot read goes only to an assistant that can open it on its computer.
           ...(unreadable && !computer ? [] : [{ label: t('files.useInChat'), onSelect: onUse }]),
+          ...(onShare ? [{ label: t('files.share'), onSelect: onShare }] : []),
           { label: t('files.view'), onSelect: file.kind === 'pdf' ? () => openView(file.id, file.version) : onView },
-          { label: t('files.download'), onSelect: download },
+          { label: t('files.download'), onSelect: () => downloadFile(file) },
           { label: t('files.describe'), onSelect: onDescribe },
           { label: t('files.move'), onSelect: onMove },
           { label: t('files.rename'), onSelect: onRename },

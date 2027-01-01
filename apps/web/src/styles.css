@@ -5938,7 +5938,8 @@ form + .file-versions {
 }
 
 .dialog.file-preview > .stack {
-  flex: 1;
+  /* Not `1`: on the Files page Safari then gives the dialog the height of its edges alone. */
+  flex: auto;
   min-block-size: 0;
 }
 
@@ -6008,7 +6009,14 @@ form + .file-versions {
   font-weight: var(--text-label-weight);
 }
 
-.narrow-only {
+/* A file's buttons: in the header, and on a narrow screen under the file. */
+.file-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.file-preview-actions.under {
   display: none;
 }
 
@@ -6017,8 +6025,25 @@ form + .file-versions {
     display: none;
   }
 
-  .narrow-only {
-    display: inline-flex;
+  .file-preview-actions.under {
+    display: flex;
+    margin-block-start: var(--space-16);
+  }
+
+  .file-preview-actions.under > .button {
+    flex: auto;
+    padding-inline: var(--space-12);
+    /* Not inside a word, as file names may. */
+    overflow-wrap: normal;
+  }
+
+  /* Its words are long in some languages. */
+  .file-preview-actions.under > .tonal > svg {
+    display: none;
+  }
+
+  .file-preview-actions.under .menu {
+    inset-block: auto calc(100% + var(--space-4));
   }
 }
 

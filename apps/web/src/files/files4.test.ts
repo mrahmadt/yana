@@ -210,15 +210,18 @@ describe('the preview of a picture', () => {
       createElement(FilePreview, { file: { id: 'f1', name: ARABIC, kind: 'image' }, onClose: nothing, onUse: nothing }),
     );
     expect(html).toContain(`<img class="file-image" src="/api/files/f1/sized" alt="${ARABIC}"`);
-    expect(html).toContain('href="/api/files/f1/content"');
+    // Where the browser cannot share.
+    expect(html).toContain('Download</button>');
+    expect(html).not.toContain('Share');
     expect(html).not.toContain('Opening');
   });
 
   it('offers Full screen, but not for a video, which has the player’s own', () => {
     const preview = (kind: 'image' | 'video') =>
       app(createElement(FilePreview, { file: { id: 'f1', name: ARABIC, kind }, onClose: nothing }));
-    expect(preview('image')).toContain('aria-label="Full screen"');
-    expect(preview('video')).not.toContain('Full screen');
+    // The only thing in ⋯ where the browser cannot share.
+    expect(preview('image')).toContain('aria-haspopup="menu"');
+    expect(preview('video')).not.toContain('aria-haspopup="menu"');
   });
 
   it('never asks for a picture’s text, and asks for a text file’s', () => {
@@ -322,8 +325,7 @@ describe('a chip in the message box', () => {
   it('opens a preview without Use in chat, the file being on the message already', () => {
     const html = app(createElement(FilePreview, { file: { id: 'f1', name: ARABIC, kind: 'image' }, onClose: nothing }));
     expect(html).not.toContain('Use in chat');
-    expect(html).not.toContain(`Use ${ARABIC} in chat`);
-    expect(html).toContain('href="/api/files/f1/content"');
+    expect(html).toContain('Download</button>');
     const offered = app(
       createElement(FilePreview, { file: { id: 'f1', name: ARABIC, kind: 'image' }, onClose: nothing, onUse: nothing }),
     );
