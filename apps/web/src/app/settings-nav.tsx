@@ -22,6 +22,7 @@ import {
   Gauge,
   Globe,
   Info,
+  KeyRound,
   Laptop,
   type LucideIcon,
   MapPin,
@@ -34,7 +35,6 @@ import {
   Smartphone,
   SquareUser,
   Users,
-  Vault,
 } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -69,7 +69,7 @@ export const ACCOUNT_PAGES: Page[] = [
 export const SPACE_PAGES: Page[] = [
   { path: 'details', label: 'settings.pages.space.details', icon: Info },
   { path: 'about-you', label: 'settings.pages.space.aboutYou', icon: NotebookPen },
-  { path: 'vault', label: 'settings.pages.space.vault', icon: Vault },
+  { path: 'vault', label: 'settings.pages.space.vault', icon: KeyRound },
   { path: 'usage', label: 'settings.pages.space.usage', icon: ChartColumn },
 ];
 export const SERVER_PAGES: Page[] = [

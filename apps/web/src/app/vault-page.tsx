@@ -37,7 +37,6 @@ import {
   Trash2,
   Users,
   UserX,
-  Vault,
   X,
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
@@ -353,7 +352,7 @@ function Empty({ onAdd, onImport }: { onAdd: (kind: AddableKind) => void; onImpo
   return (
     <>
       <div className="vault-empty stack-8" role="status">
-        <Vault className="vault-empty-icon" size={32} aria-hidden="true" />
+        <KeyRound className="vault-empty-icon" size={32} aria-hidden="true" />
         <h2>{t('vault.emptyTitle')}</h2>
         <p className="supporting">{t('vault.emptyText')}</p>
       </div>
