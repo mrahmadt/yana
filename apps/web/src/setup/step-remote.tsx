@@ -1,6 +1,6 @@
 import type { RemoteState } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Check, Copy } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -107,7 +107,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings, justSaved = fa
               <p>{t('setup.remote.customSaved')}</p>
               {handoff.customUrl && (
                 <a href={handoff.customUrl}>
-                  <bdi dir="ltr">{handoff.customUrl}</bdi> <ArrowUpRight size={16} aria-hidden="true" />
+                  <bdi dir="ltr">{handoff.customUrl}</bdi>
                 </a>
               )}
             </>
@@ -250,7 +250,6 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings, justSaved = fa
                     <p className="supporting">{t('setup.remote.serverName', { name: state.serverName })}</p>
                     <Button variant="primary" className="full" busy={busy === 'link'} onClick={startLink}>
                       {t('setup.remote.continueCloud')}
-                      <ArrowUpRight size={16} aria-hidden="true" />
                     </Button>
                     <p className="supporting centered">{t('setup.remote.opensCloud')}</p>
                   </div>
@@ -404,7 +403,6 @@ function Approval({
       <div className="row">
         <a className="button" href={link.verificationUrl} target="_blank" rel="noreferrer">
           {opened ? t('setup.remote.approval.openCloudAgain') : t('setup.remote.approval.openCloud')}
-          <ArrowUpRight size={16} aria-hidden="true" />
         </a>
         <Button
           variant="quiet"

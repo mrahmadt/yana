@@ -6,7 +6,7 @@ import {
   type ReportDevice,
 } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUpRight, Copy } from 'lucide-react';
+import { ArrowLeft, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -48,7 +48,6 @@ export function Report({
             rel="noopener noreferrer"
           >
             {t('about.reportIssue')}
-            <ArrowUpRight size={16} aria-hidden="true" />
           </a>
         )}
         <span className="supporting" role="status">

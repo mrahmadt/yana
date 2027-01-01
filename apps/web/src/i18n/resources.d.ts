@@ -1493,7 +1493,7 @@ export default interface Resources {
       "delete": "Delete place",
       "dialog": {
         "addTitle": "Add a place",
-        "checkMap": "Check it on Google Maps ↗",
+        "checkMap": "Check it on Google Maps",
         "editTitle": "Edit place",
         "find": "Find",
         "found": "The place",
@@ -1541,7 +1541,7 @@ export default interface Resources {
         "homepage": "Home page",
         "license": "Licence",
         "source": "Source",
-        "sourceLink": "<address>{{address}}</address> ↗",
+        "sourceLink": "<address>{{address}}</address>",
         "title": "About"
       },
       "access": {
@@ -3593,7 +3593,7 @@ export default interface Resources {
           "claudePlan": "Have a Claude plan? Claude connects with an API key. Max, Ultra and Team plans include monthly API credits for it. <connect>Connect Anthropic</connect>",
           "connect": "Connect",
           "connectTo": "Connect {{name}}",
-          "getKey": "Get a key from {{name}} ↗",
+          "getKey": "Get a key from {{name}}",
           "groups": {
             "apiKey": "I have an API key <more>· pay for what you use</more>",
             "subscription": "I pay for a plan <more>· sign in, no key</more>"
@@ -3611,8 +3611,8 @@ export default interface Resources {
           "addressHint": "It starts with {{url}}",
           "finish": "Finish sign-in",
           "intro": "Uses your ChatGPT plan. Sign in at OpenAI in a new tab. When it finishes, that tab shows a page that does not load: copy its whole address and paste it here.",
-          "signIn": "Sign in with ChatGPT ↗",
-          "tabDidNotOpen": "The tab didn’t open? <page>Open the OpenAI sign-in ↗</page>"
+          "signIn": "Sign in with ChatGPT",
+          "tabDidNotOpen": "The tab didn’t open? <page>Open the OpenAI sign-in</page>"
         },
         "chooseModelsLater": "Choose your models after adding a connection.",
         "connection": {
@@ -3626,7 +3626,7 @@ export default interface Resources {
         "connections": "AI connections",
         "copilot": {
           "intro": "Uses your GitHub Copilot plan. You approve Yana on GitHub with a short code.",
-          "openAndEnter": "Open <page>{{url}} ↗</page> and enter this code:",
+          "openAndEnter": "Open <page>{{url}}</page> and enter this code:",
           "signIn": "Sign in with GitHub",
           "waiting": "Waiting for GitHub…"
         },
@@ -3891,7 +3891,7 @@ export default interface Resources {
         },
         "welcome": {
           "canWait": "Can wait",
-          "github": "The project on GitHub ↗",
+          "github": "The project on GitHub",
           "intro": "Assistants that do real work for you, on your own server. Three short parts and you can start chatting.",
           "needed": "Needed",
           "part": "{{number}}. {{name}}",
@@ -3988,7 +3988,7 @@ export default interface Resources {
           "disconnect": "Disconnect from Cloud",
           "disconnectBody": "This removes the server from your Yana Cloud account and stops remote access. You can still use the local address.",
           "manage": "Manage connection",
-          "manageAccount": "Manage Cloud account ↗",
+          "manageAccount": "Manage Cloud account",
           "noAllowance": "The remote access allowance is 0 GB. Use the local address until a Cloud admin increases the allowance.",
           "off": "Remote access is turned off. Phones and computers can reach this server only on this network.",
           "paused": "Remote access is paused until the monthly allowance resets. You can still use the local address.",
@@ -4054,7 +4054,7 @@ export default interface Resources {
         "needsAi": "Your assistants need an AI before they can answer. Connect one below, or later in Settings.",
         "needsAssistant": "Create your first assistant below, or later in Yana.",
         "open": "Open Yana",
-        "openDownload": "Open the download page ↗",
+        "openDownload": "Open the download page",
         "qrTitle": "Mobile app download page",
         "ready": "{{name}} is ready",
         "review": "Review",
@@ -4080,7 +4080,7 @@ export default interface Resources {
         "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead.",
         "found_one": "{{engine}} found {{count}} results.",
         "found_other": "{{engine}} found {{count}} results.",
-        "getKey": "Get a key ↗",
+        "getKey": "Get a key",
         "intro": "How assistants search the web. A backup engine is used when the main one fails.",
         "keySaved": "A key is saved. Leave this empty to keep it.",
         "loading": "Loading web search…",

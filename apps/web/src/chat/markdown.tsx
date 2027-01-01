@@ -64,7 +64,7 @@ function showsDestination(words: string, address: string): boolean {
   );
 }
 
-// A link that leaves the app: it opens in a new tab and shows so with a mark (styles.css). Where it leads shows when
+// A link that leaves the app: it opens in a new tab. Where it leads shows when
 // the pointer rests on it, and follows its words only when they are the address of another place.
 function LeavingLink({ address, words, children }: { address: string; words: string; children: ReactNode }) {
   const id = useId();

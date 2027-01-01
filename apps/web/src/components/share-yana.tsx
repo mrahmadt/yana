@@ -1,5 +1,5 @@
 import { type CloseCard, REPOSITORY_URL, WEBSITE_URL } from '@app/contracts';
-import { ArrowUpRight, Link } from 'lucide-react';
+import { Link } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api';
@@ -43,7 +43,6 @@ export function ShareYana({ onUse }: { onUse?: (used: 'link' | 'copy') => void }
         >
           <BrandIcon brand="github" />
           {t('share.star')}
-          <ArrowUpRight size={16} aria-hidden="true" />
         </a>
       </div>
       <div className="share-row">

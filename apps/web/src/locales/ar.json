@@ -942,7 +942,7 @@
         },
         "needed": "ضروري",
         "canWait": "يمكن تأجيله",
-        "github": "المشروع على GitHub ↗"
+        "github": "المشروع على GitHub"
       },
       "checks": {
         "intro": "يجب أن تنجح الفحوص المطلوبة قبل المتابعة. الفحوص الأخرى تخص أجهزة كمبيوتر المساعدين، ويمكنك إعدادها لاحقًا.",
@@ -1104,7 +1104,7 @@
         },
         "claudePlan": "لديك اشتراك Claude؟ يتصل Claude بمفتاح API. تتضمن اشتراكات Max وUltra وTeam رصيد API شهريًا لذلك. <connect>ربط Anthropic</connect>",
         "more": "خادمي الخاص ومزوّدون آخرون",
-        "getKey": "الحصول على مفتاح من {{name}} ↗",
+        "getKey": "الحصول على مفتاح من {{name}}",
         "keyKept": "يُحفظ المفتاح مشفّرًا على هذا الخادم.",
         "serverAddress": "عنوان الخادم",
         "serverAddressHint": "عنوان متوافق مع OpenAI، مثل http://192.168.1.20:11434/v1.",
@@ -1127,8 +1127,8 @@
       },
       "chatgpt": {
         "intro": "يستخدم اشتراكك في ChatGPT. سجّل الدخول لدى OpenAI في علامة تبويب جديدة. عند الانتهاء تعرض تلك العلامة صفحة لا تُحمَّل: انسخ عنوانها كاملًا والصقه هنا.",
-        "signIn": "تسجيل الدخول عبر ChatGPT ↗",
-        "tabDidNotOpen": "لم تُفتح علامة التبويب؟ <page>افتح صفحة تسجيل الدخول لدى OpenAI ↗</page>",
+        "signIn": "تسجيل الدخول عبر ChatGPT",
+        "tabDidNotOpen": "لم تُفتح علامة التبويب؟ <page>افتح صفحة تسجيل الدخول لدى OpenAI</page>",
         "address": "عنوان الصفحة التي لم تُحمَّل",
         "addressHint": "يبدأ بـ {{url}}",
         "finish": "إكمال تسجيل الدخول"
@@ -1136,7 +1136,7 @@
       "copilot": {
         "intro": "يستخدم اشتراكك في GitHub Copilot. توافق على Yana في GitHub برمز قصير.",
         "signIn": "تسجيل الدخول عبر GitHub",
-        "openAndEnter": "افتح <page>{{url}} ↗</page> وأدخل هذا الرمز:",
+        "openAndEnter": "افتح <page>{{url}}</page> وأدخل هذا الرمز:",
         "waiting": "في انتظار GitHub…"
       },
       "pictures": {
@@ -1248,7 +1248,7 @@
         "turnOn": "تفعيل الوصول عن بُعد",
         "turnOffWarning": "إيقاف الوصول عن بُعد يفصل الهواتف وأجهزة الكمبيوتر التي تستخدم عنوان الوصول عن بُعد. احتفظ بالعنوان المحلي في متناولك.",
         "turnOff": "إيقاف الوصول عن بُعد",
-        "manageAccount": "إدارة حساب Cloud ↗",
+        "manageAccount": "إدارة حساب Cloud",
         "disconnectBody": "يزيل هذا الإجراء الخادم من حسابك في Yana Cloud ويوقف الوصول عن بُعد. لا يزال بإمكانك استخدام العنوان المحلي.",
         "disconnect": "قطع الاتصال بـ Cloud"
       },
@@ -1293,7 +1293,7 @@
       "mobileTitle": "تطبيق Yana على هاتفك",
       "mobileText": "امسح رمزًا للحصول على التطبيق",
       "qrTitle": "صفحة تنزيل تطبيق الهاتف",
-      "openDownload": "فتح صفحة التنزيل ↗",
+      "openDownload": "فتح صفحة التنزيل",
       "ready": "اكتمل إعداد {{name}}",
       "serverReady": "تم إعداد {{name}}",
       "start": "تم إعداد {{server}}. يمكنك البدء الآن.",
@@ -1448,7 +1448,7 @@
       "searxngUrlHint": "عنوان خادم SearXNG الخاص بك، مع تفعيل إخراج JSON.",
       "apiKey": "مفتاح API لـ {{engine}}",
       "keySaved": "يوجد مفتاح محفوظ. اترك هذا فارغًا للاحتفاظ به.",
-      "getKey": "الحصول على مفتاح ↗",
+      "getKey": "الحصول على مفتاح",
       "useModelSearch": "استخدام بحث الذكاء الاصطناعي نفسه في الويب عندما يوفره النموذج",
       "test": "اختبار البحث",
       "found_zero": "لم يجد {{engine}} أي نتائج.",
@@ -4093,7 +4093,7 @@
       "hereNow": "مكانك الآن",
       "locating": "جارٍ تحديد مكانك…",
       "found": "المكان",
-      "checkMap": "تحقق منه في Google Maps ↗",
+      "checkMap": "تحقق منه في Google Maps",
       "within": "يُحتسب أنك هناك ضمن <field/> متر"
     },
     "server": {
@@ -4387,7 +4387,7 @@
       "homepage": "الصفحة الرئيسية",
       "source": "المصدر",
       "license": "الترخيص",
-      "sourceLink": "<address>{{address}}</address> ↗",
+      "sourceLink": "<address>{{address}}</address>",
       "commit": "Commit",
       "added": "تاريخ الإضافة"
     },

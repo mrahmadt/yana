@@ -1,6 +1,6 @@
 import type { PluginView, SignInReturn, SignInStart, SignInStatus } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, ExternalLink } from 'lucide-react';
+import { Copy } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
@@ -133,7 +133,6 @@ export function SignInPanel({
           <p>
             <a href={started.link} target="_blank" rel="noopener noreferrer">
               {t('plugins.signIn.openAgain')}
-              <ExternalLink size={14} aria-hidden="true" />
             </a>
           </p>
         </Notice>

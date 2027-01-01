@@ -858,7 +858,7 @@
         },
         "needed": "Needed",
         "canWait": "Can wait",
-        "github": "The project on GitHub ↗"
+        "github": "The project on GitHub"
       },
       "checks": {
         "intro": "Required checks must pass before you continue. The others matter for assistant computers, which you can set up later.",
@@ -1016,7 +1016,7 @@
         },
         "claudePlan": "Have a Claude plan? Claude connects with an API key. Max, Ultra and Team plans include monthly API credits for it. <connect>Connect Anthropic</connect>",
         "more": "My own server, and more providers",
-        "getKey": "Get a key from {{name}} ↗",
+        "getKey": "Get a key from {{name}}",
         "keyKept": "The key is stored encrypted on this server.",
         "serverAddress": "Server address",
         "serverAddressHint": "An OpenAI-compatible address, such as http://192.168.1.20:11434/v1.",
@@ -1039,8 +1039,8 @@
       },
       "chatgpt": {
         "intro": "Uses your ChatGPT plan. Sign in at OpenAI in a new tab. When it finishes, that tab shows a page that does not load: copy its whole address and paste it here.",
-        "signIn": "Sign in with ChatGPT ↗",
-        "tabDidNotOpen": "The tab didn’t open? <page>Open the OpenAI sign-in ↗</page>",
+        "signIn": "Sign in with ChatGPT",
+        "tabDidNotOpen": "The tab didn’t open? <page>Open the OpenAI sign-in</page>",
         "address": "Address of the page that did not load",
         "addressHint": "It starts with {{url}}",
         "finish": "Finish sign-in"
@@ -1048,7 +1048,7 @@
       "copilot": {
         "intro": "Uses your GitHub Copilot plan. You approve Yana on GitHub with a short code.",
         "signIn": "Sign in with GitHub",
-        "openAndEnter": "Open <page>{{url}} ↗</page> and enter this code:",
+        "openAndEnter": "Open <page>{{url}}</page> and enter this code:",
         "waiting": "Waiting for GitHub…"
       },
       "pictures": {
@@ -1160,7 +1160,7 @@
         "turnOn": "Turn on remote access",
         "turnOffWarning": "Turning off remote access disconnects phones and computers using the remote address. Keep the local address handy.",
         "turnOff": "Turn off remote access",
-        "manageAccount": "Manage Cloud account ↗",
+        "manageAccount": "Manage Cloud account",
         "disconnectBody": "This removes the server from your Yana Cloud account and stops remote access. You can still use the local address.",
         "disconnect": "Disconnect from Cloud"
       },
@@ -1205,7 +1205,7 @@
       "mobileTitle": "Yana on your phone",
       "mobileText": "Scan a code to get the app",
       "qrTitle": "Mobile app download page",
-      "openDownload": "Open the download page ↗",
+      "openDownload": "Open the download page",
       "ready": "{{name}} is ready",
       "serverReady": "{{name}} is set up",
       "start": "{{server}} is set up. You can start now.",
@@ -1356,7 +1356,7 @@
       "searxngUrlHint": "The address of your SearXNG server, with JSON output turned on.",
       "apiKey": "{{engine}} API key",
       "keySaved": "A key is saved. Leave this empty to keep it.",
-      "getKey": "Get a key ↗",
+      "getKey": "Get a key",
       "useModelSearch": "Use the AI’s own web search when the model offers it",
       "test": "Test search",
       "found_one": "{{engine}} found {{count}} results.",
@@ -3773,7 +3773,7 @@
       "hereNow": "Where you are now",
       "locating": "Finding where you are…",
       "found": "The place",
-      "checkMap": "Check it on Google Maps ↗",
+      "checkMap": "Check it on Google Maps",
       "within": "Counts as there within <field/> meters"
     },
     "server": {
@@ -4047,7 +4047,7 @@
       "homepage": "Home page",
       "source": "Source",
       "license": "Licence",
-      "sourceLink": "<address>{{address}}</address> ↗",
+      "sourceLink": "<address>{{address}}</address>",
       "commit": "Commit",
       "added": "Added"
     },

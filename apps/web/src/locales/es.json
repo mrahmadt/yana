@@ -879,7 +879,7 @@
         },
         "needed": "Necesario",
         "canWait": "Puede esperar",
-        "github": "El proyecto en GitHub ↗"
+        "github": "El proyecto en GitHub"
       },
       "checks": {
         "intro": "Las comprobaciones obligatorias deben salir bien antes de continuar. Las demás importan para las computadoras de los asistentes, que puedes configurar después.",
@@ -1038,7 +1038,7 @@
         },
         "claudePlan": "¿Tienes una suscripción de Claude? Claude se conecta con una clave de API. Las suscripciones Max, Ultra y Team incluyen créditos mensuales de API para ello. <connect>Conectar Anthropic</connect>",
         "more": "Mi propio servidor y más proveedores",
-        "getKey": "Obtener una clave de {{name}} ↗",
+        "getKey": "Obtener una clave de {{name}}",
         "keyKept": "La clave se guarda cifrada en este servidor.",
         "serverAddress": "Dirección del servidor",
         "serverAddressHint": "Una dirección compatible con OpenAI, como http://192.168.1.20:11434/v1.",
@@ -1061,8 +1061,8 @@
       },
       "chatgpt": {
         "intro": "Usa tu plan de ChatGPT. Inicia sesión en OpenAI en una pestaña nueva. Al terminar, esa pestaña muestra una página que no carga: copia su dirección completa y pégala aquí.",
-        "signIn": "Iniciar sesión con ChatGPT ↗",
-        "tabDidNotOpen": "¿No se abrió la pestaña? <page>Abrir el inicio de sesión de OpenAI ↗</page>",
+        "signIn": "Iniciar sesión con ChatGPT",
+        "tabDidNotOpen": "¿No se abrió la pestaña? <page>Abrir el inicio de sesión de OpenAI</page>",
         "address": "Dirección de la página que no cargó",
         "addressHint": "Empieza por {{url}}",
         "finish": "Terminar inicio de sesión"
@@ -1070,7 +1070,7 @@
       "copilot": {
         "intro": "Usa tu plan de GitHub Copilot. Autorizas a Yana en GitHub con un código corto.",
         "signIn": "Iniciar sesión con GitHub",
-        "openAndEnter": "Abre <page>{{url}} ↗</page> e ingresa este código:",
+        "openAndEnter": "Abre <page>{{url}}</page> e ingresa este código:",
         "waiting": "Esperando a GitHub…"
       },
       "pictures": {
@@ -1182,7 +1182,7 @@
         "turnOn": "Activar acceso remoto",
         "turnOffWarning": "Si desactivas el acceso remoto, se desconectan los teléfonos y computadoras que usan la dirección remota. Ten a mano la dirección local.",
         "turnOff": "Desactivar acceso remoto",
-        "manageAccount": "Administrar cuenta de Yana Cloud ↗",
+        "manageAccount": "Administrar cuenta de Yana Cloud",
         "disconnectBody": "Esto quita el servidor de tu cuenta de Yana Cloud y detiene el acceso remoto. Aún puedes usar la dirección local.",
         "disconnect": "Desconectar de Yana Cloud"
       },
@@ -1227,7 +1227,7 @@
       "mobileTitle": "Yana en tu teléfono",
       "mobileText": "Escanea un código para descargar la app",
       "qrTitle": "Página de descarga de la app móvil",
-      "openDownload": "Abrir la página de descarga ↗",
+      "openDownload": "Abrir la página de descarga",
       "ready": "Ya puedes usar {{name}}",
       "serverReady": "{{name}} ya está en marcha",
       "start": "{{server}} ya está en marcha. Puedes empezar ahora.",
@@ -1379,7 +1379,7 @@
       "searxngUrlHint": "La dirección de tu servidor SearXNG, con la salida JSON activada.",
       "apiKey": "Clave de API de {{engine}}",
       "keySaved": "Hay una clave guardada. Deja esto vacío para conservarla.",
-      "getKey": "Obtener una clave ↗",
+      "getKey": "Obtener una clave",
       "useModelSearch": "Usar la búsqueda web de la propia IA cuando el modelo la ofrezca",
       "test": "Probar búsqueda",
       "found_one": "{{engine}} encontró {{count}} resultado.",
@@ -3853,7 +3853,7 @@
       "hereNow": "Donde estás ahora",
       "locating": "Buscando dónde estás…",
       "found": "El lugar",
-      "checkMap": "Compruébalo en Google Maps ↗",
+      "checkMap": "Compruébalo en Google Maps",
       "within": "Se considera que estás allí a menos de <field/> metros"
     },
     "server": {
@@ -4132,7 +4132,7 @@
       "homepage": "Página principal",
       "source": "Origen",
       "license": "Licencia",
-      "sourceLink": "<address>{{address}}</address> ↗",
+      "sourceLink": "<address>{{address}}</address>",
       "commit": "Commit",
       "added": "Agregado"
     },

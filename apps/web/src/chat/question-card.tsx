@@ -5,7 +5,7 @@ import {
   type ServerQuestion,
   type ToolCall,
 } from '@app/contracts';
-import { ExternalLink, MessageCircleQuestion } from 'lucide-react';
+import { MessageCircleQuestion } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
@@ -110,7 +110,6 @@ export function QuestionCard({
         {question.url && (
           <p>
             <a className="button" href={question.url} target="_blank" rel="noopener noreferrer">
-              <ExternalLink size={16} aria-hidden="true" />
               {t('chat.question.open', { host: URL.parse(question.url)?.host ?? question.url })}
             </a>
           </p>

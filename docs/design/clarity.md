@@ -54,7 +54,7 @@ the [brand book](../../brand/brand-book.html) and a [guide to which file to use 
 - English first, for a global audience, with Arabic and Spanish. Keep right-to-left support: use logical layout
   properties (start/end, not left/right) and keep the direction of names, chat text, code and mixed-language content.
 - In right-to-left, an icon that points along the text flips, with the `flip-rtl` class: back and forward arrows, Send,
-  Reply, sign in and out. Clocks, checks, media controls, turning arrows and the ↗ of a link that leaves the app do not.
+  Reply, sign in and out. Clocks, checks, media controls, and turning arrows do not.
 - Code, commands, keys, web addresses, emails, phone and card numbers read left to right in every language. `styles.css`
   does this for `code` and for the email, address, phone, password and one-time code inputs; elsewhere set `dir="ltr"`.
 - A name, title or value in another direction than the page keeps its own order but starts on the side where the page's
@@ -217,7 +217,8 @@ Every tappable control looks tappable at rest.
    `github`, dark in light mode and light in dark mode, is only for "Star on GitHub".
 2. A borderless quiet button is only a way out (Cancel, Not now) beside a shaped button. Never alone, never in a list
    row. The one exception is the Text toggle below.
-3. Text links appear only inside sentences or as a single "go to" line, always underlined, with ↗ when leaving the app.
+3. Text links appear only inside sentences or as a single "go to" line, always underlined. A link
+   or a button that leaves the app has no arrow or other mark for it.
    A link never performs an action; actions are buttons.
 4. A list row has one obvious tap target, an optional status, and a ⋯ menu for the rest, named "More actions for
    *name*".

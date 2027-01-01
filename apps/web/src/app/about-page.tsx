@@ -1,17 +1,6 @@
 import { type AboutView, DOCS_URL, LICENSE_NAME, REPOSITORY_PUBLIC, REPOSITORY_URL, WEBSITE_URL } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowUpRight,
-  BookOpen,
-  Bug,
-  CheckCircle2,
-  ChevronRight,
-  FileText,
-  Globe,
-  Scale,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-react';
+import { BookOpen, Bug, CheckCircle2, ChevronRight, FileText, Globe, Scale, ShieldCheck, Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -52,7 +41,7 @@ function OutRow({ icon, title, text, href }: { icon: ReactNode; title: string; t
           <span className="label">{title}</span>
           <span className="supporting">{text}</span>
         </span>
-        <ArrowUpRight size={16} aria-hidden="true" />
+        <ChevronRight size={16} className="flip-rtl" aria-hidden="true" />
       </a>
     </li>
   );
