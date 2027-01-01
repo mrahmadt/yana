@@ -1969,12 +1969,12 @@
         "approvals": "Aprobaciones",
         "notifications": "Notificaciones",
         "phone": "App móvil",
-        "places": "Lugares",
-        "ideas": "Ideas"
+        "places": "Lugares"
       },
       "space": {
         "details": "Detalles del espacio",
         "aboutYou": "Sobre ti",
+        "ideas": "Ideas",
         "vault": "Caja fuerte",
         "usage": "Uso"
       },
@@ -2618,7 +2618,8 @@
     },
     "ideas": {
       "loading": "Cargando tu configuración de ideas…",
-      "intro": "Yana te sugiere lo siguiente que tus asistentes podrían hacer por ti, en la página Ideas de cada espacio. Elige cada cuánto llegan ideas nuevas y a partir de qué se crean.",
+      "intro": "Yana te sugiere lo siguiente que tus asistentes de {{space}} podrían hacer por ti. Elige cada cuánto llegan ideas nuevas y a partir de qué se crean.",
+      "back": "Volver a Ideas",
       "notAllowed": "Un administrador desactivó las ideas para todas las personas de este servidor. Lo que elijas aquí se conserva.",
       "every": {
         "label": "Ideas nuevas",
@@ -2628,11 +2629,18 @@
         "threeDays": "Cada 3 días",
         "daily": "Cada día"
       },
+      "range": {
+        "label": "Periodo",
+        "hint": "Hasta cuándo lee Yana tus chats, el texto de tus archivos y lo que contienen tus plugins. Una idea se va a las dos semanas de todos modos.",
+        "week": "La última semana",
+        "twoWeeks": "Las últimas dos semanas",
+        "month": "El último mes"
+      },
       "sources": {
         "title": "Fuentes de las ideas",
         "hint": "Lo que Yana lee para crear tus ideas. Nunca lee la caja fuerte.",
         "chats": "Chats",
-        "chatsText": "Tus mensajes y las respuestas de tus asistentes de las últimas dos semanas.",
+        "chatsText": "Tus mensajes y las respuestas de tus asistentes.",
         "memory": "Memoria",
         "memoryText": "Lo que tus asistentes recuerdan de ti.",
         "openWork": "Trabajo pendiente",
@@ -2640,9 +2648,27 @@
         "routines": "Rutinas",
         "routinesText": "Tus rutinas y recordatorios.",
         "files": "Archivos",
-        "filesText": "Los nombres y las descripciones de tus archivos, y el texto de los que cambiaron en las últimas dos semanas.",
+        "filesText": "Los nombres y las descripciones de tus archivos, y el texto de los que cambiaron dentro del periodo.",
         "aboutYou": "Sobre ti",
-        "aboutYouText": "Lo que escribiste sobre ti y sobre cada espacio."
+        "aboutYouText": "Lo que escribiste sobre ti y sobre este espacio.",
+        "plugins": "Plugins",
+        "pluginsText": "Lo que contienen los plugins de tus asistentes, como tu correo o tu calendario. Yana solo lee allí y no cambia nada.",
+        "pluginsNone": "Ningún asistente de este espacio tiene un plugin todavía.",
+        "web": "Búsqueda web",
+        "webText": "Yana busca en la web cuando una idea lo necesita.",
+        "webNone": "La búsqueda web está desactivada en este servidor."
+      },
+      "plugins": {
+        "title": "Plugins",
+        "hint": "Desactiva un plugin y Yana dejará de leerlo para las ideas."
+      },
+      "assistants": {
+        "title": "Asistentes",
+        "hint": "Desactiva un asistente y Yana no leerá nada suyo ni creará ideas para él."
+      },
+      "calls": {
+        "label": "Lecturas por ronda",
+        "hint": "Cuántas veces puede Yana leer un plugin o buscar en la web cada vez que crea ideas. Más lecturas encuentran más y cuestan más."
       },
       "model": {
         "label": "Modelo",
@@ -2651,7 +2677,18 @@
         "automatic": "Automático",
         "automaticNamed": "Automático ({{name}})",
         "automaticEffort": "Igual que el modelo."
-      }
+      },
+      "now": {
+        "action": "Obtener ideas ahora",
+        "running": "Creando ideas…",
+        "found": "Las ideas nuevas están listas.",
+        "open": "Abrir Ideas",
+        "none": "Yana no encontró nada nuevo que sugerir esta vez.",
+        "failed": "Yana no pudo crear ideas esta vez. Inténtalo de nuevo más tarde.",
+        "full": "Tu página Ideas está llena. Usa o rechaza una idea para dejar sitio a otras nuevas.",
+        "notReady": "Ahora no se pueden crear ideas. No hay ningún modelo de IA disponible para ellas."
+      },
+      "noTools": "El modelo de las ideas no puede usar herramientas, así que las últimas ideas se crearon sin tus plugins y sin búsqueda web. Elige otro modelo en Más opciones."
     }
   },
   "assistantSettings": {
@@ -5010,6 +5047,7 @@
     "fresh_other": "{{count}} ideas nuevas",
     "more": "Más acciones para {{title}}",
     "refuse": "No me interesa",
+    "settings": "Configuración de ideas",
     "empty": {
       "title": "Aún no hay ideas",
       "text": "Las ideas llegan después de usar Yana durante un tiempo."

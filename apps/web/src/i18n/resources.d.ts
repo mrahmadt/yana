@@ -1085,6 +1085,7 @@ export default interface Resources {
         "title": "Ideas are off"
       },
       "refuse": "Not for me",
+      "settings": "Ideas settings",
       "title": "Ideas"
     },
     "kite": {
@@ -3192,6 +3193,15 @@ export default interface Resources {
         "server": "This server"
       },
       "ideas": {
+        "assistants": {
+          "hint": "Turn off an assistant, and Yana reads nothing of it and makes no idea for it.",
+          "title": "Assistants"
+        },
+        "back": "Back to Ideas",
+        "calls": {
+          "hint": "How many times Yana may read a plugin or search the web each time it makes ideas. More calls find more and cost more.",
+          "label": "Reading calls per round"
+        },
         "every": {
           "daily": "Daily",
           "hint": "New ideas come only after you wrote to an assistant, and after you opened the last ones.",
@@ -3200,7 +3210,7 @@ export default interface Resources {
           "threeDays": "Every 3 days",
           "weekly": "Weekly"
         },
-        "intro": "Yana suggests what your assistants could do for you next, on the Ideas page of each space. Choose how often new ideas come and what they are made from.",
+        "intro": "Yana suggests what your assistants in {{space}} could do for you next. Choose how often new ideas come and what they are made from.",
         "loading": "Loading your Ideas settings…",
         "model": {
           "automatic": "Automatic",
@@ -3210,22 +3220,50 @@ export default interface Resources {
           "none": "No model is available for ideas now.",
           "where": "Yana sends what it reads to {{model}} of {{provider}} to make your ideas."
         },
+        "noTools": "The model for ideas can’t use tools, so the last ideas were made without your plugins and without web search. Choose another model under More options.",
         "notAllowed": "An admin turned ideas off for everyone on this server. Your choices here are kept.",
+        "now": {
+          "action": "Get ideas now",
+          "failed": "Yana couldn’t make ideas this time. Try again later.",
+          "found": "New ideas are ready.",
+          "full": "Your Ideas page is full. Use or refuse an idea to make room for new ones.",
+          "none": "Yana found nothing new to suggest this time.",
+          "notReady": "Ideas can’t be made now. No AI model is available for them.",
+          "open": "Open Ideas",
+          "running": "Making ideas…"
+        },
+        "plugins": {
+          "hint": "Turn off a plugin, and Yana no longer reads it for ideas.",
+          "title": "Plugins"
+        },
+        "range": {
+          "hint": "How far back Yana reads your chats, the text of your files and what your plugins hold. An idea still leaves after two weeks.",
+          "label": "Time range",
+          "month": "Last month",
+          "twoWeeks": "Last two weeks",
+          "week": "Last week"
+        },
         "sources": {
           "aboutYou": "About you",
-          "aboutYouText": "What you wrote about yourself and about each space.",
+          "aboutYouText": "What you wrote about yourself and about this space.",
           "chats": "Chats",
-          "chatsText": "Your messages and your assistants’ replies of the last two weeks.",
+          "chatsText": "Your messages and your assistants’ replies.",
           "files": "Files",
-          "filesText": "The names and descriptions of your files, and the text of those changed in the last two weeks.",
+          "filesText": "The names and descriptions of your files, and the text of those that changed within the time range.",
           "hint": "What Yana reads to make your ideas. It never reads the vault.",
           "memory": "Memory",
           "memoryText": "What your assistants remember about you.",
           "openWork": "Open work",
           "openWorkText": "The work that your assistants keep open.",
+          "plugins": "Plugins",
+          "pluginsNone": "No assistant in this space has a plugin yet.",
+          "pluginsText": "What your assistants’ plugins hold, such as your mail or calendar. Yana only reads there and changes nothing.",
           "routines": "Routines",
           "routinesText": "Your routines and reminders.",
-          "title": "Made from"
+          "title": "Made from",
+          "web": "Web search",
+          "webNone": "Web search is off on this server.",
+          "webText": "Yana searches the web when an idea needs it."
         }
       },
       "notifications": {
@@ -3247,7 +3285,6 @@ export default interface Resources {
         "account": {
           "aboutYou": "About you",
           "approvals": "Approvals",
-          "ideas": "Ideas",
           "notifications": "Notifications",
           "phone": "Mobile app",
           "places": "Places",
@@ -3284,6 +3321,7 @@ export default interface Resources {
         "space": {
           "aboutYou": "About you",
           "details": "Space details",
+          "ideas": "Ideas",
           "usage": "Usage",
           "vault": "Vault"
         }

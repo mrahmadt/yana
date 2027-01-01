@@ -1,6 +1,6 @@
 import type { Idea, IdeasState, SpaceFileView, SpaceView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleOff, CloudOff, Lightbulb, type LucideIcon, ThumbsDown, Unplug } from 'lucide-react';
+import { CircleOff, CloudOff, Lightbulb, type LucideIcon, Settings, ThumbsDown, Unplug } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext } from 'react-router';
@@ -28,8 +28,6 @@ import {
   useIdeas,
 } from './ideas';
 import { FirstSpace, type ShellContext } from './shell';
-
-const SETTINGS = '/settings/account/ideas';
 
 export function IdeasPage() {
   const { space } = useOutletContext<ShellContext>();
@@ -112,11 +110,22 @@ function Ideas({ space }: { space: SpaceView }) {
     }, 50);
   };
   const stopped = STOPPED[state];
+  const SETTINGS = `/settings/space/${space.id}/ideas`;
   const admin = me.user.role === 'admin';
 
   return (
     <div className="page stack-24">
-      <PageHead title={t('ideas.title')} intro={t('ideas.intro')} />
+      <PageHead
+        title={t('ideas.title')}
+        intro={t('ideas.intro')}
+        action={
+          state !== 'notAllowed' && (
+            <Link to={SETTINGS} className="icon-button" aria-label={t('ideas.settings')} title={t('ideas.settings')}>
+              <Settings size={18} aria-hidden="true" />
+            </Link>
+          )
+        }
+      />
       {failed && <Notice tone="error">{failed}</Notice>}
       {stopped && shown.length > 0 && (
         <Notice tone="warning">

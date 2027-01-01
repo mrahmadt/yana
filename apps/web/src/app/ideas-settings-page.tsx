@@ -1,47 +1,83 @@
 import {
   IDEA_SOURCES,
+  IDEAS_DEFAULTS,
   IDEAS_EVERY,
+  IDEAS_RANGES,
   type IdeaSource,
   type IdeasEvery,
+  type IdeasNow,
+  type IdeasRange,
   type IdeasSettings,
   type IdeasSettingsView,
   type Me,
+  type SpaceView,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useOutletContext } from 'react-router';
+import { Link, Navigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
-import { Loading } from '../components/loading';
+import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, Switch } from '../components/ui';
-import { isolate } from '../i18n/format';
+import { formatNumber, isolate } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
 import { forgetIdeas } from './ideas';
 import { modelName, useModelChoices } from './model-names';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
 
-// Plugins become a source with their own step: until then the page does not offer them.
-// What a round reads by itself (plugins, the web) has no switch here yet.
-type Shown = Exclude<IdeaSource, 'plugins' | 'web'>;
-const SOURCES = IDEA_SOURCES.filter((source): source is Shown => source !== 'plugins' && source !== 'web');
+// How many reading calls a round may be given.
+const CALLS = [5, 10, 15, 25, 50];
+// What a round reads by itself comes last.
+const SOURCES: IdeaSource[] = [...IDEA_SOURCES];
+// Which control a save that failed belongs to.
+type At = 'every' | 'range' | 'calls' | 'model' | `source:${IdeaSource}` | `plugin:${string}` | `assistant:${string}`;
 
-// A person's settings for ideas: how often, what they are made from, and the model. Each choice applies at once.
-export function IdeasSettingsPage() {
-  const { t } = useTranslation();
+// Each space gets its own page.
+export function IdeasSettingsRoute() {
   const { me } = useOutletContext<ShellContext>();
+  const { spaceId } = useParams();
+  const space = me.spaces.find((item) => item.id === spaceId);
+  return space ? <IdeasSettingsPage key={space.id} space={space} /> : <Navigate to="/" replace />;
+}
+
+// A space's settings for ideas: how often, how far back, what they are made from, for which assistants, and the model.
+// Each choice applies at once.
+function IdeasSettingsPage({ space }: { space: SpaceView }) {
+  const { t } = useTranslation();
   const client = useQueryClient();
-  const key = ['ideas-settings', me.user.id];
-  const view = useQuery({ queryKey: key, queryFn: () => api<IdeasSettingsView>('GET', '/api/me/ideas') });
+  const path = `/api/spaces/${space.id}/ideas`;
+  const key = ['ideas-settings', space.id];
+  const view = useQuery({
+    queryKey: key,
+    queryFn: () => api<IdeasSettingsView>('GET', `${path}/settings`),
+    // While a round is being made, the page asks how it went.
+    refetchInterval: (query) => (query.state.data?.round.running ? 2_000 : false),
+  });
   const choices = useModelChoices();
   const [busy, setBusy] = useState(false);
-  // Which control the save that failed belongs to.
-  const [failed, setFailed] = useState<{ at: 'every' | 'model' | Shown; text: string } | null>(null);
+  const [failed, setFailed] = useState<{ at: At; text: string } | null>(null);
+  // Get ideas now: what the server answered, and whether this page started the round that is being made.
+  const [asking, setAsking] = useState(false);
+  const [told, setTold] = useState<IdeasNow['result'] | 'ended' | 'nothing' | { failed: string } | null>(null);
+  // When the last round had ended, before this page started one.
+  const started = useRef<{ at: string | null } | null>(null);
+  const running = view.data?.round.running ?? false;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once when the round that this page started has ended.
+  useEffect(() => {
+    if (running || !started.current) return;
+    // A round that had nothing to read leaves the last one as it was.
+    setTold(view.data?.round.at === started.current.at ? 'nothing' : 'ended');
+    started.current = null;
+    // The page and the number on the side menu show what was found.
+    void forgetIdeas(client);
+  }, [running]);
 
-  const title = t('settings.pages.account.ideas');
-  const frame = { group: 'account' as const, groupName: t('settings.groups.account'), title };
+  const title = t('settings.pages.space.ideas');
+  const frame = { group: 'space' as const, groupName: space.name, title };
   if (view.isPending) return <Loading label={t('settings.ideas.loading')} page />;
   if (!view.data)
     return (
@@ -50,13 +86,13 @@ export function IdeasSettingsPage() {
       </SettingsPage>
     );
 
-  const { allowed, ...own } = view.data;
-  const save = async (at: 'every' | 'model' | Shown, change: Partial<IdeasSettings>) => {
+  const { allowed, plugins, assistants, webSearch, noTools, round, ...own } = view.data;
+  const save = async (at: At, change: Partial<IdeasSettings>) => {
     setBusy(true);
     setFailed(null);
     try {
-      await api('PUT', '/api/me/ideas', { ...own, ...change });
-      client.setQueryData<IdeasSettingsView>(key, { ...own, ...change, allowed });
+      await api('PUT', `${path}/settings`, { ...own, ...change });
+      client.setQueryData<IdeasSettingsView>(key, (known) => known && { ...known, ...change });
       // The page and the number on the side menu follow the settings.
       await forgetIdeas(client);
     } catch (cause) {
@@ -65,12 +101,35 @@ export function IdeasSettingsPage() {
       setBusy(false);
     }
   };
-  const problem = (at: 'every' | 'model' | Shown) =>
+  const problem = (at: At) =>
     failed?.at === at && (
       <p className="field-error" role="alert">
         {failed.text}
       </p>
     );
+  // One of a list that is turned off: added to it, or taken from it.
+  const without = (list: string[], id: string, on: boolean) =>
+    on ? list.filter((each) => each !== id) : [...list, id];
+
+  const now = async () => {
+    setAsking(true);
+    setTold(null);
+    try {
+      const { result } = await api<IdeasNow>('POST', `${path}/now`);
+      if (result === 'started') {
+        started.current = { at: view.data?.round.at ?? null };
+        client.setQueryData<IdeasSettingsView>(
+          key,
+          (known) => known && { ...known, round: { ...known.round, running: true } },
+        );
+        await view.refetch();
+      } else setTold(result);
+    } catch (cause) {
+      setTold({ failed: errorText(cause) });
+    } finally {
+      setAsking(false);
+    }
+  };
 
   const automatic = choices.data?.defaults.model ?? null;
   const used = own.model ?? automatic;
@@ -79,30 +138,84 @@ export function IdeasSettingsPage() {
   const offered = connection?.models.some(
     (each) => each.id === used?.model && (!used.effort || each.efforts.includes(used.effort)),
   );
+  const off = own.every === 'off';
+  const ideas = `/s/${space.id}/ideas`;
 
   return (
-    <SettingsPage {...frame} intro={t('settings.ideas.intro')}>
+    <SettingsPage
+      {...frame}
+      intro={t('settings.ideas.intro', { space: isolate(space.name) })}
+      back={
+        <Link to={ideas} className="icon-button" aria-label={t('settings.ideas.back')} title={t('settings.ideas.back')}>
+          <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
+        </Link>
+      }
+      action={
+        <Button busy={asking || running} disabled={!allowed || off} onClick={() => void now()}>
+          {t('settings.ideas.now.action')}
+        </Button>
+      }
+    >
+      {running && <Waiting label={t('settings.ideas.now.running')} />}
+      {!running && told === 'ended' && round.outcome === 'ideas' && (
+        <Notice tone="success">
+          {t('settings.ideas.now.found')}
+          <Link to={ideas}>{t('settings.ideas.now.open')}</Link>
+        </Notice>
+      )}
+      {!running && (told === 'nothing' || (told === 'ended' && round.outcome === 'none')) && (
+        <Notice>{t('settings.ideas.now.none')}</Notice>
+      )}
+      {!running && told === 'ended' && round.outcome === 'failed' && (
+        <Notice tone="error">{t('settings.ideas.now.failed')}</Notice>
+      )}
+      {told === 'full' && <Notice>{t('settings.ideas.now.full')}</Notice>}
+      {told === 'notReady' && <Notice tone="warning">{t('settings.ideas.now.notReady')}</Notice>}
+      {told && typeof told === 'object' && <Notice tone="error">{told.failed}</Notice>}
       {!allowed && <Notice>{t('settings.ideas.notAllowed')}</Notice>}
-      <div className="stack-8">
-        <Field label={t('settings.ideas.every.label')} hint={t('settings.ideas.every.hint')}>
-          {(props) => (
-            <select
-              {...props}
-              className="select"
-              value={own.every}
-              disabled={busy}
-              onChange={(event) => void save('every', { every: event.target.value as IdeasEvery })}
-            >
-              {IDEAS_EVERY.map((every) => (
-                <option key={every} value={every}>
-                  {t(`settings.ideas.every.${every}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        {problem('every')}
-      </div>
+      {noTools && <Notice tone="warning">{t('settings.ideas.noTools')}</Notice>}
+      <section className="stack">
+        <div className="stack-8">
+          <Field label={t('settings.ideas.every.label')} hint={t('settings.ideas.every.hint')}>
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={own.every}
+                disabled={busy}
+                onChange={(event) => void save('every', { every: event.target.value as IdeasEvery })}
+              >
+                {IDEAS_EVERY.map((every) => (
+                  <option key={every} value={every}>
+                    {t(`settings.ideas.every.${every}`)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          {problem('every')}
+        </div>
+        <div className="stack-8">
+          <Field label={t('settings.ideas.range.label')} hint={t('settings.ideas.range.hint')}>
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={own.range}
+                disabled={busy}
+                onChange={(event) => void save('range', { range: event.target.value as IdeasRange })}
+              >
+                {IDEAS_RANGES.map((range) => (
+                  <option key={range} value={range}>
+                    {t(`settings.ideas.range.${range}`)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          {problem('range')}
+        </div>
+      </section>
       <section className="stack">
         <div className="stack-4">
           <h2>{t('settings.ideas.sources.title')}</h2>
@@ -112,20 +225,93 @@ export function IdeasSettingsPage() {
           <div key={source} className="stack-8">
             <Switch
               label={t(`settings.ideas.sources.${source}`)}
-              description={t(`settings.ideas.sources.${source}Text`)}
+              description={
+                source === 'web' && !webSearch
+                  ? t('settings.ideas.sources.webNone')
+                  : source === 'plugins' && plugins.length === 0
+                    ? t('settings.ideas.sources.pluginsNone')
+                    : t(`settings.ideas.sources.${source}Text`)
+              }
               checked={!own.sourcesOff.includes(source)}
               busy={busy}
               onChange={(on) =>
-                void save(source, {
-                  sourcesOff: on ? own.sourcesOff.filter((each) => each !== source) : [...own.sourcesOff, source],
-                })
+                void save(`source:${source}`, { sourcesOff: without(own.sourcesOff, source, on) as IdeaSource[] })
               }
             />
-            {problem(source)}
+            {problem(`source:${source}`)}
           </div>
         ))}
       </section>
-      <Disclosure label={t('common.moreOptions')} startOpen={own.model !== null}>
+      {plugins.length > 0 && !own.sourcesOff.includes('plugins') && (
+        <section className="stack">
+          <div className="stack-4">
+            <h2>{t('settings.ideas.plugins.title')}</h2>
+            <p className="supporting">{t('settings.ideas.plugins.hint')}</p>
+          </div>
+          {plugins.map((plugin) => (
+            <div key={plugin.id} className="stack-8">
+              <Switch
+                label={plugin.name}
+                checked={!own.pluginsOff.includes(plugin.id)}
+                busy={busy}
+                onChange={(on) =>
+                  void save(`plugin:${plugin.id}`, { pluginsOff: without(own.pluginsOff, plugin.id, on) })
+                }
+              />
+              {problem(`plugin:${plugin.id}`)}
+            </div>
+          ))}
+        </section>
+      )}
+      {assistants.length > 1 && (
+        <section className="stack">
+          <div className="stack-4">
+            <h2>{t('settings.ideas.assistants.title')}</h2>
+            <p className="supporting">{t('settings.ideas.assistants.hint')}</p>
+          </div>
+          {assistants.map((assistant) => (
+            <div key={assistant.id} className="stack-8">
+              <Switch
+                label={assistant.name}
+                checked={!own.assistantsOff.includes(assistant.id)}
+                busy={busy}
+                onChange={(on) =>
+                  void save(`assistant:${assistant.id}`, {
+                    assistantsOff: without(own.assistantsOff, assistant.id, on),
+                  })
+                }
+              />
+              {problem(`assistant:${assistant.id}`)}
+            </div>
+          ))}
+        </section>
+      )}
+      <Disclosure
+        label={t('common.moreOptions')}
+        startOpen={own.model !== null || noTools || own.readingCalls !== IDEAS_DEFAULTS.readingCalls}
+      >
+        <div className="stack-8">
+          <Field label={t('settings.ideas.calls.label')} hint={t('settings.ideas.calls.hint')}>
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={own.readingCalls}
+                disabled={busy}
+                onChange={(event) => void save('calls', { readingCalls: Number(event.target.value) })}
+              >
+                {[...new Set([...CALLS, own.readingCalls])]
+                  .sort((a, b) => a - b)
+                  .map((calls) => (
+                    <option key={calls} value={calls}>
+                      {formatNumber(calls)}
+                    </option>
+                  ))}
+              </select>
+            )}
+          </Field>
+          {problem('calls')}
+        </div>
         {choices.isPending ? (
           <Loading shape="rows" />
         ) : !choices.data ? (

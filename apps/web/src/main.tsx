@@ -15,7 +15,7 @@ import { BackupsPage } from './app/backups-page';
 import { FilesPage } from './app/files-page';
 import { GroupPage, NewGroupPage } from './app/groups';
 import { IdeasPage } from './app/ideas-page';
-import { IdeasForServer, IdeasSettingsPage } from './app/ideas-settings-page';
+import { IdeasForServer, IdeasSettingsRoute } from './app/ideas-settings-page';
 import { MemoryPage } from './app/memory-page';
 import { NotificationsPage } from './app/notifications-page';
 import { OpenWorkPage } from './app/open-work-page';
@@ -121,6 +121,7 @@ function App() {
           <Route path="space/:spaceId">
             <Route path="details" element={<SpaceDetailsRoute />} />
             <Route path="about-you" element={<SpaceAboutYouPage />} />
+            <Route path="ideas" element={<IdeasSettingsRoute />} />
             <Route path="vault" element={<VaultRoute />} />
             <Route path="vault/payments" element={<VaultRoute payments />} />
             <Route path="vault/:itemId" element={<VaultRoute />} />
@@ -134,7 +135,6 @@ function App() {
             <Route path="places" element={<PlacesPage />} />
             <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
-            <Route path="ideas" element={<IdeasSettingsPage />} />
             <Route path="phone" element={<PhonePage />} />
           </Route>
           <Route path="server">

@@ -1928,12 +1928,12 @@
         "approvals": "Approvals",
         "notifications": "Notifications",
         "phone": "Mobile app",
-        "places": "Places",
-        "ideas": "Ideas"
+        "places": "Places"
       },
       "space": {
         "details": "Space details",
         "aboutYou": "About you",
+        "ideas": "Ideas",
         "vault": "Vault",
         "usage": "Usage"
       },
@@ -2570,7 +2570,8 @@
     },
     "ideas": {
       "loading": "Loading your Ideas settings…",
-      "intro": "Yana suggests what your assistants could do for you next, on the Ideas page of each space. Choose how often new ideas come and what they are made from.",
+      "intro": "Yana suggests what your assistants in {{space}} could do for you next. Choose how often new ideas come and what they are made from.",
+      "back": "Back to Ideas",
       "notAllowed": "An admin turned ideas off for everyone on this server. Your choices here are kept.",
       "every": {
         "label": "New ideas",
@@ -2580,11 +2581,18 @@
         "threeDays": "Every 3 days",
         "daily": "Daily"
       },
+      "range": {
+        "label": "Time range",
+        "hint": "How far back Yana reads your chats, the text of your files and what your plugins hold. An idea still leaves after two weeks.",
+        "week": "Last week",
+        "twoWeeks": "Last two weeks",
+        "month": "Last month"
+      },
       "sources": {
         "title": "Made from",
         "hint": "What Yana reads to make your ideas. It never reads the vault.",
         "chats": "Chats",
-        "chatsText": "Your messages and your assistants’ replies of the last two weeks.",
+        "chatsText": "Your messages and your assistants’ replies.",
         "memory": "Memory",
         "memoryText": "What your assistants remember about you.",
         "openWork": "Open work",
@@ -2592,9 +2600,27 @@
         "routines": "Routines",
         "routinesText": "Your routines and reminders.",
         "files": "Files",
-        "filesText": "The names and descriptions of your files, and the text of those changed in the last two weeks.",
+        "filesText": "The names and descriptions of your files, and the text of those that changed within the time range.",
         "aboutYou": "About you",
-        "aboutYouText": "What you wrote about yourself and about each space."
+        "aboutYouText": "What you wrote about yourself and about this space.",
+        "plugins": "Plugins",
+        "pluginsText": "What your assistants’ plugins hold, such as your mail or calendar. Yana only reads there and changes nothing.",
+        "pluginsNone": "No assistant in this space has a plugin yet.",
+        "web": "Web search",
+        "webText": "Yana searches the web when an idea needs it.",
+        "webNone": "Web search is off on this server."
+      },
+      "plugins": {
+        "title": "Plugins",
+        "hint": "Turn off a plugin, and Yana no longer reads it for ideas."
+      },
+      "assistants": {
+        "title": "Assistants",
+        "hint": "Turn off an assistant, and Yana reads nothing of it and makes no idea for it."
+      },
+      "calls": {
+        "label": "Reading calls per round",
+        "hint": "How many times Yana may read a plugin or search the web each time it makes ideas. More calls find more and cost more."
       },
       "model": {
         "label": "Model",
@@ -2603,7 +2629,18 @@
         "automatic": "Automatic",
         "automaticNamed": "Automatic ({{name}})",
         "automaticEffort": "Follows the model."
-      }
+      },
+      "now": {
+        "action": "Get ideas now",
+        "running": "Making ideas…",
+        "found": "New ideas are ready.",
+        "open": "Open Ideas",
+        "none": "Yana found nothing new to suggest this time.",
+        "failed": "Yana couldn’t make ideas this time. Try again later.",
+        "full": "Your Ideas page is full. Use or refuse an idea to make room for new ones.",
+        "notReady": "Ideas can’t be made now. No AI model is available for them."
+      },
+      "noTools": "The model for ideas can’t use tools, so the last ideas were made without your plugins and without web search. Choose another model under More options."
     }
   },
   "assistantSettings": {
@@ -4915,6 +4952,7 @@
     "fresh_other": "{{count}} new ideas",
     "more": "More actions for {{title}}",
     "refuse": "Not for me",
+    "settings": "Ideas settings",
     "empty": {
       "title": "No ideas yet",
       "text": "Ideas come after you have used Yana for a while."
