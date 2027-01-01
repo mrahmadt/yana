@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { api, errorText } from '../api';
 import { Button } from '../components/ui';
+import { isolate } from '../i18n/format';
 import { Approvals } from './approval-card';
 import { AskEnd, AskShell } from './ask-shell';
 
@@ -43,7 +44,7 @@ export function AboutYouCard({
   const [error, setError] = useState<string | null>(initial?.error ?? null);
   const change = card.replaces !== undefined;
   const text = { text: <bdi /> };
-  const name = writer ?? chat?.name ?? '';
+  const name = isolate(writer ?? chat?.name ?? '');
 
   if (card.decision)
     return (

@@ -3,11 +3,12 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, count, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { repliesBeside, suggestedBeside } from '../chat/group-asks';
-import type { RunTool, ToolOutcome } from '../chat/tools';
+import { type RunTool, type ToolOutcome, toolLine } from '../chat/tools';
 import type { Db } from '../db';
 import { aboutYouSuggestions, chats, messages, user, writerId } from '../db/schema';
 import { ConflictException, NotFoundException } from '../errors';
 import { describeSecret } from '../files/secrets';
+import { shownFact } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
@@ -156,7 +157,7 @@ export class AboutYouSuggestions {
   tool(context: SuggestContext): RunTool {
     return {
       input,
-      description: 'Suggest a line for About you. Nothing is saved until the person answers the card.',
+      description: 'Suggest a line for About you. Nothing goes to About you until the person answers the card.',
       pending: 'Suggesting for About you…',
       run: async (raw, { callId }) => {
         if (!callId) return refused(RESULT.once);
@@ -172,10 +173,22 @@ export class AboutYouSuggestions {
     line: { content: string; replaces?: string },
   ): Promise<ToolOutcome> {
     const { keep, ...outcome } = await this.card(context, line);
-    if (!keep || !(await this.memory.keep(context.assistantId, context.userId, line.content.trim()))) return outcome;
+    const content = line.content.trim();
+    // The card is made already: when its line cannot be kept, it stands as with memory off.
+    const kept =
+      keep &&
+      (await this.memory.keep(context.assistantId, context.userId, content).catch((error) => {
+        this.logger.warn(`A suggested line was not kept in memory: ${noteError('memory', error)}`);
+        return false;
+      }));
+    if (!kept) return outcome;
     return outcome.aboutYou
       ? { ...outcome, output: RESULT.kept, aboutYou: { ...outcome.aboutYou, kept: true } }
-      : { ...outcome, output: `${outcome.output} ${RESULT.only}` };
+      : {
+          output: `${outcome.output} ${RESULT.only}`,
+          status: 'done',
+          ...toolLine('toolLines.savedToMemory', { note: shownFact(content) }),
+        };
   }
 
   private async card(

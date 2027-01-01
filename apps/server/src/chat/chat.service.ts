@@ -5136,7 +5136,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Try again keeps the earlier attempt's card for About you: the reply has had its one.
     const kept = run.from ? undefined : run.tools.find((call) => call.aboutYou && initialCallIds.includes(call.id));
     const cardKept = kept?.aboutYou
-      ? `A card for About you from the earlier attempt stays in this reply ("${kept.aboutYou.content}"): ${outcome(kept)} Do not suggest again in this reply.`
+      ? `A card for About you from the earlier attempt stays in this reply ("${kept.aboutYou.content}"): ${outcome(kept)} Do not suggest again in this reply.${kept.aboutYou.kept ? ' Its line is kept already: do not save it with remember.' : ''}`
       : null;
     const keptPlugin = run.from
       ? undefined

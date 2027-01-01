@@ -10,7 +10,7 @@ import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { advancedTools } from './advanced-tools';
 import { type Fact, FactsService, same } from './facts';
-import { charsOf, editNotes, NOTES_MAX_CHARS, noteEntries, notesUsed } from './notes';
+import { charsOf, editNotes, NOTES_MAX_CHARS, notesUsed } from './notes';
 import { looksLikeSecret, SECRET_REFUSED } from './secret-like';
 
 export type MemoryMode = MemorySettings['mode'];
@@ -134,7 +134,7 @@ export class MemoryService {
   async drop(assistantId: string, userId: string, content: string): Promise<void> {
     await this.facts.forgetText(assistantId, content);
     await this.change(assistantId, userId, (current) => {
-      const lines = noteEntries(current);
+      const lines = current.split(/\r?\n/);
       const kept = lines.filter((line) => !same(line, content));
       return { ok: true, content: kept.length === lines.length ? current : kept.join('\n') };
     });

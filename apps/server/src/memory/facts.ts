@@ -178,10 +178,9 @@ export class FactsService {
     });
   }
 
-  // Forgets the facts that say exactly `content`: the person moved it to About you.
+  // Forgets the facts that say exactly `content`: the person moved it to About you. Learning that runs now goes on: it
+  // knows the line as saved, and has other facts of the reply to keep.
   async forgetText(assistantId: string, content: string): Promise<void> {
-    // Also when none does: learning that runs now has not read the new About you.
-    this.touched.set(assistantId, Date.now());
     await this.db.transaction(async (tx) => {
       await this.lock(tx, assistantId);
       const kept = await tx
@@ -405,7 +404,8 @@ export class FactsService {
       const saved = [...earlier.flatMap((row) => row.tools as ToolCall[]), ...(reply.tools as ToolCall[])]
         .filter(
           (call) =>
-            call.status === 'done' && (call.name === 'remember' || call.name === 'learned' || call.aboutYou?.kept),
+            call.status === 'done' &&
+            (call.aboutYou ? call.aboutYou.kept : ['remember', 'learned', 'about_you_suggest'].includes(call.name)),
         )
         .map((call) => (call.aboutYou ? `Saved to memory: ${call.aboutYou.content}` : call.summary));
       const [person] = await this.db.select({ aboutYou: user.aboutYou }).from(user).where(eq(user.id, job.userId));

@@ -4,6 +4,8 @@ import type { ChatEvent, ChatMessage, ToolCall } from '@app/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AboutYouSuggestions } from '../src/about-you/suggestions';
 import { ChatEvents } from '../src/chat/events';
+import { FactsService } from '../src/memory/facts';
+import { MemoryService } from '../src/memory/memory.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -26,6 +28,8 @@ async function startFakeAi() {
       | { fail: string }
     )[],
     requests: [] as Request[],
+    // What the memory model was asked after each reply.
+    learns: [] as string[],
     refuseTools: false,
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
@@ -57,6 +61,8 @@ async function startFakeAi() {
         return;
       }
       const reply = String(parsed.messages?.[0]?.content ?? '').includes(INSTRUCTIONS);
+      const asked = String(parsed.messages?.at(-1)?.content ?? '');
+      if (asked.includes('"savedInThisReply"')) state.learns.push(asked);
       if (reply && state.refuseTools && parsed.tools) {
         response.statusCode = 400;
         response.setHeader('content-type', 'application/json');
@@ -711,11 +717,52 @@ describe('the line in the assistant’s memory', () => {
       });
       const ended = await chat.say('I am vegetarian and live in Riyadh');
       expect(toolResults().at(-1)).toContain('one suggestion per reply. The line is saved in your memory');
+      expect(ended.tools.at(-1)).toMatchObject({ status: 'done', summary: 'Saved to memory: I live in Riyadh.' });
       expect((await answer(cardOf(ended)?.aboutYou?.id ?? '', 'dismiss')).status).toBe(200);
       expect(await aboutYou()).toBe('');
       expect((await remembered(chat.assistantId)).sort()).toEqual(['I am vegetarian.', 'I live in Riyadh.']);
     });
   }
+
+  it('learns the rest of the reply, told of the lines that are saved', async () => {
+    await memoryIs('advanced');
+    const chat = await newChat();
+    const learns = ai.learns.length;
+    ai.script.push(suggest({ content: 'I am vegetarian.' }), suggest({ content: 'I live in Riyadh.' }), {
+      text: 'Ok.',
+    });
+    await chat.say('I am vegetarian and live in Riyadh');
+    await yana.app.get(FactsService).settled(chat.assistantId);
+    expect(ai.learns.length).toBe(learns + 1);
+    expect(ai.learns.at(-1)).toContain(
+      '"savedInThisReply":["Saved to memory: I am vegetarian.","Saved to memory: I live in Riyadh."]',
+    );
+  });
+
+  it('shows the card as with memory off when the line could not be kept', async () => {
+    await memoryIs('basic');
+    const chat = await newChat();
+    const keep = vi.spyOn(yana.app.get(MemoryService), 'keep').mockRejectedValueOnce(new Error('busy'));
+    try {
+      ai.script.push(suggest({ content: 'I am vegetarian.' }), { text: 'Ok.' });
+      const card = cardOf(await chat.say('I am vegetarian'))?.aboutYou;
+      expect(card).toMatchObject({ content: 'I am vegetarian.' });
+      expect(card?.kept).toBeUndefined();
+      expect(toolResults().at(-1)).toContain(SUGGESTED);
+    } finally {
+      keep.mockRestore();
+    }
+  });
+
+  it('leaves the blank lines and the other notes of the person as they are', async () => {
+    await memoryIs('basic');
+    const chat = await newChat();
+    const path = `/api/assistants/${chat.assistantId}/memory`;
+    expect((await admin.put(path, { notes: 'Work\n\nLikes tea', before: '' })).status).toBe(204);
+    ai.script.push(suggest({ content: 'I am vegetarian.' }), { text: 'Ok.' });
+    await answer(cardOf(await chat.say('I am vegetarian'))?.aboutYou?.id ?? '', 'add');
+    expect((await admin.get(path)).json.notes).toBe('Work\n\nLikes tea');
+  });
 
   it('is nowhere with memory off', async () => {
     const chat = await newChat();
