@@ -75,6 +75,8 @@ const listen = async (server: Server) => {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 };
 const run = () => rounds.run(samId, spaceId);
+// The settings of the space for its ideas.
+let SET = '';
 const page = async () => (await sam.get(`/api/spaces/${spaceId}/ideas`)).json as IdeasPage;
 const offered = (at = 0) => (ai.asked[at]?.tools ?? []).map((tool) => tool.function.name);
 // What the tools gave the model, as its last request holds it.
@@ -205,6 +207,7 @@ beforeAll(async () => {
     readAloud: { kind: 'automatic' },
   });
   spaceId = (await sam.post('/api/spaces', { name: 'Home', assistantName: 'Nora' })).json.id;
+  SET = `/api/spaces/${spaceId}/ideas/settings`;
   const [first] = await yana.db.db.select().from(assistants).where(eq(assistants.spaceId, spaceId));
   nora = first?.id ?? '';
   plugin = (await sam.post('/api/plugins/servers', { address: mailUrl })).json as PluginView;
@@ -311,18 +314,18 @@ describe('a round of ideas that reads by itself', () => {
     expect((await useSearch()).status).toBe(204);
     await run();
     expect(offered()).toEqual(['mail__get_mail', list, 'web_search']);
-    const own = (await sam.get('/api/me/ideas')).json;
+    const own = (await sam.get(SET)).json;
     for (const [values, left] of [
       [{ pluginsOff: [plugin.id] }, ['web_search']],
       [{ sourcesOff: ['plugins'] }, ['web_search']],
       [{ sourcesOff: ['web'] }, ['mail__get_mail', list]],
     ] as const) {
-      expect((await sam.put('/api/me/ideas', { ...own, pluginsOff: [], sourcesOff: [], ...values })).status).toBe(204);
+      expect((await sam.put(SET, { ...own, pluginsOff: [], sourcesOff: [], ...values })).status).toBe(204);
       ai.asked = [];
       await run();
       expect(offered()).toEqual(left);
     }
-    await sam.put('/api/me/ideas', { ...own, pluginsOff: [], sourcesOff: [] });
+    await sam.put(SET, { ...own, pluginsOff: [], sourcesOff: [] });
   });
 
   it('stops reading at the limit, and still gives its ideas', async () => {
@@ -387,13 +390,13 @@ describe('a round of ideas that reads by itself', () => {
     ai.step = (_request, at) => (at === 0 ? { calls: [{ name: list, args: {} }] } : fromMail(LETTER));
     expect(await run()).toBe('ideas');
     // Without a plugin to read either, no call is paid for.
-    const own = (await sam.get('/api/me/ideas')).json;
-    await sam.put('/api/me/ideas', { ...own, sourcesOff: ['plugins'] });
+    const own = (await sam.get(SET)).json;
+    await sam.put(SET, { ...own, sourcesOff: ['plugins'] });
     await yana.db.db.delete(ideas);
     ai.asked = [];
     expect(await run()).toBe('none');
     expect(ai.asked).toEqual([]);
-    await sam.put('/api/me/ideas', { ...own, sourcesOff: [] });
+    await sam.put(SET, { ...own, sourcesOff: [] });
   });
 
   it('goes on quietly when the plugin fails or wants a sign-in: nothing is written in a chat', async () => {
@@ -518,6 +521,7 @@ describe('a round of ideas that reads by itself', () => {
 describe('the checks on an idea from what the round read', () => {
   const input: IdeaInput = {
     today: '2027-01-01',
+    range: 'twoWeeks',
     language: 'en',
     name: 'Mira',
     aboutYou: null,

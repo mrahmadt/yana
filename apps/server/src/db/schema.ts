@@ -106,8 +106,6 @@ export const user = pgTable('user', {
   supportClosedAt: timestamp('support_closed_at', { withTimezone: true }),
   supportClosedVersion: text('support_closed_version'),
   supported: boolean('supported').notNull().default(false),
-  // The person's settings for ideas (an `IdeasSettings`); null: never changed, so Yana's own.
-  ideas: jsonb('ideas').$type<IdeasSettings>(),
   // The security notice that this admin put off, and until when.
   securityLater: jsonb('security_later').$type<{ id: string; until: string }>(),
 });
@@ -291,6 +289,8 @@ export const spaces = pgTable(
     mainAssistantId: uuid('main_assistant_id'),
     // About you for this space: what the space's assistants read after the account's About you.
     aboutYou: text('about_you').notNull().default(''),
+    // The person's settings for the ideas of the space (an `IdeasSettings`); null: never changed, so Yana's own.
+    ideas: jsonb('ideas').$type<IdeasSettings>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('spaces_user_id_idx').on(table.userId)],
@@ -849,6 +849,8 @@ export const ideaRounds = pgTable(
     outcome: text('outcome', { enum: ['ideas', 'none', 'failed', 'failedAgain'] }),
     messageSeq: bigint('message_seq', { mode: 'number' }).notNull().default(0),
     openedAt: timestamp('opened_at', { withTimezone: true }),
+    // The model of the last round took no tools: it read no plugin and no page of the web.
+    noTools: boolean('no_tools').notNull().default(false),
   },
   (table) => [primaryKey({ columns: [table.userId, table.spaceId] })],
 );

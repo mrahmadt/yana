@@ -93,7 +93,7 @@ const prompt = () => (JSON.parse(ai.asked.at(-1) ?? '{}').messages as { role: st
 const page = async () => (await mira.get(`/api/spaces/${spaceId}/ideas`)).json as IdeasPage;
 const titles = async () => (await page()).ideas.map((idea) => idea.title);
 const settings = (values: Partial<typeof IDEAS_DEFAULTS>) =>
-  mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, ...values });
+  mira.put(`/api/spaces/${spaceId}/ideas/settings`, { ...IDEAS_DEFAULTS, ...values });
 
 async function say(
   assistantId: string,
@@ -261,8 +261,8 @@ beforeEach(async () => {
     await db.delete(table);
   await db.delete(aiUsage).where(eq(aiUsage.kind, 'ideas'));
   await db.update(chats).set({ deletedThrough: 0 });
-  await db.update(user).set({ ideas: null, aboutYou: '', language: null });
-  await db.update(spaces).set({ aboutYou: '' });
+  await db.update(user).set({ aboutYou: '', language: null });
+  await db.update(spaces).set({ aboutYou: '', ideas: null });
   await yana.app.get(SettingsStore).update({
     ideas: null,
     memory: { mode: 'off' },
@@ -1194,6 +1194,7 @@ describe('the checks on the model’s answer', () => {
   });
   const input: IdeaInput = {
     today: '2027-01-01',
+    range: 'twoWeeks',
     language: 'en',
     name: 'Mira',
     aboutYou: { ...item('about-you', 'aboutYou', null), text: 'I teach piano.' },

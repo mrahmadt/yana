@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { IDEA_DAYS, IDEA_READING_CALLS, IDEAS_MAX } from '@app/contracts';
+import { IDEA_DAYS, IDEAS_MAX, IDEAS_RANGE_DAYS, type IdeasNow } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
@@ -9,7 +9,7 @@ import { assistants, ideaRounds, ideas } from '../db/schema';
 import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { IdeasService } from './ideas.service';
-import { checkIdeas, hasMatter, IDEAS_SYSTEM, type IdeaInput, ideasPrompt, ideasSystem } from './input';
+import { checkIdeas, hasMatter, type IdeaInput, ideasPrompt, ideasSystem } from './input';
 import { IdeaReading, type Offered } from './reading';
 import { IdeaSources, KINDS } from './sources';
 
@@ -115,6 +115,50 @@ export class IdeaRounds {
     if (this.opened) void this.sweep(true);
   }
 
+  // Get ideas now: starts a round of the space, whatever its setting for how often says, and does not wait for it. The
+  // round is claimed first, as any round, so that it is not made twice. `full`: the page has no room for an idea;
+  // `notReady`: ideas are not made for the space now (they are off, or there is no model).
+  async now(userId: string, spaceId: string): Promise<IdeasNow['result']> {
+    const state = await this.service.state(userId, spaceId);
+    if (state !== 'ready' && state !== 'failed') return 'notReady';
+    await this.sources.sweep(userId, spaceId);
+    if ((await this.onPage(userId, spaceId)) >= IDEAS_MAX) return 'full';
+    if ((await this.service.round(userId, spaceId)).running) return 'started';
+    const [row] = await this.db
+      .select()
+      .from(ideaRounds)
+      .where(and(eq(ideaRounds.userId, userId), eq(ideaRounds.spaceId, spaceId)));
+    const earlier: Earlier = {
+      ranAt: row?.ranAt ?? null,
+      outcome: row?.outcome ?? null,
+      messageSeq: row?.messageSeq ?? 0,
+    };
+    const claimed = { ranAt: new Date(), outcome: null };
+    await this.db
+      .insert(ideaRounds)
+      .values({ userId, spaceId, ...claimed })
+      .onConflictDoUpdate({ target: [ideaRounds.userId, ideaRounds.spaceId], set: claimed });
+    const mine = and(
+      eq(ideaRounds.userId, userId),
+      eq(ideaRounds.spaceId, spaceId),
+      eq(ideaRounds.ranAt, claimed.ranAt),
+    );
+    void this.run(userId, spaceId, earlier)
+      .then(async (made) => {
+        // A round that was not made keeps what it had.
+        if (!made) await this.db.update(ideaRounds).set({ ranAt: earlier.ranAt, outcome: earlier.outcome }).where(mine);
+      })
+      .catch(async (error) => {
+        this.logger.warn(`A round of ideas broke: ${noteError('ai', error)}`);
+        await this.db
+          .update(ideaRounds)
+          .set({ outcome: 'failed' })
+          .where(mine)
+          .catch(() => {});
+      });
+    return 'started';
+  }
+
   // The rounds that are due, the longest waiting first. A round is due by the person's setting, counted in days of the
   // space's time zone (then the person's, then the server's); a failed one is tried again the next day, once. None
   // without a new message of the person since the last round, and none while the ideas of the last round were never
@@ -135,7 +179,7 @@ export class IdeaRounds {
       join spaces s on s.id = due.space_id
       join "user" u on u.id = due.user_id
       cross join server_settings st
-      cross join lateral (select coalesce(u.ideas->>'every', 'weekly') as every,
+      cross join lateral (select coalesce(s.ideas->>'every', 'weekly') as every,
         now() at time zone coalesce(s.time_zone, u.time_zone, st.time_zone) as local_now,
         due.ran_at at time zone coalesce(s.time_zone, u.time_zone, st.time_zone) as local_ran) own
       cross join lateral (select coalesce(max(m.seq), 0) as seq, count(*) as said, min(m.created_at) as first
@@ -189,7 +233,7 @@ export class IdeaRounds {
   // the page is full, or the space has no assistant. `earlier`: the round before this one, when it was claimed.
   async run(userId: string, spaceId: string, earlier?: Earlier): Promise<RoundOutcome | null> {
     if ((await this.service.server()).off) return null;
-    const own = await this.service.settingsOf(userId);
+    const own = await this.service.settingsOf(spaceId);
     const ref = own.every === 'off' ? null : await this.service.model(own);
     if (!ref) return null;
     await this.sources.sweep(userId, spaceId);
@@ -200,8 +244,9 @@ export class IdeaRounds {
     const room = roomOf(window, maxOutput);
     const multiplier = await this.ai.multiplierOn(ref);
     const size = (text: string) => Math.ceil(rawTokens(text) * multiplier);
-    const whole = (input: IdeaInput) => size(IDEAS_SYSTEM + ideasPrompt(input));
-    const fixed = size(IDEAS_SYSTEM) + 500;
+    const plain = ideasSystem(own.range);
+    const whole = (input: IdeaInput) => size(plain + ideasPrompt(input));
+    const fixed = size(plain) + 500;
     let read = await this.sources.read(userId, spaceId, own);
     for (let share = 1, tries = 0; read && whole(read.input) > room && tries < 12; tries += 1) {
       const before = whole(read.input);
@@ -226,7 +271,7 @@ export class IdeaRounds {
           plugins: !own.sourcesOff.includes('plugins'),
           pluginsOff: own.pluginsOff,
           web: !own.sourcesOff.includes('web'),
-          calls: IDEA_READING_CALLS,
+          calls: own.readingCalls,
           chars: READ_CHARS,
           room: room - whole(input) - READING_FIXED,
           size,
@@ -238,6 +283,8 @@ export class IdeaRounds {
         return null;
       });
     const reads = offer && Object.keys(offer.tools).length > 0 ? offer : null;
+    // Whether the model's server refused the tools, so that the round read nothing by itself.
+    let noTools: boolean | undefined;
     // Nothing of the person to work from, in Yana or in a plugin: no call is paid for.
     if (!hasMatter(input) && !reads?.plugins.length) return this.save(userId, spaceId, 'none', newest, [], earlier);
     const meta = { kind: 'ideas' as const, userId, spaceId };
@@ -245,18 +292,21 @@ export class IdeaRounds {
     let answer = '';
     try {
       if (reads) {
-        const system = ideasSystem({
+        const system = ideasSystem(own.range, {
           plugins: reads.plugins,
           web: reads.web,
-          calls: IDEA_READING_CALLS,
-          since: new Date(Date.parse(input.today) - IDEA_DAYS * DAY_MS).toISOString().slice(0, 10),
+          calls: own.readingCalls,
+          since: new Date(Date.parse(input.today) - IDEAS_RANGE_DAYS[own.range] * DAY_MS).toISOString().slice(0, 10),
         });
         const parts = this.ai.streamReply(
           ref,
           {
             system,
             // A model that takes no tools makes the round as it was: from what Yana holds.
-            systemWithoutTools: IDEAS_SYSTEM,
+            systemWithoutTools: plain,
+            onWithoutTools: () => {
+              noTools = true;
+            },
             messages: [{ role: 'user', content: ideasPrompt(input) }],
             tools: reads.tools,
             maxOutputTokens,
@@ -265,9 +315,9 @@ export class IdeaRounds {
             // The calls that read are the only limit: once nothing more can be read, the model is called one last
             // time, without tools. (`failed` says so of the turn that just ended, whatever its calls gave.)
             effort: {
-              turns: IDEA_READING_CALLS + 1,
-              callsPerTurn: IDEA_READING_CALLS,
-              stuckRepeats: IDEA_READING_CALLS + 1,
+              turns: own.readingCalls + 1,
+              callsPerTurn: own.readingCalls,
+              stuckRepeats: own.readingCalls + 1,
               stuckFailedTurns: 1,
               lastLine: LAST_LINE,
               failed: () => reads.ended(),
@@ -277,25 +327,26 @@ export class IdeaRounds {
           { ...meta, session: randomUUID() },
         );
         // The answer is what the model wrote after the last thing it read.
+        noTools = false;
         for await (const part of parts) {
           if (part.type === 'text') answer += part.text;
           else if (part.type === 'tool-call') answer = '';
         }
         if (timeout.aborted) throw new Error('it took too long');
       } else {
-        const request = { system: IDEAS_SYSTEM, prompt: ideasPrompt(input), maxOutputTokens };
+        const request = { system: plain, prompt: ideasPrompt(input), maxOutputTokens };
         answer = (await this.ai.generate(ref, { ...request, timeoutMs: TIMEOUT_MS, once: true }, meta)).text;
       }
     } catch (error) {
       this.logger.warn(`A round of ideas failed: ${error instanceof Error ? error.message : String(error)}`);
-      return this.save(userId, spaceId, 'failed', newest, [], earlier);
+      return this.save(userId, spaceId, 'failed', newest, [], earlier, noTools);
     }
     const { ideas: found, dropped } = checkIdeas(answer, input, free, reads?.readings);
     // Why ideas were left out, without their words.
     if (dropped.length) this.logger.log(`Ideas left out: ${dropped.map((idea) => idea.why).join('; ')}`);
     if (dropped.some((idea) => idea.why === 'not JSON'))
-      return this.save(userId, spaceId, 'failed', newest, [], earlier);
-    return this.save(userId, spaceId, found.length ? 'ideas' : 'none', newest, found, earlier);
+      return this.save(userId, spaceId, 'failed', newest, [], earlier, noTools);
+    return this.save(userId, spaceId, found.length ? 'ideas' : 'none', newest, found, earlier, noTools);
   }
 
   // How many ideas wait on the person's page in the space.
@@ -321,10 +372,13 @@ export class IdeaRounds {
     messageSeq: number,
     found: ReturnType<typeof checkIdeas>['ideas'],
     earlier?: Earlier,
+    // Whether the model took no tools, when it was offered some.
+    noTools?: boolean,
   ): Promise<RoundOutcome> {
     const now = new Date();
     return this.db.transaction(async (tx) => {
-      const off = new Set((await this.service.settingsOf(userId)).sourcesOff.flatMap((source) => KINDS[source]));
+      const own = await this.service.settingsOf(spaceId);
+      const off = new Set(own.sourcesOff.flatMap((source) => KINDS[source]));
       const team = found.length
         ? await tx
             .select({ id: assistants.id })
@@ -338,7 +392,9 @@ export class IdeaRounds {
         : [];
       const kept = found.filter(
         (idea) =>
-          team.some((assistant) => assistant.id === idea.assistantId) && !idea.sources.some((ref) => off.has(ref.kind)),
+          team.some((assistant) => assistant.id === idea.assistantId) &&
+          !own.assistantsOff.includes(idea.assistantId) &&
+          !idea.sources.some((ref) => off.has(ref.kind) || (ref.kind === 'plugin' && own.pluginsOff.includes(ref.id))),
       );
       const ended: RoundOutcome = outcome === 'ideas' && !kept.length ? 'none' : outcome;
       if (kept.length)
@@ -356,6 +412,7 @@ export class IdeaRounds {
         ranAt: now,
         outcome: again ? ('failedAgain' as const) : ended,
         messageSeq: ended === 'failed' && !again ? (last?.messageSeq ?? 0) : messageSeq,
+        ...(noTools !== undefined && { noTools }),
       };
       await tx
         .insert(ideaRounds)

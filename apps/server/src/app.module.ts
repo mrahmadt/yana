@@ -38,7 +38,7 @@ import { DownloadLinksController } from './files/download-links';
 import { FilesController } from './files/files.controller';
 import { FilesService } from './files/files.service';
 import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
-import { IdeasController, IdeasServerController, IdeasSettingsController } from './ideas/ideas.controller';
+import { IdeasController, IdeasServerController } from './ideas/ideas.controller';
 import { IdeasService } from './ideas/ideas.service';
 import { IdeaReading } from './ideas/reading';
 import { IdeaRounds } from './ideas/rounds';
@@ -127,7 +127,6 @@ export class AppModule {
         UpdatesController,
         CornerCardsController,
         IdeasController,
-        IdeasSettingsController,
         IdeasServerController,
         AboutController,
         StatusController,

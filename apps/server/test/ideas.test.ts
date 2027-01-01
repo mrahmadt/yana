@@ -17,6 +17,8 @@ let miraId = '';
 let adminId = '';
 let connectionId = '';
 
+// The settings of Mira's Home space for its ideas.
+let SET = '';
 const page = async (browser: ReturnType<Yana['browser']>, spaceId: string) =>
   (await browser.get(`/api/spaces/${spaceId}/ideas`)).json as IdeasPage;
 const fresh = async (browser: ReturnType<Yana['browser']>, spaceId: string) =>
@@ -59,6 +61,7 @@ beforeAll(async () => {
   space.admins = (await admin.post('/api/spaces', { name: 'Admin', assistantName: 'Ada' })).json.id;
   space.home = (await mira.post('/api/spaces', { name: 'Home', assistantName: 'Nora' })).json.id;
   space.work = (await mira.post('/api/spaces', { name: 'Work', assistantName: 'Leo' })).json.id;
+  SET = `/api/spaces/${space.home}/ideas/settings`;
   adminId = ((await admin.get('/api/me')).json as { user: { id: string } }).user.id;
   miraId = ((await mira.get('/api/me')).json as { user: { id: string } }).user.id;
   for (const key of ['home', 'work', 'admins'] as const) {
@@ -86,7 +89,7 @@ afterAll(() => yana.close());
 beforeEach(async () => {
   await yana.db.db.delete(ideas);
   await yana.db.db.delete(ideaRounds);
-  await yana.db.db.update(user).set({ ideas: null });
+  await yana.db.db.update(spaces).set({ ideas: null });
   await yana.db.db.update(aiConnections).set({ disabledModels: [] });
   await yana.app
     .get(SettingsStore)
@@ -204,7 +207,7 @@ it('removes an idea for good with Not for me, once', async () => {
 });
 
 it('gives Yana’s settings until the person changes them, and keeps theirs', async () => {
-  expect((await mira.get('/api/me/ideas')).json).toEqual({ ...IDEAS_DEFAULTS, allowed: true });
+  expect((await mira.get(SET)).json).toEqual({ ...IDEAS_DEFAULTS, allowed: true });
   expect(IDEAS_DEFAULTS).toMatchObject({ every: 'weekly', sourcesOff: [], pluginsOff: [], model: null });
   const plugin = '22222222-2222-4222-8222-222222222222';
   const chosen = {
@@ -213,50 +216,50 @@ it('gives Yana’s settings until the person changes them, and keeps theirs', as
     pluginsOff: [plugin],
     model: { connectionId, model: 'test-model', effort: 'high' },
   };
-  expect((await mira.put('/api/me/ideas', chosen)).status).toBe(204);
-  expect((await mira.get('/api/me/ideas')).json).toEqual({
+  expect((await mira.put(SET, chosen)).status).toBe(204);
+  expect((await mira.get(SET)).json).toEqual({
     ...chosen,
     sourcesOff: ['files', 'plugins'],
     allowed: true,
   });
   // Another person keeps Yana's own.
-  expect((await admin.get('/api/me/ideas')).json).toEqual({ ...IDEAS_DEFAULTS, allowed: true });
-  expect((await mira.put('/api/me/ideas', { ...chosen, every: 'hourly' })).status).toBe(400);
-  expect((await mira.put('/api/me/ideas', { ...chosen, sourcesOff: ['vault'] })).status).toBe(400);
-  expect((await yana.browser().get('/api/me/ideas')).status).toBe(401);
+  expect((await admin.get(SET)).json).toEqual({ ...IDEAS_DEFAULTS, allowed: true });
+  expect((await mira.put(SET, { ...chosen, every: 'hourly' })).status).toBe(400);
+  expect((await mira.put(SET, { ...chosen, sourcesOff: ['vault'] })).status).toBe(400);
+  expect((await yana.browser().get(SET)).status).toBe(401);
 });
 
 it('takes only a model that a connection offers, with an effort that the model has', async () => {
-  const gone = await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, model: { connectionId, model: 'gone-model' } });
+  const gone = await mira.put(SET, { ...IDEAS_DEFAULTS, model: { connectionId, model: 'gone-model' } });
   expect([gone.status, gone.json.message]).toEqual([400, 'Choose an available model']);
   for (const model of [
     { connectionId, model: 'test-model', effort: 'max' },
     { connectionId, model: 'plain-model', effort: 'high' },
   ]) {
-    const answer = await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, model });
+    const answer = await mira.put(SET, { ...IDEAS_DEFAULTS, model });
     expect([answer.status, answer.json.message]).toEqual([400, 'This model does not offer that reasoning effort']);
   }
-  expect((await mira.get('/api/me/ideas')).json.model).toBeNull();
+  expect((await mira.get(SET)).json.model).toBeNull();
   const plain = { ...IDEAS_DEFAULTS, model: { connectionId, model: 'plain-model' } };
-  expect((await mira.put('/api/me/ideas', plain)).status).toBe(204);
+  expect((await mira.put(SET, plain)).status).toBe(204);
 });
 
 it('pauses when the chosen model is gone, without moving to another, and still lets the person change the rest', async () => {
   await idea('home', 'Made before');
   const chosen = { ...IDEAS_DEFAULTS, model: { connectionId, model: 'plain-model' } };
-  await mira.put('/api/me/ideas', chosen);
+  await mira.put(SET, chosen);
   expect((await page(mira, space.home)).state).toBe('ready');
   // The server's own model still works.
   await yana.db.db.update(aiConnections).set({ disabledModels: ['plain-model'] });
   expect(await page(mira, space.home)).toMatchObject({ state: 'modelGone', ideas: [{ title: 'Made before' }] });
   // The choice that is gone may stay while something else changes.
-  expect((await mira.put('/api/me/ideas', { ...chosen, sourcesOff: ['routines'] })).status).toBe(204);
-  expect((await mira.put('/api/me/ideas', { ...chosen, every: 'off' })).status).toBe(204);
+  expect((await mira.put(SET, { ...chosen, sourcesOff: ['routines'] })).status).toBe(204);
+  expect((await mira.put(SET, { ...chosen, every: 'off' })).status).toBe(204);
   expect((await page(mira, space.home)).state).toBe('off');
-  await mira.put('/api/me/ideas', { ...chosen, every: 'weekly', model: null });
+  await mira.put(SET, { ...chosen, every: 'weekly', model: null });
   expect((await page(mira, space.home)).state).toBe('ready');
   // But it cannot be chosen again.
-  expect((await mira.put('/api/me/ideas', chosen)).status).toBe(400);
+  expect((await mira.put(SET, chosen)).status).toBe(400);
 });
 
 it('takes the ideas of a source off every page for good when the person turns that source off', async () => {
@@ -272,7 +275,7 @@ it('takes the ideas of a source off every page for good when the person turns th
   await idea('home', 'From something else');
   await idea('home', 'About the space', { sources: [{ kind: 'spaceAbout', id: 'about' }] });
   await idea('admins', 'Of another person');
-  await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, sourcesOff: ['files', 'aboutYou'] });
+  await mira.put(SET, { ...IDEAS_DEFAULTS, sourcesOff: ['files', 'aboutYou'] });
   const ended = await yana.db.db.select({ title: ideas.title }).from(ideas).where(eq(ideas.state, 'gone'));
   expect(ended.map((row) => row.title).sort()).toEqual([
     'About the space',
@@ -283,7 +286,7 @@ it('takes the ideas of a source off every page for good when the person turns th
   expect(await titles(mira, space.home)).toEqual(['From something else']);
   expect(await titles(mira, space.work)).toEqual([]);
   expect(await titles(admin, space.admins)).toEqual(['Of another person']);
-  expect((await mira.put('/api/me/ideas', IDEAS_DEFAULTS)).status).toBe(204);
+  expect((await mira.put(SET, IDEAS_DEFAULTS)).status).toBe(204);
   expect(await titles(mira, space.home)).toEqual(['From something else']);
   const left = await yana.db.db.select({ state: ideas.state }).from(ideas).where(eq(ideas.title, 'From a file'));
   expect(left).toEqual([{ state: 'gone' }]);
@@ -302,10 +305,10 @@ it('says when the last try to make ideas failed', async () => {
 
 it('shows no ideas and no number while the person turned ideas off', async () => {
   await idea('home', 'Waiting');
-  await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, every: 'off' });
+  await mira.put(SET, { ...IDEAS_DEFAULTS, every: 'off' });
   expect(await page(mira, space.home)).toEqual({ state: 'off', ideas: [] });
   expect(await fresh(mira, space.home)).toBe(0);
-  await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, every: 'threeDays' });
+  await mira.put(SET, { ...IDEAS_DEFAULTS, every: 'threeDays' });
   expect(await titles(mira, space.home)).toEqual(['Waiting']);
 });
 
@@ -320,7 +323,7 @@ it('lets only an admin turn ideas off for everyone', async () => {
   // The side menu hides the page.
   expect((await mira.get('/api/me')).json.ideas).toBe(false);
   expect(await fresh(mira, space.home)).toBe(0);
-  expect((await mira.get('/api/me/ideas')).json).toMatchObject({ allowed: false, every: 'weekly' });
+  expect((await mira.get(SET)).json).toMatchObject({ allowed: false, every: 'weekly' });
   await admin.put('/api/settings/ideas', { off: false });
   expect((await page(mira, space.home)).state).toBe('ready');
   expect((await mira.get('/api/me')).json.ideas).toBe(true);
@@ -332,9 +335,9 @@ it('says that no AI is connected, and still shows the ideas made before', async 
   await yana.app.get(SettingsStore).update({ aiDefaults: {} });
   expect(await page(mira, space.home)).toMatchObject({ state: 'noAi', ideas: [{ title: 'Made before' }] });
   // The person's own model is enough.
-  await mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, model: { connectionId, model: 'plain-model' } });
+  await mira.put(SET, { ...IDEAS_DEFAULTS, model: { connectionId, model: 'plain-model' } });
   expect((await page(mira, space.home)).state).toBe('ready');
-  await mira.put('/api/me/ideas', IDEAS_DEFAULTS);
+  await mira.put(SET, IDEAS_DEFAULTS);
   // The server's model is still named, but its connection no longer offers it.
   await yana.app.get(SettingsStore).update({ aiDefaults: { assistantModel: { connectionId, model: 'test-model' } } });
   await yana.db.db.update(aiConnections).set({ disabledModels: ['test-model'] });

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { IDEA_DAYS, type IdeaSource, type IdeasSettings } from '@app/contracts';
+import { IDEAS_RANGE_DAYS, type IdeaSource, type IdeasSettings } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../db';
@@ -118,17 +118,20 @@ export class IdeaSources {
       .from(spaces)
       .innerJoin(user, eq(user.id, spaces.userId))
       .where(and(eq(spaces.id, spaceId), eq(spaces.userId, userId)));
-    const team = await this.db
-      .select({ id: assistants.id, name: assistants.name, about: assistants.about })
-      .from(assistants)
-      .where(and(eq(assistants.spaceId, spaceId), eq(assistants.userId, userId)))
-      .orderBy(asc(assistants.createdAt), asc(assistants.id));
+    // An assistant that the person left out is not there for a round: nothing of it is read.
+    const team = (
+      await this.db
+        .select({ id: assistants.id, name: assistants.name, about: assistants.about })
+        .from(assistants)
+        .where(and(eq(assistants.spaceId, spaceId), eq(assistants.userId, userId)))
+        .orderBy(asc(assistants.createdAt), asc(assistants.id))
+    ).filter((assistant) => !own.assistantsOff.includes(assistant.id));
     if (!row || !team.length) return null;
     const { person, space } = row;
     const ids = team.map((assistant) => assistant.id);
     const timeZone = space.timeZone ?? person.timeZone ?? (await this.settings.get()).timeZone;
     const now = new Date();
-    const since = new Date(now.getTime() - IDEA_DAYS * DAY_MS);
+    const since = new Date(now.getTime() - IDEAS_RANGE_DAYS[own.range] * DAY_MS);
     const used = await this.db
       .select({ assistantId: assistantPlugins.assistantId, name: plugins.name })
       .from(assistantPlugins)
@@ -146,6 +149,7 @@ export class IdeaSources {
       newest: await this.newest(ids),
       input: {
         today: dayIn(now, timeZone),
+        range: own.range,
         language: person.language ?? 'en',
         name: person.name,
         aboutYou: about(person.aboutYou, 'about-you', 'aboutYou'),
@@ -521,7 +525,10 @@ export class IdeaSources {
       .where(and(eq(ideas.userId, userId), eq(ideas.spaceId, spaceId)))
       .orderBy(desc(ideas.createdAt));
     const off = new Set(own.sourcesOff.flatMap((source) => KINDS[source]));
-    const on = rows.filter((row) => !row.sources.some((ref) => off.has(ref.kind)));
+    const on = rows.filter(
+      (row) =>
+        !row.sources.some((ref) => off.has(ref.kind) || (ref.kind === 'plugin' && own.pluginsOff.includes(ref.id))),
+    );
     const newest = [
       ...on.filter((row) => row.state === 'refused').slice(0, Math.ceil(TOLD.refused * share)),
       ...on.filter((row) => row.state !== 'refused').slice(0, Math.ceil(TOLD.made * share)),

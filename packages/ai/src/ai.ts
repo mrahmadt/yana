@@ -1018,6 +1018,8 @@ export async function* streamReply(
     withoutTools?: boolean;
     // With withoutTools false: what the error says when the server refuses the tools.
     toolsRefused?: string;
+    // Told when the server refused the tools and the reply is asked again without them.
+    onWithoutTools?: () => void;
     // How the model and the tools are made durable, as DBOS's wrappers do: each call saved as a step.
     durable?: { model(model: LanguageModel): LanguageModel; tools<T extends Record<string, unknown>>(tools: T): T };
     // How each later model call is kept within `room` tokens (the instructions and the messages), as `size` counts a
@@ -1290,6 +1292,7 @@ export async function* streamReply(
       }
       if (tools && !gave && request.withoutTools !== false && refusesTools(error)) {
         tools = undefined;
+        request.onWithoutTools?.();
         continue;
       }
       if (tools && !gave && request.withoutTools === false && request.toolsRefused && refusesTools(error))
