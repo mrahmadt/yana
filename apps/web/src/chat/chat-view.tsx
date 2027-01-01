@@ -120,6 +120,7 @@ import { DropHint, useFileDrop } from '../files/drop';
 import {
   AttachChip,
   type AttachState,
+  discardUnsent,
   FileCard,
   FilePreview,
   type FileRef,
@@ -497,8 +498,8 @@ export function ChatView({
 
   const queryClient = useQueryClient();
 
-  // Files picked in the box are added to the assistant's Files at once (in a group's chat, to the group's), three at
-  // a time, and wait there for the message. Each chip shows how its own upload went.
+  // Files picked in the box are uploaded at once, three at a time, and wait on the server for the message, which puts
+  // them in the assistant's Files (in a group's chat, in the group's). Each chip shows how its own upload went.
   async function attach(picked: (File | LaterFile)[]) {
     const to = assistant?.id ?? (group && { groupId: group.id });
     if (!to || picked.length === 0) return;
@@ -506,7 +507,7 @@ export function ChatView({
       attached: next,
       added,
       from,
-      left,
+      left: over,
       imagesLeft,
     } = addPicked(
       now.current.attached,
@@ -515,7 +516,7 @@ export function ChatView({
     setAttached(next);
     setComputerOn(false);
     setAttachProblem(
-      left > 0
+      over > 0
         ? t('files.tooMany', { max: MESSAGE_FILES_MAX })
         : imagesLeft > 0
           ? t('files.tooManyImages', { max: MESSAGE_IMAGES_MAX })
@@ -532,7 +533,16 @@ export function ChatView({
         }
         try {
           const view = await uploadFile(to, file, 'chat');
-          setAttached((list) => settleUpload(list, chip.key, view));
+          const box = now.current.attached;
+          // Taken off the message while it uploaded, and no other chip holds the same file.
+          if (!box.some((item) => item.key === chip.key)) {
+            if (!box.some((item) => item.file?.id === view.id)) void discardUnsent(view.id);
+          }
+          // The person went to another page meanwhile: the box they come back to holds the file.
+          else if (left.current) {
+            const kept = draftOf(ownerId);
+            keepDraft(ownerId, { ...kept, attached: addReady(kept.attached, view) });
+          } else setAttached((list) => settleUpload(list, chip.key, view));
         } catch (cause) {
           setAttached((list) =>
             settleUpload(list, chip.key, { error: errorText(cause), computerOff: needsComputer(cause) }),
@@ -540,8 +550,6 @@ export function ChatView({
         }
       }),
     );
-    if (!assistant) return;
-    void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
   }
   const paperclip = useRef<HTMLButtonElement>(null);
   const [photosDenied, setPhotosDenied] = useState(false);
@@ -1351,6 +1359,7 @@ export function ChatView({
                   onOpen={item.file ? () => item.file && setPreviewing(item.file) : undefined}
                   onRemove={() => {
                     setAttached((list) => list.filter((other) => other.key !== item.key));
+                    if (item.file) void discardUnsent(item.file.id);
                     box.current?.focus();
                   }}
                 />

@@ -447,9 +447,9 @@ describe('a turn in a group’s chat', () => {
   it('has the assistant’s own instructions, memory and open work, and the web; not its files or its team', async () => {
     // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes, open work, vault, routines, places and suggestions only.
     expect((await owner.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
-    expect((await owner.upload(`/api/assistants/${nora}/files`, 'plan.txt', Buffer.from('The plan.'))).status).toBe(
-      201,
-    );
+    expect(
+      (await owner.upload(`/api/assistants/${nora}/files?from=files`, 'plan.txt', Buffer.from('The plan.'))).status,
+    ).toBe(201);
     script(NORA, { text: 'Hello.' });
     const sent = await owner.post(
       `/api/chats/${(await owner.get(`/api/assistants/${nora}/chat`)).json.chatId}/messages`,
@@ -2486,7 +2486,7 @@ describe('the vault in a group', () => {
 
 describe('a group’s files', () => {
   const upload = (groupId: string, name: string, text: string) =>
-    owner.upload(`/api/groups/${groupId}/files`, name, Buffer.from(text));
+    owner.upload(`/api/groups/${groupId}/files?from=files`, name, Buffer.from(text));
   const OFFER = 'The hotel in Karakoy costs 540 SAR a night.';
   const systemOfGroup = (who: string) => requestsOf(who).at(-1)?.messages[0]?.content ?? '';
 
@@ -2534,7 +2534,11 @@ describe('a group’s files', () => {
     await owner.post(`${path}/proposals/${reply?.id}/${proposal?.id}`, { decision: 'save' });
     const { id } = (await owner.get(path)).json.routines.find((each: { name: string }) => each.name === 'Offers');
     const shared = (await upload(board.id, 'offer.txt', OFFER)).json.id;
-    const mine = await owner.upload(`/api/assistants/${travel}/files`, 'mine.txt', Buffer.from('Only for Travel.'));
+    const mine = await owner.upload(
+      `/api/assistants/${travel}/files?from=files`,
+      'mine.txt',
+      Buffer.from('Only for Travel.'),
+    );
     const reads = (file: string) => ({ text: '', calls: [{ name: 'file_read', args: { id: file } }] });
     script(TRAVEL, reads(shared), reads(mine.json.id), { text: 'It costs 540.' });
     expect((await owner.post(`${path}/${id}/runs`)).status).toBe(201);

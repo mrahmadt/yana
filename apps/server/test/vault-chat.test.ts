@@ -814,7 +814,7 @@ describe('vault: the assistant reads with a key', () => {
     const id = await key({ title: 'File API' });
     const routine = await newRoutine('Add the school dates to my page.');
     const file = await owner.upload(
-      `/api/assistants/${routine.assistantId}/files`,
+      `/api/assistants/${routine.assistantId}/files?from=files`,
       'school-dates.txt',
       Buffer.from('Thursday: no school.'),
     );
