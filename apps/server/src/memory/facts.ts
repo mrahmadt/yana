@@ -18,9 +18,10 @@ type Advanced = { memoryModel: ModelRef; embeddingModel: ModelRef };
 
 // A write of a fact, and what came of it. `replaces`: the id of the fact that it changes, or forgets when `content` is
 // empty. `expect`: that fact's text as the writer saw it; a change of a fact that was changed since does nothing.
+// Without `kind`, a changed fact keeps its own, and a new one is a fact.
 export type FactWrite = {
   content: string;
-  kind: 'fact' | 'preference';
+  kind?: 'fact' | 'preference';
   source: Source;
   replaces?: string;
   expect?: string;
@@ -32,9 +33,9 @@ export type FactResult =
 
 export const FACT_MAX_CHARS = 500;
 export const FACTS_MAX = 2000;
-// How many facts that fit a message are recalled, and how many preferences come with them.
+// How many facts that fit a message are recalled, and how many preferences come with them: in normal use, all.
 const RECALL = 8;
-const PREFERENCES = 5;
+const PREFERENCES = 30;
 // Facts embedded after a reply, at most, when they have no embedding from the current model.
 const FILL = 20;
 
@@ -159,6 +160,21 @@ export class FactsService {
       await tx.delete(memoryFacts).where(eq(memoryFacts.id, factId));
       await this.dropNote(tx, assistantId, fact);
       return true;
+    });
+  }
+
+  // Makes a fact a preference, or a preference a fact, as the person asks on the Memory page. Its text stays, and so do
+  // its embedding and its line in Basic's notes.
+  async setKind(assistantId: string, factId: string, kind: Fact['kind']): Promise<boolean> {
+    this.touched.set(assistantId, Date.now());
+    return this.db.transaction(async (tx) => {
+      await this.lock(tx, assistantId);
+      const changed = await tx
+        .update(memoryFacts)
+        .set({ kind, updatedAt: new Date() })
+        .where(and(eq(memoryFacts.id, factId), eq(memoryFacts.assistantId, assistantId)))
+        .returning({ id: memoryFacts.id });
+      return changed.length > 0;
     });
   }
 
@@ -469,7 +485,8 @@ export class FactsService {
         .from(memoryFacts)
         .where(target);
       if (!before) return { error: 'no_match' };
-      if (same(before.content, content) && before.kind === write.kind)
+      const kind = write.kind ?? before.kind;
+      if (same(before.content, content) && before.kind === kind)
         return {
           change: 'kept',
           fact: { id: before.id, content: before.content, kind: before.kind },
@@ -483,7 +500,7 @@ export class FactsService {
       }
       const [row] = await tx
         .update(memoryFacts)
-        .set({ content, kind: write.kind, embedding: null, embeddingModel: null, updatedAt: new Date() })
+        .set({ content, kind, embedding: null, embeddingModel: null, updatedAt: new Date() })
         .where(target)
         .returning({ id: memoryFacts.id, content: memoryFacts.content, kind: memoryFacts.kind });
       if (!row) return { error: 'no_match' };
@@ -499,7 +516,7 @@ export class FactsService {
     if (existing.length >= FACTS_MAX) return { error: 'full' };
     const [row] = await tx
       .insert(memoryFacts)
-      .values({ assistantId, userId, content, kind: write.kind, source: write.source })
+      .values({ assistantId, userId, content, kind: write.kind ?? 'fact', source: write.source })
       .returning({ id: memoryFacts.id, content: memoryFacts.content, kind: memoryFacts.kind });
     if (!row) throw new Error('The fact was not saved');
     return { change: 'added', fact: row, before: null };

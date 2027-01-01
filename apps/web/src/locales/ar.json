@@ -232,6 +232,8 @@
       "notes": "من ملاحظات سابقة"
     },
     "moreActions": "إجراءات أخرى لـ «{{fact}}»",
+    "changeToPreference": "تغيير إلى تفضيل",
+    "changeToFact": "تغيير إلى معلومة",
     "deleteTitle": "هل تريد حذف هذه المعلومة؟",
     "deleteBody": "ستُحذف من ذاكرة {{name}}: «{{fact}}». قد تبقى ظاهرة لـ {{name}} في الجزء السابق من المحادثة.",
     "deleteConfirm": "حذف المعلومة",

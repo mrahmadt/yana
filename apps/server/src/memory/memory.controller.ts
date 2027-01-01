@@ -9,6 +9,7 @@ import {
   Inject,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Req,
@@ -44,6 +45,8 @@ const AddFactSchema = z.object({
     .max(FACT_MAX_CHARS, problem('validation.useAtMostCharacters', { count: FACT_MAX_CHARS })),
   kind: z.enum(['fact', 'preference']),
 });
+
+const FactKindSchema = AddFactSchema.pick({ kind: true });
 
 const NOT_HERE = 'memory.notUsed';
 
@@ -93,6 +96,20 @@ export class MemoryController {
       throw new BadRequestException(
         result.error === 'secret' ? 'memory.secret' : result.error === 'full' ? 'memory.full' : 'validation.writeFact',
       );
+  }
+
+  @Patch('facts/:factId')
+  @HttpCode(204)
+  async setKind(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('factId', ParseUUIDPipe) factId: string,
+    @Body() body: unknown,
+  ) {
+    const { kind } = parseBody(FactKindSchema, body);
+    const { mode } = await this.own(request, id);
+    if (mode !== 'advanced') throw new BadRequestException(NOT_HERE);
+    if (!(await this.facts.setKind(id, factId, kind))) throw new NotFoundException('memory.factGone');
   }
 
   @Delete('facts/:factId')

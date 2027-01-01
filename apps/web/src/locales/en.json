@@ -216,6 +216,8 @@
       "notes": "From earlier notes"
     },
     "moreActions": "More actions for {{fact}}",
+    "changeToPreference": "Change to preference",
+    "changeToFact": "Change to fact",
     "deleteTitle": "Delete this fact?",
     "deleteBody": "{{name}} will no longer know: “{{fact}}”. It may still see it in the earlier part of the chat.",
     "deleteConfirm": "Delete fact",

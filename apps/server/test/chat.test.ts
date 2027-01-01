@@ -1485,6 +1485,53 @@ describe('Advanced memory', () => {
     return { ended, id: sent.json.reply.id as string, message: sent.json.message.id as string };
   };
 
+  it('changes a fact to a preference and back, for its own assistant only', async () => {
+    await useAdvanced();
+    const { id: assistant } = await another('Switcher');
+    const { id: other } = await another('Neighbour');
+    const fact = await factOf(assistant, 'Short answers, please');
+    const change = (of: string, body: unknown) => admin.patch(`/api/assistants/${of}/memory/facts/${fact.id}`, body);
+    const kept = async () =>
+      (await yana.db.pool.query('select content, kind, source, embedding from memory_facts where id = $1', [fact.id]))
+        .rows[0];
+    const before = await kept();
+    expect((await change(other, { kind: 'preference' })).status).toBe(404);
+    expect((await change(assistant, { kind: 'other' })).status).toBe(400);
+    expect(await kept()).toEqual(before);
+    expect((await change(assistant, { kind: 'preference' })).status).toBe(204);
+    expect(await kept()).toEqual({ ...before, kind: 'preference' });
+    const { rows } = await yana.db.pool.query(
+      'select updated_at > created_at as later from memory_facts where id = $1',
+      [fact.id],
+    );
+    expect(rows[0].later).toBe(true);
+    expect((await change(assistant, { kind: 'fact' })).status).toBe(204);
+    expect(await kept()).toEqual(before);
+  });
+
+  it('keeps a preference one when the assistant changes its text without a kind', async () => {
+    await useAdvanced();
+    const { id: assistant, chat } = await another('Corrector');
+    const fact = await factOf(assistant, 'Short answers', 'preference');
+    const kept = async () =>
+      (await yana.db.pool.query('select content, kind from memory_facts where id = $1', [fact.id])).rows[0];
+    ai.calls.push({ name: 'remember', args: [{ content: 'Very short answers', replaces: fact.id }] });
+    await sayIn(chat, 'Even shorter, please');
+    expect(await kept()).toEqual({ content: 'Very short answers', kind: 'preference' });
+    ai.calls.push({ name: 'remember', args: [{ content: 'Very short answers', kind: 'fact', replaces: fact.id }] });
+    await sayIn(chat, 'That is only a fact');
+    expect(await kept()).toEqual({ content: 'Very short answers', kind: 'fact' });
+  });
+
+  it('sends the older preferences with a message too, also those that do not fit it', async () => {
+    await useAdvanced();
+    const { id: assistant, chat } = await another('Keeper of ways');
+    for (let at = 1; at <= 20; at++) await factOf(assistant, `Way number ${at}`, 'preference');
+    await sayIn(chat, 'Hello');
+    const sent = ai.requests.at(-1)?.messages.at(-1)?.content ?? '';
+    expect(sent.match(/Way number \d+/g)).toHaveLength(20);
+  });
+
   it('writes no block for a reply stopped while its facts were recalled', async () => {
     await useAdvanced();
     const { id: assistant, chat } = await another('Stopper');
