@@ -3,10 +3,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, isNull, min } from 'drizzle-orm';
 import type { Db } from '../db';
 import { chats, messages, shownCards, user } from '../db/schema';
-import type { SessionUser } from '../guards';
 import { DB } from '../tokens';
 import { UpdatesService } from '../updates/updates.service';
-import { FeatureTips } from './feature-tips';
+import { FeatureTips, type Person } from './feature-tips';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // How long after the person's first message the card asks for support, and how long it stays away once it is closed.
@@ -31,10 +30,7 @@ export class CornerCards {
     @Inject(FeatureTips) private readonly tips: FeatureTips,
   ) {}
 
-  async card(
-    person: Pick<SessionUser, 'id' | 'role'>,
-    repositoryPublic = REPOSITORY_PUBLIC,
-  ): Promise<CornerCard | null> {
+  async card(person: Person, repositoryPublic = REPOSITORY_PUBLIC): Promise<CornerCard | null> {
     const { id, role } = person;
     const [own] = await this.db
       .select({

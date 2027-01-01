@@ -53,7 +53,7 @@ export function CornerCards({ userId, space }: { userId: string; space: SpaceVie
   const key = [...cornerCard, userId];
   const { data } = useQuery({
     queryKey: key,
-    queryFn: () => api<{ card: CornerCard | null }>('GET', '/api/me/card'),
+    queryFn: () => api<{ card: CornerCard | null }>('GET', phone ? '/api/me/card?app=phone' : '/api/me/card'),
     refetchInterval: 3_600_000,
     // Another device may have closed it.
     refetchOnWindowFocus: true,
