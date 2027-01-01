@@ -1,7 +1,7 @@
 import { IDEAS_DEFAULTS, type IdeasPage } from '@app/contracts';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { aiConnections, assistants, ideaRounds, ideas, spaces, user } from '../src/db/schema';
+import { aiConnections, assistants, ideaRounds, ideas, spaces } from '../src/db/schema';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -206,27 +206,64 @@ it('removes an idea for good with Not for me, once', async () => {
   expect((await mira.post(`/api/spaces/${space.work}/ideas/${stays}/refuse`)).status).toBe(404);
 });
 
-it('gives Yana’s settings until the person changes them, and keeps theirs', async () => {
-  expect((await mira.get(SET)).json).toEqual({ ...IDEAS_DEFAULTS, allowed: true });
-  expect(IDEAS_DEFAULTS).toMatchObject({ every: 'weekly', sourcesOff: [], pluginsOff: [], model: null });
+it('gives Yana’s settings for a space until the person changes them, and keeps theirs for that space', async () => {
+  // What the page shows beside the settings: the space's assistants, their plugins, and the last round.
+  const beside = {
+    allowed: true,
+    plugins: [],
+    assistants: [{ id: assistant.home, name: 'Nora' }],
+    webSearch: false,
+    noTools: false,
+    round: { running: false, at: null, outcome: null },
+  };
+  expect((await mira.get(SET)).json).toEqual({ ...IDEAS_DEFAULTS, ...beside });
+  expect(IDEAS_DEFAULTS).toEqual({
+    every: 'weekly',
+    model: null,
+    readingCalls: 15,
+    range: 'twoWeeks',
+    sourcesOff: [],
+    pluginsOff: [],
+    assistantsOff: [],
+  });
   const plugin = '22222222-2222-4222-8222-222222222222';
   const chosen = {
     every: 'daily',
-    sourcesOff: ['files', 'files', 'plugins'],
-    pluginsOff: [plugin],
     model: { connectionId, model: 'test-model', effort: 'high' },
+    readingCalls: 30,
+    range: 'month',
+    sourcesOff: ['files', 'files', 'plugins', 'web'],
+    pluginsOff: [plugin],
+    assistantsOff: [assistant.home, assistant.home],
   };
   expect((await mira.put(SET, chosen)).status).toBe(204);
   expect((await mira.get(SET)).json).toEqual({
     ...chosen,
-    sourcesOff: ['files', 'plugins'],
-    allowed: true,
+    sourcesOff: ['files', 'plugins', 'web'],
+    assistantsOff: [assistant.home],
+    ...beside,
   });
-  // Another person keeps Yana's own.
-  expect((await admin.get(SET)).json).toEqual({ ...IDEAS_DEFAULTS, allowed: true });
+  // The person's other space keeps Yana's own.
+  expect((await mira.get(`/api/spaces/${space.work}/ideas/settings`)).json).toMatchObject(IDEAS_DEFAULTS);
   expect((await mira.put(SET, { ...chosen, every: 'hourly' })).status).toBe(400);
   expect((await mira.put(SET, { ...chosen, sourcesOff: ['vault'] })).status).toBe(400);
+  expect((await mira.put(SET, { ...chosen, readingCalls: 0 })).status).toBe(400);
+  expect((await mira.put(SET, { ...chosen, readingCalls: 51 })).status).toBe(400);
+  expect((await mira.put(SET, { ...chosen, range: 'year' })).status).toBe(400);
+  // Not another person's space, and nobody who is not signed in.
+  expect((await mira.get(`/api/spaces/${space.admins}/ideas/settings`)).status).toBe(404);
+  expect((await mira.put(`/api/spaces/${space.admins}/ideas/settings`, chosen)).status).toBe(404);
   expect((await yana.browser().get(SET)).status).toBe(401);
+  // The last round, as the page tells it.
+  await yana.db.db
+    .insert(ideaRounds)
+    .values({ userId: miraId, spaceId: space.home, ranAt: new Date(), outcome: 'failedAgain', noTools: true });
+  expect((await mira.get(SET)).json).toMatchObject({ noTools: true, round: { running: false, outcome: 'failed' } });
+  await yana.db.db.update(ideaRounds).set({ outcome: null });
+  expect((await mira.get(SET)).json.round).toEqual({ running: true, at: null, outcome: null });
+  // A round that was started long ago and never ended is not being made any more.
+  await yana.db.db.update(ideaRounds).set({ ranAt: new Date(Date.now() - 13 * 60_000) });
+  expect((await mira.get(SET)).json.round.running).toBe(false);
 });
 
 it('takes only a model that a connection offers, with an effort that the model has', async () => {
@@ -262,8 +299,9 @@ it('pauses when the chosen model is gone, without moving to another, and still l
   expect((await mira.put(SET, chosen)).status).toBe(400);
 });
 
-it('takes the ideas of a source off every page for good when the person turns that source off', async () => {
+it('takes off the page of the space, for good, the ideas of what the person turns off there', async () => {
   const file = { sources: [{ kind: 'file' as const, id: '11111111-1111-4111-8111-111111111111' }] };
+  const mail = '33333333-3333-4333-8333-333333333333';
   await idea('home', 'From a file', file);
   await idea('work', 'From a file, other space', file);
   await idea('home', 'From a chat and a file', {
@@ -274,22 +312,32 @@ it('takes the ideas of a source off every page for good when the person turns th
   });
   await idea('home', 'From something else');
   await idea('home', 'About the space', { sources: [{ kind: 'spaceAbout', id: 'about' }] });
+  await idea('home', 'From a mail', { sources: [{ kind: 'plugin', id: mail }] });
+  await idea('home', 'From another plugin', {
+    sources: [{ kind: 'plugin', id: '44444444-4444-4444-8444-444444444444' }],
+  });
   await idea('admins', 'Of another person');
+  const ended = async () =>
+    (await yana.db.db.select({ title: ideas.title }).from(ideas).where(eq(ideas.state, 'gone')))
+      .map((row) => row.title)
+      .sort();
+  // A source, in this space only.
   await mira.put(SET, { ...IDEAS_DEFAULTS, sourcesOff: ['files', 'aboutYou'] });
-  const ended = await yana.db.db.select({ title: ideas.title }).from(ideas).where(eq(ideas.state, 'gone'));
-  expect(ended.map((row) => row.title).sort()).toEqual([
-    'About the space',
-    'From a chat and a file',
-    'From a file',
-    'From a file, other space',
-  ]);
-  expect(await titles(mira, space.home)).toEqual(['From something else']);
-  expect(await titles(mira, space.work)).toEqual([]);
+  expect(await ended()).toEqual(['About the space', 'From a chat and a file', 'From a file']);
+  // One plugin.
+  await mira.put(SET, { ...IDEAS_DEFAULTS, sourcesOff: ['files', 'aboutYou'], pluginsOff: [mail] });
+  expect(await ended()).toEqual(['About the space', 'From a chat and a file', 'From a file', 'From a mail']);
   expect(await titles(admin, space.admins)).toEqual(['Of another person']);
+  // Turned on again, what left stays away.
   expect((await mira.put(SET, IDEAS_DEFAULTS)).status).toBe(204);
+  expect(await ended()).toEqual(['About the space', 'From a chat and a file', 'From a file', 'From a mail']);
   expect(await titles(mira, space.home)).toEqual(['From something else']);
-  const left = await yana.db.db.select({ state: ideas.state }).from(ideas).where(eq(ideas.title, 'From a file'));
-  expect(left).toEqual([{ state: 'gone' }]);
+  // An assistant that is left out: its ideas leave.
+  await mira.put(SET, { ...IDEAS_DEFAULTS, assistantsOff: [assistant.home] });
+  expect(await titles(mira, space.home)).toEqual([]);
+  // The person's other space keeps its own.
+  const [other] = await yana.db.db.select().from(ideas).where(eq(ideas.title, 'From a file, other space'));
+  expect(other?.state).toBe('new');
 });
 
 it('says when the last try to make ideas failed', async () => {
