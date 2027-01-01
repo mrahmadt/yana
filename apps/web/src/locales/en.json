@@ -1734,8 +1734,7 @@
     },
     "placeOffer": {
       "title": "Add <place>{{place}}</place>?",
-      "text": "<name>{{name}}</name> needs to know where it is, then goes on with your request.",
-      "added": "I added “{{place}}” to my places. Please go on."
+      "text": "<name>{{name}}</name> needs to know where it is, then goes on with your request."
     },
     "computerOffer": {
       "title": "Turn on <name>{{name}}</name>’s computer?",

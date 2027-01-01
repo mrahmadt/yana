@@ -49,7 +49,6 @@ export type ToolOutcome = {
   computer?: ToolCall['computer'];
   computerFile?: ToolCall['computerFile'];
   computerOffer?: true;
-  placeOffer?: string;
   computerNote?: ToolCall['computerNote'];
   screenPicture?: ToolCall['screenPicture'];
   plugin?: ToolCall['plugin'];
@@ -78,9 +77,11 @@ export type ToolOutcome = {
 // What a card asks: a tool's own approval, or a server's question.
 export type AskedCall = NonNullable<ReturnType<NonNullable<RunTool['approval']>>> & { question?: ServerQuestion };
 
-// A card for what only the person can give: a code, a key, a login, an answer, a step on the computer.
+// A card for what only the person can give: a code, a key, a login, an answer, a step on the computer, a place.
 export const onlyPerson = (ask: AskedCall) =>
-  Boolean(ask.question || ask.keyAsk || ask.loginAsk || ask.codeAsk || ask.needsYou || ask.cardAsk?.cvc);
+  Boolean(
+    ask.question || ask.keyAsk || ask.loginAsk || ask.codeAsk || ask.needsYou || ask.placeAsk || ask.cardAsk?.cvc,
+  );
 
 // The action in full, for Auto's safety check.
 export const wholeOf = (ask: AskedCall) => ask.whole ?? [ask.action, ask.detail].filter(Boolean).join('. ');
@@ -114,6 +115,7 @@ export type RunTool = {
     payAsk?: PayAsk;
     certAsk?: { host: string; changed?: true };
     needsYou?: true;
+    placeAsk?: { name: string };
     pluginToolId?: string;
     pluginAccountId?: string;
     pluginRelease?: PluginToolRelease;

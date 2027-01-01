@@ -1775,8 +1775,7 @@
     },
     "placeOffer": {
       "title": "¿Agregar <place>{{place}}</place>?",
-      "text": "<name>{{name}}</name> necesita saber dónde está para seguir con lo que pediste.",
-      "added": "Agregué «{{place}}» a mis lugares. Continúa, por favor."
+      "text": "<name>{{name}}</name> necesita saber dónde está para seguir con lo que pediste."
     },
     "computerOffer": {
       "title": "¿Activar la computadora de <name>{{name}}</name>?",

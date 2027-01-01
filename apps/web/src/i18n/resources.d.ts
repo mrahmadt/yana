@@ -656,7 +656,6 @@ export default interface Resources {
         "failed": "The photo could not be read. Try again."
       },
       "placeOffer": {
-        "added": "I added “{{place}}” to my places. Please go on.",
         "text": "<name>{{name}}</name> needs to know where it is, then goes on with your request.",
         "title": "Add <place>{{place}}</place>?"
       },

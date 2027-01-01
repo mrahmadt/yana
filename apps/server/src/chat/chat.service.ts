@@ -647,7 +647,6 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
   ...(outcome.computerOffer && { computerOffer: outcome.computerOffer }),
-  ...(outcome.placeOffer && { placeOffer: outcome.placeOffer }),
   ...(outcome.computerNote && { computerNote: outcome.computerNote }),
   ...(outcome.screenPicture && { screenPicture: outcome.screenPicture }),
   ...(outcome.pluginView && { pluginView: outcome.pluginView }),
@@ -677,6 +676,11 @@ const NO_CODE = {
   person: 'The person chose Not now on the card for the code, so nothing was typed.',
   earlier: 'The person chose Not now for a code earlier in this reply.',
   message: NOT_ALLOWED.message.reason,
+} as const;
+// Why a place was not added, on a card that asks for one.
+const NO_PLACE = {
+  person: 'The person chose Not now on the card for the place, so it was not added.',
+  earlier: 'The person chose Not now for a place earlier in this reply.',
 } as const;
 // The same for a Needs you that the person did not do: Skip, a new message, no answer, Stop.
 const SKIPPED = {
@@ -3629,6 +3633,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           summary:
             how === 'message' ? 'No code: you wrote instead' : `No code for ${ask.codeAsk.host}: you chose Not now`,
         });
+      if (ask.placeAsk && (how === 'person' || how === 'earlier'))
+        return refuse({
+          output: deniedResult(NO_PLACE[how]),
+          status: 'failed',
+          summary: `Not added: the place “${ask.placeAsk.name}”`,
+        });
       return refuse({
         output: deniedResult(NOT_ALLOWED[how].reason, how === 'message'),
         status: 'failed',
@@ -3664,6 +3674,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(ask.payAsk && { payAsk: ask.payAsk }),
       ...(ask.certAsk && { certAsk: ask.certAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
+      ...(ask.placeAsk && { placeAsk: ask.placeAsk }),
       ...((ask.pluginToolId || ask.vault) && !ask.again && !ask.onceOnly && { always: true as const }),
       ...(ask.vault && { vaultUse: ask.vault.use }),
       ...(ask.again && { again: true as const }),
@@ -4779,7 +4790,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
       ...(run.choices.places && {
-        ...placesTools(this.places, person.id, changeRestriction),
+        ...placesTools(this.places, person.id, changeRestriction, run.id),
         current_location: locationTool(this.locationAsks, this.phones, {
           userId: person.id,
           assistant,
