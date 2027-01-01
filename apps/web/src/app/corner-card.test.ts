@@ -62,7 +62,7 @@ describe('the corner card', () => {
   it('has a way on for every tip', () => {
     for (const tip of FEATURE_TIPS) {
       const html = page({ kind: 'tip', tip });
-      expect(html).toMatch(/class="button primary"/);
+      expect(html).toMatch(/class="button primary ?"/);
       expect(html).not.toContain('cards.tips');
     }
   });
