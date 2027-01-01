@@ -1,11 +1,13 @@
 export { SearchError, type SearchResult } from './http';
 export {
+  iconLinks,
   isPublicAddress,
   markdownPicture,
   type Page,
   PageError,
   type PagePicture,
   readableText,
+  readBytes,
   readPage,
   type Sent,
   sendOnce,

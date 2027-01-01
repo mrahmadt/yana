@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { isPublicAddress, readableText, readPage } from './page';
+import { iconLinks, isPublicAddress, readableText, readBytes, readPage } from './page';
 
 const ARTICLE = `<!doctype html><html><head><title>Kites of Riyadh</title></head><body>
 <nav>Home · News · Shop · Sign in</nav>
@@ -305,5 +305,23 @@ describe('the pictures of a page', () => {
   it('has none for a page without pictures, nor for text or JSON', async () => {
     expect(readableText(page('', WORDS), PAGE_URL).pictures).toEqual([]);
     expect((await readPage(`${base}/json`, allow)).pictures).toEqual([]);
+  });
+});
+
+describe('a site icon', () => {
+  it('reads the links of the head, the largest first, and the manifest', () => {
+    const head = `<base href="https://cdn.example.com/a/"><link rel="shortcut icon" href="16.png" sizes="16x16">
+      <link rel="apple-touch-icon" href="/180.png" sizes="180x180"><link rel="icon" href="x.svg">
+      <link rel="mask-icon" href="mask.svg"><link rel="icon" href="data:,"><link rel="manifest" href="site.json">`;
+    expect(iconLinks(`<html><head>${head}</head><body></body></html>`, 'https://example.com/')).toEqual({
+      icons: ['https://cdn.example.com/a/x.svg', 'https://cdn.example.com/180.png', 'https://cdn.example.com/a/16.png'],
+      manifest: 'https://cdn.example.com/a/site.json',
+    });
+  });
+
+  it('reads any file of a public address, and none of a private one', async () => {
+    expect((await readBytes(`${base}/pdf`, allow)).bytes.toString()).toBe('%PDF-1.7');
+    await expect(readBytes(`${base}/pdf`)).rejects.toMatchObject({ kind: 'blocked' });
+    await expect(readBytes(`${base}/to-private`, allow)).rejects.toMatchObject({ kind: 'blocked' });
   });
 });

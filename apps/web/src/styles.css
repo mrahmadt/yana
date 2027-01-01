@@ -8041,6 +8041,19 @@ a.file-card:hover {
   color: var(--color-ink);
 }
 
+/* A website's own icon, in place of its kind's. */
+.vault-icon.site {
+  padding: var(--space-4);
+  border: 1px solid var(--color-separator);
+  background: var(--color-logo-tile);
+}
+
+.vault-icon.site img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+
 /* What kind of thing it is, by color too. */
 .vault-icon[data-kind="login"] {
   background: var(--color-information-soft);
@@ -8058,6 +8071,19 @@ a.file-card:hover {
 .vault-icon[data-kind="document"] {
   background: var(--color-warning-soft);
   color: var(--color-warning);
+}
+
+.vault-icon.card-logo {
+  padding: var(--space-4);
+  border: 1px solid var(--color-separator);
+  background: var(--color-logo-tile);
+}
+
+.vault-icon.card-logo img {
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  object-fit: contain;
 }
 
 .vault-only {
