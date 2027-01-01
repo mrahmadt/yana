@@ -43,7 +43,7 @@ const ideasOf = (...list: Written[]) => ({ text: JSON.stringify({ ideas: list.ma
 const ai = {
   limit: (_request: Asked): number | null => null,
   asked: [] as Asked[],
-  step: (_request: Asked, _at: number): Step => ideasOf(),
+  step: (_request: Asked, _at: number): Step | Promise<Step> => ideasOf(),
   refuseTools: false,
   url: '',
   server: null as Server | null,
@@ -116,7 +116,7 @@ beforeAll(async () => {
     request.on('data', (part) => {
       body += part;
     });
-    request.on('end', () => {
+    request.on('end', async () => {
       const parsed = JSON.parse(body) as Asked;
       const round = String(parsed.messages[0]?.content ?? '').includes('You choose ideas for what');
       if (round && ai.refuseTools && parsed.tools) {
@@ -132,7 +132,7 @@ beforeAll(async () => {
         const message = `This model's maximum context length is ${limit} tokens. Please reduce the length of the messages.`;
         return void response.end(JSON.stringify({ error: { message, code: 'context_length_exceeded' } }));
       }
-      const next: Step = round ? ai.step(parsed, ai.asked.length - 1) : { text: 'ok' };
+      const next: Step = round ? await ai.step(parsed, ai.asked.length - 1) : { text: 'ok' };
       response.setHeader('content-type', 'text/event-stream');
       if ('calls' in next) {
         send(response, {
@@ -599,6 +599,22 @@ describe('a round of ideas that reads by itself', () => {
     expect(box.asked).toEqual([]);
   });
 
+  it('reads no more of what the person turns off while the round is being made', async () => {
+    const off = [{ pluginsOff: [plugin.id] }, { sourcesOff: ['plugins'] }, { assistantsOff: [nora] }];
+    for (const change of off) {
+      await sam.put(SET, IDEAS_DEFAULTS);
+      box.asked = [];
+      ai.asked = [];
+      ai.step = async (_request, at) => {
+        if (at === 1) await sam.put(SET, { ...IDEAS_DEFAULTS, ...change });
+        return at < 2 ? { calls: [{ name: at ? 'mail__get_mail' : list, args: { id: 'm1' } }] } : ideasOf();
+      };
+      await run();
+      expect(box.asked.map((each) => each.tool)).toEqual(['list_mail']);
+    }
+    await sam.put(SET, IDEAS_DEFAULTS);
+  });
+
   it('reads as many times as the space’s settings say, and tells the page when the model takes no tools', async () => {
     const own = (await sam.get(SET)).json;
     expect(own).toMatchObject({ readingCalls: IDEA_READING_CALLS, noTools: false, webSearch: false });
@@ -681,6 +697,18 @@ describe('a round of ideas that reads by itself', () => {
     ai.step = (_request, at) => (at === 0 ? call : idea('a1', 'Nora'));
     expect(await run()).toBe('none');
     expect(results()[0]).toContain(OFFER);
+    // Nor one that links something else and only names that mail among its sources.
+    await sam.put('/api/me/about-you', { aboutYou: 'I give a workshop in March.' });
+    const aside = JSON.parse(idea('a1', 'Nora').text);
+    aside.ideas[0] = {
+      ...aside.ideas[0],
+      text: 'You give [[a workshop in March|about-you]]. Nora can draft your answer.',
+      sources: ['about-you', 'x1'],
+      link: undefined,
+    };
+    ai.asked = [];
+    ai.step = (_request, at) => (at === 0 ? call : { text: JSON.stringify(aside) });
+    expect(await run()).toBe('none');
     ai.asked = [];
     // A tool that only the Work account may use takes no account. The mail it opens has no address: the list's counts.
     await sam.put(`/api/plugins/${plugin.id}/tools/${tool('get_mail')}`, {
@@ -798,7 +826,7 @@ describe('the checks on an idea from what the round read', () => {
     );
     expect(why({ text: 'A [[page|x3]] says so. Nora can read it.' })).toBe('an address that the result does not hold');
     expect(why({ text: 'Lina wrote about [[your lease|x1]]. Maya can draft your answer.', assistant: 'a2' })).toBe(
-      'the assistant does not hold the linked source',
+      'the assistant does not hold a source',
     );
     expect(why({ text: 'Lina wrote about [[your lease|x9]]. Nora can draft your answer.' })).toBe(
       'not exactly one link to a known source',

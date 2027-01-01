@@ -1,4 +1,5 @@
 import type { ChatTool } from '@app/ai';
+import type { IdeasSettings } from '@app/contracts';
 import { isInputRequiredResult } from '@modelcontextprotocol/client';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
@@ -91,7 +92,8 @@ export class IdeaReading {
 
   // The tools for a round. `team`: the space's assistants that take part; `pluginsOff`: the plugins left out;
   // `calls`: the most calls that read; `chars`: the most characters of one answer; `room`: how many tokens, as `size`
-  // counts a text, the tools and all that they give may take together.
+  // counts a text, the tools and all that they give may take together; `own`: the space's settings as they are now,
+  // asked before each call, so that what the person turns off during the round is read no more.
   async offer(
     userId: string,
     team: string[],
@@ -103,6 +105,7 @@ export class IdeaReading {
       chars: number;
       room: number;
       size: (text: string) => number;
+      own: () => Promise<IdeasSettings>;
     },
     signal: AbortSignal,
   ): Promise<Offered> {
@@ -196,7 +199,10 @@ export class IdeaReading {
               holders: account?.holders ?? [],
             };
             return read(from, async () => {
-              const assistantId = account?.holders[0];
+              const own = await options.own();
+              if (own.every === 'off' || own.sourcesOff.includes('plugins') || own.pluginsOff.includes(choice.pluginId))
+                return null;
+              const assistantId = account?.holders.find((id) => !own.assistantsOff.includes(id));
               if (!account || !assistantId) return null;
               // As the person's rules are now: the plugin may have been taken away, or the tool changed, meanwhile.
               const server = await this.plugins.accountFor(
@@ -249,6 +255,8 @@ export class IdeaReading {
         input: web.input,
         run: (input, call) =>
           read({ ref: { kind: 'web', id: 'web' }, plugin: null, account: null, holders: null }, async () => {
+            const own = await options.own();
+            if (own.every === 'off' || own.sourcesOff.includes('web')) return null;
             const outcome = await web.run(input, { signal, callId: call.id, step: call.step });
             return outcome.status === 'done' ? JSON.stringify(outcome.output) : null;
           }),

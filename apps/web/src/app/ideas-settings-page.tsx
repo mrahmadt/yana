@@ -14,7 +14,7 @@ import {
 } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Lightbulb } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
@@ -24,7 +24,7 @@ import { LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatNumber, isolate } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
-import { forgetIdeas, settingsKey, useIdeasSettings } from './ideas';
+import { forgetIdeas, settingsKey, useIdeasChoices, useIdeasSettings } from './ideas';
 import { modelName, useModelChoices } from './model-names';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -53,11 +53,7 @@ function IdeasSettingsPage({ space }: { space: SpaceView }) {
   const key = settingsKey(space.id);
   const { view, ended, running } = useIdeasSettings(space.id);
   const choices = useModelChoices();
-  const [failed, setFailed] = useState<{ at: At; text: string } | null>(null);
-  // What the person chose and the server has not saved yet. It is shown over what the server says.
-  const [unsaved, setUnsaved] = useState<IdeasSettings | null>(null);
-  const wanted = useRef<{ at: At; value: IdeasSettings } | null>(null);
-  const sending = useRef(false);
+  const { unsaved, failed, save: keep } = useIdeasChoices<At>(space.id);
   // Get ideas now: why no round was started.
   const [asking, setAsking] = useState(false);
   const [told, setTold] = useState<'full' | 'notReady' | { failed: string } | null>(null);
@@ -74,35 +70,11 @@ function IdeasSettingsPage({ space }: { space: SpaceView }) {
 
   const { allowed, plugins, assistants, webSearch, noTools, round: _round, ...saved } = view.data;
   const own = unsaved ?? saved;
-  // The choices are saved one after the other, always the newest.
-  const save = async (at: At, change: Partial<IdeasSettings>) => {
-    wanted.current = { at, value: { ...(wanted.current?.value ?? own), ...change } };
-    setUnsaved(wanted.current.value);
-    setFailed(null);
-    if (sending.current) return;
-    sending.current = true;
-    while (wanted.current) {
-      const now: { at: At; value: IdeasSettings } = wanted.current;
-      try {
-        await api('PUT', `${path}/settings`, now.value);
-        // What was read before this does not hold the choice.
-        await client.cancelQueries({ queryKey: key });
-        client.setQueryData<IdeasSettingsView>(key, (known) => known && { ...known, ...now.value });
-      } catch (cause) {
-        if (wanted.current === now) setFailed({ at: now.at, text: errorText(cause) });
-      }
-      if (wanted.current === now) wanted.current = null;
-    }
-    sending.current = false;
-    setUnsaved(null);
-    void client.invalidateQueries({ queryKey: key });
-    // The page and the number on the side menu follow the settings.
-    await forgetIdeas(client);
-  };
+  const save = (at: At, change: Partial<IdeasSettings>) => keep(at, own, change);
   const problem = (at: At) =>
     failed?.at === at && (
       <p className="field-error" role="alert">
-        {failed.text}
+        {errorText(failed.cause)}
       </p>
     );
   // One of a list that is turned off: added to it, or taken from it.

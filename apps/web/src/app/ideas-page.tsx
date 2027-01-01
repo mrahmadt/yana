@@ -51,7 +51,7 @@ function Ideas({ space }: { space: SpaceView }) {
   const scope = { userId: me.user.id, spaceId: space.id };
   const page = useIdeas(scope);
   // A round that was started with Get ideas now: its ideas come onto this page when it ends.
-  const { running } = useIdeasSettings(space.id);
+  const { running, ended } = useIdeasSettings(space.id);
   const [failed, setFailed] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState<{ file: FileRef; assistantId: string } | null>(null);
   const shown = page.data?.ideas;
@@ -130,6 +130,9 @@ function Ideas({ space }: { space: SpaceView }) {
         }
       />
       {running && <Waiting label={t('settings.ideas.now.running')} />}
+      {ended === 'none' && <Notice>{t('settings.ideas.now.none')}</Notice>}
+      {/* A round that failed is told by the page's state; one that was broken off only here. */}
+      {ended === 'failed' && state === 'ready' && <Notice tone="warning">{t('settings.ideas.now.failed')}</Notice>}
       {failed && <Notice tone="error">{failed}</Notice>}
       {stopped && shown.length > 0 && (
         <Notice tone="warning">

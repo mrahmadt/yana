@@ -267,8 +267,9 @@ export function checkIdeas(
                 ? 'an address that the result does not hold'
                 : !assistant ||
                     (linked ? linked.assistantId !== null && linked.assistantId !== assistant.id : false) ||
-                    (reading?.holders ? !reading.holders.includes(assistant.id) : false)
-                  ? 'the assistant does not hold the linked source'
+                    // Each result of a plugin that it rests on, not only the linked one.
+                    keys.some((key) => read.get(key)?.holders?.includes(assistant.id) === false)
+                  ? 'the assistant does not hold a source'
                   : !idea.text.includes(assistant.name)
                     ? 'the text does not name its assistant'
                     : steers(idea)

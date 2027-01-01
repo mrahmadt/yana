@@ -1,4 +1,12 @@
-import type { Idea, IdeaLink, IdeaPicture, IdeasPage, IdeasRound, IdeasSettingsView } from '@app/contracts';
+import type {
+  Idea,
+  IdeaLink,
+  IdeaPicture,
+  IdeasPage,
+  IdeasRound,
+  IdeasSettings,
+  IdeasSettingsView,
+} from '@app/contracts';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
@@ -76,6 +84,50 @@ export function useIdeasSettings(spaceId: string) {
     }
   }, [round, client]);
   return { view, ended, running: round?.running ?? false };
+}
+
+// What the person chose and the server has not saved yet, and the control whose choice could not be saved. Kept beside
+// the settings of the space, not in the page: a page that is opened again goes on with the same choices.
+type Unsaved<At> = { value: IdeasSettings | null; failed: { at: At; cause: unknown } | null };
+const queues = new Map<string, { at: unknown; value: IdeasSettings }>();
+
+export function useIdeasChoices<At>(spaceId: string) {
+  const client = useQueryClient();
+  const key = ['ideas-unsaved', spaceId];
+  const { data } = useQuery<Unsaved<At>>({
+    queryKey: key,
+    queryFn: () => ({ value: null, failed: null }),
+    initialData: { value: null, failed: null },
+    enabled: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  // The choices are saved one after the other, always the newest.
+  const save = async (at: At, own: IdeasSettings, change: Partial<IdeasSettings>) => {
+    const sending = queues.get(spaceId);
+    const value = { ...(sending?.value ?? own), ...change };
+    queues.set(spaceId, { at, value });
+    client.setQueryData<Unsaved<At>>(key, { value, failed: null });
+    if (sending) return;
+    let failed: Unsaved<At>['failed'] = null;
+    for (let now = queues.get(spaceId); now; now = queues.get(spaceId)) {
+      failed = null;
+      try {
+        await api('PUT', `/api/spaces/${spaceId}/ideas/settings`, now.value);
+        // What was read before this does not hold the choice.
+        await client.cancelQueries({ queryKey: settingsKey(spaceId) });
+        const { value } = now;
+        client.setQueryData<IdeasSettingsView>(settingsKey(spaceId), (known) => known && { ...known, ...value });
+      } catch (cause) {
+        failed = { at: now.at as At, cause };
+      }
+      if (queues.get(spaceId) === now) queues.delete(spaceId);
+    }
+    client.setQueryData<Unsaved<At>>(key, { value: null, failed });
+    void client.invalidateQueries({ queryKey: settingsKey(spaceId) });
+    // The page and the number on the side menu follow the settings.
+    await forgetIdeas(client);
+  };
+  return { unsaved: data.value, failed: data.failed, save };
 }
 
 // The new ideas that the server has not been told of yet, among those that a reading showed. Null: nothing to tell.
