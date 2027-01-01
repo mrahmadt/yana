@@ -256,14 +256,15 @@ export class IdeaReading {
 
     // Too many tools for the model's window: nothing is read.
     room -= options.size(fixed);
-    const fits = room >= ROOM_MIN;
+    // Room for one call at least, or the tools are not offered at all.
+    const fits = room >= ROOM_MIN + CALL_TOKENS;
     return {
       tools: fits ? tools : {},
       readings,
       plugins: [...names].sort(),
       web: Boolean(web),
       asked: () => asked,
-      ended: () => asked >= options.calls || room < ROOM_MIN,
+      ended: () => asked >= options.calls || room < ROOM_MIN + CALL_TOKENS,
     };
   }
 }
