@@ -1233,6 +1233,7 @@ export class AiService implements OnApplicationBootstrap {
     for await (const part of streamReply(credential(), ref.model, input, {
       onCredentialChange: save,
       reasoningEffort: ref.effort ?? undefined,
+      session: meta.routineRunId ?? meta.chatId ?? undefined,
       signal,
     })) {
       if (part.type === 'usage' && !meta.routineRunId) void record(part.step, part.usage, part.wentOn);

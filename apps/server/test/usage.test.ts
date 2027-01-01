@@ -1,8 +1,12 @@
 import { type ServerUsage, type SpaceUsage, usageTokens } from '@app/contracts';
-import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AiService } from '../src/ai/ai.service';
+import { aiConnections } from '../src/db/schema';
+import type { SecretBox } from '../src/secret-box';
 import { datesBetween, localMidnight } from '../src/settings/usage.service';
 import { createSetupLink } from '../src/setup/links';
+import { SECRET_BOX } from '../src/tokens';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 const ADMIN = { name: 'Robin Admin', email: 'admin@example.com', password: 'correct horse 1' };
@@ -300,4 +304,39 @@ describe('usage', () => {
     });
     expect((await query('select count(*)::int as n from ai_usage')).rows[0].n).toBe(before - 1);
   });
+});
+
+it('names the chat, or the routine run, to a ChatGPT plan, which finds its cache by it', async () => {
+  const tokens = { clientId: 'c', subject: 's', email: null, accessToken: 'a', refreshToken: 'r' };
+  const credential = yana.app
+    .get<SecretBox>(SECRET_BOX)
+    .sealJson({ provider: 'chatgpt', tokens: { ...tokens, expiresAt: Date.now() + 3_600_000 } });
+  const [row] = await yana.db.db
+    .insert(aiConnections)
+    .values({ provider: 'chatgpt', label: 'ChatGPT', credential })
+    .returning();
+  const connectionId = row?.id ?? '';
+  const sessions: (string | null)[] = [];
+  const real = globalThis.fetch;
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (String(input) !== 'https://api.openai.com/v1/responses') return real(input, init);
+    sessions.push(new Headers(init?.headers).get('session-id'));
+    return Response.json({ error: { message: 'stop here' } }, { status: 500 });
+  });
+  try {
+    const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }], maxRetries: 0 };
+    for (const meta of [
+      { kind: 'reply' as const, chatId: 'chat-1' },
+      { kind: 'routine' as const, routineRunId: 'run-1' },
+    ]) {
+      const reply = yana.app
+        .get(AiService)
+        .streamReply({ connectionId, model: 'gpt-6.3-astra' }, request, AbortSignal.timeout(10_000), meta);
+      await expect(reply.next()).rejects.toMatchObject({ status: 500 });
+    }
+    expect(sessions).toEqual(['chat-1', 'run-1']);
+  } finally {
+    fetch.mockRestore();
+    await yana.db.db.delete(aiConnections).where(eq(aiConnections.id, connectionId));
+  }
 });
