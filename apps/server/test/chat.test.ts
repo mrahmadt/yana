@@ -4180,6 +4180,8 @@ describe('webhook routine work', () => {
       ai.refuse = [];
     }
     expect(await row()).toMatchObject({ autoPaused: true, enabled: false, failures: 3 });
+    // The tab of its routines counts it as one that needs attention.
+    expect((await admin.get(item.replace(/\/routines\/.*/, '/counts'))).json).toMatchObject({ routineProblems: 1 });
     expect((await send(order('late'))).status).toBe(409);
   });
 
@@ -4896,7 +4898,7 @@ describe('assistant states', () => {
     const seen = await listed();
     expect(isUnread(seen.newest, seen.read)).toBe(false);
     // The numbers of its tabs, for its own person only.
-    expect((await admin.get(`/api/assistants/${states}/counts`)).json).toEqual({ openWork: 0, routines: 0 });
+    expect((await admin.get(`/api/assistants/${states}/counts`)).json).toEqual({ openWork: 0, routineProblems: 0 });
     expect((await sara.get(`/api/assistants/${states}/counts`)).status).toBe(404);
     // Not someone else's chat, not the person's own message, not a try that does not exist.
     expect((await sara.post(`/api/chats/${chat}/read`, { messageId: reply.id, attempt: 1 })).status).toBe(404);

@@ -2,6 +2,7 @@ import {
   type AssistantCounts,
   type AssistantView,
   isUnread,
+  needsAttention,
   type OpenWorkView,
   type RoutinesView,
   type SavedReplyMark,
@@ -193,12 +194,12 @@ function AssistantFrame({
             >
               {(close) => (
                 <>
-                  {pages.map(({ to, label, Icon, count }) => (
+                  {pages.map(({ to, label, Icon, count, alert }) => (
                     <NavLink key={to} role="menuitem" className="menu-item" to={to} end onClick={close}>
                       <Icon size={16} aria-hidden="true" />
                       <span className="nav-name">{label}</span>
                       {to === base && news && <NewReply />}
-                      {Boolean(count) && <span className="page-tab-count">{count}</span>}
+                      <TabCount count={count} alert={alert} />
                     </NavLink>
                   ))}
                   <hr className="menu-separator" />
@@ -287,13 +288,24 @@ function AssistantFrame({
   );
 }
 
+// The number beside a tab's name. `alert`: it counts what needs attention, in red.
+function TabCount({ count, alert }: { count?: number; alert?: boolean }) {
+  const { t } = useTranslation();
+  if (!count) return null;
+  return (
+    <span className={alert ? 'page-tab-count alert' : 'page-tab-count'}>
+      {count}
+      {alert && <span className="visually-hidden"> {t('routines.groups.attention')}</span>}
+    </span>
+  );
+}
+
 // The number a tab shows, from the list its page has read.
 function countOf(key: unknown, data: unknown): Partial<AssistantCounts> | null {
   if (key === 'open-work')
     return { openWork: (data as OpenWorkView).items.filter((item) => item.status === 'open').length };
   if (key === 'routines') {
-    const { routines, atPlaces } = data as RoutinesView;
-    return { routines: routines.length + atPlaces.length };
+    return { routineProblems: (data as RoutinesView).routines.filter(needsAttention).length };
   }
   return null;
 }
@@ -332,7 +344,8 @@ function usePages(assistantId: string, base: string, memory: boolean) {
       to: `${base}/routines`,
       label: t('settings.pages.assistant.routines'),
       Icon: CalendarClock,
-      count: counts?.routines,
+      count: counts?.routineProblems,
+      alert: true,
     },
     ...(memory ? [{ to: `${base}/memory`, label: t('settings.pages.assistant.memory'), Icon: Brain }] : []),
   ];
@@ -359,12 +372,12 @@ function Tabs({ pages, name, news }: { pages: ReturnType<typeof usePages>; name:
   }, [pathname]);
   return (
     <nav ref={nav} className="page-tabs with-tabs" aria-label={t('pages.tabsOf', { name })}>
-      {pages.map(({ to, label, Icon, count }, index) => (
+      {pages.map(({ to, label, Icon, count, alert }, index) => (
         <NavLink key={to} to={to} end className="page-tab">
           <Icon size={16} aria-hidden="true" />
           {label}
           {index === 0 && news && <NewReply />}
-          {Boolean(count) && <span className="page-tab-count">{count}</span>}
+          <TabCount count={count} alert={alert} />
         </NavLink>
       ))}
     </nav>

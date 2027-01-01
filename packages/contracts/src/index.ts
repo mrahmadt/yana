@@ -354,8 +354,8 @@ export type Dictated = { text: string };
 // A short sample: `voice` null is the default voice.
 export const VoiceSampleRequestSchema = z.object({ voice: VoiceChoiceSchema.nullable() });
 
-// How many open pieces of work and routines an assistant has, for its tabs.
-export type AssistantCounts = { openWork: number; routines: number };
+// How many open pieces of work an assistant has, and how many of its routines need attention, for its tabs.
+export type AssistantCounts = { openWork: number; routineProblems: number };
 
 export type AssistantView = {
   id: string;

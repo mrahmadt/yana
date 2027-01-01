@@ -496,11 +496,19 @@ export class AppController {
   @UseGuards(SignedInGuard)
   async counts(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<AssistantCounts> {
     const { row } = await this.ownAssistant(request, id);
-    const [ofOpenWork, ofRoutines] = await Promise.all([
+    const [ofOpenWork, ofProblems] = await Promise.all([
       this.db.$count(openWork, and(eq(openWork.assistantId, row.id), eq(openWork.status, 'open'))),
-      this.db.$count(routines, eq(routines.assistantId, row.id)),
+      // As `needsAttention`: work that Yana paused, or whose last run failed.
+      this.db.$count(
+        routines,
+        and(
+          eq(routines.assistantId, row.id),
+          eq(routines.kind, 'work'),
+          sql`(${routines.autoPaused} or jsonb_array_length(${routines.causes}) > 0)`,
+        ),
+      ),
     ]);
-    return { openWork: ofOpenWork, routines: ofRoutines };
+    return { openWork: ofOpenWork, routineProblems: ofProblems };
   }
 
   // Changes the assistant's settings that are sent; the others stay. Null for the models, the effort level and the

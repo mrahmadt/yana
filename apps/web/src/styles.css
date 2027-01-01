@@ -3026,6 +3026,11 @@ html[data-move="back"]::view-transition-new(root) {
   line-height: var(--text-metadata-line-height);
 }
 
+.page-tab-count.alert {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
 .menu-item > .page-tab-count {
   margin-inline-start: auto;
 }
