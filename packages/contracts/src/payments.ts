@@ -21,7 +21,6 @@ export const PAY_CURRENCIES = [
   'GBP',
   'HKD',
   'IDR',
-  'ILS',
   'INR',
   'JOD',
   'JPY',
