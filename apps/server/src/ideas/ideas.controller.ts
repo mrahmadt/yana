@@ -84,7 +84,7 @@ export class IdeasController {
   @Post('now')
   @HttpCode(200)
   async now(@Req() request: AuthedRequest, @Param('spaceId', ParseUUIDPipe) spaceId: string): Promise<IdeasNow> {
-    return { result: await this.rounds.now(idOf(request), spaceId) };
+    return this.rounds.now(idOf(request), spaceId);
   }
 
   @Post(':id/refuse')

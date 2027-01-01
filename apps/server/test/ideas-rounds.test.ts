@@ -852,12 +852,41 @@ describe('the settings of a space for its rounds', () => {
     expect(await run()).toBe('ideas');
     for (const words of ['Maya', 'how much is the rent', '900 euros']) expect(prompt()).not.toContain(words);
     expect(await titles()).toEqual(['Send the lease notice in time']);
+    // An idea for Nora that rests on Maya's chat too leaves with Maya, and the model is not told its title again.
+    await settings({});
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [
+          written({
+            title: 'Of both chats',
+            text: `You asked [[when the lease is over|${keyOf(request, 'when is the lease over')}]]. Nora can check.`,
+            sources: [keyOf(request, 'when is the lease over'), keyOf(request, 'how much is the rent')],
+          }),
+        ],
+      });
+    expect(await run()).toBe('ideas');
+    expect(await titles()).toContain('Of both chats');
+    expect((await settings({ assistantsOff: [maya] })).status).toBe(204);
+    expect(await titles()).not.toContain('Of both chats');
+    await run();
+    expect(prompt()).not.toContain('Of both chats');
     // Both left out: no round.
     await yana.db.db.delete(ideaRounds);
     await settings({ assistantsOff: [maya, nora] });
     ai.asked = [];
     expect(await run()).toBeNull();
     expect(ai.asked).toEqual([]);
+  });
+
+  it('makes one round when Get ideas now is pressed twice at the same moment, and counts its messages', async () => {
+    await say(nora, 'user', 'When is the lease over?');
+    const answers = await Promise.all([now(), now(), now()]);
+    for (const answer of answers) expect(answer).toEqual({ result: 'started', since: expect.any(String) });
+    // Claimed with the newest message: should the server stop now, the same messages are not paid for again.
+    const [claimed] = await yana.db.db.select().from(ideaRounds).where(eq(ideaRounds.spaceId, spaceId));
+    expect(claimed?.messageSeq).toBeGreaterThan(0);
+    await until(async () => !(await view()).round.running);
+    expect(ai.asked).toHaveLength(1);
   });
 
   it('makes a round at once with Get ideas now, whatever is due, and says how it ended', async () => {
@@ -880,11 +909,11 @@ describe('the settings of a space for its rounds', () => {
         ],
       });
     };
-    expect(await now()).toEqual({ result: 'started' });
+    expect(await now()).toEqual({ result: 'started', since: expect.any(String) });
     await until(() => ai.asked.length === 1);
-    expect((await view()).round).toEqual({ running: true, at: null, outcome: null });
+    expect((await view()).round).toEqual({ running: true, since: expect.any(String), at: null, outcome: null });
     // Asked again while it is made: the same round.
-    expect(await now()).toEqual({ result: 'started' });
+    expect(await now()).toEqual({ result: 'started', since: expect.any(String) });
     release();
     await until(async () => !(await view()).round.running);
     expect((await view()).round).toMatchObject({ running: false, outcome: 'ideas', at: expect.any(String) });
@@ -893,7 +922,7 @@ describe('the settings of a space for its rounds', () => {
 
     // A round that fails says so.
     ai.status = 500;
-    expect(await now()).toEqual({ result: 'started' });
+    expect(await now()).toEqual({ result: 'started', since: expect.any(String) });
     await until(async () => !(await view()).round.running);
     expect((await view()).round.outcome).toBe('failed');
     ai.status = 200;
@@ -962,6 +991,22 @@ describe('the rounds that are due', () => {
     expect(ai.asked).toHaveLength(1);
     expect(await round()).toMatchObject({ outcome: 'ideas' });
     expect(await titles()).toEqual(['Idea of round 1']);
+  });
+
+  it('does not count the messages to an assistant that the person left out', async () => {
+    await chatty(1);
+    for (let n = 0; n < 9; n += 1) await say(maya, 'user', `For Maya, part ${n}.`, 8);
+    await settings({ assistantsOff: [maya] });
+    await sweep();
+    expect(ai.asked).toHaveLength(0);
+    await chatty(9);
+    await say(maya, 'user', 'The newest, for Maya.', 0);
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
+    // Nothing new for Nora: no round a week later.
+    await ago(8 * DAY_MS);
+    await sweep();
+    expect(ai.asked).toHaveLength(1);
   });
 
   it('makes a round when the person’s setting says so, by the days of the space’s time zone', async () => {

@@ -172,6 +172,15 @@ export class IdeaSources {
     };
   }
 
+  // The person's newest message to the assistants of the space that are not left out.
+  async newestIn(userId: string, spaceId: string, own: IdeasSettings): Promise<number> {
+    const team = await this.db
+      .select({ id: assistants.id })
+      .from(assistants)
+      .where(and(eq(assistants.spaceId, spaceId), eq(assistants.userId, userId)));
+    return this.newest(team.map((each) => each.id).filter((id) => !own.assistantsOff.includes(id)));
+  }
+
   private async newest(ids: string[]): Promise<number> {
     const [row] = await this.db
       .select({ seq: sql<number>`coalesce(max(${messages.seq}), 0)`.mapWith(Number) })
@@ -435,6 +444,63 @@ export class IdeaSources {
         .where(and(inArray(ideas.id, lost), inArray(ideas.state, ['new', 'seen'])));
   }
 
+  // The ideas on the person's page in the space that rest on something of one of these assistants.
+  async restingOn(userId: string, spaceId: string, assistantIds: string[]): Promise<string[]> {
+    if (!assistantIds.length) return [];
+    const rows = await this.db
+      .select({ id: ideas.id, sources: ideas.sources })
+      .from(ideas)
+      .where(and(eq(ideas.userId, userId), eq(ideas.spaceId, spaceId), inArray(ideas.state, ['new', 'seen'])));
+    const theirs = await this.ownedBy(
+      rows.flatMap((row) => row.sources),
+      assistantIds,
+    );
+    return rows.filter((row) => row.sources.some(theirs)).map((row) => row.id);
+  }
+
+  // Tells of each of these sources whether it is of one of these assistants: of its chat, memory, files or work.
+  async ownedBy(refs: IdeaSourceRef[], assistantIds: string[]): Promise<(ref: IdeaSourceRef) => boolean> {
+    if (!assistantIds.length) return () => false;
+    const of = (kind: IdeaSourceRef['kind']) => [
+      ...new Set(refs.filter((ref) => ref.kind === kind && UUID.test(ref.id)).map((ref) => ref.id)),
+    ];
+    const find = async (
+      kind: IdeaSourceRef['kind'],
+      table: typeof files | typeof openWork | typeof routines | typeof memoryFacts,
+    ) => {
+      const ids = of(kind);
+      if (!ids.length) return [];
+      const rows = await this.db
+        .select({ id: table.id })
+        .from(table)
+        .where(and(inArray(table.id, ids), inArray(table.assistantId, assistantIds)));
+      return rows.map((row) => `${kind}:${row.id}`);
+    };
+    const said = of('message');
+    const found = new Set(
+      (
+        await Promise.all([
+          find('file', files),
+          find('openWork', openWork),
+          find('routine', routines),
+          find('memory', memoryFacts),
+          said.length
+            ? this.db
+                .select({ id: messages.id })
+                .from(messages)
+                .innerJoin(chats, eq(chats.id, messages.chatId))
+                .where(and(inArray(messages.id, said), inArray(chats.assistantId, assistantIds)))
+                .then((rows) => rows.map((row) => `message:${row.id}`))
+            : [],
+        ])
+      ).flat(),
+    );
+    // A line of Basic memory names its assistant.
+    return (ref) =>
+      found.has(`${ref.kind}:${ref.id}`) ||
+      (ref.kind === 'memory' && assistantIds.some((id) => ref.id.startsWith(`${id}:`)));
+  }
+
   // Tells of each of these sources whether it is still there.
   private async present(refs: IdeaSourceRef[]): Promise<(ref: IdeaSourceRef) => boolean> {
     const of = (kind: IdeaSourceRef['kind']) => [
@@ -520,13 +586,19 @@ export class IdeaSources {
   // newest of them (fewer for a model with a small window), and only while what they rest on is still there and on.
   private async before(userId: string, spaceId: string, own: IdeasSettings, share: number) {
     const rows = await this.db
-      .select({ title: ideas.title, state: ideas.state, sources: ideas.sources })
+      .select({ title: ideas.title, state: ideas.state, sources: ideas.sources, assistantId: ideas.assistantId })
       .from(ideas)
       .where(and(eq(ideas.userId, userId), eq(ideas.spaceId, spaceId)))
       .orderBy(desc(ideas.createdAt));
     const off = new Set(own.sourcesOff.flatMap((source) => KINDS[source]));
+    const theirs = await this.ownedBy(
+      rows.flatMap((row) => row.sources),
+      own.assistantsOff,
+    );
     const on = rows.filter(
       (row) =>
+        !own.assistantsOff.includes(row.assistantId ?? '') &&
+        !row.sources.some(theirs) &&
         !row.sources.some((ref) => off.has(ref.kind) || (ref.kind === 'plugin' && own.pluginsOff.includes(ref.id))),
     );
     const newest = [

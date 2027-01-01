@@ -2,6 +2,7 @@ import { IDEA_PICTURES, type Idea, type IdeasPage } from '@app/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  endOf,
   forgetIdeas,
   type IdeasRead,
   ideaState,
@@ -200,4 +201,14 @@ describe('the Ideas page', () => {
     expect(client.getQueryData(['ideas-fresh', 'mira', 'home'])).toBeUndefined();
     expect(client.getQueryData(['assistants', 'home'])).toEqual([]);
   });
+});
+
+it('says how a round that the page waited for ended', () => {
+  const since = '2027-01-01T10:00:00.000Z';
+  const round = { running: false, since: null };
+  expect(endOf({ ...round, at: '2027-01-01T10:00:20.000Z', outcome: 'ideas' }, since)).toBe('ideas');
+  // The round before, as it was: this one had nothing to read.
+  expect(endOf({ ...round, at: '2026-12-25T10:00:00.000Z', outcome: 'ideas' }, since)).toBe('none');
+  // Broken off, as by a restart.
+  expect(endOf({ ...round, at: null, outcome: null }, since)).toBe('failed');
 });

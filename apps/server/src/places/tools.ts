@@ -8,6 +8,7 @@ import {
 } from '@app/contracts';
 import { HttpException } from '@nestjs/common';
 import { z } from 'zod';
+import { savedOnce } from '../chat/durable';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 import type { PlacesService } from './places.service';
 
@@ -46,6 +47,7 @@ const UpdateInput = z.object({
   radiusM: radius,
 });
 const DeleteInput = z.object({ name });
+const OfferInput = z.object({ name: name.describe('The name to save it with, as the person calls it.') });
 
 const failed = (model: string, page: string): ToolOutcome => ({
   output: { error: model },
@@ -65,9 +67,9 @@ const addressOf = (found: PlaceFound, where?: string) => {
   const text = found.address ?? where ?? null;
   return text && !/^https?:\/\//i.test(text) ? text.slice(0, PLACE_ADDRESS_MAX) : null;
 };
-// A call's line is all that later replies see of it, so it carries the facts they need: names and points.
+// A point, for a choice between matches. The line of a saved place has only its name: a later reply that needs the point
+// reads it with places_list.
 const at = (point: { lat: number; lng: number }) => `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
-const line = (place: Place) => `${place.name} (${at(place)}, ${place.radiusM} m)`;
 const errorText = (error: unknown) =>
   error instanceof HttpException ? error.message : 'Something went wrong, so nothing changed.';
 
@@ -114,11 +116,13 @@ async function pointOf(
 }
 
 // The person's saved places, for every assistant of theirs in every space.
-// `restriction`: why a change may not be made now (after reading outside material), or null.
+// `restriction`: why a change may not be made now (after reading outside material), or null. `replyId`: the reply
+// whose tools these are.
 export function placesTools(
   places: PlacesService,
   userId: string,
   restriction: (asked?: boolean) => string | null,
+  replyId?: string,
 ): Record<string, RunTool> {
   const asked = new Set<string>();
   const refused = (callId?: string) => {
@@ -137,7 +141,7 @@ export function placesTools(
           output: { places: all.map(view) },
           status: 'done',
           // Later replies see only this line of the call, so it names the places.
-          summary: all.length ? `Saved places: ${all.map(line).join(' · ')}` : 'No saved places',
+          summary: all.length ? `Saved places: ${all.map((place) => place.name).join(' · ')}` : 'No saved places',
         };
       },
     },
@@ -183,7 +187,7 @@ export function placesTools(
             radiusM: input.radiusM ?? PLACE_RADIUS_MIN,
             address: addressOf(at.found, input.where),
           });
-          return { output: { saved: view(saved) }, status: 'done', summary: `Saved place: ${line(saved)}` };
+          return { output: { saved: view(saved) }, status: 'done', summary: `Saved place: ${saved.name}` };
         } catch (error) {
           return failed(errorText(error), 'Couldn’t save the place.');
         }
@@ -191,20 +195,37 @@ export function placesTools(
     },
     place_offer: {
       description:
-        'Show the person a card to add a place that their request needs (such as Home) and that is not saved, when they did not say where it is. They search the address or use their current location there, and then write to you to go on.',
-      input: z.object({ name: name.describe('The name to save it with, as the person calls it.') }),
+        'Show the person a card to add a place that their request needs (such as Home) and that is not saved, when they did not say where it is. They search the address or use their current location there. Your reply waits for them: once they add it, you get the saved place and go on with their request in this reply. Do not ask for the address in words too.',
+      input: OfferInput,
       pending: 'Offering to add the place…',
-      run: async (raw) => {
-        const input = z.object({ name }).parse(raw);
-        if (await places.named(userId, input.name))
-          return failed(`“${input.name}” is saved already.`, 'That place is saved already.');
+      beforeApproval: async (raw, callId) => {
+        const { data } = OfferInput.safeParse(raw);
+        if (!data) return null;
+        // Saved once: a recovered reply goes the same way, also when the place was added meanwhile.
+        const taken = await savedOnce(`place:${callId}`, async () => Boolean(await places.named(userId, data.name)));
+        return taken ? failed(`“${data.name}” is saved already.`, 'That place is saved already.') : null;
+      },
+      // The person adds it on the card, so the card is always shown.
+      approval: (raw) => {
+        const { data } = OfferInput.safeParse(raw);
+        return data ? { action: `add the place “${data.name}”`, placeAsk: { name: data.name } } : null;
+      },
+      run: async (raw, { callId }) => {
+        const input = OfferInput.parse(raw);
+        // The place of that name, which was not there when the card opened; else the one added since, which the person
+        // may have named in another way.
+        const added =
+          (await places.named(userId, input.name)) ||
+          (replyId && callId ? await places.addedOn(userId, replyId, callId) : null);
+        if (!added)
+          return failed(
+            'The person added no place. Do not offer it again in this reply: do the other work, and say what is still needed.',
+            'No place was added',
+          );
         return {
-          output: {
-            shown: 'A card under your reply. Say in one line what it is for. Do not ask for the address in words too.',
-          },
+          output: { added: view(added), note: 'The person added this place. Go on with their request.' },
           status: 'done',
-          summary: `Offered to add the place “${input.name}”`,
-          placeOffer: input.name,
+          summary: `Added the place “${added.name}”`,
         };
       },
     },
@@ -227,7 +248,7 @@ export function placesTools(
             ...(at && { lat: at.found.lat, lng: at.found.lng, address: addressOf(at.found, input.where) }),
             ...(input.radiusM && { radiusM: input.radiusM }),
           });
-          return { output: { saved: view(saved) }, status: 'done', summary: `Changed place: ${line(saved)}` };
+          return { output: { saved: view(saved) }, status: 'done', summary: `Changed place: ${saved.name}` };
         } catch (error) {
           return failed(errorText(error), 'Couldn’t change the place.');
         }

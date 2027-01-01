@@ -214,7 +214,7 @@ it('gives Yana’s settings for a space until the person changes them, and keeps
     assistants: [{ id: assistant.home, name: 'Nora' }],
     webSearch: false,
     noTools: false,
-    round: { running: false, at: null, outcome: null },
+    round: { running: false, since: null, at: null, outcome: null },
   };
   expect((await mira.get(SET)).json).toEqual({ ...IDEAS_DEFAULTS, ...beside });
   expect(IDEAS_DEFAULTS).toEqual({
@@ -260,7 +260,12 @@ it('gives Yana’s settings for a space until the person changes them, and keeps
     .values({ userId: miraId, spaceId: space.home, ranAt: new Date(), outcome: 'failedAgain', noTools: true });
   expect((await mira.get(SET)).json).toMatchObject({ noTools: true, round: { running: false, outcome: 'failed' } });
   await yana.db.db.update(ideaRounds).set({ outcome: null });
-  expect((await mira.get(SET)).json.round).toEqual({ running: true, at: null, outcome: null });
+  expect((await mira.get(SET)).json.round).toEqual({
+    running: true,
+    since: expect.any(String),
+    at: null,
+    outcome: null,
+  });
   // A round that was started long ago and never ended is not being made any more.
   await yana.db.db.update(ideaRounds).set({ ranAt: new Date(Date.now() - 13 * 60_000) });
   expect((await mira.get(SET)).json.round.running).toBe(false);

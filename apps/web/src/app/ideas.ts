@@ -1,5 +1,6 @@
-import type { Idea, IdeaLink, IdeaPicture, IdeasPage } from '@app/contracts';
-import { type QueryClient, useQuery } from '@tanstack/react-query';
+import type { Idea, IdeaLink, IdeaPicture, IdeasPage, IdeasRound, IdeasSettingsView } from '@app/contracts';
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 
 // The Ideas page of a space: what Yana suggests that the person's assistants could do next.
@@ -40,6 +41,42 @@ export const useFreshIdeas = (scope: IdeasScope, enabled: boolean) =>
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: true,
   });
+
+export const settingsKey = (spaceId: string) => ['ideas-settings', spaceId];
+
+// How a round that the page saw being made ended. `since`: when it was started. A round that was not made leaves the
+// one before as it was: nothing was found. One that was broken off has no outcome.
+export function endOf(round: IdeasRound, since: string): 'ideas' | 'none' | 'failed' {
+  if (!round.at) return 'failed';
+  return round.at < since ? 'none' : (round.outcome ?? 'failed');
+}
+
+// The settings of a space for ideas, with the round that is being made: read again until it has ended. Then `ended`
+// says how, and the page of ideas and the number on the side menu are read again.
+export function useIdeasSettings(spaceId: string) {
+  const client = useQueryClient();
+  const view = useQuery({
+    queryKey: settingsKey(spaceId),
+    queryFn: () => api<IdeasSettingsView>('GET', `/api/spaces/${spaceId}/ideas/settings`),
+    refetchInterval: (query) => (query.state.data?.round.running ? 2_000 : false),
+  });
+  const round = view.data?.round;
+  const since = useRef<string | null>(null);
+  const [ended, setEnded] = useState<'ideas' | 'none' | 'failed' | null>(null);
+  useEffect(() => {
+    if (!round) return;
+    if (round.running) {
+      since.current = round.since;
+      setEnded(null);
+    } else if (since.current) {
+      setEnded(endOf(round, since.current));
+      since.current = null;
+      void client.invalidateQueries({ queryKey: ['ideas'] });
+      void client.invalidateQueries({ queryKey: ['ideas-fresh'] });
+    }
+  }, [round, client]);
+  return { view, ended, running: round?.running ?? false };
+}
 
 // The new ideas that the server has not been told of yet, among those that a reading showed. Null: nothing to tell.
 // The first reading is always told, with or without ideas: opening the page counts.

@@ -183,7 +183,7 @@ import { MessageBox, type MessageBoxHandle, returnMakesLine, SEND_KEYS } from '.
 import { type ComputerTab, NeedsYouCard, OpenScreen, type ScreenFor } from './needs-you-card';
 import { readPaste } from './paste';
 import { PayAskCard } from './pay-ask-card';
-import { PlaceOffer } from './place-offer';
+import { PlaceAskCard } from './place-ask-card';
 import { PluginCard } from './plugin-card';
 import { QuestionCard } from './question-card';
 import { replyHtml } from './reply-html';
@@ -459,9 +459,8 @@ export function ChatView({
       name: ownerName,
       reload: chat.reload,
       merge: chat.take,
-      say: (text: string, to?: string) => chat.send(text, [], group ? to : undefined),
     }),
-    [ownerName, chat.reload, chat.take, chat.send, group],
+    [ownerName, chat.reload, chat.take],
   );
   const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending : null;
   // In a group, the last reply that the person's newest message gets: a line under it says so.
@@ -1938,13 +1937,6 @@ export function Reply({
           })}
         </div>
       )}
-      {current && offeredPlace(message) && (
-        <PlaceOffer
-          place={offeredPlace(message) ?? ''}
-          name={name}
-          reply={message.text.trim() ? message.id : undefined}
-        />
-      )}
       {current && offersComputer(message) && chatAssistant && <ComputerOffer assistantId={chatAssistant} name={name} />}
       {message.status !== 'streaming' && message.sources.length > 0 && <Sources sources={message.sources} />}
       {message.status === 'complete' && message.error && (
@@ -2453,10 +2445,6 @@ const GIVES = ['file_share', 'file_write', 'file_edit', 'file_from_computer', ..
 export const offersComputer = (message: ChatMessage) =>
   message.status !== 'streaming' && message.tools.some((call) => call.computerOffer);
 
-// The place that a reply which has ended offers to add, by its name.
-export const offeredPlace = (message: ChatMessage) =>
-  message.status === 'streaming' ? undefined : message.tools.findLast((call) => call.placeOffer)?.placeOffer;
-
 export function sharedFiles(message: ChatMessage): MessageFile[] {
   const given = new Map<string, MessageFile>();
   // One that was deleted since has no id: its card stays, as removed.
@@ -2676,7 +2664,7 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
-    const { keyAsk, loginAsk, codeAsk, cardAsk, docAsk, payAsk, question } = call.approval;
+    const { keyAsk, loginAsk, codeAsk, cardAsk, docAsk, payAsk, placeAsk, question } = call.approval;
     // A new card for each question of a call, so that one never keeps what was typed in the last.
     if (question)
       return (
@@ -2729,6 +2717,14 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
         <CodeAskCard
           key={call.approval.id}
           call={{ ...call, approval: { ...call.approval, codeAsk } }}
+          name={approvals.name}
+          reload={approvals.reload}
+        />
+      );
+    if (placeAsk)
+      return (
+        <PlaceAskCard
+          call={{ ...call, approval: { ...call.approval, placeAsk } }}
           name={approvals.name}
           reload={approvals.reload}
         />

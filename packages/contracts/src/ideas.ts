@@ -115,8 +115,14 @@ export const IDEAS_DEFAULTS: IdeasSettings = {
   assistantsOff: [],
 };
 
-// How the last round of a space ended, and when. `running`: one is being made now.
-export type IdeasRound = { running: boolean; at: string | null; outcome: 'ideas' | 'none' | 'failed' | null };
+// How the last round of a space ended, and when (`at`). `running`: one is being made now, since `since`. Without an
+// outcome and not running: a round that was broken off.
+export type IdeasRound = {
+  running: boolean;
+  since: string | null;
+  at: string | null;
+  outcome: 'ideas' | 'none' | 'failed' | null;
+};
 
 // What the settings page of a space reads: the settings; whether the admin allows ideas on this server; the plugins
 // that the space's assistants are connected to, and those assistants; whether the web can be searched; whether the
@@ -130,9 +136,9 @@ export type IdeasSettingsView = IdeasSettings & {
   round: IdeasRound;
 };
 
-// What Get ideas now answers: a round was started (or one is running), or why not: the page is full, or ideas are not
+// What Get ideas now answers: a round was started (or one is running since then), or why not: the page is full, or ideas are not
 // made now (off, no model).
-export type IdeasNow = { result: 'started' | 'full' | 'notReady' };
+export type IdeasNow = { result: 'started'; since: string } | { result: 'full' | 'notReady' };
 
 // The admin's setting for the whole server.
 export const IdeasServerSettingsSchema = z.object({ off: z.boolean() });

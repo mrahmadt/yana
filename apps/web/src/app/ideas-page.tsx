@@ -7,7 +7,7 @@ import { Link, useNavigate, useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
 import { dirOf } from '../chat/direction';
 import { inUse, onUse } from '../chat/in-use';
-import { Loading } from '../components/loading';
+import { Loading, Waiting } from '../components/loading';
 import { RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { LoadProblem, PageState } from '../components/page-state';
@@ -26,6 +26,7 @@ import {
   refuseIdea,
   textParts,
   useIdeas,
+  useIdeasSettings,
 } from './ideas';
 import { FirstSpace, type ShellContext } from './shell';
 
@@ -49,6 +50,8 @@ function Ideas({ space }: { space: SpaceView }) {
   const client = useQueryClient();
   const scope = { userId: me.user.id, spaceId: space.id };
   const page = useIdeas(scope);
+  // A round that was started with Get ideas now: its ideas come onto this page when it ends.
+  const { running } = useIdeasSettings(space.id);
   const [failed, setFailed] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState<{ file: FileRef; assistantId: string } | null>(null);
   const shown = page.data?.ideas;
@@ -126,6 +129,7 @@ function Ideas({ space }: { space: SpaceView }) {
           )
         }
       />
+      {running && <Waiting label={t('settings.ideas.now.running')} />}
       {failed && <Notice tone="error">{failed}</Notice>}
       {stopped && shown.length > 0 && (
         <Notice tone="warning">

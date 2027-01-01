@@ -9,7 +9,7 @@ import type { Db } from '../db';
 import { assistants, ideaRounds, ideas } from '../db/schema';
 import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
-import { IdeasService } from './ideas.service';
+import { IdeasService, RUNNING_MS } from './ideas.service';
 import { checkIdeas, hasMatter, type IdeaInput, ideasPrompt, ideasSystem } from './input';
 import { IdeaReading, type Offered, type Reading } from './reading';
 import { IdeaSources, KINDS } from './sources';
@@ -88,16 +88,7 @@ export class IdeaRounds {
           if (await this.run(due.userId, due.spaceId, due)) made += 1;
           else {
             this.waiting.set(keyOf(due), Date.now());
-            await this.db
-              .update(ideaRounds)
-              .set({ ranAt: due.ranAt, outcome: due.outcome, messageSeq: due.messageSeq })
-              .where(
-                and(
-                  eq(ideaRounds.userId, due.userId),
-                  eq(ideaRounds.spaceId, due.spaceId),
-                  eq(ideaRounds.ranAt, claimed),
-                ),
-              );
+            await this.giveBack(due, claimed);
           }
         } catch (error) {
           // Its model may have been called: it counts as one of this look.
@@ -119,46 +110,48 @@ export class IdeaRounds {
   // Get ideas now: starts a round of the space, whatever its setting for how often says, and does not wait for it. The
   // round is claimed first, as any round, so that it is not made twice. `full`: the page has no room for an idea;
   // `notReady`: ideas are not made for the space now (they are off, or there is no model).
-  async now(userId: string, spaceId: string): Promise<IdeasNow['result']> {
+  async now(userId: string, spaceId: string): Promise<IdeasNow> {
     await this.service.mine(userId, spaceId);
     const state = await this.service.state(userId, spaceId);
-    if (state !== 'ready' && state !== 'failed') return 'notReady';
+    if (state !== 'ready' && state !== 'failed') return { result: 'notReady' };
     await this.sources.sweep(userId, spaceId);
-    if ((await this.onPage(userId, spaceId)) >= IDEAS_MAX) return 'full';
-    if ((await this.service.round(userId, spaceId)).running) return 'started';
-    const [row] = await this.db
-      .select()
-      .from(ideaRounds)
-      .where(and(eq(ideaRounds.userId, userId), eq(ideaRounds.spaceId, spaceId)));
-    const earlier: Earlier = {
+    if ((await this.onPage(userId, spaceId)) >= IDEAS_MAX) return { result: 'full' };
+    const mine = and(eq(ideaRounds.userId, userId), eq(ideaRounds.spaceId, spaceId));
+    const last = async () => {
+      const [row] = await this.db.select().from(ideaRounds).where(mine);
+      return row;
+    };
+    await this.db.insert(ideaRounds).values({ userId, spaceId }).onConflictDoNothing();
+    const row = await last();
+    const started = (ranAt: Date | null | undefined): IdeasNow => ({
+      result: 'started',
+      since: (ranAt ?? new Date()).toISOString(),
+    });
+    if (row?.ranAt && !row.outcome && Date.now() - row.ranAt.getTime() < RUNNING_MS) return started(row.ranAt);
+    const due: Due = {
+      userId,
+      spaceId,
       ranAt: row?.ranAt ?? null,
       outcome: row?.outcome ?? null,
       messageSeq: row?.messageSeq ?? 0,
+      seq: await this.sources.newestIn(userId, spaceId, await this.service.settingsOf(spaceId)),
     };
-    const claimed = { ranAt: new Date(), outcome: null };
-    await this.db
-      .insert(ideaRounds)
-      .values({ userId, spaceId, ...claimed })
-      .onConflictDoUpdate({ target: [ideaRounds.userId, ideaRounds.spaceId], set: claimed });
-    const mine = and(
-      eq(ideaRounds.userId, userId),
-      eq(ideaRounds.spaceId, spaceId),
-      eq(ideaRounds.ranAt, claimed.ranAt),
-    );
-    void this.run(userId, spaceId, earlier)
+    const claimed = await this.claim(due);
+    // Another press, or a look for due rounds, took it meanwhile: that round is the one.
+    if (!claimed) return started((await last())?.ranAt);
+    void this.run(userId, spaceId, due)
       .then(async (made) => {
-        // A round that was not made keeps what it had.
-        if (!made) await this.db.update(ideaRounds).set({ ranAt: earlier.ranAt, outcome: earlier.outcome }).where(mine);
+        if (!made) await this.giveBack(due, claimed);
       })
       .catch(async (error) => {
         this.logger.warn(`A round of ideas broke: ${noteError('ai', error)}`);
         await this.db
           .update(ideaRounds)
           .set({ outcome: 'failed' })
-          .where(mine)
+          .where(and(mine, eq(ideaRounds.ranAt, claimed)))
           .catch(() => {});
       });
-    return 'started';
+    return started(claimed);
   }
 
   // The rounds that are due, the longest waiting first. A round is due by the person's setting, counted in days of the
@@ -187,7 +180,8 @@ export class IdeaRounds {
       cross join lateral (select coalesce(max(m.seq), 0) as seq, count(*) as said, min(m.created_at) as first
         from messages m join chats c on c.id = m.chat_id join assistants a on a.id = c.assistant_id
         where a.space_id = s.id and a.user_id = u.id and m.role = 'user' and m.routine is null
-          and m.seq > c.deleted_through) person
+          and m.seq > c.deleted_through
+          and not coalesce((s.ideas->'assistantsOff') ? a.id::text, false)) person
       where coalesce((st.ideas->>'off')::boolean, false) = false
         and own.every <> 'off'
         and person.seq > due.message_seq
@@ -229,6 +223,16 @@ export class IdeaRounds {
       )
       .returning({ ranAt: ideaRounds.ranAt });
     return row?.ranAt ?? null;
+  }
+
+  // A claimed round that was not made keeps what it had.
+  private async giveBack(due: Due, claimed: Date): Promise<void> {
+    await this.db
+      .update(ideaRounds)
+      .set({ ranAt: due.ranAt, outcome: due.outcome, messageSeq: due.messageSeq })
+      .where(
+        and(eq(ideaRounds.userId, due.userId), eq(ideaRounds.spaceId, due.spaceId), eq(ideaRounds.ranAt, claimed)),
+      );
   }
 
   // Makes the round and says how it ended. Null: no round was made, because ideas are off, their model is not offered,
@@ -289,7 +293,7 @@ export class IdeaRounds {
       });
     const reads = offer && Object.keys(offer.tools).length > 0 ? offer : null;
     // Whether the model's server refused the tools, so that the round read nothing by itself.
-    let noTools: boolean | undefined;
+    let noTools = false;
     // Nothing of the person to work from, in Yana or in a plugin: no call is paid for.
     if (!hasMatter(input) && !reads?.plugins.length) return this.save(userId, spaceId, 'none', newest, [], earlier);
     const meta = { kind: 'ideas' as const, userId, spaceId };
@@ -333,7 +337,6 @@ export class IdeaRounds {
           { ...meta, session: randomUUID() },
         );
         // The answer is what the model wrote after the last thing it read.
-        noTools = false;
         try {
           for await (const part of parts) {
             if (part.type === 'text') answer += part.text;
@@ -431,10 +434,15 @@ export class IdeaRounds {
               ),
             )
         : [];
+      const theirs = await this.sources.ownedBy(
+        found.flatMap((idea) => idea.sources),
+        own.assistantsOff,
+      );
       const kept = found.filter(
         (idea) =>
           team.some((assistant) => assistant.id === idea.assistantId) &&
           !own.assistantsOff.includes(idea.assistantId) &&
+          !idea.sources.some(theirs) &&
           !idea.sources.some((ref) => off.has(ref.kind) || (ref.kind === 'plugin' && own.pluginsOff.includes(ref.id))),
       );
       const ended: RoundOutcome = outcome === 'ideas' && !kept.length ? 'none' : outcome;

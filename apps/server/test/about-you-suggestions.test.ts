@@ -739,6 +739,25 @@ describe('the line in the assistant’s memory', () => {
     );
   });
 
+  it('learns only from what the person wrote when the reply waited for them to add a place', async () => {
+    await memoryIs('advanced');
+    const chat = await newChat();
+    const learns = ai.learns.length;
+    const wrote = 'ذكرني أشيك جوازي إذا رجعت البيت';
+    ai.script.push({ calls: [{ name: 'place_offer', args: { name: 'البيت' } }] }, { text: 'Done.' });
+    const sent = await admin.post(`/api/chats/${chat.chatId}/messages`, { text: wrote });
+    const card = await chat.approval(sent.json.reply.id);
+    expect(card.placeAsk).toEqual({ name: 'البيت' });
+    expect((await admin.post('/api/places', { name: 'البيت', lat: 24.8, lng: 46.6 })).status).toBe(201);
+    expect((await admin.post(`/api/approvals/${card.id}`, { decision: 'allow' })).status).toBe(204);
+    const ended = await chat.ended(sent.json.reply.id);
+    expect(ended.tools).toMatchObject([{ status: 'done', summary: 'Added the place “البيت”' }]);
+    await yana.app.get(FactsService).settled(chat.assistantId);
+    expect(ai.learns.length).toBe(learns + 1);
+    const asked: { messages: { text: string }[] } = JSON.parse(ai.learns.at(-1) ?? '{}');
+    expect(asked.messages.map((message) => message.text)).toEqual([wrote]);
+  });
+
   it('shows the card as with memory off when the line could not be kept', async () => {
     await memoryIs('basic');
     const chat = await newChat();

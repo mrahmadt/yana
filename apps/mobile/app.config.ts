@@ -79,6 +79,9 @@ const config: ExpoConfig = {
     bundleIdentifier: APP_ID,
     appleTeamId: process.env.APPLE_TEAM_ID,
     supportsTablet: true,
+    // Saved passwords are suggested at the sign-in of a server with a Yana Cloud address. iOS reads
+    // /.well-known/apple-app-site-association of yana-assistants.com, in the yana-web repository.
+    associatedDomains: ['webcredentials:*.yana-assistants.com'],
     infoPlist: {
       // An iPhone starts upright and may be turned only when the app says so (src/turn.ts).
       UISupportedInterfaceOrientations: [

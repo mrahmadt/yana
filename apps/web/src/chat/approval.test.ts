@@ -179,6 +179,36 @@ describe('the approval card', () => {
     expect(asked(null)).toContain('Yana could not read a total on this page.');
   });
 
+  it('asks to add a place that the work needs, under its Arabic name, and never writes for the person', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(
+            Approvals.Provider,
+            { value: { name: 'Neo', reload: nothing } },
+            createElement(ToolLine, {
+              call: {
+                ...waiting,
+                name: 'place_offer',
+                approval: { id: 'ap5', action: 'add the place “البيت”', placeAsk: { name: 'البيت' } },
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(html).toContain('<li class="tool-line approval"><section class="approval-card"');
+    expect(html).toContain('Add <bdi>البيت</bdi>?');
+    expect(html).toContain('<bdi>Neo</bdi> needs to know where it is');
+    expect(html).toMatch(/class="button primary[^"]*"[^>]*>Add place<\/button>/);
+    expect(html).toMatch(/>Not now<\/button>/);
+    expect(html).toContain('Sending a message counts as Not now.');
+  });
+
   it('asks for a login, and names one of the site that the assistant may not use', () => {
     const html = renderToStaticMarkup(
       createElement(

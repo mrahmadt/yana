@@ -5,6 +5,7 @@ import {
   type ContactInput,
   ContactInputSchema,
   type ContactItem,
+  cardBrand,
   cardProblems,
   contactProblems,
   type VaultItem,
@@ -20,7 +21,7 @@ import { MoreOptions } from '../components/more-options';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { ExpiresField } from './vault-copy';
-import { Detail, KindTile, NO_FILL, SecretDetail, showProblems, useName, VaultPromise } from './vault-parts';
+import { CardTile, Detail, KindTile, NO_FILL, SecretDetail, showProblems, useName, VaultPromise } from './vault-parts';
 
 // Cards and contacts. A card's number and security code are sealed; a contact is not secret, as a shop's form asks for
 // it in the open.
@@ -48,8 +49,6 @@ export function countryName(code: string, language: string): string {
   return new Intl.DisplayNames([language], { type: 'region' }).of(code) ?? code;
 }
 
-const BRAND_KEYS = { visa: 'visa', mastercard: 'mastercard', amex: 'amex', other: 'other' } as const;
-
 export function CardDetails({
   item,
   path,
@@ -72,7 +71,7 @@ export function CardDetails({
         item={item}
         path={path}
       />
-      <Detail label={t('vault.card.brand')}>{t(`vault.card.brands.${BRAND_KEYS[item.brand]}`)}</Detail>
+      <Detail label={t('vault.card.brand')}>{t(`vault.card.brands.${item.brand}`)}</Detail>
       <Detail label={t('vault.card.expiry')} mono>
         {item.expiry}
       </Detail>
@@ -310,6 +309,7 @@ export function CardForm({
   const save = useSave(path, spaceId, item);
   const contacts = items.filter((one): one is ContactItem => one.kind === 'contact');
   const { draft, set, problems, id } = form;
+  const digits = draft.number.replace(/[\s-]/g, '');
   const problem = (field: keyof VaultProblems) => (problems[field] ? t(`vault.problems.${problems[field]}`) : null);
 
   const submit = async (event: FormEvent) => {
@@ -343,7 +343,7 @@ export function CardForm({
     <Dialog
       open
       busy={form.busy}
-      icon={<KindTile kind="card" />}
+      icon={<CardTile brand={digits ? cardBrand(digits) : (item?.brand ?? 'other')} />}
       title={item ? t('vault.form.editTitle', { title: item.title }) : t('vault.card.addTitle')}
       onClose={onClose}
     >

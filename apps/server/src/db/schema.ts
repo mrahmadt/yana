@@ -234,6 +234,8 @@ export const serverSettings = pgTable('server_settings', {
   analytics: jsonb('analytics'),
   // Ideas: whether the admin turned them off for everyone.
   ideas: jsonb('ideas').$type<IdeasServerSettings>(),
+  // Website icons: whether an outside service is asked for one that the website does not give.
+  siteIconsOutside: boolean('site_icons_outside').notNull().default(true),
   updatedAt: timestamp('updated_at')
     .defaultNow()
     .$onUpdate(() => new Date())
@@ -1460,6 +1462,13 @@ export const vaultItems = pgTable(
   },
   (table) => [index('vault_items_space_idx').on(table.spaceId, table.kind, table.title)],
 );
+
+// The icon of a website in a vault, once for the whole server. `png` is null when none was found.
+export const siteIcons = pgTable('site_icons', {
+  host: text('host').primaryKey(),
+  png: bytea('png'),
+  checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
+});
 
 // The assistants kept from a vault item. Every other assistant of the space may use it, also ones added later.
 export const vaultItemExclusions = pgTable(

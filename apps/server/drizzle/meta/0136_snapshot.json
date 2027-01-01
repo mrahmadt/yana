@@ -1,5 +1,5 @@
 {
-  "id": "fbd1bb35-6a7e-4ae3-99c0-f8aba960d448",
+  "id": "bb0317bf-9f30-40d0-8a93-149394de7233",
   "prevId": "1b3be6cb-b6a0-43e4-b2ab-087b6a6b03c2",
   "version": "7",
   "dialect": "postgresql",
@@ -3133,13 +3133,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "no_tools": {
-          "name": "no_tools",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {},
@@ -7196,6 +7189,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "site_icons_outside": {
+          "name": "site_icons_outside",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp",
@@ -7404,6 +7404,37 @@
           ]
         }
       },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.site_icons": {
+      "name": "site_icons",
+      "schema": "",
+      "columns": {
+        "host": {
+          "name": "host",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "png": {
+          "name": "png",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -7630,12 +7661,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "''"
-        },
-        "ideas": {
-          "name": "ideas",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -8351,6 +8376,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "ideas": {
+          "name": "ideas",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "security_later": {
           "name": "security_later",

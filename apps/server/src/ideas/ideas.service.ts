@@ -25,7 +25,7 @@ import { IdeaSources, KINDS } from './sources';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A round that was started longer ago than this and has no outcome is not being made any more.
-const RUNNING_MS = 12 * 60_000;
+export const RUNNING_MS = 12 * 60_000;
 
 // The ideas still on a person's page in a space: not ended, not older than two weeks, and their assistant is still there.
 const onPage = (userId: string, spaceId: string) =>
@@ -74,6 +74,7 @@ export class IdeasService {
     const running = Boolean(row?.ranAt && !row.outcome && Date.now() - row.ranAt.getTime() < RUNNING_MS);
     return {
       running,
+      since: running ? (row?.ranAt?.toISOString() ?? null) : null,
       at: row?.ranAt && row.outcome ? row.ranAt.toISOString() : null,
       outcome: row?.outcome === 'failedAgain' ? 'failed' : (row?.outcome ?? null),
       noTools: row?.noTools ?? false,
@@ -136,21 +137,25 @@ export class IdeasService {
       pluginsOff: [...new Set(value.pluginsOff)],
       assistantsOff: [...new Set(value.assistantsOff)],
     };
-    // The ideas that rest on what is turned off now (a source, a plugin) or that are for an assistant that is left out
-    // now leave the page of the space, for good.
+    // The ideas that rest on what is turned off now (a source, a plugin, something of an assistant that is left out) or
+    // that are for such an assistant leave the page of the space, for good.
     const added = (now: string[], was: string[]) => now.filter((each) => !was.includes(each));
     const kinds = added(own.sourcesOff, before.sourcesOff).flatMap((source) => KINDS[source as IdeaSource]);
     const left = added(own.pluginsOff, before.pluginsOff);
     const out = added(own.assistantsOff, before.assistantsOff);
     const rests = (on: ReturnType<typeof sql>) =>
       sql`exists (select 1 from jsonb_array_elements(${ideas.sources}) as source where ${on})`;
+    const theirs = await this.sources.restingOn(userId, spaceId, out);
     const gone = [
       ...(kinds.length ? [rests(sql`source->>'kind' in ${kinds}`)] : []),
       ...(left.length ? [rests(sql`source->>'kind' = 'plugin' and source->>'id' in ${left}`)] : []),
       ...(out.length ? [inArray(ideas.assistantId, out)] : []),
+      ...(theirs.length ? [inArray(ideas.id, theirs)] : []),
     ];
     await this.db.transaction(async (tx) => {
       await tx.update(spaces).set({ ideas: own }).where(eq(spaces.id, spaceId));
+      // What the last round said of its model is not said of another one.
+      if (!same) await tx.update(ideaRounds).set({ noTools: false }).where(eq(ideaRounds.spaceId, spaceId));
       if (!gone.length) return;
       await tx
         .update(ideas)
