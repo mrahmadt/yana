@@ -1,5 +1,14 @@
-import type { Idea, IdeaLink, IdeaPicture, IdeasPage } from '@app/contracts';
-import { type QueryClient, useQuery } from '@tanstack/react-query';
+import type {
+  Idea,
+  IdeaLink,
+  IdeaPicture,
+  IdeasPage,
+  IdeasRound,
+  IdeasSettings,
+  IdeasSettingsView,
+} from '@app/contracts';
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 
 // The Ideas page of a space: what Yana suggests that the person's assistants could do next.
@@ -40,6 +49,86 @@ export const useFreshIdeas = (scope: IdeasScope, enabled: boolean) =>
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: true,
   });
+
+export const settingsKey = (spaceId: string) => ['ideas-settings', spaceId];
+
+// How a round that the page saw being made ended. `since`: when it was started. A round that was not made leaves the
+// one before as it was: nothing was found. One that was broken off has no outcome.
+export function endOf(round: IdeasRound, since: string): 'ideas' | 'none' | 'failed' {
+  if (!round.at) return 'failed';
+  return round.at < since ? 'none' : (round.outcome ?? 'failed');
+}
+
+// The settings of a space for ideas, with the round that is being made: read again until it has ended. Then `ended`
+// says how, and the page of ideas and the number on the side menu are read again.
+export function useIdeasSettings(spaceId: string) {
+  const client = useQueryClient();
+  const view = useQuery({
+    queryKey: settingsKey(spaceId),
+    queryFn: () => api<IdeasSettingsView>('GET', `/api/spaces/${spaceId}/ideas/settings`),
+    refetchInterval: (query) => (query.state.data?.round.running ? 2_000 : false),
+  });
+  const round = view.data?.round;
+  const since = useRef<string | null>(null);
+  const [ended, setEnded] = useState<'ideas' | 'none' | 'failed' | null>(null);
+  useEffect(() => {
+    if (!round) return;
+    if (round.running) {
+      since.current = round.since;
+      setEnded(null);
+    } else if (since.current) {
+      setEnded(endOf(round, since.current));
+      since.current = null;
+      void client.invalidateQueries({ queryKey: ['ideas'] });
+      void client.invalidateQueries({ queryKey: ['ideas-fresh'] });
+    }
+  }, [round, client]);
+  return { view, ended, running: round?.running ?? false };
+}
+
+// What the person chose and the server has not saved yet, and the control whose choice could not be saved. Kept beside
+// the settings of the space, not in the page: a page that is opened again goes on with the same choices.
+type Unsaved<At> = { value: IdeasSettings | null; failed: { at: At; cause: unknown } | null };
+const queues = new Map<string, { at: unknown; value: IdeasSettings }>();
+
+export function useIdeasChoices<At>(spaceId: string) {
+  const client = useQueryClient();
+  const key = ['ideas-unsaved', spaceId];
+  const { data } = useQuery<Unsaved<At>>({
+    queryKey: key,
+    queryFn: () => ({ value: null, failed: null }),
+    initialData: { value: null, failed: null },
+    enabled: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  // The choices are saved one after the other, always the newest.
+  const save = async (at: At, own: IdeasSettings, change: Partial<IdeasSettings>) => {
+    const sending = queues.get(spaceId);
+    const value = { ...(sending?.value ?? own), ...change };
+    queues.set(spaceId, { at, value });
+    client.setQueryData<Unsaved<At>>(key, { value, failed: null });
+    if (sending) return;
+    let failed: Unsaved<At>['failed'] = null;
+    for (let now = queues.get(spaceId); now; now = queues.get(spaceId)) {
+      failed = null;
+      try {
+        await api('PUT', `/api/spaces/${spaceId}/ideas/settings`, now.value);
+        // What was read before this does not hold the choice.
+        await client.cancelQueries({ queryKey: settingsKey(spaceId) });
+        const { value } = now;
+        client.setQueryData<IdeasSettingsView>(settingsKey(spaceId), (known) => known && { ...known, ...value });
+      } catch (cause) {
+        failed = { at: now.at as At, cause };
+      }
+      if (queues.get(spaceId) === now) queues.delete(spaceId);
+    }
+    client.setQueryData<Unsaved<At>>(key, { value: null, failed });
+    void client.invalidateQueries({ queryKey: settingsKey(spaceId) });
+    // The page and the number on the side menu follow the settings.
+    await forgetIdeas(client);
+  };
+  return { unsaved: data.value, failed: data.failed, save };
+}
 
 // The new ideas that the server has not been told of yet, among those that a reading showed. Null: nothing to tell.
 // The first reading is always told, with or without ideas: opening the page counts.
@@ -99,9 +188,17 @@ export function textParts(idea: Pick<Idea, 'text' | 'linked'>): { before: string
   };
 }
 
-// Where the link of an idea leads. A file opens as a preview on the page instead (`fileId`). The chat has no address for
-// one message: a message leads to its chat.
-export function linkPath(spaceId: string, link: IdeaLink): string {
+// The address outside Yana that the link of an idea opens: the mail, event or file of a plugin, or a page of the web.
+// Null: the link leads to a page of Yana, or the plugin gave no address (the words then stay plain).
+export function linkAddress(link: IdeaLink): string | null {
+  return (link.kind === 'plugin' || link.kind === 'web') && link.url && /^https?:\/\//i.test(link.url)
+    ? link.url
+    : null;
+}
+
+// Where the link of an idea leads in Yana. A file opens as a preview on the page instead (`fileId`). The chat has no
+// address for one message: a message leads to its chat. Null: it leads outside Yana, or nowhere.
+export function linkPath(spaceId: string, link: IdeaLink): string | null {
   const assistant = 'assistantId' in link ? `/s/${spaceId}/a/${link.assistantId}` : '';
   switch (link.kind) {
     case 'message':
@@ -118,6 +215,9 @@ export function linkPath(spaceId: string, link: IdeaLink): string {
       return '/settings/account/about-you';
     case 'spaceAbout':
       return `/settings/space/${spaceId}/about-you`;
+    case 'plugin':
+    case 'web':
+      return null;
   }
 }
 

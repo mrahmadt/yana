@@ -72,27 +72,73 @@ export type IdeaPicture = (typeof IDEA_PICTURES)[number];
 // How many ideas the page holds, and for how long one stays.
 export const IDEAS_MAX = 5;
 export const IDEA_DAYS = 14;
+// How many calls a round may make to read the person's plugins and the web, before it answers: Yana's own number, and
+// the most that a person may set.
+export const IDEA_READING_CALLS = 15;
+export const IDEA_READING_CALLS_MAX = 50;
 
 // What an idea may be made from. A source that is off is not read.
-export const IDEA_SOURCES = ['chats', 'memory', 'openWork', 'routines', 'files', 'aboutYou', 'plugins'] as const;
+// `plugins` and `web`: what a round reads by itself, with the tools of the person's plugins that only read and a
+// search of the web.
+export const IDEA_SOURCES = ['chats', 'memory', 'openWork', 'routines', 'files', 'aboutYou', 'plugins', 'web'] as const;
 export type IdeaSource = (typeof IDEA_SOURCES)[number];
 
 export const IDEAS_EVERY = ['off', 'weekly', 'threeDays', 'daily'] as const;
 export type IdeasEvery = (typeof IDEAS_EVERY)[number];
 
-// A person's settings for ideas. `model` null: the server's assistant model.
+// How far back a round reads: chats, the text of files, and what it asks the plugins for.
+export const IDEAS_RANGES = ['week', 'twoWeeks', 'month'] as const;
+export type IdeasRange = (typeof IDEAS_RANGES)[number];
+export const IDEAS_RANGE_DAYS: Record<IdeasRange, number> = { week: 7, twoWeeks: 14, month: 30 };
+
+// A person's settings for the ideas of one space. `model` null: the server's assistant model.
 export const IdeasSettingsSchema = z.object({
   every: z.enum(IDEAS_EVERY),
+  model: ModelRefSchema.nullable(),
+  // The most calls that read the plugins and the web in one round.
+  readingCalls: z.number().int().min(1).max(IDEA_READING_CALLS_MAX),
+  range: z.enum(IDEAS_RANGES),
   sourcesOff: z.array(z.enum(IDEA_SOURCES)).max(IDEA_SOURCES.length),
   // The person's plugins that are left out while Plugins is a source.
   pluginsOff: z.array(z.uuid()).max(200),
-  model: ModelRefSchema.nullable(),
+  // The assistants of the space that are left out: nothing of theirs is read, and no idea is made for them.
+  assistantsOff: z.array(z.uuid()).max(200),
 });
 export type IdeasSettings = z.output<typeof IdeasSettingsSchema>;
-export const IDEAS_DEFAULTS: IdeasSettings = { every: 'weekly', sourcesOff: [], pluginsOff: [], model: null };
+export const IDEAS_DEFAULTS: IdeasSettings = {
+  every: 'weekly',
+  model: null,
+  readingCalls: IDEA_READING_CALLS,
+  range: 'twoWeeks',
+  sourcesOff: [],
+  pluginsOff: [],
+  assistantsOff: [],
+};
 
-// What the person's settings page reads: their settings, and whether the admin allows ideas on this server.
-export type IdeasSettingsView = IdeasSettings & { allowed: boolean };
+// How the last round of a space ended, and when (`at`). `running`: one is being made now, since `since`. Without an
+// outcome and not running: a round that was broken off.
+export type IdeasRound = {
+  running: boolean;
+  since: string | null;
+  at: string | null;
+  outcome: 'ideas' | 'none' | 'failed' | null;
+};
+
+// What the settings page of a space reads: the settings; whether the admin allows ideas on this server; the plugins
+// that the space's assistants are connected to, and those assistants; whether the web can be searched; whether the
+// model of the last round took no tools, so that it read no plugin and no page; and the last round.
+export type IdeasSettingsView = IdeasSettings & {
+  allowed: boolean;
+  plugins: { id: string; name: string }[];
+  assistants: { id: string; name: string }[];
+  webSearch: boolean;
+  noTools: boolean;
+  round: IdeasRound;
+};
+
+// What Get ideas now answers: a round was started (or one is running since then), or why not: the page is full, or ideas are not
+// made now (off, no model).
+export type IdeasNow = { result: 'started'; since: string } | { result: 'full' | 'notReady' };
 
 // The admin's setting for the whole server.
 export const IdeasServerSettingsSchema = z.object({ off: z.boolean() });
@@ -105,7 +151,11 @@ export type IdeaLink =
   | { kind: 'openWork' | 'memory' | 'routine'; assistantId: string }
   | { kind: 'aboutYou' }
   // About you of the space.
-  | { kind: 'spaceAbout' };
+  | { kind: 'spaceAbout' }
+  // What a round read by itself: an item of a plugin (a mail, an event, a file) by its own address, when the plugin
+  // gave one, or a page that a search of the web found.
+  | { kind: 'plugin'; plugin: string; url: string | null }
+  | { kind: 'web'; url: string };
 
 export type Idea = {
   id: string;

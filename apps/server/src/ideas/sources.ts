@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { IDEA_DAYS, type IdeaSource, type IdeasSettings } from '@app/contracts';
+import { IDEAS_RANGE_DAYS, type IdeaSource, type IdeasSettings } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../db';
@@ -58,8 +58,8 @@ export const KINDS: Record<IdeaSource, IdeaSourceRef['kind'][]> = {
   routines: ['routine'],
   files: ['file'],
   aboutYou: ['aboutYou', 'spaceAbout'],
-  // Plugins come with their own kind.
-  plugins: [],
+  plugins: ['plugin'],
+  web: ['web'],
 };
 
 const dayIn = (at: Date, timeZone: string) => {
@@ -118,17 +118,20 @@ export class IdeaSources {
       .from(spaces)
       .innerJoin(user, eq(user.id, spaces.userId))
       .where(and(eq(spaces.id, spaceId), eq(spaces.userId, userId)));
-    const team = await this.db
-      .select({ id: assistants.id, name: assistants.name, about: assistants.about })
-      .from(assistants)
-      .where(and(eq(assistants.spaceId, spaceId), eq(assistants.userId, userId)))
-      .orderBy(asc(assistants.createdAt), asc(assistants.id));
+    // An assistant that the person left out is not there for a round: nothing of it is read.
+    const team = (
+      await this.db
+        .select({ id: assistants.id, name: assistants.name, about: assistants.about })
+        .from(assistants)
+        .where(and(eq(assistants.spaceId, spaceId), eq(assistants.userId, userId)))
+        .orderBy(asc(assistants.createdAt), asc(assistants.id))
+    ).filter((assistant) => !own.assistantsOff.includes(assistant.id));
     if (!row || !team.length) return null;
     const { person, space } = row;
     const ids = team.map((assistant) => assistant.id);
     const timeZone = space.timeZone ?? person.timeZone ?? (await this.settings.get()).timeZone;
     const now = new Date();
-    const since = new Date(now.getTime() - IDEA_DAYS * DAY_MS);
+    const since = new Date(now.getTime() - IDEAS_RANGE_DAYS[own.range] * DAY_MS);
     const used = await this.db
       .select({ assistantId: assistantPlugins.assistantId, name: plugins.name })
       .from(assistantPlugins)
@@ -146,6 +149,7 @@ export class IdeaSources {
       newest: await this.newest(ids),
       input: {
         today: dayIn(now, timeZone),
+        range: own.range,
         language: person.language ?? 'en',
         name: person.name,
         aboutYou: about(person.aboutYou, 'about-you', 'aboutYou'),
@@ -166,6 +170,15 @@ export class IdeaSources {
         ...(await this.before(userId, spaceId, own, Math.min(1, room))),
       },
     };
+  }
+
+  // The person's newest message to the assistants of the space that are not left out.
+  async newestIn(userId: string, spaceId: string, own: IdeasSettings): Promise<number> {
+    const team = await this.db
+      .select({ id: assistants.id })
+      .from(assistants)
+      .where(and(eq(assistants.spaceId, spaceId), eq(assistants.userId, userId)));
+    return this.newest(team.map((each) => each.id).filter((id) => !own.assistantsOff.includes(id)));
   }
 
   private async newest(ids: string[]): Promise<number> {
@@ -431,6 +444,63 @@ export class IdeaSources {
         .where(and(inArray(ideas.id, lost), inArray(ideas.state, ['new', 'seen'])));
   }
 
+  // The ideas on the person's page in the space that rest on something of one of these assistants.
+  async restingOn(userId: string, spaceId: string, assistantIds: string[]): Promise<string[]> {
+    if (!assistantIds.length) return [];
+    const rows = await this.db
+      .select({ id: ideas.id, sources: ideas.sources })
+      .from(ideas)
+      .where(and(eq(ideas.userId, userId), eq(ideas.spaceId, spaceId), inArray(ideas.state, ['new', 'seen'])));
+    const theirs = await this.ownedBy(
+      rows.flatMap((row) => row.sources),
+      assistantIds,
+    );
+    return rows.filter((row) => row.sources.some(theirs)).map((row) => row.id);
+  }
+
+  // Tells of each of these sources whether it is of one of these assistants: of its chat, memory, files or work.
+  async ownedBy(refs: IdeaSourceRef[], assistantIds: string[]): Promise<(ref: IdeaSourceRef) => boolean> {
+    if (!assistantIds.length) return () => false;
+    const of = (kind: IdeaSourceRef['kind']) => [
+      ...new Set(refs.filter((ref) => ref.kind === kind && UUID.test(ref.id)).map((ref) => ref.id)),
+    ];
+    const find = async (
+      kind: IdeaSourceRef['kind'],
+      table: typeof files | typeof openWork | typeof routines | typeof memoryFacts,
+    ) => {
+      const ids = of(kind);
+      if (!ids.length) return [];
+      const rows = await this.db
+        .select({ id: table.id })
+        .from(table)
+        .where(and(inArray(table.id, ids), inArray(table.assistantId, assistantIds)));
+      return rows.map((row) => `${kind}:${row.id}`);
+    };
+    const said = of('message');
+    const found = new Set(
+      (
+        await Promise.all([
+          find('file', files),
+          find('openWork', openWork),
+          find('routine', routines),
+          find('memory', memoryFacts),
+          said.length
+            ? this.db
+                .select({ id: messages.id })
+                .from(messages)
+                .innerJoin(chats, eq(chats.id, messages.chatId))
+                .where(and(inArray(messages.id, said), inArray(chats.assistantId, assistantIds)))
+                .then((rows) => rows.map((row) => `message:${row.id}`))
+            : [],
+        ])
+      ).flat(),
+    );
+    // A line of Basic memory names its assistant.
+    return (ref) =>
+      found.has(`${ref.kind}:${ref.id}`) ||
+      (ref.kind === 'memory' && assistantIds.some((id) => ref.id.startsWith(`${id}:`)));
+  }
+
   // Tells of each of these sources whether it is still there.
   private async present(refs: IdeaSourceRef[]): Promise<(ref: IdeaSourceRef) => boolean> {
     const of = (kind: IdeaSourceRef['kind']) => [
@@ -503,6 +573,9 @@ export class IdeaSources {
               .where(and(inArray(spaces.id, ids), ne(spaces.aboutYou, ''))),
           ),
           memories(),
+          // An item of a plugin, while the person has the plugin. A page of the web is always there.
+          kept('plugin', (ids) => this.db.select({ id: plugins.id }).from(plugins).where(inArray(plugins.id, ids))),
+          of('web').map((id) => `web:${id}`),
         ])
       ).flat(),
     );
@@ -513,12 +586,21 @@ export class IdeaSources {
   // newest of them (fewer for a model with a small window), and only while what they rest on is still there and on.
   private async before(userId: string, spaceId: string, own: IdeasSettings, share: number) {
     const rows = await this.db
-      .select({ title: ideas.title, state: ideas.state, sources: ideas.sources })
+      .select({ title: ideas.title, state: ideas.state, sources: ideas.sources, assistantId: ideas.assistantId })
       .from(ideas)
       .where(and(eq(ideas.userId, userId), eq(ideas.spaceId, spaceId)))
       .orderBy(desc(ideas.createdAt));
     const off = new Set(own.sourcesOff.flatMap((source) => KINDS[source]));
-    const on = rows.filter((row) => !row.sources.some((ref) => off.has(ref.kind)));
+    const theirs = await this.ownedBy(
+      rows.flatMap((row) => row.sources),
+      own.assistantsOff,
+    );
+    const on = rows.filter(
+      (row) =>
+        !own.assistantsOff.includes(row.assistantId ?? '') &&
+        !row.sources.some(theirs) &&
+        !row.sources.some((ref) => off.has(ref.kind) || (ref.kind === 'plugin' && own.pluginsOff.includes(ref.id))),
+    );
     const newest = [
       ...on.filter((row) => row.state === 'refused').slice(0, Math.ceil(TOLD.refused * share)),
       ...on.filter((row) => row.state !== 'refused').slice(0, Math.ceil(TOLD.made * share)),

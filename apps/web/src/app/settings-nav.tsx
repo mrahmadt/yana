@@ -65,12 +65,12 @@ export const ACCOUNT_PAGES: Page[] = [
   { path: 'places', label: 'settings.pages.account.places', icon: MapPin },
   { path: 'approvals', label: 'settings.pages.account.approvals', icon: BadgeCheck },
   { path: 'notifications', label: 'settings.pages.account.notifications', icon: Bell },
-  { path: 'ideas', label: 'settings.pages.account.ideas', icon: Lightbulb },
   { path: 'phone', label: 'settings.pages.account.phone', icon: Smartphone },
 ];
 export const SPACE_PAGES: Page[] = [
   { path: 'details', label: 'settings.pages.space.details', icon: Info },
   { path: 'about-you', label: 'settings.pages.space.aboutYou', icon: NotebookPen },
+  { path: 'ideas', label: 'settings.pages.space.ideas', icon: Lightbulb },
   { path: 'vault', label: 'settings.pages.space.vault', icon: KeyRound },
   { path: 'usage', label: 'settings.pages.space.usage', icon: ChartColumn },
 ];

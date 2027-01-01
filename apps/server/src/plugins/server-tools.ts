@@ -136,7 +136,7 @@ export const accountArgument = (schema: Record<string, unknown> | undefined) => 
 };
 
 // The tool's schema with the account argument added: required, one of the labels.
-function withAccount(schema: Record<string, unknown>, key: string, labels: string[]): Record<string, unknown> {
+export function withAccount(schema: Record<string, unknown>, key: string, labels: string[]): Record<string, unknown> {
   const properties = (schema.properties && typeof schema.properties === 'object' ? schema.properties : {}) as Record<
     string,
     unknown

@@ -2,9 +2,11 @@ import { IDEA_PICTURES, type Idea, type IdeasPage } from '@app/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  endOf,
   forgetIdeas,
   type IdeasRead,
   ideaState,
+  linkAddress,
   linkPath,
   markSeen,
   newToTell,
@@ -72,6 +74,14 @@ describe('the Ideas page', () => {
     expect(linkPath('home', { kind: 'file', fileId: 'f' })).toBe('/s/home/files');
     expect(linkPath('home', { kind: 'aboutYou' })).toBe('/settings/account/about-you');
     expect(linkPath('home', { kind: 'spaceAbout' })).toBe('/settings/space/home/about-you');
+    // What a round read by itself opens outside Yana, and only a web address does.
+    const mail = 'https://mail.example/m/41';
+    expect(linkPath('home', { kind: 'plugin', plugin: 'Mail', url: mail })).toBeNull();
+    expect(linkAddress({ kind: 'plugin', plugin: 'Mail', url: mail })).toBe(mail);
+    expect(linkAddress({ kind: 'web', url: 'https://example.com/a' })).toBe('https://example.com/a');
+    expect(linkAddress({ kind: 'plugin', plugin: 'Mail', url: null })).toBeNull();
+    expect(linkAddress({ kind: 'plugin', plugin: 'Mail', url: 'javascript:alert(1)' })).toBeNull();
+    expect(linkAddress({ kind: 'memory', assistantId: 'nora' })).toBeNull();
   });
 
   it('carries the idea and its message to the chat', () => {
@@ -191,4 +201,14 @@ describe('the Ideas page', () => {
     expect(client.getQueryData(['ideas-fresh', 'mira', 'home'])).toBeUndefined();
     expect(client.getQueryData(['assistants', 'home'])).toEqual([]);
   });
+});
+
+it('says how a round that the page waited for ended', () => {
+  const since = '2027-01-01T10:00:00.000Z';
+  const round = { running: false, since: null };
+  expect(endOf({ ...round, at: '2027-01-01T10:00:20.000Z', outcome: 'ideas' }, since)).toBe('ideas');
+  // The round before, as it was: this one had nothing to read.
+  expect(endOf({ ...round, at: '2026-12-25T10:00:00.000Z', outcome: 'ideas' }, since)).toBe('none');
+  // Broken off, as by a restart.
+  expect(endOf({ ...round, at: null, outcome: null }, since)).toBe('failed');
 });

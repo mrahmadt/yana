@@ -1,13 +1,13 @@
 import type { Idea, IdeasState, SpaceFileView, SpaceView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleOff, CloudOff, Lightbulb, type LucideIcon, ThumbsDown, Unplug } from 'lucide-react';
+import { CircleOff, CloudOff, Lightbulb, type LucideIcon, Settings, ThumbsDown, Unplug } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
 import { dirOf } from '../chat/direction';
 import { inUse, onUse } from '../chat/in-use';
-import { Loading } from '../components/loading';
+import { Loading, Waiting } from '../components/loading';
 import { RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { LoadProblem, PageState } from '../components/page-state';
@@ -16,10 +16,19 @@ import { attachState, FilePreview, type FileRef } from '../files/files';
 import { isolate } from '../i18n/format';
 import { useAssistants } from './data';
 import { FILES } from './files-page';
-import { ideaState, linkPath, markSeen, newToTell, pictureUrl, refuseIdea, textParts, useIdeas } from './ideas';
+import {
+  ideaState,
+  linkAddress,
+  linkPath,
+  markSeen,
+  newToTell,
+  pictureUrl,
+  refuseIdea,
+  textParts,
+  useIdeas,
+  useIdeasSettings,
+} from './ideas';
 import { FirstSpace, type ShellContext } from './shell';
-
-const SETTINGS = '/settings/account/ideas';
 
 export function IdeasPage() {
   const { space } = useOutletContext<ShellContext>();
@@ -41,6 +50,8 @@ function Ideas({ space }: { space: SpaceView }) {
   const client = useQueryClient();
   const scope = { userId: me.user.id, spaceId: space.id };
   const page = useIdeas(scope);
+  // A round that was started with Get ideas now: its ideas come onto this page when it ends.
+  const { view: settings, running, ended } = useIdeasSettings(space.id);
   const [failed, setFailed] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState<{ file: FileRef; assistantId: string } | null>(null);
   const shown = page.data?.ideas;
@@ -102,11 +113,28 @@ function Ideas({ space }: { space: SpaceView }) {
     }, 50);
   };
   const stopped = STOPPED[state];
+  const SETTINGS = `/settings/space/${space.id}/ideas`;
   const admin = me.user.role === 'admin';
 
   return (
     <div className="page stack-24">
-      <PageHead title={t('ideas.title')} intro={t('ideas.intro')} />
+      <PageHead
+        title={t('ideas.title')}
+        intro={t('ideas.intro')}
+        action={
+          state !== 'notAllowed' && (
+            <Link to={SETTINGS} className="icon-button" aria-label={t('ideas.settings')} title={t('ideas.settings')}>
+              <Settings size={18} aria-hidden="true" />
+            </Link>
+          )
+        }
+      />
+      {running && <Waiting label={t('settings.ideas.now.running')} />}
+      {ended === 'none' && <Notice>{t('settings.ideas.now.none')}</Notice>}
+      {/* A round that failed is told by the page's state; one that was broken off only here. */}
+      {ended === 'failed' && settings.data?.round.outcome === null && (
+        <Notice tone="warning">{t('settings.ideas.now.failed')}</Notice>
+      )}
       {failed && <Notice tone="error">{failed}</Notice>}
       {stopped && shown.length > 0 && (
         <Notice tone="warning">
@@ -121,6 +149,8 @@ function Ideas({ space }: { space: SpaceView }) {
             const parts = textParts(idea);
             const link = idea.linked?.link;
             const file = link?.kind === 'file' ? files.data?.find((each) => each.id === link.fileId) : undefined;
+            const address = link ? linkAddress(link) : null;
+            const path = link ? linkPath(space.id, link) : null;
             return (
               <li key={idea.id} className="card idea">
                 <div className="idea-head">
@@ -150,8 +180,14 @@ function Ideas({ space }: { space: SpaceView }) {
                       >
                         {parts.linked}
                       </button>
+                    ) : address ? (
+                      <a href={address} target="_blank" rel="noopener noreferrer">
+                        {parts.linked}
+                      </a>
+                    ) : path ? (
+                      <Link to={path}>{parts.linked}</Link>
                     ) : (
-                      <Link to={linkPath(space.id, link)}>{parts.linked}</Link>
+                      parts.linked
                     ))}
                   {parts.after}
                 </p>

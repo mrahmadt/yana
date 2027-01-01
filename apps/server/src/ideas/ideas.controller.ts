@@ -1,4 +1,5 @@
 import {
+  type IdeasNow,
   type IdeasPage,
   IdeasSeenSchema,
   type IdeasServerSettings,
@@ -60,6 +61,32 @@ export class IdeasController {
     void this.rounds.sweep(true, { userId: idOf(request), spaceId });
   }
 
+  // The settings of the space for its ideas.
+  @Get('settings')
+  settings(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+  ): Promise<IdeasSettingsView> {
+    return this.ideas.view(idOf(request), spaceId);
+  }
+
+  @Put('settings')
+  @HttpCode(204)
+  async save(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    await this.ideas.save(idOf(request), spaceId, parseBody(IdeasSettingsSchema, body));
+  }
+
+  // Get ideas now: a round is started, whatever the setting for how often says. The settings say when it has ended.
+  @Post('now')
+  @HttpCode(200)
+  async now(@Req() request: AuthedRequest, @Param('spaceId', ParseUUIDPipe) spaceId: string): Promise<IdeasNow> {
+    return this.rounds.now(idOf(request), spaceId);
+  }
+
   @Post(':id/refuse')
   @HttpCode(204)
   async refuse(
@@ -68,24 +95,6 @@ export class IdeasController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
     await this.ideas.refuse(idOf(request), spaceId, id);
-  }
-}
-
-// A person's settings for ideas.
-@Controller('api/me/ideas')
-@UseGuards(SignedInGuard)
-export class IdeasSettingsController {
-  constructor(@Inject(IdeasService) private readonly ideas: IdeasService) {}
-
-  @Get()
-  view(@Req() request: AuthedRequest): Promise<IdeasSettingsView> {
-    return this.ideas.view(idOf(request));
-  }
-
-  @Put()
-  @HttpCode(204)
-  async save(@Req() request: AuthedRequest, @Body() body: unknown): Promise<void> {
-    await this.ideas.save(idOf(request), parseBody(IdeasSettingsSchema, body));
   }
 }
 
