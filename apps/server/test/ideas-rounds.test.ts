@@ -741,7 +741,7 @@ describe('a round of ideas', () => {
     expect(prompt()).toContain('Ideas that were made before:\n- none');
   });
 
-  it('forgets an idea when About you is emptied or its routine is deleted', async () => {
+  it('forgets an idea when About you is emptied or its routine is turned off', async () => {
     await yana.db.db.update(user).set({ aboutYou: 'I teach piano to children.' }).where(eq(user.id, miraId));
     await yana.db.db
       .insert(routines)
