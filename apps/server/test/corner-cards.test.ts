@@ -309,6 +309,15 @@ describe('tips about features that are not used', () => {
     for (const { id } of made) await db.delete(assistants).where(eq(assistants.id, id));
   });
 
+  it('do not offer the phone app inside it, before the phone is known', async () => {
+    vi.useRealTimers();
+    const card = async (url: string) => ((await person.get(url)).json as { card: CornerCard | null }).card;
+    await yana.db.db.update(user).set({ supported: true });
+    expect(await card(`${API}?app=phone`)).toEqual({ kind: 'tip', tip: 'routines' });
+    await yana.db.db.delete(shownCards);
+    expect(await card(API)).toEqual({ kind: 'tip', tip: 'phone' });
+  });
+
   it('tell of notifications when they reach none of the phones in use', async () => {
     const { db } = yana.db;
     const helps = () => yana.app.get(FeatureTips).helps('notifications', { id: ids.person, role: 'user' });

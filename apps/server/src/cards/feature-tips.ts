@@ -22,7 +22,8 @@ import { DB } from '../tokens';
 // With so many assistants in one space, a second space helps to keep them apart.
 const MANY_ASSISTANTS = 3;
 
-type Person = Pick<SessionUser, 'id' | 'role'>;
+// `inPhoneApp`: they ask from the phone app, which Yana may not know yet right after they signed in.
+export type Person = Pick<SessionUser, 'id' | 'role'> & { inPhoneApp?: boolean };
 type Owned =
   | typeof assistants
   | typeof groups
@@ -97,7 +98,8 @@ export class FeatureTips {
   ) {}
 
   // Whether the tip is for this person and about something they do not use.
-  async helps(tip: FeatureTip, { id, role }: Person): Promise<boolean> {
+  async helps(tip: FeatureTip, { id, role, inPhoneApp }: Person): Promise<boolean> {
+    if (tip === 'phone' && inPhoneApp) return false;
     const everyone = this.everyone[tip];
     if (everyone) return everyone(id);
     return role === 'admin' && ((await this.admin[tip]?.()) ?? false);

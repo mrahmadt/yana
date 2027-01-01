@@ -1,5 +1,5 @@
 import { CloseCardSchema, type CornerCard } from '@app/contracts';
-import { Body, Controller, Get, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { UnauthorizedException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
@@ -11,9 +11,9 @@ export class CornerCardsController {
   constructor(@Inject(CornerCards) private readonly cards: CornerCards) {}
 
   @Get()
-  async card(@Req() { user }: AuthedRequest): Promise<{ card: CornerCard | null }> {
+  async card(@Req() { user }: AuthedRequest, @Query('app') app?: string): Promise<{ card: CornerCard | null }> {
     if (!user) throw new UnauthorizedException('signIn.continue');
-    return { card: await this.cards.card(user) };
+    return { card: await this.cards.card({ id: user.id, role: user.role, inPhoneApp: app === 'phone' }) };
   }
 
   @Post('close')
