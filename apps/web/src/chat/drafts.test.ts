@@ -98,7 +98,8 @@ describe('addIdea', () => {
 
 describe('ideasAt', () => {
   const message = 'Draft the notice for my landlord.';
-  // The box as the chat keeps it: an idea is put under the words, and then the words change.
+  // The box as the chat keeps it: an idea is put under the words, and then the words change, typed or with Undo and
+  // Redo (`back`).
   const box = (text: string) => {
     const known = new Map<string, string[]>();
     let now: Draft = { text, attached: [], ideas: [] };
@@ -109,44 +110,54 @@ describe('ideasAt', () => {
       now = next;
       return next.text;
     };
-    const write = (next: string) => {
-      now = { ...now, text: next, ideas: ideasAt(known, now.ideas ?? [], now.text, next) };
+    const change = (back: boolean) => (next: string) => {
+      now = { ...now, text: next, ideas: ideasAt(known, now.ideas ?? [], now.text, next, back) };
       return now.ideas;
     };
-    return { put, write };
+    return { put, type: change(false), back: change(true) };
   };
 
   it('takes the idea out with Undo of its message, and brings it back with Redo', () => {
-    const { put, write } = box('Before I forget:');
+    const { put, type, back } = box('Before I forget:');
     const after = put({ id: 'i1', message });
-    expect(write(`${after} Thanks.`)).toEqual(['i1']);
-    expect(write(after)).toEqual(['i1']);
+    expect(type(`${after} Thanks.`)).toEqual(['i1']);
+    expect(back(after)).toEqual(['i1']);
     // Undo: the words as they were. They can be sent without ending the idea.
-    expect(write('Before I forget:')).toEqual([]);
-    expect(write('Before I forget: hello')).toEqual([]);
-    expect(write('Before I forget:')).toEqual([]);
+    expect(back('Before I forget:')).toEqual([]);
+    expect(type('Before I forget: hello')).toEqual([]);
+    expect(back('Before I forget:')).toEqual([]);
     // Redo.
-    expect(write(after)).toEqual(['i1']);
+    expect(back(after)).toEqual(['i1']);
   });
 
   it('holds none in an empty box, and the idea again when Undo brings its words back', () => {
-    const { put, write } = box('');
+    const { put, type, back } = box('');
     const after = put({ id: 'i1', message });
-    expect(write(`${after} By Friday.`)).toEqual(['i1']);
-    expect(write('')).toEqual([]);
-    expect(write(`${after} By Friday.`)).toEqual(['i1']);
-    expect(write(' ')).toEqual([]);
-    expect(write('Something else')).toEqual([]);
-    expect(write(after)).toEqual(['i1']);
+    expect(type(`${after} By Friday.`)).toEqual(['i1']);
+    expect(type('')).toEqual([]);
+    expect(back(`${after} By Friday.`)).toEqual(['i1']);
+    expect(back('')).toEqual([]);
+    expect(back(after)).toEqual(['i1']);
+  });
+
+  it('brings no idea back for words that are typed, also the same words', () => {
+    const { put, type } = box('');
+    const after = put({ id: 'i1', message });
+    // Erased letter by letter, and another message that starts alike.
+    expect(type('D')).toEqual(['i1']);
+    expect(type('')).toEqual([]);
+    expect(type('D')).toEqual([]);
+    expect(type('Do you have time on Friday?')).toEqual([]);
+    expect(type(after)).toEqual([]);
   });
 
   it('takes the second of two ideas out alone', () => {
-    const { put, write } = box('');
+    const { put, type, back } = box('');
     const one = put({ id: 'i1', message });
     const two = put({ id: 'i2', message: 'Compare the movers.' });
-    expect(write(one)).toEqual(['i1']);
-    expect(write(two)).toEqual(['i1', 'i2']);
-    expect(write('')).toEqual([]);
+    expect(back(one)).toEqual(['i1']);
+    expect(back(two)).toEqual(['i1', 'i2']);
+    expect(type('')).toEqual([]);
   });
 });
 

@@ -95,6 +95,8 @@ export class IdeaRounds {
         }
       }
     } catch (error) {
+      // Not again at once for the page that was opened.
+      this.opened = undefined;
       this.logger.warn(`The rounds of ideas could not be made: ${noteError('ai', error)}`);
     } finally {
       this.sweeping = false;

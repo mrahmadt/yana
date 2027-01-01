@@ -61,17 +61,24 @@ export function addIdea(now: Draft, idea: { id: string; message: string }): Draf
   };
 }
 
-// The ideas that a box holds when its words become `text`: they follow the words through Undo and Redo. `known`: the
-// words at which the ideas changed, with the ideas held there. Undo that takes an idea's message out takes the idea
-// too, and Redo brings both back; a box without words holds none, and `was`, its words before, are remembered.
-export function ideasAt(known: Map<string, string[]>, held: string[], was: string, text: string): string[] {
+// The ideas that a box holds when its words become `text`: they follow the words through Undo and Redo (`back`).
+// `known`: the words at which the ideas changed, with the ideas held there. Undo that takes an idea's message out
+// takes the idea too, and Redo brings both back; a box without words holds none, and `was`, its words before, are
+// remembered. Words that are typed bring no idea back, whatever they are.
+export function ideasAt(
+  known: Map<string, string[]>,
+  held: string[],
+  was: string,
+  text: string,
+  back: boolean,
+): string[] {
   if (text.trim() === '') {
     if (held.length === 0) return held;
     known.set(was, held);
     return [];
   }
-  const back = known.get(text);
-  return !back || (back.length === held.length && back.every((id, at) => id === held[at])) ? held : back;
+  const there = back ? known.get(text) : undefined;
+  return !there || (there.length === held.length && there.every((id, at) => id === held[at])) ? held : there;
 }
 
 let counter = 0;

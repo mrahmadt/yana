@@ -362,10 +362,12 @@ export function ChatView({
   // The words at which the box's ideas changed, for Undo and Redo, and the words before the last change.
   const ideasKnown = useRef(new Map<string, string[]>());
   const draftWas = useRef(draft);
+  const draftBack = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the ideas follow the words.
   useEffect(() => {
-    const next = ideasAt(ideasKnown.current, ideas, draftWas.current, draft);
+    const next = ideasAt(ideasKnown.current, ideas, draftWas.current, draft, draftBack.current);
     draftWas.current = draft;
+    draftBack.current = false;
     if (next !== ideas) setIdeas(next);
   }, [draft]);
   // Whether the person left this chat: an answer that comes later finds no box to write in.
@@ -1400,7 +1402,8 @@ export function ChatView({
             pickerMenu.input.onBlur();
             mentionMenu.input.onBlur();
           }}
-          onChange={(text) => {
+          onChange={(text, back) => {
+            draftBack.current = back === true;
             warmUp();
             results.clearNotice();
             pickerMenu.change(text);
