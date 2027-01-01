@@ -178,8 +178,9 @@ export function SegmentedChoice<T extends string>({
   );
 }
 
-// A setting that applies at once: its words, an optional line about it, and the switch. The whole row is its target.
+// A setting that applies at once: its words (after a `mark`, such as an assistant's), an optional line about it, and the switch. The whole row is its target.
 export function Switch({
+  mark,
   label,
   description,
   checked,
@@ -187,6 +188,7 @@ export function Switch({
   disabled = false,
   onChange,
 }: {
+  mark?: ReactNode;
   label: string;
   description?: ReactNode;
   checked: boolean;
@@ -197,6 +199,7 @@ export function Switch({
   const id = useId();
   return (
     <label className="switch-row">
+      {mark}
       <span className="switch-text">
         <span className="label">{label}</span>
         {description && (

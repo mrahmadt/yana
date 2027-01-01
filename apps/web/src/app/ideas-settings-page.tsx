@@ -18,12 +18,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
+import { AssistantMark } from '../components/kite';
 import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { LoadProblem } from '../components/page-state';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatNumber, isolate } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
+import { useAssistants } from './data';
 import { forgetIdeas, settingsKey, useIdeasChoices, useIdeasSettings } from './ideas';
 import { modelName, useModelChoices } from './model-names';
 import { SettingsPage } from './settings-pages';
@@ -53,6 +55,12 @@ function IdeasSettingsPage({ space }: { space: SpaceView }) {
   const key = settingsKey(space.id);
   const { view, ended, running } = useIdeasSettings(space.id);
   const choices = useModelChoices();
+  const marks = new Map(
+    useAssistants(space.id).data?.map((each) => [
+      each.id,
+      <AssistantMark key={each.id} assistant={each} size="small" />,
+    ]),
+  );
   const { unsaved, failed, save: keep } = useIdeasChoices<At>(space.id);
   // Get ideas now: why no round was started.
   const [asking, setAsking] = useState(false);
@@ -244,6 +252,7 @@ function IdeasSettingsPage({ space }: { space: SpaceView }) {
           {assistants.map((assistant) => (
             <div key={assistant.id} className="stack-8">
               <Switch
+                mark={marks.get(assistant.id)}
                 label={assistant.name}
                 checked={!own.assistantsOff.includes(assistant.id)}
                 onChange={(on) =>

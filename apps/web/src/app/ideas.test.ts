@@ -2,6 +2,7 @@ import { IDEA_PICTURES, type Idea, type IdeasPage } from '@app/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  aroundName,
   endOf,
   forgetIdeas,
   type IdeasRead,
@@ -211,4 +212,16 @@ it('says how a round that the page waited for ended', () => {
   expect(endOf({ ...round, at: '2026-12-25T10:00:00.000Z', outcome: 'ideas' }, since)).toBe('none');
   // Broken off, as by a restart.
   expect(endOf({ ...round, at: null, outcome: null }, since)).toBe('failed');
+});
+
+it('finds the name of the assistant in the text of an idea', () => {
+  expect(aroundName('The neon sign. Neon or Neo can check.', 'Neo')).toEqual({
+    before: 'The neon sign. Neon or ',
+    word: 'Neo',
+    after: ' can check.',
+  });
+  expect(aroundName('Mary Ann’s list.', 'Mary Ann')).toEqual({ before: '', word: 'Mary', after: ' Ann’s list.' });
+  // A letter that stands on an Arabic name stays with it.
+  expect(aroundName('يمكن لسارة أن تساعد.', 'سارة')).toEqual({ before: 'يمكن ', word: 'لسارة', after: ' أن تساعد.' });
+  expect(aroundName('Nobody is named.', 'Neo')).toBeNull();
 });
