@@ -8,6 +8,7 @@ import {
 } from '@app/contracts';
 import { HttpException } from '@nestjs/common';
 import { z } from 'zod';
+import { savedOnce } from '../chat/durable';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 import type { PlacesService } from './places.service';
 
@@ -197,11 +198,12 @@ export function placesTools(
         'Show the person a card to add a place that their request needs (such as Home) and that is not saved, when they did not say where it is. They search the address or use their current location there. Your reply waits for them: once they add it, you get the saved place and go on with their request in this reply. Do not ask for the address in words too.',
       input: OfferInput,
       pending: 'Offering to add the place…',
-      beforeApproval: async (raw) => {
+      beforeApproval: async (raw, callId) => {
         const { data } = OfferInput.safeParse(raw);
-        return data && (await places.named(userId, data.name))
-          ? failed(`“${data.name}” is saved already.`, 'That place is saved already.')
-          : null;
+        if (!data) return null;
+        // Saved once: a recovered reply goes the same way, also when the place was added meanwhile.
+        const taken = await savedOnce(`place:${callId}`, async () => Boolean(await places.named(userId, data.name)));
+        return taken ? failed(`“${data.name}” is saved already.`, 'That place is saved already.') : null;
       },
       // The person adds it on the card, so the card is always shown.
       approval: (raw) => {
@@ -210,10 +212,11 @@ export function placesTools(
       },
       run: async (raw, { callId }) => {
         const input = OfferInput.parse(raw);
-        // The place of the card, which the person may have named in another way, or one they saved elsewhere meanwhile.
+        // The place of that name, which was not there when the card opened; else the one added since, which the person
+        // may have named in another way.
         const added =
-          (replyId && callId && (await places.addedOn(userId, replyId, callId))) ||
-          (await places.named(userId, input.name));
+          (await places.named(userId, input.name)) ||
+          (replyId && callId ? await places.addedOn(userId, replyId, callId) : null);
         if (!added)
           return failed(
             'The person added no place. Do not offer it again in this reply: do the other work, and say what is still needed.',
