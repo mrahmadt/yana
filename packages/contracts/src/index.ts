@@ -395,6 +395,8 @@ export type Me = {
     // null: not known yet; the app saves the device's at the first use.
     language: Language | null;
     look: Look;
+    // On a computer: Enter sends a message, or makes a new line and sends with Ctrl or Cmd.
+    enterSends: boolean;
     photo: string | null;
     twoFactorEnabled: boolean;
     // The notifications the person turned off.
@@ -443,6 +445,7 @@ export const ProfileSchema = z.object({
   // Left out, they stay as they are.
   language: languageSchema.optional(),
   look: z.enum(LOOKS).optional(),
+  enterSends: z.boolean().optional(),
 });
 // The device's language at the first use, kept only while the account has none.
 export const FirstLanguageSchema = z.object({ language: languageSchema });

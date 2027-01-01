@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "enter_sends" boolean DEFAULT true NOT NULL;

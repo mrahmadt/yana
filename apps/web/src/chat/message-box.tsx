@@ -16,6 +16,10 @@ import { firstWord, type Mentionable, mentionPieces, type Piece } from './mentio
 // button sends, and so does Ctrl or Cmd with Return on a real keyboard.
 export const returnMakesLine = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
+// What sends a message with a real keyboard, also where Enter makes a new line.
+export const SEND_KEYS =
+  typeof navigator !== 'undefined' && /Mac|iP/.test(navigator.platform) ? 'Cmd+Enter' : 'Ctrl+Enter';
+
 export type MessageBoxHandle = {
   focus: () => void;
   // Where the caret is, or was when the box was left.

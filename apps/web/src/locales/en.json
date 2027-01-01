@@ -1500,6 +1500,7 @@
     "messagePlaceholder": "Message {{name}}…",
     "stop": "Stop",
     "send": "Send",
+    "sendWith": "Send ({{keys}})",
     "keepGoing": "Keep going",
     "stopped": "Stopped",
     "failed": "This reply failed.",
@@ -2110,6 +2111,12 @@
         "sky": "Sky",
         "navy": "Navy",
         "saffron": "Saffron"
+      },
+      "enter": {
+        "title": "Enter key in chats",
+        "hint": "On a computer. {{keys}} always sends, and Shift+Enter always makes a new line. On a phone or tablet, Return always makes a new line.",
+        "send": "Sends the message",
+        "line": "Makes a new line"
       },
       "timeZone": "Time zone",
       "timeZoneHint": "Used for times and routines, unless a space chooses another.",
