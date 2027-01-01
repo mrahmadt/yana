@@ -851,7 +851,9 @@ export function ChatView({
     shift.current = event.key === 'Shift' || (event.shiftKey && shift.current);
     if (mentionMenu.keyDown(event)) return;
     if (pickerMenu.keyDown(event)) return;
-    const line = returnMakesLine() || !me.user.enterSends ? !event.ctrlKey && !event.metaKey : shift.current;
+    // A command is one line: Enter chooses and runs it everywhere.
+    const enterIsLine = !pickerMenu.isCommand && (returnMakesLine() || !me.user.enterSends);
+    const line = enterIsLine ? !event.ctrlKey && !event.metaKey : shift.current;
     if (event.key === 'Enter' && !line && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void submit();
