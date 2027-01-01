@@ -72,9 +72,13 @@ export type IdeaPicture = (typeof IDEA_PICTURES)[number];
 // How many ideas the page holds, and for how long one stays.
 export const IDEAS_MAX = 5;
 export const IDEA_DAYS = 14;
+// How many calls a round may make to read the person's plugins and the web, before it answers.
+export const IDEA_READING_CALLS = 15;
 
 // What an idea may be made from. A source that is off is not read.
-export const IDEA_SOURCES = ['chats', 'memory', 'openWork', 'routines', 'files', 'aboutYou', 'plugins'] as const;
+// `plugins` and `web`: what a round reads by itself, with the tools of the person's plugins that only read and a
+// search of the web.
+export const IDEA_SOURCES = ['chats', 'memory', 'openWork', 'routines', 'files', 'aboutYou', 'plugins', 'web'] as const;
 export type IdeaSource = (typeof IDEA_SOURCES)[number];
 
 export const IDEAS_EVERY = ['off', 'weekly', 'threeDays', 'daily'] as const;
@@ -105,7 +109,11 @@ export type IdeaLink =
   | { kind: 'openWork' | 'memory' | 'routine'; assistantId: string }
   | { kind: 'aboutYou' }
   // About you of the space.
-  | { kind: 'spaceAbout' };
+  | { kind: 'spaceAbout' }
+  // What a round read by itself: an item of a plugin (a mail, an event, a file) by its own address, when the plugin
+  // gave one, or a page that a search of the web found.
+  | { kind: 'plugin'; plugin: string; url: string | null }
+  | { kind: 'web'; url: string };
 
 export type Idea = {
   id: string;

@@ -1,4 +1,4 @@
-import { IDEA_DAYS, IDEAS_MAX } from '@app/contracts';
+import { IDEA_DAYS, IDEA_READING_CALLS, IDEAS_MAX } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
@@ -8,12 +8,18 @@ import { assistants, ideaRounds, ideas } from '../db/schema';
 import { noteError } from '../quiet-errors';
 import { DB } from '../tokens';
 import { IdeasService } from './ideas.service';
-import { checkIdeas, hasMatter, IDEAS_SYSTEM, type IdeaInput, ideasPrompt } from './input';
+import { checkIdeas, hasMatter, IDEAS_SYSTEM, type IdeaInput, ideasPrompt, ideasSystem } from './input';
+import { IdeaReading, type Offered } from './reading';
 import { IdeaSources, KINDS } from './sources';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // How long a round's one call may take. What it may write is the share of the model's window that any call has.
 const TIMEOUT_MS = 5 * 60_000;
+// How long a round that reads by itself may take in all, and the most characters of one thing that it reads. With less
+// room than a short answer needs, it reads nothing by itself.
+const READING_MS = 10 * 60_000;
+const READ_CHARS = { max: 12_000, min: 1_500 };
+const LAST_LINE = 'Nothing more can be read. Answer now with the JSON object of the ideas.';
 
 // How often the due rounds are looked for, how many are made in one look (each waits for a model), and how long a
 // round that could not be made (ideas off, no model, a full page) waits before it is looked at again.
@@ -34,7 +40,8 @@ type Earlier = { ranAt: Date | null; outcome: Kept; messageSeq: number };
 // `seq`: the person's newest message in the space now.
 type Due = Earlier & { userId: string; spaceId: string; seq: number };
 
-// A round: the ideas of one person in one space, from one model call. When a round is due is decided apart.
+// A round: the ideas of one person in one space. The model is called once, or several times when it reads the person's
+// plugins and the web by itself first. When a round is due is decided apart.
 @Injectable()
 export class IdeaRounds {
   private readonly logger = new Logger('Ideas');
@@ -50,6 +57,7 @@ export class IdeaRounds {
     @Inject(IdeasService) private readonly service: IdeasService,
     @Inject(IdeaSources) private readonly sources: IdeaSources,
     @Inject(AiService) private readonly ai: AiService,
+    @Inject(IdeaReading) private readonly reading: IdeaReading,
   ) {}
 
   // Makes the rounds that are due, a few at a time. Each is claimed before its model is called: a server that stops
@@ -208,25 +216,80 @@ export class IdeaRounds {
     const { input, newest } = read;
     // Nothing of the person to work from: no call is paid for.
     if (!hasMatter(input)) return this.save(userId, spaceId, 'none', newest, [], earlier);
-    let answer: string;
+    // What the round may read by itself, within what the request leaves of the model's window: a quarter of it for one
+    // answer of a tool, at three characters a token.
+    const timeout = AbortSignal.timeout(READING_MS);
+    const chars = Math.min(READ_CHARS.max, Math.floor(((room - whole(input)) * 3) / 4));
+    let offer: Offered | null = null;
+    if (chars >= READ_CHARS.min)
+      offer = await this.reading
+        .offer(
+          userId,
+          input.assistants.map((assistant) => assistant.id),
+          {
+            plugins: !own.sourcesOff.includes('plugins'),
+            pluginsOff: own.pluginsOff,
+            web: !own.sourcesOff.includes('web'),
+            calls: IDEA_READING_CALLS,
+            chars,
+          },
+          timeout,
+        )
+        .catch((error) => {
+          this.logger.warn(`A round of ideas reads nothing by itself: ${noteError('plugins', error)}`);
+          return null;
+        });
+    const reads = offer && Object.keys(offer.tools).length > 0 ? offer : null;
+    const meta = { kind: 'ideas' as const, userId, spaceId };
+    const maxOutputTokens = outputShare(window, maxOutput);
+    let answer = '';
     try {
-      const reply = await this.ai.generate(
-        ref,
-        {
-          system: IDEAS_SYSTEM,
-          prompt: ideasPrompt(input),
-          maxOutputTokens: outputShare(window, maxOutput),
-          timeoutMs: TIMEOUT_MS,
-          once: true,
-        },
-        { kind: 'ideas', userId, spaceId },
-      );
-      answer = reply.text;
+      if (reads) {
+        const system = ideasSystem({
+          plugins: reads.plugins,
+          web: reads.web,
+          calls: IDEA_READING_CALLS,
+          since: new Date(Date.parse(input.today) - IDEA_DAYS * DAY_MS).toISOString().slice(0, 10),
+        });
+        const parts = this.ai.streamReply(
+          ref,
+          {
+            system,
+            // A model that takes no tools makes the round as it was: from what Yana holds.
+            systemWithoutTools: IDEAS_SYSTEM,
+            messages: [{ role: 'user', content: ideasPrompt(input) }],
+            tools: reads.tools,
+            maxOutputTokens,
+            maxRetries: 0,
+            fit: { room, size },
+            // One call of the model after the last thing read, without tools, also when it reads one thing at a time.
+            effort: {
+              turns: IDEA_READING_CALLS + 1,
+              callsPerTurn: IDEA_READING_CALLS,
+              stuckRepeats: 3,
+              stuckFailedTurns: 3,
+              lastLine: LAST_LINE,
+              failed: () => false,
+            },
+          },
+          timeout,
+          meta,
+        );
+        // The answer is what the model wrote after the last thing it read.
+        for await (const part of parts) {
+          if (part.type === 'text') answer += part.text;
+          else if (part.type === 'tool-call') answer = '';
+        }
+        if (timeout.aborted) throw new Error('it took too long');
+      } else {
+        const request = { system: IDEAS_SYSTEM, prompt: ideasPrompt(input), maxOutputTokens };
+        answer = (await this.ai.generate(ref, { ...request, timeoutMs: TIMEOUT_MS, once: true }, meta)).text;
+      }
     } catch (error) {
       this.logger.warn(`A round of ideas failed: ${error instanceof Error ? error.message : String(error)}`);
       return this.save(userId, spaceId, 'failed', newest, [], earlier);
     }
-    const { ideas: found, dropped } = checkIdeas(answer, input, free);
+    const { ideas: found, dropped } = checkIdeas(answer, input, free, reads?.readings);
     // Why ideas were left out, without their words.
     if (dropped.length) this.logger.log(`Ideas left out: ${dropped.map((idea) => idea.why).join('; ')}`);
     if (dropped.some((idea) => idea.why === 'not JSON'))

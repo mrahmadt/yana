@@ -16,7 +16,17 @@ import { attachState, FilePreview, type FileRef } from '../files/files';
 import { isolate } from '../i18n/format';
 import { useAssistants } from './data';
 import { FILES } from './files-page';
-import { ideaState, linkPath, markSeen, newToTell, pictureUrl, refuseIdea, textParts, useIdeas } from './ideas';
+import {
+  ideaState,
+  linkAddress,
+  linkPath,
+  markSeen,
+  newToTell,
+  pictureUrl,
+  refuseIdea,
+  textParts,
+  useIdeas,
+} from './ideas';
 import { FirstSpace, type ShellContext } from './shell';
 
 const SETTINGS = '/settings/account/ideas';
@@ -121,6 +131,8 @@ function Ideas({ space }: { space: SpaceView }) {
             const parts = textParts(idea);
             const link = idea.linked?.link;
             const file = link?.kind === 'file' ? files.data?.find((each) => each.id === link.fileId) : undefined;
+            const address = link ? linkAddress(link) : null;
+            const path = link ? linkPath(space.id, link) : null;
             return (
               <li key={idea.id} className="card idea">
                 <div className="idea-head">
@@ -150,8 +162,14 @@ function Ideas({ space }: { space: SpaceView }) {
                       >
                         {parts.linked}
                       </button>
+                    ) : address ? (
+                      <a href={address} target="_blank" rel="noopener noreferrer">
+                        {parts.linked}
+                      </a>
+                    ) : path ? (
+                      <Link to={path}>{parts.linked}</Link>
                     ) : (
-                      <Link to={linkPath(space.id, link)}>{parts.linked}</Link>
+                      parts.linked
                     ))}
                   {parts.after}
                 </p>

@@ -358,7 +358,7 @@ describe('a round of ideas', () => {
 
   it('leaves out each source that the person turned off', async () => {
     await things();
-    const marks: Record<Exclude<IdeaSource, 'plugins'>, string[]> = {
+    const marks: Record<Exclude<IdeaSource, 'plugins' | 'web'>, string[]> = {
       chats: ['When do I have to give notice'],
       memory: ['The lease of the flat ends on 31 March.'],
       openWork: ['Compare movers'],

@@ -792,7 +792,8 @@ export const routineChanges = pgTable(
 // What an idea rests on: a thing of the person that the round read, by its id (a message, a file, a memory, an open
 // work, a routine), or their own words about themselves.
 export type IdeaSourceRef = {
-  kind: 'message' | 'file' | 'memory' | 'openWork' | 'routine' | 'aboutYou' | 'spaceAbout';
+  // `plugin` (its id) and `web`: what the round read by itself.
+  kind: 'message' | 'file' | 'memory' | 'openWork' | 'routine' | 'aboutYou' | 'spaceAbout' | 'plugin' | 'web';
   id: string;
 };
 

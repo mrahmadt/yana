@@ -58,8 +58,8 @@ export const KINDS: Record<IdeaSource, IdeaSourceRef['kind'][]> = {
   routines: ['routine'],
   files: ['file'],
   aboutYou: ['aboutYou', 'spaceAbout'],
-  // Plugins come with their own kind.
-  plugins: [],
+  plugins: ['plugin'],
+  web: ['web'],
 };
 
 const dayIn = (at: Date, timeZone: string) => {
@@ -503,6 +503,9 @@ export class IdeaSources {
               .where(and(inArray(spaces.id, ids), ne(spaces.aboutYou, ''))),
           ),
           memories(),
+          // An item of a plugin, while the person has the plugin. A page of the web is always there.
+          kept('plugin', (ids) => this.db.select({ id: plugins.id }).from(plugins).where(inArray(plugins.id, ids))),
+          of('web').map((id) => `web:${id}`),
         ])
       ).flat(),
     );

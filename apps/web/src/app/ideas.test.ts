@@ -5,6 +5,7 @@ import {
   forgetIdeas,
   type IdeasRead,
   ideaState,
+  linkAddress,
   linkPath,
   markSeen,
   newToTell,
@@ -72,6 +73,14 @@ describe('the Ideas page', () => {
     expect(linkPath('home', { kind: 'file', fileId: 'f' })).toBe('/s/home/files');
     expect(linkPath('home', { kind: 'aboutYou' })).toBe('/settings/account/about-you');
     expect(linkPath('home', { kind: 'spaceAbout' })).toBe('/settings/space/home/about-you');
+    // What a round read by itself opens outside Yana, and only a web address does.
+    const mail = 'https://mail.example/m/41';
+    expect(linkPath('home', { kind: 'plugin', plugin: 'Mail', url: mail })).toBeNull();
+    expect(linkAddress({ kind: 'plugin', plugin: 'Mail', url: mail })).toBe(mail);
+    expect(linkAddress({ kind: 'web', url: 'https://example.com/a' })).toBe('https://example.com/a');
+    expect(linkAddress({ kind: 'plugin', plugin: 'Mail', url: null })).toBeNull();
+    expect(linkAddress({ kind: 'plugin', plugin: 'Mail', url: 'javascript:alert(1)' })).toBeNull();
+    expect(linkAddress({ kind: 'memory', assistantId: 'nora' })).toBeNull();
   });
 
   it('carries the idea and its message to the chat', () => {

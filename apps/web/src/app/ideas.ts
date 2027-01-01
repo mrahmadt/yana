@@ -99,9 +99,17 @@ export function textParts(idea: Pick<Idea, 'text' | 'linked'>): { before: string
   };
 }
 
-// Where the link of an idea leads. A file opens as a preview on the page instead (`fileId`). The chat has no address for
-// one message: a message leads to its chat.
-export function linkPath(spaceId: string, link: IdeaLink): string {
+// The address outside Yana that the link of an idea opens: the mail, event or file of a plugin, or a page of the web.
+// Null: the link leads to a page of Yana, or the plugin gave no address (the words then stay plain).
+export function linkAddress(link: IdeaLink): string | null {
+  return (link.kind === 'plugin' || link.kind === 'web') && link.url && /^https?:\/\//i.test(link.url)
+    ? link.url
+    : null;
+}
+
+// Where the link of an idea leads in Yana. A file opens as a preview on the page instead (`fileId`). The chat has no
+// address for one message: a message leads to its chat. Null: it leads outside Yana, or nowhere.
+export function linkPath(spaceId: string, link: IdeaLink): string | null {
   const assistant = 'assistantId' in link ? `/s/${spaceId}/a/${link.assistantId}` : '';
   switch (link.kind) {
     case 'message':
@@ -118,6 +126,9 @@ export function linkPath(spaceId: string, link: IdeaLink): string {
       return '/settings/account/about-you';
     case 'spaceAbout':
       return `/settings/space/${spaceId}/about-you`;
+    case 'plugin':
+    case 'web':
+      return null;
   }
 }
 

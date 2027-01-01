@@ -24,8 +24,9 @@ import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
 
 // Plugins become a source with their own step: until then the page does not offer them.
-const SOURCES = IDEA_SOURCES.filter((source) => source !== 'plugins');
-type Shown = Exclude<IdeaSource, 'plugins'>;
+// What a round reads by itself (plugins, the web) has no switch here yet.
+type Shown = Exclude<IdeaSource, 'plugins' | 'web'>;
+const SOURCES = IDEA_SOURCES.filter((source): source is Shown => source !== 'plugins' && source !== 'web');
 
 // A person's settings for ideas: how often, what they are made from, and the model. Each choice applies at once.
 export function IdeasSettingsPage() {
