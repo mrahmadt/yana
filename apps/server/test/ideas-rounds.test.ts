@@ -283,6 +283,7 @@ beforeEach(async () => {
   await idle();
   (rounds as unknown as { waiting: Map<string, number> }).waiting.clear();
   await db.update(spaces).set({ timeZone: zoneAt(12) });
+  await db.update(user).set({ timeZone: zoneAt(12) });
 });
 
 describe('a round of ideas', () => {
@@ -1037,16 +1038,11 @@ describe('the rounds that are due', () => {
     await settings({ every: 'daily' });
     await again(11 * HOUR_MS, 3);
     await again(13 * HOUR_MS, 4);
-    // Not before eight in the morning of the space.
-    await yana.db.db
-      .update(spaces)
-      .set({ timeZone: zoneAt(7) })
-      .where(eq(spaces.id, spaceId));
+    // Not before eight in the morning of the person, whose phone it notifies, whatever the hour in the space.
+    const own = (timeZone: string) => yana.db.db.update(user).set({ timeZone }).where(eq(user.id, miraId));
+    await own(zoneAt(7));
     await again(2 * DAY_MS, 4);
-    await yana.db.db
-      .update(spaces)
-      .set({ timeZone: zoneAt(8) })
-      .where(eq(spaces.id, spaceId));
+    await own(zoneAt(8));
     await again(2 * DAY_MS, 5);
   });
 
