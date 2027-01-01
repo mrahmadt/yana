@@ -2,19 +2,17 @@ import { IDEA_DAYS, IDEAS_MAX } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, gt, inArray, isNotNull } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
+import { outputShare, rawTokens, roomOf } from '../chat/size';
 import type { Db } from '../db';
 import { assistants, ideaRounds, ideas } from '../db/schema';
 import { DB } from '../tokens';
 import { IdeasService } from './ideas.service';
-import { checkIdeas, hasMatter, IDEAS_SYSTEM, ideasPrompt } from './input';
-import { IDEAS_INPUT_MAX, IdeaSources, KINDS } from './sources';
+import { checkIdeas, hasMatter, IDEAS_SYSTEM, type IdeaInput, ideasPrompt } from './input';
+import { IdeaSources, KINDS } from './sources';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// The fixed sizes of a round's one call: what the model may write (its thinking is inside), and how long it may take.
-const OUTPUT_TOKENS = 16_000;
+// How long a round's one call may take. What it may write is the share of the model's window that any call has.
 const TIMEOUT_MS = 5 * 60_000;
-// A safe count of characters for a token, for fitting the request into a small window.
-const CHARS_PER_TOKEN = 3;
 
 export type RoundOutcome = 'ideas' | 'none' | 'failed';
 
@@ -40,11 +38,23 @@ export class IdeaRounds {
     await this.sources.sweep(userId, spaceId);
     const free = IDEAS_MAX - (await this.onPage(userId, spaceId));
     if (free <= 0) return null;
+    // The whole request must fit the model's window: for a small one, every source gives less.
     const { window, maxOutput } = await this.ai.windowOf(ref);
-    const output = Math.min(OUTPUT_TOKENS, maxOutput ?? OUTPUT_TOKENS);
-    const room = ((window - output) * CHARS_PER_TOKEN - IDEAS_SYSTEM.length) / IDEAS_INPUT_MAX;
-    const read = room > 0 ? await this.sources.read(userId, spaceId, own, room) : null;
+    const room = roomOf(window, maxOutput);
+    const multiplier = await this.ai.multiplierOn(ref);
+    const size = (text: string) => Math.ceil(rawTokens(text) * multiplier);
+    const whole = (input: IdeaInput) => size(IDEAS_SYSTEM + ideasPrompt(input));
+    const fixed = size(IDEAS_SYSTEM) + 500;
+    let read = await this.sources.read(userId, spaceId, own);
+    for (let share = 1, tries = 0; read && whole(read.input) > room && tries < 4; tries += 1) {
+      share *= Math.max(0, (room - fixed) / (whole(read.input) - fixed)) * 0.9;
+      read = await this.sources.read(userId, spaceId, own, share);
+    }
     if (!read) return null;
+    if (whole(read.input) > room) {
+      this.logger.warn('A round of ideas failed: the model’s window is too small for the request.');
+      return this.save(userId, spaceId, 'failed', read.newest, []);
+    }
     const { input, newest } = read;
     // Nothing of the person to work from: no call is paid for.
     if (!hasMatter(input)) return this.save(userId, spaceId, 'none', newest, []);
@@ -55,7 +65,7 @@ export class IdeaRounds {
         {
           system: IDEAS_SYSTEM,
           prompt: ideasPrompt(input),
-          maxOutputTokens: output,
+          maxOutputTokens: outputShare(window, maxOutput),
           timeoutMs: TIMEOUT_MS,
           once: true,
         },

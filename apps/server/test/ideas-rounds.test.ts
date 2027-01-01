@@ -13,6 +13,7 @@ import {
   ideas,
   memoryFacts,
   memoryNotes,
+  messageFiles,
   messages,
   openWork,
   routines,
@@ -76,13 +77,20 @@ const titles = async () => (await page()).ideas.map((idea) => idea.title);
 const settings = (values: Partial<typeof IDEAS_DEFAULTS>) =>
   mira.put('/api/me/ideas', { ...IDEAS_DEFAULTS, ...values });
 
-async function say(assistantId: string, role: 'user' | 'assistant', text: string, daysAgo = 1) {
+async function say(
+  assistantId: string,
+  role: 'user' | 'assistant',
+  text: string,
+  daysAgo = 1,
+  delivery: 'joined' | null = null,
+) {
   const [row] = await yana.db.db
     .insert(messages)
     .values({
       chatId: chatOf[assistantId] ?? '',
       role,
       text,
+      delivery,
       assistantId: role === 'assistant' ? assistantId : null,
       createdAt: new Date(Date.now() - daysAgo * DAY_MS),
     })
@@ -384,9 +392,16 @@ describe('a round of ideas', () => {
   it('keeps what looks like a secret out of the request and out of the ideas', async () => {
     await say(nora, 'user', 'The password for the router is Tr0ub4dor&3, keep it in mind.');
     await say(nora, 'assistant', 'I will not save passwords. Anything else about the router?');
+    // What the person writes while a reply goes on belongs to the same exchange.
+    await say(nora, 'user', 'And it is on the shelf.', 1, 'joined');
+    await say(nora, 'assistant', 'The shelf, noted: Tr0ub4dor&3 stays out of my memory.');
+    await say(nora, 'user', 'For the building fees I use the Visa 4539 1488 0343 6467, note that.');
+    await say(nora, 'assistant', 'A card number is safer in the vault.');
     await say(nora, 'user', 'I want to renew my passport in May.');
     await say(nora, 'assistant', 'Noted, the passport in May.');
-    await file(nora, 'bank.txt', 'Bank details.', 'IBAN ES91 2100 0418 4502 0005 1332 for the rent.');
+    // A number that is no card stays.
+    await say(nora, 'user', 'My order 114 2233445 6677881 has not arrived.');
+    await file(nora, 'bank.txt', 'Bank details of the landlord.', 'IBAN ES91 2100 0418 4502 0005 1332 for the rent.');
     await file(nora, 'trip.txt', 'Trip notes.', 'Flights to Lisbon on 12 May.');
     ai.answer = (request) =>
       JSON.stringify({
@@ -402,10 +417,19 @@ describe('a round of ideas', () => {
         ],
       });
     expect(await run()).toBe('ideas');
-    for (const words of ['Tr0ub4dor', 'I will not save passwords', 'ES91', 'for the rent'])
+    for (const words of [
+      'Tr0ub4dor',
+      'I will not save passwords',
+      'on the shelf',
+      '4539',
+      'safer in the vault',
+      'ES91',
+      'for the rent',
+      'Bank details of the landlord',
+    ])
       expect(prompt()).not.toContain(words);
     // The file is still named, and the rest of the chat is read.
-    for (const words of ['bank.txt', 'Flights to Lisbon', 'renew my passport', 'the passport in May'])
+    for (const words of ['bank.txt', 'Flights to Lisbon', 'renew my passport', 'the passport in May', '114 2233445'])
       expect(prompt()).toContain(words);
     expect(await titles()).toEqual(['Send the lease notice in time']);
   });
@@ -432,6 +456,97 @@ describe('a round of ideas', () => {
     expect(prompt()).toContain('A question that stays.');
     for (const words of ['was cleared', 'Older than two weeks', 'A half reply', 'A report of a routine'])
       expect(prompt()).not.toContain(words);
+  });
+
+  it('reads a file from the message box only once its message is sent', async () => {
+    const waiting = await file(nora, 'draft.txt', 'A file that waits in the box.', 'Words of the waiting file.');
+    const sent = await file(nora, 'sent.txt', 'A file that was sent.', 'Words of the sent file.');
+    await yana.db.db.update(files).set({ origin: 'chat' });
+    const message = await say(nora, 'user', 'Here is the file.');
+    await yana.db.db.insert(messageFiles).values({ messageId: message, fileId: sent, name: 'sent.txt', kind: 'text' });
+    await run();
+    expect(prompt()).toContain('Words of the sent file.');
+    expect(prompt()).not.toContain('draft.txt');
+    expect(waiting).not.toBe('');
+  });
+
+  it('reads nothing of another person or of another space', async () => {
+    await say(nora, 'user', 'I want to renew my passport in May.');
+    const work = (await mira.post('/api/spaces', { name: 'Work', assistantName: 'Leo' })).json.id as string;
+    const adminSpace = (await admin.post('/api/spaces', { name: 'Admin', assistantName: 'Ada' })).json.id as string;
+    const adminId = ((await admin.get('/api/me')).json as { user: { id: string } }).user.id;
+    for (const [owner, spaceOf, words] of [
+      [miraId, work, 'of the other space'],
+      [adminId, adminSpace, 'of the other person'],
+    ] as const) {
+      const [other] = await yana.db.db.select().from(assistants).where(eq(assistants.spaceId, spaceOf));
+      const assistantId = other?.id ?? '';
+      await yana.db.db
+        .update(spaces)
+        .set({ aboutYou: `About ${words}.` })
+        .where(eq(spaces.id, spaceOf));
+      const [chat] = await yana.db.db
+        .insert(chats)
+        .values({ userId: owner, assistantId })
+        .onConflictDoNothing()
+        .returning();
+      const chatId =
+        chat?.id ?? (await yana.db.db.select().from(chats).where(eq(chats.assistantId, assistantId)))[0]?.id;
+      await yana.db.db.insert(messages).values({ chatId: chatId ?? '', role: 'user', text: `A message ${words}.` });
+      await yana.db.db
+        .insert(memoryFacts)
+        .values({ assistantId, userId: owner, content: `A fact ${words}.`, kind: 'fact', source: 'chat' });
+      await yana.db.db.insert(openWork).values({ assistantId, userId: owner, title: `Work ${words}` });
+      await yana.db.db
+        .insert(routines)
+        .values({ userId: owner, assistantId, name: `Routine ${words}`, message: 'Do it.' });
+      await yana.db.db.insert(files).values({
+        userId: owner,
+        assistantId,
+        name: `file ${words}.txt`,
+        kind: 'text',
+        mediaType: 'text/plain',
+        size: 1,
+        chars: 1,
+        sha256: words,
+      });
+      await yana.db.db.insert(ideas).values({
+        userId: owner,
+        spaceId: spaceOf,
+        assistantId,
+        picture: 'idea',
+        title: `An idea ${words}`,
+        text: '-',
+        action: '-',
+        message: '-',
+        state: 'refused',
+      });
+    }
+    await memoryMode('advanced');
+    await run();
+    expect(prompt()).toContain('renew my passport');
+    expect(prompt()).not.toMatch(/of the other (space|person)/);
+    await yana.db.db.update(user).set({ aboutYou: '' });
+  });
+
+  it('gives less of every source to a model with a small window, and still asks', async () => {
+    for (let n = 0; n < 20; n += 1) await say(nora, 'user', `Message ${n}: ${'words '.repeat(200)}`);
+    await run();
+    const whole = prompt()?.length ?? 0;
+    expect(prompt()).toContain('Message 0:');
+    await yana.db.pool.query(
+      `update ai_connections set models = jsonb_set(models, '{0,contextWindow}', '8000'::jsonb)`,
+    );
+    await yana.db.db.delete(ideaRounds);
+    expect(await run()).toBe('none');
+    const less = prompt()?.length ?? 0;
+    expect(prompt()).toContain('Message 19:');
+    expect(less).toBeLessThan(whole / 3);
+    // 8,000 tokens, less a quarter for the answer, at two tokens for four bytes while the model was never counted.
+    expect(less + (JSON.parse(ai.asked.at(-1) ?? '{}').messages[0].content as string).length).toBeLessThan(12_000);
+    await yana.db.pool.query(
+      `update ai_connections set models = jsonb_set(models, '{0}', (models->0) - 'contextWindow')`,
+    );
   });
 
   it('gives the text of a file only while it changed in the last two weeks', async () => {
@@ -513,12 +628,18 @@ describe('a round of ideas', () => {
     expect(passport).not.toBe('');
   });
 
-  it('takes an idea off the page when its file is deleted or its chat is cleared', async () => {
+  it('takes an idea off the page when its file is deleted, its work is done or its chat is cleared', async () => {
     const lease = await file(nora, 'lease.pdf', 'The lease.', 'Notice 30 days before the end.');
     await say(nora, 'user', 'I want to renew my passport in May.');
+    await yana.db.db.insert(openWork).values({ assistantId: nora, userId: miraId, title: 'Compare movers' });
+    const count = async () => (await mira.get(`/api/spaces/${spaceId}/ideas/fresh`)).json.count;
     ai.answer = (request) =>
       JSON.stringify({
         ideas: [
+          written({
+            title: 'From the work',
+            text: `[[Compare movers|${keyOf(request, 'Compare movers')}]] waits. Nora can put the quotes side by side.`,
+          }),
           written({
             title: 'From the file',
             text: `[[lease.pdf|${keyOf(request, 'lease.pdf:')}]]: Nora can draft it.`,
@@ -530,6 +651,10 @@ describe('a round of ideas', () => {
         ],
       });
     await run();
+    expect(await titles()).toEqual(['From the work', 'From the file', 'From the chat']);
+    await yana.db.db.update(openWork).set({ status: 'done' });
+    // The number on the side menu follows at once.
+    expect(await count()).toBe(2);
     expect(await titles()).toEqual(['From the file', 'From the chat']);
     await yana.db.db.delete(files).where(eq(files.id, lease));
     expect(await titles()).toEqual(['From the chat']);
@@ -540,7 +665,7 @@ describe('a round of ideas', () => {
       .where(eq(chats.id, chatOf[nora] ?? ''));
     expect(await titles()).toEqual([]);
     const states = await yana.db.db.select({ state: ideas.state }).from(ideas);
-    expect(states).toEqual([{ state: 'gone' }, { state: 'gone' }]);
+    expect(states).toEqual([{ state: 'gone' }, { state: 'gone' }, { state: 'gone' }]);
   });
 
   it('saves no idea of a source that the person turned off while the model was answering', async () => {
@@ -581,6 +706,23 @@ describe('a round of ideas', () => {
     await settings({});
     await run();
     expect(prompt()).toContain('Ideas the person refused:\n- Send the lease notice in time');
+    // Nor after its file is deleted: the title would say what the file held.
+    await yana.db.db.delete(files);
+    expect(await run()).toBe('none');
+    expect(prompt()).toContain('Ideas the person refused:\n- none');
+  });
+
+  it('tells the model the ideas that were made before only while their source is on', async () => {
+    await file(nora, 'lease.pdf', 'The lease.', 'Notice 30 days before the end.');
+    await say(nora, 'user', 'I want to renew my passport in May.');
+    ai.answer = (request) =>
+      JSON.stringify({
+        ideas: [written({ text: `[[lease.pdf|${keyOf(request, 'lease.pdf:')}]]: Nora can draft the notice.` })],
+      });
+    await run();
+    await settings({ sourcesOff: ['files'] });
+    await run();
+    expect(prompt()).toContain('Ideas that were made before:\n- none');
   });
 });
 
@@ -637,6 +779,9 @@ describe('the checks on the model’s answer', () => {
     // About you belongs to no assistant: any of them may take the idea.
     const own = check({ text: 'You [[teach piano|about-you]]. Maya can plan the lessons.', assistant: 'a2' });
     expect(own.ideas[0]).toMatchObject({ assistantId: 'maya', linked: { link: { kind: 'aboutYou' } } });
+    expect(why({ text: 'You [[teach piano|about-you]]. Nora can plan the lessons.', assistant: 'a9' })).toMatch(
+      /does not hold/,
+    );
     // A web or mail address is allowed.
     expect(
       check({ ...good, message: 'Write to anna@example.com about https://example.com and show me first.' }).ideas,
@@ -654,6 +799,9 @@ describe('the checks on the model’s answer', () => {
       { kind: 'routine', id: 'r1' },
     ]);
     expect(why({ text: 'Your [[rent reminder|r1]] runs. Nora can change it.' })).toMatch(/one link/);
+    // Markup that is not a link, and a link without words.
+    expect(why({ text: 'Your [[ lease [[lease|m1]] ends. Nora can draft the notice.' })).toMatch(/one link/);
+    expect(why({ text: 'Your lease[[ |m1]] ends. Nora can draft the notice.' })).toMatch(/one link/);
   });
 
   it('drops an idea whose assistant does not hold the linked source or is not named in the text', () => {
@@ -678,6 +826,11 @@ describe('the checks on the model’s answer', () => {
       'a part is too long',
     );
     expect(why({ ...good, message: 'Use the password: Tr0ub4dor&3 and show me first.' })).toBe('looks like a secret');
+    expect(why({ ...good, message: 'Pay with the Visa 4539 1488 0343 6467 and show me first.' })).toBe(
+      'looks like a secret',
+    );
+    // A long number that is no card stays.
+    expect(check({ ...good, message: 'Ask about order 114 2233445 6677881 and show me first.' }).ideas).toHaveLength(1);
   });
 
   it('drops a repeat: of a refused idea, one made before, a routine’s name, or another idea of the same answer', () => {

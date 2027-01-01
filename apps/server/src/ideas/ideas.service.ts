@@ -165,6 +165,7 @@ export class IdeasService {
   async fresh(userId: string, spaceId: string): Promise<number> {
     await this.mine(userId, spaceId);
     if ((await this.server()).off || (await this.settingsOf(userId)).every === 'off') return 0;
+    await this.sources.sweep(userId, spaceId);
     const rows = await this.db
       .select({ state: ideas.state })
       .from(ideas)

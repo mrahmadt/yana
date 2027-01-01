@@ -26,8 +26,8 @@ export type IdeaInput = {
   // `text`: only of a file that changed lately.
   files: (IdeaItem & { name: string; description: string; changed: string; text: string | null })[];
   messages: (IdeaItem & { date: string; by: 'person' | 'assistant'; text: string })[];
-  // Ideas that must not come again: those the person refused, and those on the page or made before. `quiet`: refused
-  // ones whose source is turned off since, which are compared here and no longer sent to the model.
+  // Ideas that must not come again: those the person refused, and those on the page or made before. `quiet`: the ones
+  // that are compared in code and not sent to the model: older ones, and those whose source is gone or turned off.
   refused: string[];
   made: string[];
   quiet: string[];
@@ -38,6 +38,23 @@ export type CheckedIdea = Pick<Idea, 'picture' | 'title' | 'text' | 'linked' | '
   assistantId: string;
   sources: IdeaSourceRef[];
 };
+
+// What a round never sends and never shows: what plainly carries a password or a code, and a card's number. A card is a
+// run of 13 to 19 digits that passes the cards' own check sum, so that a phone or an order number stays.
+export function ideaSecret(text: string): boolean {
+  if (looksLikeSecret(text)) return true;
+  const plain = text
+    .normalize('NFKC')
+    .replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x660))
+    .replace(/[\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0));
+  return [...plain.matchAll(/(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g)].some(([run]) => {
+    const sum = [...run.replace(/\D/g, '')].reverse().reduce((all, digit, place) => {
+      const value = Number(digit) * (place % 2 ? 2 : 1);
+      return all + (value > 9 ? value - 9 : value);
+    }, 0);
+    return sum % 10 === 0;
+  });
+}
 
 const LIMITS = { title: 70, text: 320, action: 32, message: 500 };
 const WRITE_IN: Record<Language, string> = { en: 'English', ar: 'Arabic', es: 'Spanish' };
@@ -55,10 +72,10 @@ export const IDEAS_SYSTEM = [
     '- Each idea is one concrete piece of work that an assistant can do now: find, check, compare, prepare, plan, draft, track, remind or watch.',
     '- Speak to the person as “you” in title and text, never by their name or as “the person”.',
     '- title: what the person gets, in plain words, at most 60 characters, no full stop. Do not begin with “Your”.',
-    '- text: two short sentences, at most 280 characters. The first says what you found and why it matters now, with the real names, dates and numbers. The second says what the assistant can do, by the assistant’s name. Mark the words that name the source as a link, exactly once: [[those words|id]], with the id of the memory, open work, file or message they come from. Use only ids that the request gives.',
+    '- text: two short sentences, at most 280 characters. The first says what you found and why it matters now, with the real names, dates and numbers. The second says what the assistant can do, by the assistant’s name. Mark the words that name the source as a link, exactly once: [[those words|id]], with the id of the memory, open work, file or message they come from, or the id of what the person wrote about themselves or about the space. Use only ids that the request gives.',
     '- action: the button, 2 to 4 words that start with a verb and name the result (“Build application tracker”), at most 28 characters.',
     '- message: what the person would write to the assistant to start this work, in the person’s own voice, one to three sentences, at most 400 characters. The person reads it and may change it before sending. It asks to find, prepare or draft; it asks to show the person before anything is sent, paid, booked, deleted or anyone is contacted.',
-    '- assistant: the id of the assistant that the linked source belongs to, which is also the one named in the text. Each assistant sees only its own files, memories and chat, so the message says what the assistant needs to know from elsewhere.',
+    '- assistant: the id of the assistant that the linked source belongs to, which is also the one named in the text, by its exact name. What the person wrote about themselves or the space belongs to every assistant: choose the one whose work it is. Each assistant sees only its own files, memories and chat, so the message says what the assistant needs to know from elsewhere.',
     `- picture: the closest of these names, or "${GENERAL}" when none fits: ${PICTURES.join(', ')}.`,
     '- sources: the ids of everything the idea rests on.',
   ].join('\n'),
@@ -163,7 +180,6 @@ export function checkIdeas(
   // A routine is never the link, but an idea may name one among what it rests on.
   const routines = new Map(input.routines.map((item) => [item.key, item]));
   const short = new Map(input.assistants.map((assistant, index) => [`a${index + 1}`, assistant]));
-  const main = input.assistants.find((assistant) => assistant.main) ?? input.assistants[0];
   const taken = [...input.refused, ...input.quiet, ...input.made, ...input.routines.map((routine) => routine.name)];
   const ideas: CheckedIdea[] = [];
   const dropped: { title: string; why: string }[] = [];
@@ -177,7 +193,7 @@ export function checkIdeas(
       ...new Set([...links.map((m) => (m[2] ?? '').trim()), ...(Array.isArray(raw.sources) ? raw.sources : [])]),
     ].map(String);
     const linked = items.get((links[0]?.[2] ?? '').trim());
-    const assistant = short.get(String(raw.assistant)) ?? (linked?.assistantId === null ? main : undefined);
+    const assistant = short.get(String(raw.assistant));
     const why =
       !idea.title || !idea.text || !idea.action || !idea.message
         ? 'a part is empty'
@@ -186,7 +202,7 @@ export function checkIdeas(
             [...idea.action].length > LIMITS.action ||
             [...idea.message].length > LIMITS.message
           ? 'a part is too long'
-          : links.length !== 1 || !linked
+          : links.length !== 1 || !linked || !(links[0]?.[1] ?? '').trim() || /\[\[|\]\]/.test(text)
             ? 'not exactly one link to a known source'
             : keys.some((key) => !items.has(key) && !routines.has(key))
               ? 'an unknown source'
@@ -196,7 +212,7 @@ export function checkIdeas(
                   ? 'the text does not name its assistant'
                   : steers(idea)
                     ? 'a mention, a command or a hidden character'
-                    : looksLikeSecret(`${idea.title}\n${idea.text}\n${idea.action}\n${idea.message}`)
+                    : ideaSecret(`${idea.title}\n${idea.text}\n${idea.action}\n${idea.message}`)
                       ? 'looks like a secret'
                       : [...taken, ...ideas.map((kept) => kept.title)].some((title) => same(title, idea.title))
                         ? 'a repeat'
@@ -209,7 +225,7 @@ export function checkIdeas(
       dropped.push({ title: idea.title, why: 'no place left' });
       continue;
     }
-    const start = marked.indexOf('[[');
+    const start = links[0]?.index ?? 0;
     const picture = IDEA_PICTURES.find((name) => name === raw.picture) ?? GENERAL;
     ideas.push({
       ...idea,

@@ -13,6 +13,7 @@ import {
   ideas,
   memoryFacts,
   memoryNotes,
+  messageFiles,
   messages,
   openWork,
   plugins,
@@ -22,10 +23,9 @@ import {
 } from '../db/schema';
 import { describeSecret } from '../files/secrets';
 import { MemoryService } from '../memory/memory.service';
-import { looksLikeSecret } from '../memory/secret-like';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
-import type { IdeaInput, IdeaItem } from './input';
+import { type IdeaInput, type IdeaItem, ideaSecret } from './input';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // How much one round reads, in characters: each item, and each source in all (the newest are kept).
@@ -41,17 +41,14 @@ const SIZES = {
   message: 1_500,
   chats: 40_000,
 };
-// All of it, when every source is full: what a model's window must hold.
-export const IDEAS_INPUT_MAX =
-  2 * SIZES.about + SIZES.memories + SIZES.openWork + SIZES.routines + SIZES.fileList + SIZES.files + SIZES.chats;
 // How many rows of a source are looked at, at most.
 const ROWS = { memories: 300, openWork: 50, routines: 50, files: 200, messages: 600 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // The name of a line of Basic memory, which has no id of its own: its assistant and its words.
 const noteId = (assistantId: string, line: string) =>
   `${assistantId}:${createHash('sha256').update(line).digest('hex').slice(0, 16)}`;
-// How long an idea that was made keeps the same one from coming again.
-const MADE_DAYS = 90;
+// How many titles of earlier ideas go to the model, the newest: the rest are only compared in code.
+const TOLD = { refused: 100, made: 50 };
 
 // What an idea of each source rests on.
 export const KINDS: Record<IdeaSource, IdeaSourceRef['kind'][]> = {
@@ -141,7 +138,7 @@ export class IdeaSources {
 
     const about = (text: string, key: string, kind: 'aboutYou' | 'spaceAbout') => {
       const kept = cut(text.trim(), size(SIZES.about));
-      if (!on('aboutYou') || !kept || looksLikeSecret(kept)) return null;
+      if (!on('aboutYou') || !kept || ideaSecret(kept)) return null;
       return { ...item(key, { kind, id: kind === 'aboutYou' ? userId : spaceId }, null, { kind }), text: kept };
     };
 
@@ -225,7 +222,7 @@ export class IdeaSources {
           );
     const kept = rows
       .map((memory) => ({ ...memory, text: oneLine(memory.text, SIZES.memory) }))
-      .filter((memory) => memory.text && !looksLikeSecret(memory.text));
+      .filter((memory) => memory.text && !ideaSecret(memory.text));
     return newestWithin(kept, (memory) => memory.text.length, max).map((memory, index) => ({
       ...item(`m${index + 1}`, { kind: 'memory', id: memory.id }, memory.assistantId, {
         kind: 'memory',
@@ -245,7 +242,7 @@ export class IdeaSources {
       .limit(ROWS.openWork);
     const kept = rows
       .reverse()
-      .filter((work) => !looksLikeSecret(`${work.title}\n${work.notes}`))
+      .filter((work) => !ideaSecret(`${work.title}\n${work.notes}`))
       .map((work) => ({ ...work, title: oneLine(work.title, 200), notes: oneLine(work.notes, 600) }));
     return newestWithin(kept, (work) => work.title.length + work.notes.length, max).map((work, index) => ({
       ...item(`w${index + 1}`, { kind: 'openWork', id: work.id }, work.assistantId, {
@@ -266,7 +263,7 @@ export class IdeaSources {
       .orderBy(asc(routines.id))
       .limit(ROWS.routines);
     const kept = rows
-      .filter((routine) => !looksLikeSecret(`${routine.name ?? ''}\n${routine.message}`))
+      .filter((routine) => !ideaSecret(`${routine.name ?? ''}\n${routine.message}`))
       .map((routine) => ({
         ...routine,
         name: oneLine(routine.name ?? routine.message, 80),
@@ -306,7 +303,16 @@ export class IdeaSources {
         })
         .from(files)
         .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
-        .where(and(inArray(files.assistantId, ids), ne(files.descriptionState, 'draft')))
+        .where(
+          and(
+            inArray(files.assistantId, ids),
+            // A file added in the message box is the person's once its message is sent.
+            or(
+              ne(files.origin, 'chat'),
+              sql`exists (select 1 from ${messageFiles} where ${messageFiles.fileId} = ${files.id})`,
+            ),
+          ),
+        )
         .orderBy(desc(changed))
         .limit(ROWS.files)
     )
@@ -324,7 +330,8 @@ export class IdeaSources {
     return rows.map((file, index) => ({
       ...item(`f${index + 1}`, { kind: 'file', id: file.id }, file.assistantId, { kind: 'file', fileId: file.id }),
       name: file.name,
-      description: file.description,
+      // A file whose text holds a secret gives only its name.
+      description: file.text && describeSecret(file.text) ? '' : file.description,
       changed: dayIn(file.changed, timeZone),
       text: texts.has(file) ? cut(file.text ?? '', size(SIZES.file)).trim() : null,
     }));
@@ -346,6 +353,7 @@ export class IdeaSources {
           assistantId: chats.assistantId,
           role: messages.role,
           text: messages.text,
+          delivery: messages.delivery,
           at: messages.createdAt,
         })
         .from(messages)
@@ -369,8 +377,9 @@ export class IdeaSources {
     for (const message of rows) {
       const chat = message.assistantId ?? '';
       const open = last.get(chat);
-      // A new exchange begins when the person writes after a reply.
-      if (open && !(message.role === 'user' && open.at(-1)?.role === 'assistant')) open.push(message);
+      // A new exchange begins when the person writes after a reply, unless the message joined a reply that was going on.
+      const begins = message.role === 'user' && open?.at(-1)?.role === 'assistant' && message.delivery !== 'joined';
+      if (open && !begins) open.push(message);
       else {
         const begun = [message];
         exchanges.push(begun);
@@ -378,8 +387,8 @@ export class IdeaSources {
       }
     }
     const safe = exchanges
-      .filter((exchange) => !looksLikeSecret(exchange.map((message) => message.text).join('\n')))
-      .filter((exchange) => !exchange.some((message) => looksLikeSecret(message.text)))
+      .filter((exchange) => !ideaSecret(exchange.map((message) => message.text).join('\n')))
+      .filter((exchange) => !exchange.some((message) => ideaSecret(message.text)))
       .flat()
       .sort((a, b) => a.seq - b.seq)
       .map((message) => ({ ...message, text: oneLine(message.text, size(SIZES.message)) }))
@@ -400,32 +409,31 @@ export class IdeaSources {
   }
 
   // Ends the ideas on the person's page in the space whose file, message, open work or memory is no longer there: a file
-  // that was deleted, a chat that was cleared, a memory that was forgotten.
+  // that was deleted, a chat that was cleared, work that is done, a memory that was forgotten.
   async sweep(userId: string, spaceId: string): Promise<void> {
     const rows = await this.db
       .select({ id: ideas.id, sources: ideas.sources })
       .from(ideas)
       .where(and(eq(ideas.userId, userId), eq(ideas.spaceId, spaceId), inArray(ideas.state, ['new', 'seen'])));
-    const refs = rows.flatMap((row) => row.sources);
+    if (!rows.length) return;
+    const there = await this.present(rows.flatMap((row) => row.sources));
+    const lost = rows.filter((row) => !row.sources.every(there)).map((row) => row.id);
+    if (lost.length)
+      await this.db
+        .update(ideas)
+        .set({ state: 'gone', endedAt: new Date() })
+        .where(and(inArray(ideas.id, lost), inArray(ideas.state, ['new', 'seen'])));
+  }
+
+  // Tells of each of these sources whether it is still there. About you and a routine always are.
+  private async present(refs: IdeaSourceRef[]): Promise<(ref: IdeaSourceRef) => boolean> {
     const of = (kind: IdeaSourceRef['kind']) => [
       ...new Set(refs.filter((ref) => ref.kind === kind).map((ref) => ref.id)),
     ];
     const uuids = (kind: IdeaSourceRef['kind']) => of(kind).filter((id) => UUID.test(id));
-    const there = async (kind: 'file' | 'openWork', table: typeof files | typeof openWork) => {
+    const kept = async (kind: 'file' | 'openWork' | 'message', find: (ids: string[]) => Promise<{ id: string }[]>) => {
       const ids = uuids(kind);
-      if (!ids.length) return [];
-      const found = await this.db.select({ id: table.id }).from(table).where(inArray(table.id, ids));
-      return found.map((row) => `${kind}:${row.id}`);
-    };
-    const said = async () => {
-      const ids = uuids('message');
-      if (!ids.length) return [];
-      const found = await this.db
-        .select({ id: messages.id })
-        .from(messages)
-        .innerJoin(chats, eq(chats.id, messages.chatId))
-        .where(and(inArray(messages.id, ids), gt(messages.seq, chats.deletedThrough)));
-      return found.map((row) => `message:${row.id}`);
+      return ids.length ? (await find(ids)).map((row) => `${kind}:${row.id}`) : [];
     };
     const memories = async () => {
       const ids = of('memory');
@@ -451,36 +459,51 @@ export class IdeaSources {
           .map((line) => `memory:${noteId(note.assistantId, oneLine(line, SIZES.memory))}`),
       );
     };
-    const kept = new Set(
-      (await Promise.all([there('file', files), there('openWork', openWork), said(), memories()])).flat(),
+    const found = new Set(
+      (
+        await Promise.all([
+          kept('file', (ids) => this.db.select({ id: files.id }).from(files).where(inArray(files.id, ids))),
+          kept('openWork', (ids) =>
+            this.db
+              .select({ id: openWork.id })
+              .from(openWork)
+              .where(and(inArray(openWork.id, ids), eq(openWork.status, 'open'))),
+          ),
+          kept('message', (ids) =>
+            this.db
+              .select({ id: messages.id })
+              .from(messages)
+              .innerJoin(chats, eq(chats.id, messages.chatId))
+              .where(and(inArray(messages.id, ids), gt(messages.seq, chats.deletedThrough))),
+          ),
+          memories(),
+        ])
+      ).flat(),
     );
     const checked = new Set<IdeaSourceRef['kind']>(['file', 'message', 'openWork', 'memory']);
-    const lost = rows
-      .filter((row) => row.sources.some((ref) => checked.has(ref.kind) && !kept.has(`${ref.kind}:${ref.id}`)))
-      .map((row) => row.id);
-    if (lost.length)
-      await this.db
-        .update(ideas)
-        .set({ state: 'gone', endedAt: new Date() })
-        .where(and(inArray(ideas.id, lost), inArray(ideas.state, ['new', 'seen'])));
+    return (ref) => !checked.has(ref.kind) || found.has(`${ref.kind}:${ref.id}`);
   }
 
-  // The ideas that must not come again.
+  // The ideas that must not come again: every one that was refused or made is compared in code. The model is told the
+  // newest of them, and only while what they rest on is still there and on.
   private async before(userId: string, spaceId: string, own: IdeasSettings) {
     const rows = await this.db
-      .select({ title: ideas.title, state: ideas.state, sources: ideas.sources, createdAt: ideas.createdAt })
+      .select({ title: ideas.title, state: ideas.state, sources: ideas.sources })
       .from(ideas)
       .where(and(eq(ideas.userId, userId), eq(ideas.spaceId, spaceId)))
-      .orderBy(desc(ideas.createdAt))
-      .limit(500);
+      .orderBy(desc(ideas.createdAt));
     const off = new Set(own.sourcesOff.flatMap((source) => KINDS[source]));
-    const refused = rows.filter((row) => row.state === 'refused');
-    const recent = Date.now() - MADE_DAYS * DAY_MS;
+    const on = rows.filter((row) => !row.sources.some((ref) => off.has(ref.kind)));
+    const newest = [
+      ...on.filter((row) => row.state === 'refused').slice(0, TOLD.refused),
+      ...on.filter((row) => row.state !== 'refused').slice(0, TOLD.made),
+    ];
+    const there = await this.present(newest.flatMap((row) => row.sources));
+    const told = new Set(newest.filter((row) => row.sources.every(there)));
     return {
-      // A refused title goes to the model only while what it rested on may still be read.
-      refused: refused.filter((row) => !row.sources.some((ref) => off.has(ref.kind))).map((row) => row.title),
-      quiet: refused.filter((row) => row.sources.some((ref) => off.has(ref.kind))).map((row) => row.title),
-      made: rows.filter((row) => row.state !== 'refused' && row.createdAt.getTime() > recent).map((row) => row.title),
+      refused: rows.filter((row) => told.has(row) && row.state === 'refused').map((row) => row.title),
+      made: rows.filter((row) => told.has(row) && row.state !== 'refused').map((row) => row.title),
+      quiet: rows.filter((row) => !told.has(row)).map((row) => row.title),
     };
   }
 }
