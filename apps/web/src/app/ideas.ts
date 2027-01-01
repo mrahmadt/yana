@@ -13,6 +13,8 @@ export const pictureUrl = (picture: IdeaPicture) =>
   PICTURES[`../../../../brand/ideas/${picture}.png`] ?? PICTURES['../../../../brand/ideas/idea.png'] ?? '';
 
 export type IdeasScope = { userId: string; spaceId: string };
+// The page as the server gave it. `readAt`: when; a change made here (a card taken off) keeps the time of its reading.
+export type IdeasRead = IdeasPage & { readAt: number };
 const pageKey = ({ userId, spaceId }: IdeasScope) => ['ideas', userId, spaceId];
 const freshKey = ({ userId, spaceId }: IdeasScope) => ['ideas-fresh', userId, spaceId];
 
@@ -20,7 +22,10 @@ const freshKey = ({ userId, spaceId }: IdeasScope) => ['ideas-fresh', userId, sp
 export const useIdeas = (scope: IdeasScope) =>
   useQuery({
     queryKey: pageKey(scope),
-    queryFn: () => api<IdeasPage>('GET', `/api/spaces/${scope.spaceId}/ideas`),
+    queryFn: async (): Promise<IdeasRead> => ({
+      ...(await api<IdeasPage>('GET', `/api/spaces/${scope.spaceId}/ideas`)),
+      readAt: Date.now(),
+    }),
     refetchOnWindowFocus: true,
     refetchInterval: 60_000,
   });
@@ -35,6 +40,13 @@ export const useFreshIdeas = (scope: IdeasScope, enabled: boolean) =>
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: true,
   });
+
+// The new ideas that the server has not been told of yet, among those that a reading showed. Null: nothing to tell.
+// The first reading is always told, with or without ideas: opening the page counts.
+export function newToTell(shown: Idea[], told: Set<string> | null): Idea[] | null {
+  const fresh = shown.filter((idea) => idea.fresh);
+  return told && fresh.every((idea) => told.has(idea.id)) ? null : fresh;
+}
 
 // The person opened the page and saw these ideas: the number on the side menu goes.
 export async function markSeen(client: QueryClient, scope: IdeasScope, shown: Idea[]): Promise<void> {
@@ -56,16 +68,19 @@ export async function refuseIdea(client: QueryClient, scope: IdeasScope, id: str
   const key = pageKey(scope);
   // A page that was asked for before this still holds the card.
   await client.cancelQueries({ queryKey: key });
-  const before = client.getQueryData<IdeasPage>(key);
-  if (before) client.setQueryData<IdeasPage>(key, { ...before, ideas: before.ideas.filter((idea) => idea.id !== id) });
+  const before = client.getQueryData<IdeasRead>(key);
+  const at = before?.ideas.findIndex((idea) => idea.id === id) ?? -1;
+  if (before) client.setQueryData<IdeasRead>(key, { ...before, ideas: before.ideas.filter((idea) => idea.id !== id) });
   try {
     await api<void>('POST', `/api/spaces/${scope.spaceId}/ideas/${id}/refuse`);
   } catch (error) {
-    const now = client.getQueryData<IdeasPage>(key);
-    if (before && now && !now.ideas.some((idea) => idea.id === id))
-      client.setQueryData<IdeasPage>(key, {
+    // Only this card comes back, into the page as it is now: another one may have gone meanwhile.
+    const now = client.getQueryData<IdeasRead>(key);
+    const card = before?.ideas[at];
+    if (card && now && !now.ideas.some((idea) => idea.id === id))
+      client.setQueryData<IdeasRead>(key, {
         ...now,
-        ideas: before.ideas.filter((idea) => idea.id === id || now.ideas.some((each) => each.id === idea.id)),
+        ideas: [...now.ideas.slice(0, at), card, ...now.ideas.slice(at)],
       });
     void client.invalidateQueries({ queryKey: key });
     throw error;

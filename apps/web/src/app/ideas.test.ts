@@ -1,7 +1,17 @@
 import { IDEA_PICTURES, type Idea, type IdeasPage } from '@app/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { forgetIdeas, ideaState, linkPath, markSeen, pictureUrl, refuseIdea, textParts } from './ideas';
+import {
+  forgetIdeas,
+  type IdeasRead,
+  ideaState,
+  linkPath,
+  markSeen,
+  newToTell,
+  pictureUrl,
+  refuseIdea,
+  textParts,
+} from './ideas';
 
 const scope = { userId: 'mira', spaceId: 'home' };
 const idea = (id: string, values: Partial<Idea> = {}): Idea => ({
@@ -82,6 +92,36 @@ describe('the Ideas page', () => {
     expect(asked[1]?.body).toEqual({ ids: [] });
   });
 
+  it('tells the server of an opening once, and again only of ideas that it was not told', () => {
+    const shown = [idea('a'), idea('b', { fresh: false }), idea('c')];
+    // The first reading, with ideas and without.
+    expect(newToTell(shown, null)?.map((each) => each.id)).toEqual(['a', 'c']);
+    expect(newToTell([], null)).toEqual([]);
+    // The same again, fewer after Not for me, and none: nothing to tell.
+    expect(newToTell(shown, new Set(['a', 'c']))).toBeNull();
+    expect(newToTell([idea('c')], new Set(['a', 'c']))).toBeNull();
+    expect(newToTell([], new Set())).toBeNull();
+    // A round brought one more.
+    expect(newToTell([...shown, idea('d')], new Set(['a', 'c']))?.map((each) => each.id)).toEqual(['a', 'c', 'd']);
+  });
+
+  it('keeps the time of the page’s reading when a card is taken off, and when reading it again fails', async () => {
+    const client = new QueryClient();
+    const key = ['ideas', 'mira', 'home'];
+    client.setQueryData<IdeasRead>(key, { state: 'ready', ideas: [idea('a'), idea('b')], readAt: 1000 });
+    server(() => new Response(null, { status: 204 }));
+    await refuseIdea(client, scope, 'a');
+    expect(client.getQueryData<IdeasRead>(key)).toMatchObject({ readAt: 1000, ideas: [{ id: 'b' }] });
+    await client
+      .fetchQuery({
+        queryKey: key,
+        queryFn: () => Promise.reject(new Error('Not connected')),
+        staleTime: 0,
+      })
+      .catch(() => null);
+    expect(client.getQueryData<IdeasRead>(key)?.readAt).toBe(1000);
+  });
+
   it('keeps the number off the side menu when a count that was asked for earlier answers late', async () => {
     const client = new QueryClient();
     const key = ['ideas-fresh', 'mira', 'home'];
@@ -136,6 +176,9 @@ describe('the Ideas page', () => {
     server(() => new Response(null, { status: 500 }));
     await expect(refuseIdea(client, scope, 'c')).rejects.toThrow();
     expect(shown()).toEqual(['a', 'b', 'c']);
+    // Two at once that both fail: both come back.
+    await Promise.allSettled([refuseIdea(client, scope, 'a'), refuseIdea(client, scope, 'b')]);
+    expect(shown()?.toSorted()).toEqual(['a', 'b', 'c']);
   });
 
   it('shows nothing that was read before a change of the settings', async () => {

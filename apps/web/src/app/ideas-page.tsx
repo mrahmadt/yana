@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
 import { dirOf } from '../chat/direction';
+import { inUse, onUse } from '../chat/in-use';
 import { Loading } from '../components/loading';
 import { RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
@@ -15,7 +16,7 @@ import { attachState, FilePreview, type FileRef } from '../files/files';
 import { isolate } from '../i18n/format';
 import { useAssistants } from './data';
 import { FILES } from './files-page';
-import { ideaState, linkPath, markSeen, pictureUrl, refuseIdea, textParts, useIdeas } from './ideas';
+import { ideaState, linkPath, markSeen, newToTell, pictureUrl, refuseIdea, textParts, useIdeas } from './ideas';
 import { FirstSpace, type ShellContext } from './shell';
 
 const SETTINGS = '/settings/account/ideas';
@@ -48,21 +49,27 @@ function Ideas({ space }: { space: SpaceView }) {
   const assistants = useAssistants(space.id);
   const list = useRef<HTMLUListElement>(null);
 
-  // Opening the page is told to the server once it has read the page, with the ideas that were new: the number on the
-  // side menu goes, and the next ideas wait for this. Again only for ideas that were not told yet; one that was not
-  // heard is told with the next reading.
+  // Opening the page is told to the server once the server gave the page to this opening, with the ideas that were
+  // new: the number on the side menu goes, and the next ideas wait for this. Again only for ideas that were not told
+  // yet; one that was not heard is told with the next reading. Not while nobody is at the screen.
+  const [opened] = useState(() => Date.now());
   const told = useRef<Set<string> | null>(null);
-  const read = page.isFetchedAfterMount && !page.isFetching ? page.dataUpdatedAt : 0;
+  const read = page.data && page.data.readAt >= opened ? page.data.readAt : 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each reading of the page.
   useEffect(() => {
     if (!read || !shown || state === 'off' || state === 'notAllowed') return;
-    const fresh = shown.filter((idea) => idea.fresh);
-    const before = told.current;
-    if (before && fresh.every((idea) => before.has(idea.id))) return;
-    told.current = new Set([...(before ?? []), ...fresh.map((idea) => idea.id)]);
-    markSeen(client, scope, fresh).catch(() => {
-      told.current = before;
-    });
+    const tell = () => {
+      if (!inUse()) return;
+      const before = told.current;
+      const fresh = newToTell(shown, before);
+      if (!fresh) return;
+      told.current = new Set([...(before ?? []), ...fresh.map((idea) => idea.id)]);
+      markSeen(client, scope, fresh).catch(() => {
+        told.current = before;
+      });
+    };
+    tell();
+    return onUse(tell);
   }, [read]);
 
   // A file opens here, as a preview. Its name and kind come from the list of the space's files.

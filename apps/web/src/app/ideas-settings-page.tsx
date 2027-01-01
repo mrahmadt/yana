@@ -5,6 +5,7 @@ import {
   type IdeasEvery,
   type IdeasSettings,
   type IdeasSettingsView,
+  type Me,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -178,6 +179,7 @@ export function IdeasForServer() {
     try {
       await api('PUT', '/api/settings/ideas', { off: !on });
       // The side menu shows or hides the page, and nothing shows what was read before.
+      client.setQueriesData<Me>({ queryKey: ['me'] }, (known) => known && { ...known, ideas: on });
       await client.invalidateQueries({ queryKey: ['me'] });
       await client.resetQueries({ queryKey: ['ideas-settings'] });
       await forgetIdeas(client);
