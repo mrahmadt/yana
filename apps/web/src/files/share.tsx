@@ -19,22 +19,17 @@ export function downloadFile(file: FileRef) {
   link.click();
 }
 
-// Whether this browser shares a file of this name. Not every one does, none on a page without https, and Chrome takes
-// only some kinds: it looks at the name's ending and at the type.
-export function browserShares(file: Pick<FileRef, 'name' | 'kind'>): boolean {
+// The only files of Yana that Chrome, Edge and their like share (Chromium's FILE_TYPES.md). Their `canShare` says yes to
+// every file, and `share` then refuses the others.
+const CHROMIUM =
+  /\.(avif|bmp|css|csv|gif|html?|ico|jpe?g|m4[av]|mp[34]|mpe?g|og[agv]|pdf|png|svg|text|tiff?|txt|wav|webm|webp)$/i;
+
+// Whether this browser shares a file of this name. None does on a page without https, and not Yana Desktop.
+export function browserShares(name: string): boolean {
   if (typeof navigator === 'undefined' || !navigator.canShare) return false;
-  const ending = /\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase();
-  const type =
-    file.kind === 'image'
-      ? `image/${ending === 'jpg' ? 'jpeg' : ending}`
-      : file.kind === 'video'
-        ? 'video/mp4'
-        : file.kind === 'pdf'
-          ? 'application/pdf'
-          : file.kind === 'csv'
-            ? 'text/csv'
-            : 'text/plain';
-  return navigator.canShare({ files: [new File([], file.name, { type })] });
+  if (/ Electron\//.test(navigator.userAgent)) return false;
+  if (/ Chrome\//.test(navigator.userAgent) && !CHROMIUM.test(name)) return false;
+  return navigator.canShare({ files: [new File([], name, { type: 'text/plain' })] });
 }
 
 // `canShare`: when not, Download takes the place of Share. `shareDialog` goes on the page.
@@ -50,13 +45,13 @@ export function useShare() {
   }, []);
   useEffect(() => () => job.current?.abort(), []);
 
-  const send = async (file: FileRef, made: File) => {
+  const send = async (file: FileRef, made: File, pressedNow = false) => {
     try {
       await navigator.share({ files: [made] });
     } catch (cause) {
       const why = cause instanceof DOMException ? cause.name : '';
       // The list of apps opens only soon after a press: a file that took longer waits for another one.
-      if (why === 'NotAllowedError') return setAsked({ file, made });
+      if (why === 'NotAllowedError' && !pressedNow) return setAsked({ file, made });
       if (why !== 'AbortError') return setAsked({ file, failed: true });
     }
     stopSharing();
@@ -92,14 +87,20 @@ export function useShare() {
             : t('files.sharePreparing', { name })}
       </p>
       <div className="row spread">
-        <Button variant="quiet" onClick={() => asked && downloadFile(asked.file)}>
+        <Button
+          variant="quiet"
+          onClick={() => {
+            if (asked) downloadFile(asked.file);
+            stopSharing();
+          }}
+        >
           {t('files.download')}
         </Button>
         {!asked?.failed && (
           <Button
             variant="primary"
             busy={!asked?.made}
-            onClick={() => asked?.made && void send(asked.file, asked.made)}
+            onClick={() => asked?.made && void send(asked.file, asked.made, true)}
           >
             {asked?.made && <Share size={16} aria-hidden="true" />}
             {t('files.share')}
@@ -109,7 +110,7 @@ export function useShare() {
     </Dialog>
   );
   return {
-    canShare: (file: FileRef) => phone !== undefined || browserShares(file),
+    canShare: (file: FileRef) => phone !== undefined || browserShares(file.name),
     share: (file: FileRef) => void share(file),
     stopSharing,
     shareDialog,

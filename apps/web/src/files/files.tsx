@@ -477,6 +477,7 @@ export function FilePreview({
   // whole screen, and the phone app lets it turn on its side.
   const phone = usePhone();
   const body = useRef<HTMLDivElement>(null);
+  const exit = useRef<HTMLButtonElement>(null);
   const [full, setFull] = useState(false);
   const fill = () => {
     setFull(true);
@@ -485,6 +486,9 @@ export function FilePreview({
   };
   useEffect(() => {
     if (!full) return;
+    // The button that was pressed goes away, both ways: the keyboard goes on from the one that takes its place.
+    const dialog = body.current?.closest('dialog');
+    exit.current?.focus();
     phone?.call('full-screen', true).catch(() => {});
     const changed = () => {
       if (!document.fullscreenElement) setFull(false);
@@ -494,6 +498,8 @@ export function FilePreview({
       document.removeEventListener('fullscreenchange', changed);
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
       phone?.call('full-screen', false).catch(() => {});
+      for (const more of dialog?.querySelectorAll<HTMLElement>('.file-preview-actions [aria-haspopup]') ?? [])
+        more.focus();
     };
   }, [full, phone]);
   // The next file opens as a preview, however this one went away.
@@ -565,6 +571,7 @@ export function FilePreview({
           !gone &&
           (full ? (
             <button
+              ref={exit}
               type="button"
               className="icon-button"
               aria-label={t('screen.exitFullScreen')}
