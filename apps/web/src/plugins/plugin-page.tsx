@@ -5,10 +5,10 @@ import {
   SERVER_TOOLS_PER_REPLY,
   type ServerCheck,
 } from '@app/contracts';
-import { ArrowLeft, Check, Pencil, Trash2 } from 'lucide-react';
+import { Check, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link, Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
+import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { errorText } from '../api';
 import { ModeNote } from '../app/approvals-page';
 import { useAssistants } from '../app/data';
@@ -28,7 +28,7 @@ import { ManagedConfiguration } from './configuration';
 import { useManaged, usePluginActions, usePlugins } from './data';
 import { PackageServers } from './package-servers';
 import { PackageUpdate } from './package-update';
-import { PluginIcon, TierBadge, ToolRules } from './parts';
+import { BackToPlugins, PluginIcon, TierBadge, ToolRules } from './parts';
 import { RemoveDialog } from './plugins-page';
 import { ProgramFacts } from './program-dialog';
 import { SkillDialog } from './skill-dialog';
@@ -42,11 +42,7 @@ export function PluginPage() {
   const catalog = useCatalog();
   if (!space) return null;
   const base = `/s/${space.id}/plugins`;
-  const back = (
-    <Link className="icon-button" to={base} aria-label={t('plugins.back')} title={t('plugins.back')}>
-      <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
-    </Link>
-  );
+  const back = <BackToPlugins base={base} />;
   if (plugins.isPending) return null;
   const own = plugins.data?.find((item) => item.id === pluginId);
   if (own?.server?.managed) return <OpenManaged base={base} id={own.id} />;

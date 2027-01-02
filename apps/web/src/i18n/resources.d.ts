@@ -1629,8 +1629,8 @@ export default interface Resources {
         "title": "Accounts",
         "unlabelled": "Your account"
       },
-      "add": "Add plugin",
       "addNamed": "Add {{name}}",
+      "addOwn": "Add your own",
       "ask": {
         "hint": "Only this name is sent to Yana Cloud. It is not told who asks.",
         "name": "Name of the plugin",
@@ -1648,11 +1648,10 @@ export default interface Resources {
         "text": "The plugin catalog blocks this plugin, so your assistants do not use it. Nothing was deleted."
       },
       "browse": {
-        "all": "All categories",
+        "all": "All",
         "category": "Category",
         "found_one": "{{count}} plugin found",
         "found_other": "{{count}} plugins found",
-        "intro": "Ready to connect. Open one to see what it does.",
         "none": "No plugin matches. Try other words or another category.",
         "search": "Search plugins",
         "title": "Browse plugins"
@@ -1937,10 +1936,6 @@ export default interface Resources {
         "variablesText": "The program’s page says which ones it needs. Leave the others empty.",
         "version": "Version"
       },
-      "ready": {
-        "all": "Browse all",
-        "title": "Ready to add"
-      },
       "remove": {
         "action": "Remove",
         "text": "It is deleted, and every assistant stops using it. This cannot be undone.",
@@ -2205,6 +2200,7 @@ export default interface Resources {
       },
       "yours": {
         "none": "You have no plugin yet.",
+        "title": "Yours",
         "unused": "Not used here"
       }
     },

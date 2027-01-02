@@ -1,6 +1,6 @@
 import type { CatalogPlugin, PluginView } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { about, isOf, isSame, matches, updateReady } from './catalog';
+import { about, isOf, isSame, isShown, matches, updateReady } from './catalog';
 
 const listing = {
   id: 'pages',
@@ -20,11 +20,18 @@ const github = { address: 'https://github.com/acme/tools/tree/main/work', commit
 const pack: CatalogPlugin = { ...listing, id: 'work', github, holds: { skills: 1, servers: 0 } };
 
 describe('the catalog', () => {
-  it('finds plugins by every word typed and by category', () => {
-    expect(matches(server, 'PAGES acme', '')).toBe(true);
-    expect(matches(server, 'pages zzzz', '')).toBe(false);
-    expect(matches(server, '', 'Notes')).toBe(true);
-    expect(matches(server, '', 'Mail')).toBe(false);
+  it('finds plugins by every word typed', () => {
+    expect(matches(server, 'PAGES acme')).toBe(true);
+    expect(matches(server, 'pages zzzz')).toBe(false);
+    expect(matches(server, '')).toBe(true);
+  });
+
+  it('shows one category, or those that need no account, and among all only what the person does not have', () => {
+    const open: CatalogPlugin = { ...server, signIn: { kind: 'none' } };
+    expect([isShown(server, '', false), isShown(server, '', true)]).toEqual([true, false]);
+    expect([isShown(server, 'in:Notes', true), isShown(server, 'in:Mail', false)]).toEqual([true, false]);
+    expect([open, server, pack].map((each) => isShown(each, 'free', true))).toEqual([true, false, false]);
+    expect(isShown(server, 'yours', true)).toBe(false);
   });
 
   it('finds the plugins for one kind of thing, in its category or else by what they say', () => {

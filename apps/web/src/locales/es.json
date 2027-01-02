@@ -4150,15 +4150,15 @@
     "browse": {
       "search": "Buscar plugins",
       "category": "Categoría",
-      "all": "Todas las categorías",
+      "all": "Todos",
       "found_one": "{{count}} plugin encontrado",
       "found_many": "{{count}} plugins encontrados",
       "found_other": "{{count}} plugins encontrados",
       "none": "Ningún plugin coincide. Prueba con otras palabras u otra categoría.",
-      "title": "Explorar plugins",
-      "intro": "Listos para conectar. Abre uno para ver lo que hace."
+      "title": "Explorar plugins"
     },
     "yours": {
+      "title": "Tuyos",
       "none": "Aún no tienes ningún plugin.",
       "unused": "Sin usar aquí"
     },
@@ -4564,12 +4564,8 @@
       "noChanges": "Sin cambios. Tienes la versión más reciente."
     },
     "intro": "Más habilidades y servicios para tus asistentes.",
-    "add": "Agregar plugin",
+    "addOwn": "Agregar uno propio",
     "addNamed": "Agregar {{name}}",
-    "ready": {
-      "title": "Listos para agregar",
-      "all": "Explorar todos"
-    },
     "tools": {
       "reads": "Indican que solo leen",
       "changes": "Pueden cambiar cosas",

@@ -1,4 +1,4 @@
-import type { CatalogPlugin, PluginCatalog, PluginView } from '@app/contracts';
+import type { CatalogPlugin, CatalogSignIn, PluginCatalog, PluginView } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 
@@ -12,13 +12,24 @@ export function useCatalog() {
   });
 }
 
-// Browse: the words the person typed and the category chosen ('' for all).
+// What the list of plugins shows: all of them (''), the person's own, those that need no account, or one category.
+export type Show = '' | 'yours' | 'free' | `in:${string}`;
+
+export const needsNoAccount = (plugin: object): boolean =>
+  'signIn' in plugin && (plugin as { signIn: CatalogSignIn }).signIn.kind === 'none';
+
+// Whether a plugin of the catalog is in the list. Among all, one that the person has is only at the top, with theirs.
+export function isShown(plugin: Pick<CatalogPlugin, 'category'>, show: Show, has: boolean): boolean {
+  if (show === 'yours') return false;
+  if (show === 'free') return needsNoAccount(plugin);
+  return show ? plugin.category === show.slice('in:'.length) : !has;
+}
+
+// Whether a plugin has every word that the person typed.
 export function matches(
   plugin: Pick<CatalogPlugin, 'name' | 'summary' | 'category' | 'publisher'>,
   words: string,
-  category: string,
 ): boolean {
-  if (category && plugin.category !== category) return false;
   const text = `${plugin.name} ${plugin.summary} ${plugin.category} ${plugin.publisher}`.toLowerCase();
   return words
     .toLowerCase()

@@ -26,7 +26,7 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
       action={
         catalog &&
         !catalog.off && (
-          <Link className="button secondary" to={`${base}?tab=browse`}>
+          <Link className="button secondary" to={base}>
             {t('plugins.browse.title')}
           </Link>
         )
@@ -72,7 +72,7 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
         </div>
       )}
       <p>
-        <Link to={base}>{t('plugins.ofAssistant.open')}</Link>
+        <Link to={`${base}?show=yours`}>{t('plugins.ofAssistant.open')}</Link>
       </p>
       <SuggestionsSwitch assistant={assistant} />
     </SettingsPage>
