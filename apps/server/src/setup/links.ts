@@ -3,7 +3,7 @@ import { count, gt } from 'drizzle-orm';
 import type { Db } from '../db';
 import { setupLinks, user } from '../db/schema';
 
-const LINK_LIFETIME_MS = 60 * 60 * 1000;
+const LINK_LIFETIME_MS = 3 * 24 * 60 * 60 * 1000;
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 

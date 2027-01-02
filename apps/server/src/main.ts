@@ -27,7 +27,9 @@ process.on(REFRESH_SIGNAL, () => {
 
 const link = await createSetupLink(db, config.PUBLIC_URL);
 if (link) {
-  console.log(`\nYana is ready. Open this private link to set it up (it works once, for one hour):\n\n  ${link}\n`);
+  console.log(
+    `\nYana is ready. Open this private link to set it up (it works once, within three days):\n\n  ${link}\n`,
+  );
 } else {
   console.log(`\nYana is ready at ${config.PUBLIC_URL}\n`);
 }

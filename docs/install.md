@@ -192,7 +192,7 @@ docker compose exec server yana setup-link
 ```
 
 Open the printed link to create the admin account and finish setup. Anyone with the link can claim
-the server. It works once for one hour. Running the command again invalidates previous links.
+the server. It works once, within three days. Running the command again invalidates previous links.
 Once an admin exists, sign in at `PUBLIC_URL`.
 
 ## Maintenance
