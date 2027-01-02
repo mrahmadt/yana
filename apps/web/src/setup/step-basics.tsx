@@ -1,6 +1,6 @@
 import type { SetupProgress, SystemCheck } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, MessageCircle, Server, Sparkles, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Server, Smartphone, Sparkles, XCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { type FormEvent, useId, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -23,7 +23,7 @@ export const WelcomeKites = () => (
 const WELCOME_PARTS = [
   { id: 'server', Icon: Server, tone: 'information', needed: true },
   { id: 'ai', Icon: Sparkles, tone: 'warning', needed: false },
-  { id: 'assistant', Icon: MessageCircle, tone: 'success', needed: false },
+  { id: 'remote', Icon: Smartphone, tone: 'success', needed: false },
 ] as const;
 
 export function WelcomeStep({ onNext }: StepProps) {

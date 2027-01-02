@@ -35,7 +35,7 @@ import { saidText } from '../i18n/said';
 import { aiAsks } from '../phone/ai-ask';
 import { SuggestedAfterSave } from '../plugins/suggested';
 import { EffortField, ModelSelect } from '../setup/step-ai';
-import { WritingHelp } from '../setup/step-assistant';
+import { WritingHelp } from './meet-form';
 import { useAssistantDetail } from './settings-nav';
 import { levelName, levelText, SettingsPage, useSaved } from './settings-pages';
 import type { ShellContext } from './shell';

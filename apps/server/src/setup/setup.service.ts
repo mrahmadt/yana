@@ -1,7 +1,9 @@
 import { statfs } from 'node:fs/promises';
 import { availableParallelism, totalmem } from 'node:os';
 import {
+  defaultKite,
   type FirstAssistant,
+  type FirstAssistantView,
   OPTIONAL_STEPS,
   type OptionalStep,
   type SetupProgress,
@@ -16,7 +18,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, spaces } from '../db/schema';
+import { assistants, spaces, user } from '../db/schema';
 import type { SecretBox } from '../secret-box';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB, SECRET_BOX } from '../tokens';
@@ -58,7 +60,6 @@ export class SetupService {
       publicUrl: this.config.PUBLIC_URL,
       backupDir: this.config.BACKUP_DIR,
       timeZone: row.timeZone,
-      mobileDownloadUrl: this.config.MOBILE_DOWNLOAD_URL,
       analytics: (row.analytics as { on?: boolean } | null)?.on === true,
     };
   }
@@ -152,47 +153,30 @@ export class SetupService {
     return checks;
   }
 
-  // The first space, Personal, and its main assistant. Saving again updates the same assistant.
-  async firstAssistant(userId: string): Promise<(FirstAssistant & { id: string }) | null> {
-    const [row] = await this.db
-      .select({
-        id: assistants.id,
-        name: assistants.name,
-        personality: assistants.personality,
-        kite: assistants.kite,
-        photo: assistants.photo,
-        instructions: assistants.instructions,
-        about: assistants.about,
-      })
-      .from(spaces)
-      .innerJoin(assistants, eq(assistants.id, spaces.mainAssistantId))
-      .where(eq(spaces.userId, userId))
-      .limit(1);
-    if (!row) return null;
-    return { ...row, personality: (row.personality as FirstAssistant['personality']) ?? null };
-  }
-
-  // Returns the assistant's id.
-  async saveFirstAssistant(userId: string, input: FirstAssistant): Promise<string> {
-    const existing = await this.firstAssistant(userId);
-    let id: string;
-    if (existing) {
-      id = existing.id;
-      await this.db.update(assistants).set(input).where(eq(assistants.id, existing.id));
-    } else {
-      id = await this.db.transaction(async (tx) => {
-        const [space] = await tx.insert(spaces).values({ userId, name: 'Personal' }).returning({ id: spaces.id });
-        if (!space) throw new Error('The space was not created');
-        const [assistant] = await tx
-          .insert(assistants)
-          .values({ userId, spaceId: space.id, ...input })
-          .returning({ id: assistants.id });
-        if (!assistant) throw new Error('The assistant was not created');
-        await tx.update(spaces).set({ mainAssistantId: assistant.id }).where(eq(spaces.id, space.id));
-        return assistant.id;
-      });
-    }
-    await this.mark('assistant', 'done');
-    return id;
+  // The main assistant of the person's first space. Without one, the space, Personal, is made with this assistant; asking
+  // again changes nothing.
+  async firstAssistant(userId: string, input: FirstAssistant): Promise<FirstAssistantView> {
+    return this.db.transaction(async (tx) => {
+      // Two pages that ask at once get the same one.
+      await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update');
+      const shown = { id: assistants.id, name: assistants.name, kite: assistants.kite, photo: assistants.photo };
+      const [existing] = await tx
+        .select(shown)
+        .from(spaces)
+        .innerJoin(assistants, eq(assistants.id, spaces.mainAssistantId))
+        .where(eq(spaces.userId, userId))
+        .orderBy(spaces.createdAt)
+        .limit(1);
+      if (existing) return { ...existing, kite: existing.kite ?? defaultKite(existing.id) };
+      const [space] = await tx.insert(spaces).values({ userId, name: 'Personal' }).returning({ id: spaces.id });
+      if (!space) throw new Error('The space was not created');
+      const [made] = await tx
+        .insert(assistants)
+        .values({ userId, spaceId: space.id, ...input })
+        .returning(shown);
+      if (!made) throw new Error('The assistant was not created');
+      await tx.update(spaces).set({ mainAssistantId: made.id }).where(eq(spaces.id, space.id));
+      return { ...made, kite: made.kite ?? defaultKite(made.id) };
+    });
   }
 }

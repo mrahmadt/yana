@@ -13,23 +13,22 @@ import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, setupToken } from '../api';
 import { AuthFrame } from '../components/auth-frame';
-import { Kite } from '../components/kite';
 import { Loading } from '../components/loading';
 import { AppLoading, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
+import { useFirstAssistant } from './first-assistant';
 import { AiStep } from './step-ai';
-import { AssistantStep, useFirstAssistant } from './step-assistant';
 import { AccountStep, ServerStep, TwoStepStep, WelcomeKites, WelcomeStep } from './step-basics';
 import { MemoryStep } from './step-memory';
 import { RemoteStep } from './step-remote';
-import { canChat, ReviewStep } from './step-review';
+import { ReviewStep } from './step-review';
 import { SearchStep } from './step-search';
 
-// What the person sees of the steps: three parts. The welcome comes before them.
+// What the person sees of the steps: three parts. The welcome comes before them, and the last page after them.
 const PARTS = [
   { id: 'server', steps: ['account', 'security', 'server'] },
   { id: 'ai', steps: ['ai', 'memory', 'search'] },
-  { id: 'assistant', steps: ['remote', 'assistant', 'review'] },
+  { id: 'remote', steps: ['remote'] },
 ] as const satisfies { id: TrackedStep; steps: SetupStep[] }[];
 
 // Where a signed-in admin picks up: the first step that is not done or left for later.
@@ -61,8 +60,6 @@ export function SetupPage() {
     queryFn: () => api<SetupProgress>('GET', '/api/setup/progress'),
     enabled: admin,
   });
-
-  const assistant = useFirstAssistant(admin).data?.assistant ?? null;
 
   const requested = params.get('step') as SetupStep | null;
   // Only the enabled button on welcome opens the form. Reloads and old links run checks again.
@@ -179,21 +176,13 @@ export function SetupPage() {
       content = <SearchStep onBack={() => go('memory')} onNext={after('remote')} onLater={later('search', 'remote')} />;
       break;
     case 'remote':
-      content = (
-        <RemoteStep onBack={() => go('search')} onNext={after('assistant')} onLater={later('remote', 'assistant')} />
-      );
-      break;
-    case 'assistant':
-      content = (
-        <AssistantStep onBack={() => go('remote')} onNext={after('review')} onLater={later('assistant', 'review')} />
-      );
+      content = <RemoteStep onBack={() => go('search')} onNext={after('review')} onLater={later('remote', 'review')} />;
       break;
     case 'review':
       content = progress.data && (
         <ReviewStep
           progress={progress.data}
-          onBack={() => go('assistant')}
-          onOpen={(step) => setParams({ step, from: 'review' })}
+          onConnectAi={() => setParams({ step: 'ai', from: 'review' })}
           onNext={async () => {
             await refresh();
             navigate('/', { replace: true });
@@ -220,8 +209,9 @@ export function SetupPage() {
       </main>
     );
 
+  if (screen === 'review') return content;
+
   const part = PARTS.findIndex((one) => (one.steps as readonly SetupStep[]).includes(screen));
-  const ready = screen === 'review' && progress.data && canChat(progress.data) && assistant;
 
   return (
     <div className="setup">
@@ -236,13 +226,9 @@ export function SetupPage() {
         </p>
         <ol>
           {PARTS.map((one, at) => {
-            const passed = (at < part || screen === 'review' || fromReview) && progress.data?.steps[one.id] === 'done';
+            const passed = (at < part || fromReview) && progress.data?.steps[one.id] === 'done';
             return (
-              <li
-                key={one.id}
-                className={at === part ? 'open' : undefined}
-                aria-current={at === part && screen === 'review' ? 'step' : undefined}
-              >
+              <li key={one.id} className={at === part ? 'open' : undefined}>
                 <span className="setup-part">
                   {passed ? (
                     <Check size={16} className="rail-icon done" aria-label={t('setup.page.done')} />
@@ -251,16 +237,14 @@ export function SetupPage() {
                   )}
                   {t(`setup.page.parts.${one.id}`)}
                 </span>
-                {at === part && screen !== 'review' && (
+                {at === part && (
                   <ul>
-                    {one.steps
-                      .filter((step) => step !== 'review')
-                      .map((step) => (
-                        <li key={step} aria-current={step === screen ? 'step' : undefined}>
-                          {t(`setup.page.steps.${step}`)}
-                          {finished(step) && <Check size={16} className="done" aria-label={t('setup.page.done')} />}
-                        </li>
-                      ))}
+                    {one.steps.map((step) => (
+                      <li key={step} aria-current={step === screen ? 'step' : undefined}>
+                        {t(`setup.page.steps.${step}`)}
+                        {finished(step) && <Check size={16} className="done" aria-label={t('setup.page.done')} />}
+                      </li>
+                    ))}
                   </ul>
                 )}
               </li>
@@ -269,21 +253,9 @@ export function SetupPage() {
         </ol>
       </nav>
       <main className="setup-main stack-24">
-        <div className="setup-head">
-          {ready &&
-            (assistant.photo ? (
-              <img className="assistant-photo setup-photo" src={assistant.photo} alt="" />
-            ) : (
-              <Kite kite={assistant.kite} id={assistant.id} size="large" />
-            ))}
-          <h1 ref={heading} tabIndex={-1}>
-            {screen !== 'review'
-              ? t(`setup.page.steps.${screen}`)
-              : ready
-                ? t('setup.review.ready', { name: assistant.name })
-                : t('setup.review.serverReady', { name: progress.data?.serverName ?? 'Yana' })}
-          </h1>
-        </div>
+        <h1 ref={heading} tabIndex={-1}>
+          {t(`setup.page.steps.${screen}`)}
+        </h1>
         {content}
       </main>
     </div>

@@ -1,19 +1,12 @@
 import { FirstAssistantSchema, LaterSchema, SetupServerSchema } from '@app/contracts';
 import { Body, Controller, Get, HttpCode, Inject, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { AiService } from '../ai/ai.service';
-import { DRAFT_MAX_OUTPUT_TOKENS, draftPrompt, draftSystem, parseDraft } from '../assistants/drafts';
-import { FirstIdeas } from '../assistants/first-ideas';
 import { AdminGuard, type AuthedRequest, SetupTokenOrAdminGuard } from '../guards';
 import { parseBody } from '../http';
 import { SetupService } from './setup.service';
 
 @Controller('api/setup')
 export class SetupController {
-  constructor(
-    @Inject(SetupService) private readonly setup: SetupService,
-    @Inject(AiService) private readonly ai: AiService,
-    @Inject(FirstIdeas) private readonly ideas: FirstIdeas,
-  ) {}
+  constructor(@Inject(SetupService) private readonly setup: SetupService) {}
 
   @Get('status')
   status() {
@@ -46,37 +39,12 @@ export class SetupController {
     await this.setup.later(parseBody(LaterSchema, body).step);
   }
 
-  @Get('assistant')
+  // The admin's first assistant, made from this when there is none yet.
+  @Post('assistant')
   @UseGuards(AdminGuard)
-  async assistant(@Req() request: AuthedRequest) {
-    return { assistant: await this.setup.firstAssistant(request.user?.id ?? '') };
-  }
-
-  // An answer without an About gets one from the AI when it can write one quickly, else its first sentence.
-  @Put('assistant')
-  @UseGuards(AdminGuard)
-  @HttpCode(204)
-  async saveAssistant(@Req() request: AuthedRequest, @Body() body: unknown) {
-    const input = parseBody(FirstAssistantSchema, body);
-    if (!input.about && input.instructions) input.about = await this.writeAbout(input.instructions, request.user?.id);
-    const userId = request.user?.id ?? '';
-    void this.ideas.prepare(userId, await this.setup.saveFirstAssistant(userId, input));
-  }
-
-  private async writeAbout(instructions: string, userId?: string): Promise<string> {
-    try {
-      const text = await this.ai.replyWithDefault(
-        {
-          system: draftSystem('about'),
-          prompt: draftPrompt({ mode: 'about', goal: instructions }, []),
-          maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
-        },
-        { kind: 'draft', userId },
-      );
-      const draft = text === null ? null : parseDraft('about', text);
-      if (draft) return draft.about;
-    } catch {}
-    return (instructions.split(/(?<=[.!?])\s|\n/)[0] ?? '').slice(0, 1000);
+  @HttpCode(200)
+  async assistant(@Req() request: AuthedRequest, @Body() body: unknown) {
+    return this.setup.firstAssistant(request.user?.id ?? '', parseBody(FirstAssistantSchema, body));
   }
 
   @Post('finish')

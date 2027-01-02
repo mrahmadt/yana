@@ -8,7 +8,7 @@ import { Dialog } from './overlay';
 import { PhotoSheet } from './photo-picker';
 
 // The kites offered at once, one of each shape and colour as far as they go; the rest are behind More kites.
-const FIRST_KITES = ['delta-sky', 'round-saffron', 'sled-rose', 'rokkaku-meadow', 'edo-red', 'diamond-cloud'];
+export const FIRST_KITES = ['delta-sky', 'round-saffron', 'sled-rose', 'rokkaku-meadow', 'edo-red', 'diamond-cloud'];
 
 // The first of those that no other assistant of the space has.
 export const freeKite = (used: string[]) => FIRST_KITES.find((kite) => !used.includes(kite)) ?? 'delta-sky';

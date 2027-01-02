@@ -39,7 +39,12 @@ function page(
   );
   const client = new QueryClient();
   client.setQueryData(['phone-watch', 'sam'], { status, link, ...choices });
-  client.setQueryData(['phone-link'], { id: 'link', code: 'code', address });
+  client.setQueryData(['phone-link'], {
+    id: 'link',
+    code: 'code',
+    address,
+    downloadUrl: 'https://example.com/download',
+  });
   const me = { user: { id: userId }, ai: { companies: [] } };
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
@@ -98,6 +103,11 @@ it('shows buttons in saved order with the assistant and confirmation choice, off
   expect(text).toContain('aria-expanded="false"');
   expect(text).toContain('Sign out of other devices');
   expect(text).not.toContain('Review inbox');
+});
+
+it('offers the app to download in a browser, not in the app', () => {
+  expect(page('available', null, 'browser')).toContain('href="https://example.com/download"');
+  expect(page('available', null, 'android')).not.toContain('Get the app');
 });
 
 it('keeps Watch settings out of browsers, Android and another person’s page', () => {

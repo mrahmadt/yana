@@ -939,21 +939,9 @@ p.vault-mono[dir],
   flex: none;
 }
 
-.setup-rail .done,
-.row-line > .done {
+.setup-rail .done {
   flex: none;
   color: var(--color-success);
-}
-
-.setup-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-}
-
-.setup-head > h1 {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
 }
 
 /* The first page, before the parts: in the middle, on its own. */
@@ -971,7 +959,41 @@ p.vault-mono[dir],
   }
 }
 
-.setup-code {
+/* The last page, after the parts: in the middle, with the assistant large between two other kites. */
+.setup-end {
+  display: flex;
+  box-sizing: border-box;
+  max-inline-size: calc(var(--width-auth) + 2 * var(--gutter-narrow));
+  min-block-size: 100dvh;
+  justify-content: center;
+  margin-inline: auto;
+  padding: var(--space-48) var(--gutter-narrow);
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.setup-end-kites {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-16);
+}
+
+.setup-end-kites > .assistant-mark.large {
+  inline-size: calc(2 * var(--space-48) + var(--space-24));
+  block-size: calc(2 * var(--space-48) + var(--space-24));
+}
+
+.setup-end-kites > :first-child {
+  rotate: -10deg;
+}
+
+.setup-end-kites > :last-child {
+  rotate: 10deg;
+}
+
+.app-code {
   padding: 0 var(--space-16) var(--space-16);
 }
 
@@ -989,21 +1011,17 @@ p.vault-mono[dir],
 
 /* On a small phone the button goes under the words. */
 @media (max-width: 22.99rem) {
-  .row-line:not(.short):has(> .button) {
+  .row-line:has(> .button) {
     flex-wrap: wrap;
   }
 
-  .row-line:not(.short):has(> .button) > .grow {
+  .row-line:has(> .button) > .grow {
     flex-basis: calc(100% - var(--space-48));
   }
 
-  .row-line:not(.short) > .button {
+  .row-line > .button {
     margin-inline-start: calc(var(--space-32) + var(--space-12));
   }
-}
-
-.row-line.short {
-  padding-block: var(--space-4);
 }
 
 .row-line > .grow {
@@ -3226,6 +3244,21 @@ html[data-move="back"]::view-transition-new(root) {
   list-style: none;
 }
 
+/* A first chat's plugins: a heading over the same tiles. */
+.first-plugins {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-12);
+  inline-size: min(var(--width-reading), calc(100% - 2 * var(--gutter-narrow)));
+  margin-inline: auto;
+}
+
+.first-plugins > .starters {
+  inline-size: 100%;
+}
+
+.first-plugins.away,
 .starters.away,
 .starters.waiting {
   visibility: hidden;
@@ -3262,6 +3295,11 @@ html[data-move="back"]::view-transition-new(root) {
   background: var(--color-tonal);
 }
 
+.starter-icon.done {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
 @media (max-width: 47.99rem) {
   /* The message box stays at the bottom, near the thumb, with the ideas over it. */
   .chat.fresh {
@@ -3283,6 +3321,7 @@ html[data-move="back"]::view-transition-new(root) {
     padding: 0;
   }
 
+  .first-plugins.away,
   .starters.away {
     display: none;
   }
@@ -3293,6 +3332,13 @@ html[data-move="back"]::view-transition-new(root) {
   }
 
   .starter-hint {
+    display: none;
+  }
+}
+
+/* While the phone's keyboard is up, the room is for the message box. */
+@media (max-width: 47.99rem) and (pointer: coarse) {
+  .chat.fresh > .composer:focus-within ~ .first-plugins {
     display: none;
   }
 }
@@ -9906,13 +9952,6 @@ fieldset:disabled .row-card-row {
 .icon-tile[data-tone="success"] {
   background: var(--color-success-soft);
   color: var(--color-success);
-}
-
-.setup-photo {
-  inline-size: var(--space-48);
-  block-size: var(--space-48);
-  border-radius: var(--radius-card);
-  object-fit: cover;
 }
 
 /* In place of a page's content: nothing there yet, not found, or not loaded */

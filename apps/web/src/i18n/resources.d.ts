@@ -548,6 +548,33 @@ export default interface Resources {
         "title": "Turn on <name>{{name}}</name>’s computer?",
         "turnOn": "Turn on"
       },
+      "connect": {
+        "added": "{{name}} added",
+        "browse": "Browse all plugins",
+        "calendar": {
+          "hint": "See and plan your days",
+          "name": "Calendar",
+          "title": "Connect your calendar"
+        },
+        "email": {
+          "hint": "Read, sort and draft replies",
+          "name": "Email",
+          "title": "Connect your email"
+        },
+        "files": {
+          "hint": "Find and read documents",
+          "name": "Files",
+          "title": "Connect your files"
+        },
+        "intro": "For {{name}}. Nothing is added until you press Add.",
+        "tasks": {
+          "hint": "Keep your to-do lists",
+          "name": "Tasks",
+          "title": "Connect your tasks"
+        },
+        "text": "Then I can help with your real day. You can also do this later.",
+        "title": "Connect what you use"
+      },
       "copied": "Copied",
       "copyCode": "Copy code",
       "copyReply": "Copy reply",
@@ -2058,7 +2085,6 @@ export default interface Resources {
         "added": "Added",
         "afterSave": "They fit what {{name}} does now. Nothing is added until you press Add.",
         "choose": "You can skip this. What you choose is set up after you create the assistant.",
-        "continue": "Continue",
         "enable": "Enable",
         "enableTitle": "Enable <name>{{name}}</name>?",
         "enabled": "<name>{{name}}</name> is enabled. Ask again to use it.",
@@ -3371,6 +3397,10 @@ export default interface Resources {
         "allowText": "Allow it only if your own phone shows this number. It will be signed in as you.",
         "allowTitle": "Let this phone in?",
         "allowed": "Your phone is signed in.",
+        "appOpen": "Open the download page",
+        "appQrTitle": "Mobile app download page",
+        "appText": "Scan a code with your phone to download it",
+        "appTitle": "Get the app",
         "approveNeeds": "Turn on two-step sign-in first. This device then takes the place of the code.",
         "approveNoLock": "This device has no screen lock. Set up Face ID, a fingerprint or a passcode in the device’s settings first.",
         "approveOff": "Turn off",
@@ -3385,6 +3415,7 @@ export default interface Resources {
         "changeText": "You can come back to this server later; you may need to sign in again.",
         "connectText": "In the Yana app, choose Scan a QR code and point the phone at this code. Then allow the phone here. You don’t need your password.",
         "connectTitle": "Connect your phone",
+        "hideCode": "Hide code",
         "intro": "Yana on your phone or tablet.",
         "local": "This address may work only on this computer or your home network. For a phone that is elsewhere, open this page at the server’s public address.",
         "lock": "Lock Yana",
@@ -3399,6 +3430,7 @@ export default interface Resources {
         "qrTitle": "QR code to connect a phone",
         "refuse": "Don’t allow",
         "server": "Server",
+        "showCode": "Show code",
         "terms": "Terms",
         "voice": {
           "auto": "Automatic",
@@ -3837,17 +3869,13 @@ export default interface Resources {
         },
         "instructions": "What should this assistant help you with?",
         "instructionsHint": "You can change this later.",
-        "intro": "Your first assistant is the main assistant of your space, Personal. It helps with anything, and later it hands work to other assistants you add there.",
-        "loading": "Loading your assistant…",
         "name": "Name",
-        "nameHint": "Suggested for the personality. Type your own if you like.",
         "nameMissing": "Give your assistant a name.",
         "noAi": "Writing help needs an AI connection. You can still create your assistant now and connect an AI later.",
         "photoTitle": "Assistant photo",
         "preview": "Your new assistant",
         "putBack": "Your own text was replaced.",
         "putBackAction": "Put it back",
-        "saveAndContinue": "Save and continue",
         "startFrom": "Pick a start, or write your own below",
         "starters": {
           "bills": {
@@ -3948,10 +3976,14 @@ export default interface Resources {
           "part": "{{number}}. {{name}}",
           "parts": {
             "ai": "Connect the AI you already use, then memory and web search",
-            "assistant": "Reach it from your phone, then choose what it helps with",
+            "remote": "Reach Yana from your phone, also away from home",
             "server": "A quick check, your account and a name"
           }
         }
+      },
+      "firstAssistant": {
+        "about": "Helps with your day, your plans and any question.",
+        "instructions": "Help me with my daily life: plan my day and my week, keep track of what is coming up, remind me before things are due, answer my questions and look things up. Be friendly and practical, and suggest a next step when it helps."
       },
       "footer": {
         "back": "Back",
@@ -3994,14 +4026,13 @@ export default interface Resources {
         "partOf": "Part {{part}} of {{total}}: {{name}}",
         "parts": {
           "ai": "Your AI",
-          "assistant": "Your assistant",
+          "remote": "Your devices",
           "server": "Your server"
         },
         "progress": "Setup progress",
         "steps": {
           "account": "Your account",
           "ai": "Connect your AI",
-          "assistant": "Meet your assistant",
           "memory": "Assistant memory",
           "remote": "Access from anywhere",
           "search": "Web search",
@@ -4088,39 +4119,20 @@ export default interface Resources {
         "yanaCloud": "Yana Cloud"
       },
       "review": {
-        "about": {
-          "ai": "Assistants need one to answer",
-          "assistant": "Choose what it helps with",
-          "memory": "How assistants remember what matters",
-          "remote": "Use Yana outside your home",
-          "search": "Assistants can look things up on the web",
-          "server": "Its name and time zone"
-        },
-        "chat": "Start chatting",
-        "done": "Done",
-        "hideCode": "Hide code",
-        "left": "You can also do this now, or later in Settings",
-        "mobileText": "Scan a code to get the app",
-        "mobileTitle": "Yana on your phone",
-        "needsAi": "Your assistants need an AI before they can answer. Connect one below, or later in Settings.",
-        "needsAssistant": "Create your first assistant below, or later in Yana.",
-        "open": "Open Yana",
-        "openDownload": "Open the download page",
-        "qrTitle": "Mobile app download page",
-        "ready": "{{name}} is ready",
-        "review": "Review",
-        "rows": {
-          "ai": "AI connection and models",
-          "assistant": "Your first assistant",
+        "allSet": "You’re all set",
+        "chat": "Chat with {{name}}",
+        "connectAi": "Connect an AI",
+        "left": "Not set up yet: {{list}}. You can do this later in Settings.",
+        "missingTitle": "One thing is missing",
+        "needsAi": "{{name}} needs an AI before it can answer you.",
+        "ready": "{{name}} is ready. Say hello and ask for the first thing you need.",
+        "skip": "Do it later",
+        "steps": {
           "memory": "Assistant memory",
           "remote": "Access from anywhere",
           "search": "Web search",
           "server": "Your server"
-        },
-        "serverReady": "{{name}} is set up",
-        "setUp": "Set up",
-        "showCode": "Show code",
-        "start": "{{server}} is set up. You can start now."
+        }
       },
       "search": {
         "apiKey": "{{engine}} API key",

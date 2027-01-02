@@ -64,8 +64,12 @@ export function Dialog({
       ref={ref}
       className={`dialog ${className ?? ''}`}
       aria-labelledby={titleId}
-      onClose={onClose}
+      // React also passes on the events of a dialog inside this one.
+      onClose={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         const sheet = showsSheets();
         if (busy || sheet || onBack) event.preventDefault();
         if (busy) return;

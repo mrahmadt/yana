@@ -114,7 +114,7 @@ export class SignIns {
     return { state: 'ended' };
   }
 
-  link(userId: string): Omit<PhoneLink, 'address'> {
+  link(userId: string): Omit<PhoneLink, 'address' | 'downloadUrl'> {
     for (const link of this.links.values()) if (stateOf(link) === 'ended') this.links.delete(link.id);
     const mine = [...this.links.values()].filter((link) => link.userId === userId);
     for (const old of mine.slice(0, Math.max(0, mine.length - LINKS + 1))) this.links.delete(old.id);

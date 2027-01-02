@@ -202,8 +202,7 @@ describe('the direct way at home', () => {
   it('carries a large file whole', async () => {
     const photo = `data:image/png;base64,${Buffer.from('a photo').toString('base64')}`;
     const assistant = { name: 'Sam', personality: 'warm', kite: 'delta-sky', instructions: '', about: 'Plans', photo };
-    expect((await admin.put('/api/setup/assistant', assistant)).status).toBe(204);
-    const { id } = (await admin.get('/api/setup/assistant')).json.assistant;
+    const { id } = (await admin.post('/api/setup/assistant', assistant)).json;
     const { token } = await access();
     const bytes = Buffer.from(randomBytes(4 * 1024 * 1024).toString('hex'));
     const sent = await direct(`/api/assistants/${id}/files`, {

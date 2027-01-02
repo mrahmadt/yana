@@ -854,7 +854,7 @@
         "parts": {
           "server": "A quick check, your account and a name",
           "ai": "Connect the AI you already use, then memory and web search",
-          "assistant": "Reach it from your phone, then choose what it helps with"
+          "remote": "Reach Yana from your phone, also away from home"
         },
         "needed": "Needed",
         "canWait": "Can wait",
@@ -1176,7 +1176,6 @@
         "memory": "Assistant memory",
         "search": "Web search",
         "remote": "Access from anywhere",
-        "assistant": "Meet your assistant",
         "security": "Protect your account"
       },
       "onlyAdmin": "Only the admin can set up this server. You’re signed in as {{email}}.",
@@ -1188,52 +1187,34 @@
       "parts": {
         "server": "Your server",
         "ai": "Your AI",
-        "assistant": "Your assistant"
+        "remote": "Your devices"
       }
     },
     "review": {
-      "rows": {
+      "steps": {
         "server": "Your server",
-        "ai": "AI connection and models",
         "memory": "Assistant memory",
         "search": "Web search",
-        "remote": "Access from anywhere",
-        "assistant": "Your first assistant"
+        "remote": "Access from anywhere"
       },
-      "review": "Review",
-      "setUp": "Set up",
-      "mobileTitle": "Yana on your phone",
-      "mobileText": "Scan a code to get the app",
-      "qrTitle": "Mobile app download page",
-      "openDownload": "Open the download page",
-      "ready": "{{name}} is ready",
-      "serverReady": "{{name}} is set up",
-      "start": "{{server}} is set up. You can start now.",
-      "needsAi": "Your assistants need an AI before they can answer. Connect one below, or later in Settings.",
-      "needsAssistant": "Create your first assistant below, or later in Yana.",
-      "chat": "Start chatting",
-      "open": "Open Yana",
-      "left": "You can also do this now, or later in Settings",
-      "done": "Done",
-      "about": {
-        "server": "Its name and time zone",
-        "ai": "Assistants need one to answer",
-        "memory": "How assistants remember what matters",
-        "search": "Assistants can look things up on the web",
-        "remote": "Use Yana outside your home",
-        "assistant": "Choose what it helps with"
-      },
-      "showCode": "Show code",
-      "hideCode": "Hide code"
+      "allSet": "You’re all set",
+      "ready": "{{name}} is ready. Say hello and ask for the first thing you need.",
+      "chat": "Chat with {{name}}",
+      "left": "Not set up yet: {{list}}. You can do this later in Settings.",
+      "missingTitle": "One thing is missing",
+      "needsAi": "{{name}} needs an AI before it can answer you.",
+      "connectAi": "Connect an AI",
+      "skip": "Do it later"
+    },
+    "firstAssistant": {
+      "instructions": "Help me with my daily life: plan my day and my week, keep track of what is coming up, remind me before things are due, answer my questions and look things up. Be friendly and practical, and suggest a next step when it helps.",
+      "about": "Helps with your day, your plans and any question."
     },
     "footer": {
       "back": "Back",
       "later": "Set up later"
     },
     "assistant": {
-      "loading": "Loading your assistant…",
-      "intro": "Your first assistant is the main assistant of your space, Personal. It helps with anything, and later it hands work to other assistants you add there.",
-      "saveAndContinue": "Save and continue",
       "create": "Create assistant",
       "noAi": "Writing help needs an AI connection. You can still create your assistant now and connect an AI later.",
       "instructions": "What should this assistant help you with?",
@@ -1272,7 +1253,6 @@
         }
       },
       "name": "Name",
-      "nameHint": "Suggested for the personality. Type your own if you like.",
       "aboutPreview": "How your other assistants will see {{name}}",
       "thisAssistant": "this assistant",
       "edit": "Edit",
@@ -1532,6 +1512,33 @@
         "title": "Look something up",
         "hint": "I search and show where it came from",
         "text": "Look this up for me: "
+      }
+    },
+    "connect": {
+      "title": "Connect what you use",
+      "text": "Then I can help with your real day. You can also do this later.",
+      "intro": "For {{name}}. Nothing is added until you press Add.",
+      "added": "{{name}} added",
+      "browse": "Browse all plugins",
+      "email": {
+        "name": "Email",
+        "hint": "Read, sort and draft replies",
+        "title": "Connect your email"
+      },
+      "calendar": {
+        "name": "Calendar",
+        "hint": "See and plan your days",
+        "title": "Connect your calendar"
+      },
+      "files": {
+        "name": "Files",
+        "hint": "Find and read documents",
+        "title": "Connect your files"
+      },
+      "tasks": {
+        "name": "Tasks",
+        "hint": "Keep your to-do lists",
+        "title": "Connect your tasks"
       }
     },
     "showMore_one": "Show {{count}} more",
@@ -2080,7 +2087,13 @@
       "changeServer": "Change server",
       "changeText": "You can come back to this server later; you may need to sign in again.",
       "privacy": "Privacy Policy",
-      "terms": "Terms"
+      "terms": "Terms",
+      "appTitle": "Get the app",
+      "appText": "Scan a code with your phone to download it",
+      "appQrTitle": "Mobile app download page",
+      "appOpen": "Open the download page",
+      "showCode": "Show code",
+      "hideCode": "Hide code"
     },
     "space": {
       "photo": "Space photo",
@@ -4157,7 +4170,6 @@
       "setUpTitle": "Set up {{name}}’s plugins",
       "setUpText": "{{name}} is ready. Add the plugins you want now, or later in Plugins.",
       "toChat": "Continue to the chat",
-      "continue": "Continue",
       "switchTitle": "Suggestions",
       "switch": "Suggest plugins, skills and routines",
       "switchText": "Plugins when {{name}}’s instructions change or a task needs one, skills for ways of working you teach in the chat, and routines for work you ask for again and again. Every two weeks {{name}} also looks back at your chat for all three. Nothing is added until you say yes.",

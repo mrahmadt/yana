@@ -1,6 +1,6 @@
 import type { CatalogPlugin, PluginView } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { isOf, isSame, matches, updateReady } from './catalog';
+import { about, isOf, isSame, matches, updateReady } from './catalog';
 
 const listing = {
   id: 'pages',
@@ -25,6 +25,33 @@ describe('the catalog', () => {
     expect(matches(server, 'pages zzzz', '')).toBe(false);
     expect(matches(server, '', 'Notes')).toBe(true);
     expect(matches(server, '', 'Mail')).toBe(false);
+  });
+
+  it('finds the plugins for one kind of thing, in its category or else by what they say', () => {
+    const entry = (name: string, summary: string, category: string): CatalogPlugin => ({
+      ...server,
+      id: name,
+      name,
+      summary,
+      category,
+    });
+    const all = [
+      entry('Sales', 'Customers, deals and tasks.', 'Sales'),
+      entry('Letters', 'Read and send mail.', 'Mail and messaging'),
+      entry('Talk', 'Search and send messages.', 'Mail and messaging'),
+      entry('Meetings', 'See free times.', 'Calendar'),
+      entry('Days', 'See your calendar.', 'Calendar'),
+      entry('Lists', 'To-do lists.', 'Productivity'),
+      entry('News', 'Email campaigns.', 'Sales'),
+      entry('Multitasking', 'Focus music.', 'Music'),
+    ];
+    const names = (...words: string[]) => about(all, words).map(({ name }) => name);
+    expect(names('mail', 'email')).toEqual(['Letters']);
+    expect(names('task', 'to-do')).toEqual(['Lists', 'Sales']);
+    expect(names('calendar')).toEqual(['Days', 'Meetings']);
+    expect(names('file')).toEqual([]);
+    const many = Array.from({ length: 7 }, (_, at) => entry(`Tasks ${at}`, '', 'Work'));
+    expect(about(many, ['task'])).toHaveLength(5);
   });
 
   it('knows a plugin by where it comes from, never by its name', () => {

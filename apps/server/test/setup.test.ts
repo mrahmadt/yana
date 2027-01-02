@@ -85,28 +85,28 @@ describe('setup', () => {
       mode: 'custom',
       customUrl: 'https://yana.example.com',
     });
+    const assistant = { name: 'Sam', personality: 'warm', kite: 'delta-sky', instructions: 'Plan.', about: 'Plans' };
+    expect((await admin.post('/api/setup/assistant', { ...assistant, kite: 'diamond-red' })).status).toBe(400);
+    // Two pages that ask at once get the same assistant, and so does one that asks with another later.
+    const made = await Promise.all([
+      admin.post('/api/setup/assistant', assistant),
+      admin.post('/api/setup/assistant', { ...assistant, name: 'Ada' }),
+    ]);
+    const first = made[0]?.json;
+    expect(first).toEqual({ id: expect.any(String), name: expect.any(String), kite: 'delta-sky', photo: null });
+    expect(['Sam', 'Ada']).toContain(first.name);
+    expect(made.map(({ status, json }) => [status, json.id])).toEqual([
+      [200, first.id],
+      [200, first.id],
+    ]);
+    expect((await admin.post('/api/setup/assistant', { ...assistant, name: 'Zoe' })).json).toEqual(first);
+    // One that was made in an earlier version, where the person chose, keeps its look.
     const photo = `data:image/png;base64,${Buffer.from('a photo').toString('base64')}`;
-    const assistant = { name: 'Sam', personality: 'warm', kite: 'delta-sky', instructions: '', about: 'Plans', photo };
-    expect((await admin.put('/api/setup/assistant', assistant)).status).toBe(204);
-    expect((await admin.put('/api/setup/assistant', { ...assistant, kite: 'diamond-red' })).status).toBe(400);
-    // Saving again changes the same assistant. Without AI, an answer's About is its first sentence.
-    // Saving again without a photo keeps it.
-    const { photo: _kept, ...withoutPhoto } = assistant;
-    const again = {
-      ...withoutPhoto,
-      name: 'Sami',
-      personality: null,
-      kite: null,
-      instructions: 'Plan trips. Book hotels.',
-      about: '',
-    };
-    expect((await admin.put('/api/setup/assistant', again)).status).toBe(204);
-    expect((await admin.get('/api/setup/assistant')).json.assistant).toMatchObject({
-      name: 'Sami',
-      kite: null,
+    await db.pool.query('update assistants set kite = null, photo = $1 where id = $2', [photo, first.id]);
+    expect((await admin.post('/api/setup/assistant', assistant)).json).toEqual({
+      ...first,
+      kite: expect.any(String),
       photo,
-      instructions: 'Plan trips. Book hotels.',
-      about: 'Plan trips.',
     });
     // Writing help needs a default model.
     expect((await admin.post('/api/assistants/draft', { mode: 'about', goal: 'Plan trips' })).status).toBe(400);
@@ -118,7 +118,7 @@ describe('setup', () => {
       backupDir: '/mnt/server-backups',
       timeZone: 'Asia/Riyadh',
       finished: false,
-      steps: { server: 'done', ai: 'later', memory: 'done', search: 'pending', remote: 'done', assistant: 'done' },
+      steps: { server: 'done', ai: 'later', memory: 'done', search: 'pending', remote: 'done' },
     });
 
     expect((await admin.post('/api/setup/finish')).status).toBe(204);
@@ -143,9 +143,7 @@ describe('setup', () => {
     });
     expect(me.json.spaces).toMatchObject([{ name: 'Personal' }]);
     const assistants = await admin.get(`/api/spaces/${me.json.spaces[0].id}/assistants`);
-    expect(assistants.json).toMatchObject([
-      { name: 'Sami', personality: null, isMain: true, kite: expect.any(String) },
-    ]);
+    expect(assistants.json).toMatchObject([{ id: first.id, personality: 'warm', isMain: true, about: 'Plans' }]);
 
     // A custom address is trusted for sign-in.
     const outside = await browser().post(

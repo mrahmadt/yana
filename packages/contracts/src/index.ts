@@ -17,16 +17,15 @@ export const SETUP_STEPS = [
   'memory',
   'search',
   'remote',
-  'assistant',
   'review',
 ] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 // The steps whose outcome is kept. The other steps are passed through only.
-export const TRACKED_STEPS = ['server', 'ai', 'memory', 'search', 'remote', 'assistant'] as const;
+export const TRACKED_STEPS = ['server', 'ai', 'memory', 'search', 'remote'] as const;
 export type TrackedStep = (typeof TRACKED_STEPS)[number];
 // Steps that can be left for later.
-export const OPTIONAL_STEPS = ['ai', 'memory', 'search', 'remote', 'assistant'] as const;
+export const OPTIONAL_STEPS = ['ai', 'memory', 'search', 'remote'] as const;
 export type OptionalStep = (typeof OPTIONAL_STEPS)[number];
 export type StepState = 'pending' | 'done' | 'later';
 
@@ -43,7 +42,6 @@ export type SetupProgress = {
   publicUrl: string;
   backupDir: string;
   timeZone: string;
-  mobileDownloadUrl: string;
   // Whether the server sends anonymous analytics.
   analytics: boolean;
 };
@@ -301,6 +299,8 @@ export const FirstAssistantSchema = z.object({
   photo: PhotoSchema.nullable().optional(),
 });
 export type FirstAssistant = z.output<typeof FirstAssistantSchema>;
+// What the last page of the setup shows of it.
+export type FirstAssistantView = { id: string; name: string; kite: string; photo: string | null };
 
 // Writing help for an assistant's instructions (`write`) and its About (`about`), with `suggest` also the plugins that
 // would help it; or those alone (`plugins`). `assistantId`: the assistant, once it is made.
