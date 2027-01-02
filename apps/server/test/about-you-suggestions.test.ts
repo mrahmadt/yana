@@ -730,6 +730,8 @@ describe('the line in the assistant’s memory', () => {
       text: 'Ok.',
     });
     await chat.say('I am vegetarian and live in Riyadh');
+    // The reply is saved as ended a moment before its learning starts.
+    await expect.poll(() => ai.learns.length).toBeGreaterThan(learns);
     await yana.app.get(FactsService).settled(chat.assistantId);
     expect(ai.learns.length).toBe(learns + 1);
     expect(ai.learns.at(-1)).toContain(
@@ -750,6 +752,8 @@ describe('the line in the assistant’s memory', () => {
     expect((await admin.post(`/api/approvals/${card.id}`, { decision: 'allow' })).status).toBe(204);
     const ended = await chat.ended(sent.json.reply.id);
     expect(ended.tools).toMatchObject([{ status: 'done', summary: 'Added the place “البيت”' }]);
+    // The reply is saved as ended a moment before its learning starts.
+    await expect.poll(() => ai.learns.length).toBeGreaterThan(learns);
     await yana.app.get(FactsService).settled(chat.assistantId);
     expect(ai.learns.length).toBe(learns + 1);
     const asked: { messages: { text: string }[] } = JSON.parse(ai.learns.at(-1) ?? '{}');
