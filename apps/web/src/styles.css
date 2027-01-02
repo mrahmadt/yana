@@ -2850,6 +2850,11 @@ html[data-move="back"]::view-transition-new(root) {
   object-fit: contain;
 }
 
+/* A logo with a background of its own. */
+.space-mark.plugin-logo.full {
+  padding: 0;
+}
+
 .space-mark.tone-0 {
   background: var(--color-information-soft);
 }

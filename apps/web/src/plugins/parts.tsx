@@ -7,8 +7,42 @@ import { SpaceMark } from '../app/sidebar';
 import { TextToggle } from '../components/overlay';
 import { commaList } from '../i18n/format';
 
-// A plugin's picture from the catalog. One without a picture, or whose picture cannot be had, shows its first letter on a
-// soft colour chosen from its id.
+const SIDE = 32;
+
+// Whether a picture reaches all four sides of its square, as one with a background of its own does. `data` is its
+// SIDE × SIDE pixels, four bytes each, the last one how solid it is.
+export function reachesSides(data: ArrayLike<number>): boolean {
+  const solid = (x: number, y: number) => (data[(y * SIDE + x) * 4 + 3] ?? 0) > 200;
+  const middle = SIDE / 2;
+  const last = SIDE - 2;
+  return solid(middle, 1) && solid(middle, last) && solid(1, middle) && solid(last, middle);
+}
+
+// What is known of each picture, by its name, which changes with the picture.
+const fills = new Map<string, boolean>();
+
+function look(name: string, image: HTMLImageElement): boolean {
+  const canvas = document.createElement('canvas');
+  canvas.width = SIDE;
+  canvas.height = SIDE;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  // An SVG may name no size.
+  const { naturalWidth: width, naturalHeight: height } = image;
+  const scale = width && height ? SIDE / Math.max(width, height) : 0;
+  const [across, down] = scale ? [width * scale, height * scale] : [SIDE, SIDE];
+  let full = false;
+  try {
+    context?.drawImage(image, (SIDE - across) / 2, (SIDE - down) / 2, across, down);
+    full = !!context && reachesSides(context.getImageData(0, 0, SIDE, SIDE).data);
+  } catch {
+    // A browser that does not let the pixels be read: the picture keeps its margin.
+  }
+  fills.set(name, full);
+  return full;
+}
+
+// A plugin's picture from the catalog: one with a background of its own fills the tile, any other has a margin. One
+// without a picture, or whose picture cannot be had, shows its first letter on a soft colour chosen from its id.
 export function PluginIcon({
   plugin,
   small,
@@ -17,10 +51,23 @@ export function PluginIcon({
   small?: boolean;
 }) {
   const [missing, setMissing] = useState<string>();
-  if (plugin.icon && plugin.icon !== missing)
+  const [, setSeen] = useState<string>();
+  const { icon } = plugin;
+  if (icon && icon !== missing)
     return (
-      <span className={`space-mark plugin-logo ${small ? '' : 'large'}`} aria-hidden="true">
-        <img src={`/api/plugins/icons/${plugin.icon}`} alt="" loading="lazy" onError={() => setMissing(plugin.icon)} />
+      <span
+        className={`space-mark plugin-logo ${small ? '' : 'large'} ${fills.get(icon) ? 'full' : ''}`}
+        aria-hidden="true"
+      >
+        <img
+          src={`/api/plugins/icons/${icon}`}
+          alt=""
+          loading="lazy"
+          onLoad={(event) => {
+            if (!fills.has(icon) && look(icon, event.currentTarget)) setSeen(icon);
+          }}
+          onError={() => setMissing(icon)}
+        />
       </span>
     );
   return <SpaceMark space={{ id: plugin.id, name: plugin.name, photo: null }} large={!small} />;

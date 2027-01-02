@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { startI18n } from '../i18n';
-import { ToolRules, ToolSummary } from './parts';
+import { reachesSides, ToolRules, ToolSummary } from './parts';
 
 beforeAll(() => startI18n(['en']));
 
@@ -41,5 +41,20 @@ describe('a plugin’s tools', () => {
   it('say how many of each a plugin brings before it is added', () => {
     const html = renderToStaticMarkup(createElement(ToolSummary, { tools }));
     expect(html).toContain('Does search.');
+  });
+});
+
+describe('a plugin’s picture', () => {
+  const picture = (solid: (x: number, y: number) => boolean) =>
+    Array.from({ length: 32 * 32 }, (_, n) => [0, 0, 0, solid(n % 32, Math.floor(n / 32)) ? 255 : 0]).flat();
+
+  it('fills its tile when it has a background of its own, also a round one', () => {
+    expect(reachesSides(picture(() => true))).toBe(true);
+    expect(reachesSides(picture((x, y) => Math.hypot(x - 15.5, y - 15.5) < 16))).toBe(true);
+  });
+
+  it('keeps its margin when a side is free', () => {
+    expect(reachesSides(picture((x, y) => x > 4 && x < 27 && y > 4 && y < 27))).toBe(false);
+    expect(reachesSides(picture((_, y) => y > 8 && y < 24))).toBe(false);
   });
 });
