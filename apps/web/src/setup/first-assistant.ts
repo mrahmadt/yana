@@ -14,7 +14,9 @@ const oneOf = (list: readonly string[]) => list[Math.floor(Math.random() * list.
 export function useFirstAssistant() {
   const { t } = useTranslation();
   return useQuery({
-    queryKey: ['setup', 'assistant'],
+    // Not under 'setup', which each step reads again.
+    queryKey: ['first-assistant'],
+    staleTime: Number.POSITIVE_INFINITY,
     queryFn: () =>
       api<FirstAssistantView>('POST', '/api/setup/assistant', {
         name: oneOf(NAMES),
