@@ -46,6 +46,14 @@ export const clarity = {
       "on-user-bubble": "#ffffff",
       "tab-open": "#314a62",
       "on-tab-open": "#ffffff",
+      "menu-edge": "transparent",
+      "on-menu": "#ffffff",
+      "on-menu-muted": "#aebfd1",
+      "menu-open": "#314a62",
+      "on-menu-open": "#ffffff",
+      "on-menu-open-muted": "#c6d3df",
+      "menu-mark": "#f4b948",
+      "menu-alert": "#ff7a9a",
       "danger": "#b0234f",
       "success": "#23704a",
       "warning": "#8a5300"
@@ -93,6 +101,14 @@ export const clarity = {
       "on-user-bubble": "#f4f6f8",
       "tab-open": "#364f65",
       "on-tab-open": "#f4f6f8",
+      "menu-edge": "transparent",
+      "on-menu": "#f4f6f8",
+      "on-menu-muted": "#a7b6c7",
+      "menu-open": "#364f65",
+      "on-menu-open": "#f4f6f8",
+      "on-menu-open-muted": "#c6d3df",
+      "menu-mark": "#f4b948",
+      "menu-alert": "#ff7a9a",
       "danger": "#ff7a9a",
       "success": "#5cc48a",
       "warning": "#f5c46b"
@@ -405,6 +421,11 @@ export const clarity = {
       "fontSize": 20,
       "lineHeight": 26,
       "fontWeight": "600"
+    },
+    "menu-title": {
+      "fontSize": 28,
+      "lineHeight": 34,
+      "fontWeight": "700"
     },
     "body": {
       "fontSize": 16,
