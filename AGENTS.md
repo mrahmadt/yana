@@ -60,7 +60,8 @@ Merging:
   on the latest commit. When you are not sure which kind it is, wait.
 - Bring the latest `main` into the branch, and wait for the checks again, only when the branch conflicts with `main`, when
   `main` has changed the same files or closely related code, or when the change needs the maintainer's approval (listed
-  below). Otherwise merge without updating: the checks run on `main` after every merge.
+  below). A small change as above does not wait then either. Otherwise merge without updating: the checks run on `main`
+  after every merge.
 - Merge normal fixes and features yourself then, with `gh pr merge <number> --merge --delete-branch`.
 - Stop and wait for the maintainer's approval before merging a change to the vault or secrets, login or permissions,
   approvals, database migrations, the update system, Docker or host access, GitHub workflows, or anything that could lose
