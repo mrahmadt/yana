@@ -114,7 +114,7 @@ export function FirstPlugins({
         </ul>
         {error && <Notice tone="error">{error}</Notice>}
         <p>
-          <Link to={`/s/${assistant.spaceId}/plugins?tab=browse`}>{t('chat.connect.browse')}</Link>
+          <Link to={`/s/${assistant.spaceId}/plugins`}>{t('chat.connect.browse')}</Link>
         </p>
       </Dialog>
     </section>

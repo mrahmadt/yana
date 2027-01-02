@@ -1,19 +1,21 @@
-import type { CatalogPlugin, PackageServer, PluginView } from '@app/contracts';
-import { ArrowLeft, Blocks, ChevronDown, GitBranch, Plus, Server, Terminal, Trash2 } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import type { CatalogPlugin, ManagedOverview, PackageServer, PluginView } from '@app/contracts';
+import { Check, ChevronDown, GitBranch, Plus, Search, Server, Terminal, Trash2 } from 'lucide-react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { errorText } from '../api';
 import { useAssistants } from '../app/data';
 import type { ShellContext } from '../app/shell';
+import { type FilterChip, FilterChips } from '../components/filter-chips';
 import { AssistantStack } from '../components/kite';
+import { Loading } from '../components/loading';
 import { ConfirmDialog, MenuButton, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
-import { commaList } from '../i18n/format';
+import { commaList, isolate } from '../i18n/format';
 import { AskDialog } from './ask-dialog';
-import { isOf, matches, updateReady, useCatalog } from './catalog';
+import { isOf, isShown, matches, needsNoAccount, type Show, updateReady, useCatalog } from './catalog';
 import { AddEntryDialog } from './catalog-page';
 import { useManaged, usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
@@ -24,11 +26,10 @@ import { ProgramDialog } from './program-dialog';
 import { ServerDialog } from './server-dialog';
 import { SkillDialog } from './skill-dialog';
 
-// Plugins: the person's own plugins, and the catalog to browse.
+// Plugins: the person's own plugins and the catalog in one list, and the ways to add one that is not in it.
 export function PluginsPage() {
   const { t } = useTranslation();
   const { space } = useOutletContext<ShellContext>();
-  const [params] = useSearchParams();
   const [writing, setWriting] = useState(false);
   const [fromGitHub, setFromGitHub] = useState(false);
   const [byAddress, setByAddress] = useState(false);
@@ -37,8 +38,6 @@ export function PluginsPage() {
   const [named, setNamed] = useState<PackageServer | null>(null);
   const navigate = useNavigate();
   const plugins = usePlugins();
-  const catalog = useCatalog().data;
-  const browsing = params.get('tab') === 'browse' && !catalog?.off;
   // A plugin of the catalog that is being added.
   const [adding, setAdding] = useState<CatalogPlugin | null>(null);
   if (!space) return null;
@@ -52,66 +51,44 @@ export function PluginsPage() {
   return (
     <div className="plugins-page stack-24">
       <PageHead
-        back={
-          browsing && (
-            <Link className="icon-button" to={base} aria-label={t('plugins.back')} title={t('plugins.back')}>
-              <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
-            </Link>
-          )
-        }
-        title={t(browsing ? 'plugins.browse.title' : 'plugins.title')}
-        intro={t(browsing ? 'plugins.browse.intro' : 'plugins.intro')}
+        title={t('plugins.title')}
+        intro={t('plugins.intro')}
         action={
-          !browsing && (
-            <MenuButton
-              label={t('plugins.add')}
-              className="button primary"
-              placement="down"
-              trigger={
-                <>
-                  <Plus size={16} aria-hidden="true" />
-                  {t('plugins.add')}
-                  <ChevronDown size={16} aria-hidden="true" />
-                </>
-              }
-            >
-              {(close) => (
-                <>
-                  {catalog && !catalog.off && (
-                    <Link role="menuitem" className="menu-item" to={`${base}?tab=browse`} onClick={close}>
-                      <Blocks size={16} aria-hidden="true" />
-                      {t('plugins.browse.title')}
-                    </Link>
-                  )}
-                  {ways.map(({ Icon, label, open }) => (
-                    <button
-                      key={label}
-                      type="button"
-                      role="menuitem"
-                      className="menu-item"
-                      onClick={() => {
-                        close();
-                        open();
-                      }}
-                    >
-                      <Icon size={16} aria-hidden="true" />
-                      {label}
-                    </button>
-                  ))}
-                </>
-              )}
-            </MenuButton>
-          )
+          <MenuButton
+            label={t('plugins.addOwn')}
+            className="button"
+            placement="down"
+            trigger={
+              <>
+                <Plus size={16} aria-hidden="true" />
+                {t('plugins.addOwn')}
+                <ChevronDown size={16} aria-hidden="true" />
+              </>
+            }
+          >
+            {(close) => (
+              <>
+                {ways.map(({ Icon, label, open }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    role="menuitem"
+                    className="menu-item"
+                    onClick={() => {
+                      close();
+                      open();
+                    }}
+                  >
+                    <Icon size={16} aria-hidden="true" />
+                    {label}
+                  </button>
+                ))}
+              </>
+            )}
+          </MenuButton>
         }
       />
-      {browsing ? (
-        <Browse base={base} onAdd={setAdding} />
-      ) : (
-        <>
-          <Yours base={base} spaceId={space.id} />
-          <Ready base={base} onAdd={setAdding} />
-        </>
-      )}
+      <PluginList base={base} spaceId={space.id} onAdd={setAdding} />
       {adding && (
         <AddEntryDialog
           entry={adding}
@@ -157,237 +134,68 @@ export function PluginsPage() {
   );
 }
 
-// How many plugins of the catalog the first page shows.
-const READY = 4;
-
-// A few plugins of the catalog that the person does not have yet, and the way to all of them.
-function Ready({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) => void }) {
-  const { t } = useTranslation();
-  const all = useCatalog().data?.plugins;
-  const own = usePlugins().data;
-  if (!all || !own) return null;
-  const ready = all.filter((entry) => !own.some((each) => isOf(each, entry)));
-  // The ones their own makers publish come first.
-  const shown = [
-    ...ready.filter((each) => each.tier === 'verified'),
-    ...ready.filter((each) => each.tier !== 'verified'),
-  ];
-  if (shown.length === 0) return null;
-  return (
-    <section className="stack-8">
-      <div className="row spread">
-        <h2>{t('plugins.ready.title')}</h2>
-        <Link to={`${base}?tab=browse`}>{t('plugins.ready.all')}</Link>
-      </div>
-      <ul className="list-plain plugin-grid">
-        {shown.slice(0, READY).map((entry) => (
-          <CatalogTile key={entry.id} entry={entry} base={base} brief onAdd={onAdd} />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-// One plugin of the catalog: the tile opens its page, and Add starts adding it. `brief` leaves out what it needs.
-function CatalogTile({
-  entry,
-  base,
-  brief = false,
-  onAdd,
+// One plugin of the list: the whole line opens its page. `note`: what it needs, or who uses it, on a wide page.
+function Line({
+  plugin,
+  to,
+  text,
+  mark,
+  note,
+  children,
 }: {
-  entry: CatalogPlugin;
-  base: string;
-  brief?: boolean;
-  onAdd: (entry: CatalogPlugin) => void;
+  plugin: { id: string; name: string; icon?: string | undefined };
+  to: string;
+  text?: ReactNode;
+  mark?: ReactNode;
+  note?: ReactNode;
+  children?: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const holds = useHolds();
-  const added = usePlugins().data?.some((each) => isOf(each, entry));
+  const { search } = useLocation();
   return (
-    <li className="card plugin-card">
-      <span className="plugin-card-head">
-        <PluginIcon plugin={entry} />
-        <span className="plugin-card-text">
-          <Link className="label plugin-card-name" to={`${base}/${entry.id}`}>
-            {entry.name}
-          </Link>
-          <span className="supporting">{entry.summary}</span>
-        </span>
-        {added ? (
-          <span className="supporting">{t('plugins.catalog.added')}</span>
-        ) : (
-          <Button
-            variant="tonal"
-            className="plugin-card-add"
-            aria-label={t('plugins.addNamed', { name: entry.name })}
-            onClick={() => onAdd(entry)}
-          >
-            {t('common.add')}
-          </Button>
+    <li className="plugin-line">
+      <PluginIcon plugin={plugin} />
+      <span className="plugin-row-text">
+        <Link className="label plugin-line-name" to={to} state={{ search }}>
+          <bdi>{plugin.name}</bdi>
+        </Link>
+        {text && (
+          <span className="supporting plugin-does" dir="auto">
+            {text}
+          </span>
         )}
+        {mark}
       </span>
-      {(!brief || entry.tier !== 'verified') && (
-        <span className="row plugin-card-foot">
-          <TierBadge tier={entry.tier} />
-          {!brief && (
-            <span className="supporting">
-              {'server' in entry ? t(`plugins.catalog.needs.${entry.signIn.kind}`) : holds.of(entry.holds)}
-            </span>
-          )}
-        </span>
-      )}
+      <span className="supporting plugin-line-note">{note}</span>
+      {children && <span className="plugin-line-end">{children}</span>}
     </li>
   );
 }
 
-function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) => void }) {
-  const { t } = useTranslation();
-  const catalog = useCatalog();
-  const managed = useManaged();
-  const [words, setWords] = useState('');
-  const [category, setCategory] = useState('');
-  const [asking, setAsking] = useState(false);
-  // The words that were asked for last.
-  const [asked, setAsked] = useState('');
-  const search = useRef<HTMLInputElement>(null);
-  const id = useId();
-  if (catalog.isPending)
-    return (
-      <p className="supporting" role="status">
-        {t('plugins.catalog.loading')}
-      </p>
-    );
-  const all = catalog.data?.plugins && [...catalog.data.plugins, ...(managed.data?.catalog ?? [])];
-  if (!all)
-    return (
-      <Notice tone={catalog.isError ? 'error' : undefined}>
-        <p>{catalog.isError ? errorText(catalog.error) : t('plugins.catalog.missing')}</p>
-        <Button busy={catalog.isFetching} onClick={() => void catalog.refetch()}>
-          {t('plugins.catalog.again')}
-        </Button>
-      </Notice>
-    );
-  const categories = [...new Set(all.map((plugin) => plugin.category))].sort();
-  const looked = words.trim();
-  const found = all.filter((plugin) => matches(plugin, looked, category));
-  // Also in no other category.
-  const missing = managed.isSuccess && looked.length > 1 && !all.some((plugin) => matches(plugin, looked, ''));
-  return (
-    <div className="stack">
-      <div className="plugin-filters">
-        <div className="field">
-          <label className="label" htmlFor={`${id}-search`}>
-            {t('plugins.browse.search')}
-          </label>
-          <input
-            id={`${id}-search`}
-            ref={search}
-            className="input"
-            type="search"
-            value={words}
-            onChange={(event) => setWords(event.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label className="label" htmlFor={`${id}-category`}>
-            {t('plugins.browse.category')}
-          </label>
-          <select
-            id={`${id}-category`}
-            className="select"
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-          >
-            <option value="">{t('plugins.browse.all')}</option>
-            {categories.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <p className="visually-hidden" role="status">
-        {missing && asked === looked
-          ? t('plugins.ask.sent')
-          : looked || category
-            ? t('plugins.browse.found', { count: found.length })
-            : ''}
-      </p>
-      {managed.isError && (
-        <LoadProblem
-          error={managed.error}
-          title={t('plugins.loadFailed')}
-          busy={managed.isFetching}
-          onRetry={() => void managed.refetch()}
-        />
-      )}
-      {found.length === 0 ? (
-        <div className="stack">
-          <p className="supporting">{t(missing && asked === looked ? 'plugins.ask.sent' : 'plugins.browse.none')}</p>
-          {missing && asked !== looked && (
-            <div>
-              <Button onClick={() => setAsking(true)}>{t('plugins.ask.title')}</Button>
-            </div>
-          )}
-          {asking && (
-            <AskDialog
-              words={looked}
-              onClose={() => setAsking(false)}
-              onSent={() => {
-                setAsked(looked);
-                setAsking(false);
-                // The button that opened the dialog is gone.
-                requestAnimationFrame(() => search.current?.focus());
-              }}
-            />
-          )}
-        </div>
-      ) : (
-        <ul className="list-plain plugin-grid">
-          {found.map((plugin) =>
-            'image' in plugin ? (
-              <li key={plugin.id} className="card plugin-card">
-                <span className="plugin-card-head">
-                  <PluginIcon plugin={plugin} />
-                  <span className="plugin-card-text">
-                    <Link className="label plugin-card-name" to={`${base}/managed/${plugin.id}`}>
-                      {plugin.name}
-                    </Link>
-                    <span className="supporting">{plugin.summary}</span>
-                  </span>
-                  <span className="supporting">
-                    {t(
-                      managed.data?.installations.some((row) => row.plugin === plugin.id && row.state !== 'retained')
-                        ? 'plugins.catalog.added'
-                        : 'plugins.managed.local',
-                    )}
-                  </span>
-                </span>
-                <span className="row plugin-card-foot">
-                  <TierBadge tier={plugin.tier} />
-                  <bdi className="supporting">{plugin.publisher}</bdi>
-                </span>
-              </li>
-            ) : (
-              <CatalogTile key={plugin.id} entry={plugin} base={base} onAdd={onAdd} />
-            ),
-          )}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function Yours({ base, spaceId }: { base: string; spaceId: string }) {
+// The person's own plugins and the catalog as one list, with the categories to choose from and a search.
+function PluginList({
+  base,
+  spaceId,
+  onAdd,
+}: {
+  base: string;
+  spaceId: string;
+  onAdd: (entry: CatalogPlugin) => void;
+}) {
   const { t } = useTranslation();
   const holds = useHolds();
   const plugins = usePlugins();
   const managed = useManaged();
+  const catalog = useCatalog();
   const assistants = useAssistants(spaceId);
-  const catalog = useCatalog().data?.plugins;
+  const [params, setParams] = useSearchParams();
+  const [words, setWords] = useState('');
   const [removing, setRemoving] = useState<PluginView | null>(null);
-  if (plugins.isPending) return null;
+  const [asking, setAsking] = useState(false);
+  // The words that were asked for last.
+  const [asked, setAsked] = useState('');
+  const search = useRef<HTMLInputElement>(null);
+  if (plugins.isPending || managed.isPending || catalog.isPending)
+    return <Loading shape="rows" label={t('plugins.catalog.loading')} />;
   if (plugins.isError)
     return (
       <LoadProblem
@@ -397,8 +205,114 @@ function Yours({ base, spaceId }: { base: string; spaceId: string }) {
         onRetry={() => void plugins.refetch()}
       />
     );
-  if (!plugins.data.length && !managed.data?.installations.length && !managed.isError)
-    return managed.isPending ? null : <p className="supporting">{t('plugins.yours.none')}</p>;
+  const own = plugins.data.filter((plugin) => !plugin.server?.managed);
+  const installations = managed.data?.installations ?? [];
+  const listed = catalog.data?.plugins;
+  const all = (listed ? [...listed, ...(managed.data?.catalog ?? [])] : []).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  const ownOf = (entry: (typeof all)[number]) =>
+    'image' in entry ? undefined : own.find((plugin) => isOf(plugin, entry));
+  const has = (entry: (typeof all)[number]) =>
+    'image' in entry ? installations.some((row) => row.plugin === entry.id) : !!ownOf(entry);
+  const categories = [...new Set(all.map((entry) => entry.category))].sort();
+  const yourCount = own.length + installations.length;
+  const chips: FilterChip<Show>[] = [
+    { id: '', label: t('plugins.browse.all'), count: yourCount + all.filter((entry) => !has(entry)).length },
+    { id: 'yours', label: t('plugins.yours.title'), count: yourCount },
+    { id: 'free', label: t('plugins.catalog.needs.none'), count: all.filter(needsNoAccount).length },
+    ...categories.map((name) => ({
+      id: `in:${name}` as const,
+      label: name,
+      count: all.filter((entry) => entry.category === name).length,
+    })),
+  ];
+  const show = chips.find((chip) => chip.id === params.get('show'))?.id ?? '';
+  const looked = words.trim();
+  const found = all.filter((entry) => isShown(entry, show, has(entry)) && matches(entry, looked));
+
+  const yours = [
+    ...installations.map((row) => {
+      const entry = managed.data?.catalog.find((item) => item.id === row.plugin);
+      const name = entry?.name ?? row.plugin;
+      return {
+        said: entry ?? { name, summary: '', category: '', publisher: '' },
+        line: (
+          <Line
+            key={row.id}
+            plugin={entry ?? { id: row.plugin, name }}
+            to={`${base}/managed/${row.plugin}`}
+            text={t(`plugins.managed.status.${managedStatus(row)}`)}
+            mark={
+              row.state === 'running' &&
+              entry &&
+              entry.image !== row.image && <span className="pill">{t('plugins.update.ready')}</span>
+            }
+          />
+        ),
+      };
+    }),
+    ...own.map((plugin) => {
+      const users = (assistants.data ?? []).filter((assistant) => plugin.assistants.includes(assistant.id));
+      const entry = listed?.find((each) => isOf(plugin, each));
+      const does = entry?.summary ?? plugin.skills[0]?.description ?? holds.plugin(plugin);
+      const broken = plugin.blocked ? undefined : brokenAccount(plugin);
+      const state = plugin.blocked
+        ? t('plugins.blocked.short')
+        : broken
+          ? t(accountNeeds(broken))
+          : updateReady(plugin, listed) && t('plugins.update.ready');
+      return {
+        said: {
+          name: plugin.name,
+          summary: does,
+          category: entry?.category ?? '',
+          publisher: entry?.publisher ?? '',
+        },
+        line: (
+          <Line
+            key={plugin.id}
+            plugin={plugin}
+            to={`${base}/${plugin.id}`}
+            text={does}
+            mark={
+              state && <span className={`pill ${plugin.blocked ? 'danger' : broken ? 'warning' : ''}`}>{state}</span>
+            }
+            note={
+              users.length > 0 ? (
+                // The faces beside it say the names to a screen reader.
+                <span aria-hidden="true">{commaList(users.map((assistant) => assistant.name))}</span>
+              ) : (
+                assistants.data && t('plugins.yours.unused')
+              )
+            }
+          >
+            {users.length > 0 && <AssistantStack assistants={users} />}
+            <RowMenu
+              label={t('plugins.more', { name: plugin.name })}
+              items={[
+                {
+                  label: t('plugins.remove.action'),
+                  icon: <Trash2 size={16} aria-hidden="true" />,
+                  danger: true,
+                  onSelect: () => setRemoving(plugin),
+                },
+              ]}
+            />
+          </Line>
+        ),
+      };
+    }),
+  ];
+  const foundYours = show === '' || show === 'yours' ? yours.filter(({ said }) => matches(said, looked)) : [];
+  // Also in no other category.
+  const missing =
+    !!listed &&
+    managed.isSuccess &&
+    looked.length > 1 &&
+    ![...all, ...yours.map(({ said }) => said)].some((plugin) => matches(plugin, looked));
+  const count = found.length + foundYours.length;
+
   return (
     <>
       {managed.isError && (
@@ -409,79 +323,165 @@ function Yours({ base, spaceId }: { base: string; spaceId: string }) {
           onRetry={() => void managed.refetch()}
         />
       )}
-      {!!(plugins.data.length || managed.data?.installations.length) && (
-        <ul className="card list plugin-list">
-          {managed.data?.installations.map((row) => {
-            const entry = managed.data.catalog.find((item) => item.id === row.plugin);
-            const name = entry?.name ?? row.plugin;
-            return (
-              <li key={row.id}>
-                <Link className="plugin-row" to={`${base}/managed/${row.plugin}`}>
-                  <PluginIcon plugin={entry ?? { id: row.plugin, name }} />
-                  <span className="plugin-row-text">
-                    <span className="label">
-                      <bdi>{name}</bdi>
-                    </span>
-                    <span className="supporting">{t(`plugins.managed.status.${managedStatus(row)}`)}</span>
-                  </span>
-                  {row.state === 'running' && entry && entry.image !== row.image && (
-                    <span className="pill">{t('plugins.update.ready')}</span>
-                  )}
-                </Link>
-              </li>
-            );
-          })}
-          {plugins.data.map((plugin) => {
-            if (plugin.server?.managed) return null;
-            const users = (assistants.data ?? []).filter((assistant) => plugin.assistants.includes(assistant.id));
-            const does = catalog?.find((entry) => isOf(plugin, entry))?.summary ?? plugin.skills[0]?.description;
-            const broken = plugin.blocked ? undefined : brokenAccount(plugin);
-            const state = plugin.blocked
-              ? t('plugins.blocked.short')
-              : broken
-                ? t(accountNeeds(broken))
-                : updateReady(plugin, catalog) && t('plugins.update.ready');
-            return (
-              <li key={plugin.id}>
-                <Link className="plugin-row" to={`${base}/${plugin.id}`}>
-                  <PluginIcon plugin={plugin} />
-                  <span className="plugin-row-text">
-                    <span className="label">
-                      <bdi>{plugin.name}</bdi>
-                    </span>
-                    <span className="supporting plugin-does" dir="auto">
-                      {does ?? holds.plugin(plugin)}
-                    </span>
-                    {state && (
-                      <span className={`pill ${plugin.blocked ? 'danger' : broken ? 'warning' : ''}`}>{state}</span>
-                    )}
-                  </span>
-                  {users.length > 0 ? (
-                    <AssistantStack assistants={users} />
-                  ) : (
-                    assistants.data && <span className="supporting plugin-unused">{t('plugins.yours.unused')}</span>
-                  )}
-                </Link>
-                <RowMenu
-                  label={t('plugins.more', { name: plugin.name })}
-                  items={[
-                    {
-                      label: t('plugins.remove.action'),
-                      icon: <Trash2 size={16} aria-hidden="true" />,
-                      danger: true,
-                      onSelect: () => setRemoving(plugin),
-                    },
-                  ]}
-                />
-              </li>
-            );
-          })}
-        </ul>
+      {listed && (
+        <div className="find-box">
+          <Search className="find-box-icon" size={18} aria-hidden="true" />
+          <input
+            ref={search}
+            className="input"
+            type="search"
+            aria-label={t('plugins.browse.search')}
+            placeholder={t('plugins.browse.search')}
+            value={words}
+            onChange={(event) => setWords(event.target.value)}
+          />
+        </div>
+      )}
+      <p className="visually-hidden" role="status">
+        {missing && asked === looked
+          ? t('plugins.ask.sent')
+          : looked || show
+            ? t('plugins.browse.found', { count })
+            : ''}
+      </p>
+      <div className="plugin-browse">
+        <div className="plugin-columns">
+          {listed && (
+            <FilterChips
+              label={t('plugins.browse.category')}
+              chips={chips}
+              chosen={show}
+              onChoose={(id) => setParams(id ? { show: id } : {}, { replace: true })}
+            />
+          )}
+          <div className="stack plugin-found">
+            {count > 0 && (
+              <div className="card plugin-lines">
+                {foundYours.length > 0 && (
+                  <section>
+                    <h2>{t('plugins.yours.title')}</h2>
+                    <ul className="list-plain">{foundYours.map(({ line }) => line)}</ul>
+                  </section>
+                )}
+                {categories.map((name) => {
+                  const entries = found.filter((entry) => entry.category === name);
+                  return (
+                    entries.length > 0 && (
+                      <section key={name}>
+                        <h2>{name}</h2>
+                        <ul className="list-plain">
+                          {entries.map((entry) => (
+                            <CatalogLine
+                              key={entry.id}
+                              entry={entry}
+                              base={base}
+                              own={ownOf(entry)}
+                              added={
+                                'image' in entry
+                                  ? installations.some((row) => row.plugin === entry.id && row.state !== 'retained')
+                                  : has(entry)
+                              }
+                              onAdd={onAdd}
+                            />
+                          ))}
+                        </ul>
+                      </section>
+                    )
+                  );
+                })}
+              </div>
+            )}
+            {count === 0 && !looked && (!listed || show === 'yours') && (
+              <p className="supporting">{t('plugins.yours.none')}</p>
+            )}
+            {count === 0 && looked && (
+              <p className="supporting">
+                {t(missing && asked === looked ? 'plugins.ask.sent' : 'plugins.browse.none')}
+              </p>
+            )}
+            {missing && asked !== looked && (
+              <div>
+                <Button onClick={() => setAsking(true)}>{t('plugins.ask.title')}</Button>
+              </div>
+            )}
+            {!listed && !catalog.data?.off && (
+              <Notice tone={catalog.isError ? 'error' : undefined}>
+                <p>{catalog.isError ? errorText(catalog.error) : t('plugins.catalog.missing')}</p>
+                <Button busy={catalog.isFetching} onClick={() => void catalog.refetch()}>
+                  {t('plugins.catalog.again')}
+                </Button>
+              </Notice>
+            )}
+          </div>
+        </div>
+      </div>
+      {asking && (
+        <AskDialog
+          words={looked}
+          onClose={() => setAsking(false)}
+          onSent={() => {
+            setAsked(looked);
+            setAsking(false);
+            // The button that opened the dialog is gone.
+            requestAnimationFrame(() => search.current?.focus());
+          }}
+        />
       )}
       {removing && (
         <RemoveDialog plugin={removing} onClose={() => setRemoving(null)} onRemoved={() => setRemoving(null)} />
       )}
     </>
+  );
+}
+
+// One plugin of the catalog, with Add. One that runs on the server is installed on its page, so Add opens that.
+function CatalogLine({
+  entry,
+  base,
+  own,
+  added,
+  onAdd,
+}: {
+  entry: CatalogPlugin | ManagedOverview['catalog'][number];
+  base: string;
+  own: PluginView | undefined;
+  added: boolean;
+  onAdd: (entry: CatalogPlugin) => void;
+}) {
+  const { t } = useTranslation();
+  const holds = useHolds();
+  const managed = 'image' in entry;
+  const to = managed ? `${base}/managed/${entry.id}` : `${base}/${own?.id ?? entry.id}`;
+  const label = t('plugins.addNamed', { name: isolate(entry.name) });
+  return (
+    <Line
+      plugin={entry}
+      to={to}
+      text={entry.summary}
+      mark={entry.tier === 'community' && <TierBadge tier="community" />}
+      note={
+        managed
+          ? t('plugins.managed.local')
+          : 'server' in entry
+            ? t(`plugins.catalog.needs.${entry.signIn.kind}`)
+            : holds.of(entry.holds)
+      }
+    >
+      {added ? (
+        <span className="plugin-added">
+          <Check size={16} aria-hidden="true" />
+          {t('plugins.catalog.added')}
+        </span>
+      ) : managed ? (
+        <Link className="button tonal" to={to} aria-label={label}>
+          {t('common.add')}
+        </Link>
+      ) : (
+        <Button variant="tonal" aria-label={label} onClick={() => onAdd(entry)}>
+          {t('common.add')}
+        </Button>
+      )}
+    </Line>
   );
 }
 

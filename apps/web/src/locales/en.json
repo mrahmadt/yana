@@ -4067,14 +4067,14 @@
     "browse": {
       "search": "Search plugins",
       "category": "Category",
-      "all": "All categories",
+      "all": "All",
       "found_one": "{{count}} plugin found",
       "found_other": "{{count}} plugins found",
       "none": "No plugin matches. Try other words or another category.",
-      "title": "Browse plugins",
-      "intro": "Ready to connect. Open one to see what it does."
+      "title": "Browse plugins"
     },
     "yours": {
+      "title": "Yours",
       "none": "You have no plugin yet.",
       "unused": "Not used here"
     },
@@ -4472,12 +4472,8 @@
       "noChanges": "No changes. You have the newest version."
     },
     "intro": "Extra skills and services for your assistants.",
-    "add": "Add plugin",
+    "addOwn": "Add your own",
     "addNamed": "Add {{name}}",
-    "ready": {
-      "title": "Ready to add",
-      "all": "Browse all"
-    },
     "tools": {
       "reads": "Say they only read",
       "changes": "Can change things",

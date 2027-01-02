@@ -1,5 +1,4 @@
 import type { ManagedChange, ManagedInstallation } from '@app/contracts';
-import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
@@ -16,7 +15,7 @@ import { ManagedAccounts } from './managed-accounts';
 import { ManagedKey } from './managed-key';
 import { ManagedSkills } from './managed-skills';
 import { ManagedUpgrade } from './managed-upgrade';
-import { PluginIcon, TierBadge } from './parts';
+import { BackToPlugins, PluginIcon, TierBadge } from './parts';
 
 const path = '/api/plugins/managed';
 type Prompt = {
@@ -46,11 +45,7 @@ export function ManagedPage() {
   }, [row, refetch]);
   if (!space || overview.isPending) return null;
   const base = `/s/${space.id}/plugins`;
-  const back = (
-    <Link className="icon-button" to={base} aria-label={t('plugins.back')}>
-      <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
-    </Link>
-  );
+  const back = <BackToPlugins base={base} />;
   const entry = overview.data?.catalog.find((item) => item.id === pluginId);
   if (!pluginId || (!entry && !row))
     return (

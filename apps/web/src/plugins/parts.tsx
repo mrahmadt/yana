@@ -1,11 +1,34 @@
 import type { CatalogPlugin, PluginToolView, PluginView, ToolRule } from '@app/contracts';
-import { BadgeCheck, ChevronDown, ChevronUp, Eye, GitBranch, Pencil, Server, Terminal, Users } from 'lucide-react';
+import {
+  ArrowLeft,
+  BadgeCheck,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  GitBranch,
+  Pencil,
+  Server,
+  Terminal,
+  Users,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { Link, useLocation } from 'react-router';
 import { errorText } from '../api';
 import { SpaceMark } from '../app/sidebar';
 import { TextToggle } from '../components/overlay';
 import { commaList } from '../i18n/format';
+
+// Back to the list of plugins, as it was when one of its plugins was opened.
+export function BackToPlugins({ base }: { base: string }) {
+  const { t } = useTranslation();
+  const search = (useLocation().state as { search?: string } | null)?.search ?? '';
+  return (
+    <Link className="icon-button" to={`${base}${search}`} aria-label={t('plugins.back')} title={t('plugins.back')}>
+      <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
+    </Link>
+  );
+}
 
 const SIDE = 32;
 

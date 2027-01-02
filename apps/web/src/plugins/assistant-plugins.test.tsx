@@ -9,8 +9,8 @@ import { AssistantPluginsPage } from './assistant-plugins';
 
 beforeAll(() => startI18n(['en']));
 
-const BROWSE = 'href="/s/home/plugins?tab=browse"';
-const MANAGE = 'href="/s/home/plugins"';
+const BROWSE = 'href="/s/home/plugins"';
+const MANAGE = 'href="/s/home/plugins?show=yours"';
 
 function page(catalog: object) {
   const client = new QueryClient();
