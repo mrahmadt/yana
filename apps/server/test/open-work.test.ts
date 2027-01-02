@@ -1565,7 +1565,7 @@ describe('memory across a restart', () => {
     await yana.restart(() => new Promise((resolve) => setTimeout(resolve, 2_500)));
     const said = warned.mock.calls.map(([text]) => String(text));
     warned.mockRestore();
-    // A call that failed here would go on to the reply's next steps, and its recovery would not match them.
+    // After a failed call the reply would go on, and its recovery fails if its next steps are saved.
     expect(said.filter((text) => text.includes('call failed'))).toEqual([]);
     const again = await chat.card(id);
     expect((await admin.post(`/api/approvals/${again.approval.id}`, { decision: 'allow' })).status).toBe(204);
