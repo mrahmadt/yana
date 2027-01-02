@@ -42,7 +42,7 @@ pull request and leaves the merge to the maintainer.
 Making a change:
 
 - Make each change on its own branch from the latest `origin/main`, in a separate worktree when you work on several at
-  once. Never work directly on `main`.
+  once. In a fork, first bring its `main` up to date with Yana's. Never work directly on `main`.
 - Show the maintainer a plan, and wait for the approval, before you build a new feature or change agreed behavior.
 - Before pushing, run `pnpm check`, `pnpm lint`, and the tests of the files you changed and of their callers. GitHub runs
   the full suite.
