@@ -181,6 +181,7 @@ sensitive pages make no third-party font, image or analytics requests.
 | `page-title` | One per page |
 | `section-title` | Sections within a page |
 | `reply-title` | The top heading inside a chat reply (`#`); its `##` uses `section-title`, smaller levels step down from there |
+| `menu-title` | The name of the space in the side menu, in `--font-display` |
 | `body` | Reading text and editable inputs |
 | `label` | Field labels, button words, dense list row labels |
 | `supporting` | Hints and secondary text |

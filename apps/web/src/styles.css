@@ -2155,6 +2155,13 @@ p.vault-mono[dir],
   --ground-hover: color-mix(in srgb, var(--color-menu-open) 50%, transparent);
 }
 
+/* On a wide screen, such as a tablet's, the page is behind the clock, whose letters are for the page. */
+@media (min-width: 48rem) {
+  .sidebar {
+    clip-path: inset(var(--edge-top) 0 0);
+  }
+}
+
 .sidebar .logo {
   block-size: var(--space-32);
   margin: var(--space-4) var(--space-8) var(--space-8);
@@ -2546,6 +2553,7 @@ html[data-move="back"]::view-transition-new(root) {
   color: var(--color-on-menu-open);
   box-shadow: var(--shadow-card);
 
+  --ground-hover: var(--color-menu-open);
   --ground-ink: var(--color-on-menu-open);
   --ground-muted: var(--color-on-menu-open-muted);
 }
@@ -2928,9 +2936,9 @@ html[data-move="back"]::view-transition-new(root) {
 /* The space's name is the title of the menu. */
 .switcher {
   font-family: var(--font-display);
-  font-size: var(--text-page-title-size);
-  font-weight: 700;
-  line-height: var(--text-page-title-line-height);
+  font-size: var(--text-menu-title-size);
+  font-weight: var(--text-menu-title-weight);
+  line-height: var(--text-menu-title-line-height);
 }
 
 .switcher > .end {
@@ -2980,7 +2988,8 @@ html[data-move="back"]::view-transition-new(root) {
 }
 
 .sidebar .bone {
-  background: var(--ground-hover);
+  --color-tonal: var(--ground-hover);
+  --color-tonal-pressed: var(--color-menu-open);
 }
 
 /* The free space of the menu, with what its look draws there when the whole picture has room. */
@@ -5091,6 +5100,11 @@ a.mention-chip:hover {
 
 .settings-group-head:hover {
   background: var(--color-subtle);
+}
+
+/* Inside its card: around it stands the menu's own ground. */
+.settings-group-head:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width));
 }
 
 .settings-title {

@@ -422,6 +422,11 @@ export const clarity = {
       "lineHeight": 26,
       "fontWeight": "600"
     },
+    "menu-title": {
+      "fontSize": 28,
+      "lineHeight": 34,
+      "fontWeight": "700"
+    },
     "body": {
       "fontSize": 16,
       "lineHeight": 24,

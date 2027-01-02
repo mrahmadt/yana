@@ -539,6 +539,8 @@ export const text = {
   'section-title': { size: 18, lineHeight: 24 },
   // The top heading inside a chat reply: above `section-title`, well under `page-title`.
   'reply-title': { size: 20, lineHeight: 26 },
+  // The name of the space above its chats in the side menu, in the display font.
+  'menu-title': { size: 28, lineHeight: 34, weight: 700 },
   body: { size: 16, lineHeight: 24, weight: 400 },
   label: { size: 14, lineHeight: 20, weight: 500 },
   supporting: { size: 14, lineHeight: 20, weight: 400 },
