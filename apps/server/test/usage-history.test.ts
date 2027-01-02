@@ -8,7 +8,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { priceWaitingUsage } from '../src/ai/usage-history';
 import { createDb, migrateDb } from '../src/db';
-import { startDatabase } from './database';
+import { startDatabase, stopDatabase } from './database';
 
 const MIGRATIONS = fileURLToPath(new URL('../drizzle', import.meta.url));
 const VENDOR = {
@@ -68,8 +68,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await db.pool.end();
-  await container.stop();
+  await stopDatabase(db.pool, container);
 });
 
 const rows = async () =>

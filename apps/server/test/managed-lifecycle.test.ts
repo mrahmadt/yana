@@ -25,7 +25,7 @@ import type { PluginCatalogService } from '../src/plugins/catalog';
 import { ManagedService, managedView, servingPolicy } from '../src/plugins/managed.service';
 import { materializeInstallation } from '../src/plugins/managed-materialization';
 import { readServer } from '../src/plugins/mcp';
-import { startDatabase } from './database';
+import { startDatabase, stopDatabase } from './database';
 
 const image = `ghcr.io/example/test@sha256:${'a'.repeat(64)}`;
 const next = image.replace('aaaa', 'bbbb');
@@ -111,8 +111,7 @@ beforeAll(async () => {
 afterAll(async () => {
   eventsOnly.closeAllConnections();
   eventsOnly.close();
-  await store.pool.end();
-  await container.stop();
+  await stopDatabase(store.pool, container);
 });
 beforeEach(async () => {
   invalidTools = false;

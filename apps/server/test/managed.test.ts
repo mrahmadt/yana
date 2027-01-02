@@ -13,7 +13,7 @@ import { createDb, migrateDb } from '../src/db';
 import { managedPlugins, user } from '../src/db/schema';
 import type { PluginCatalogService } from '../src/plugins/catalog';
 import { ManagedService } from '../src/plugins/managed.service';
-import { startDatabase } from './database';
+import { startDatabase, stopDatabase } from './database';
 
 let container: StartedPostgreSqlContainer;
 let db: ReturnType<typeof createDb>;
@@ -41,8 +41,7 @@ beforeAll(async () => {
   await migrateDb(db.db);
 });
 afterAll(async () => {
-  await db.pool.end();
-  await container.stop();
+  await stopDatabase(db.pool, container);
 });
 beforeEach(async () => {
   await db.db.delete(managedPlugins);

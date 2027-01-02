@@ -12,7 +12,7 @@ import { ManagedService } from '../src/plugins/managed.service';
 import { sameCredentialBinding } from '../src/plugins/managed-binding';
 import { installationAccess, saveManagedKey } from '../src/plugins/managed-credentials';
 import { SecretBox } from '../src/secret-box';
-import { startDatabase } from './database';
+import { startDatabase, stopDatabase } from './database';
 
 const box = new SecretBox(Buffer.alloc(32).toString('base64'));
 const owner = 'alice';
@@ -52,8 +52,7 @@ beforeAll(async () => {
   await store.db.insert(user).values({ id: owner, name: owner, email: 'alice@example.org' });
 }, 120000);
 afterAll(async () => {
-  await store.pool.end();
-  await container.stop();
+  await stopDatabase(store.pool, container);
 });
 beforeEach(async () => {
   await store.db.delete(managedPlugins);

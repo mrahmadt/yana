@@ -8,7 +8,7 @@ import { createApp } from '../src/app';
 import type { Config } from '../src/config';
 import { createDb, migrateDb } from '../src/db';
 import { SiteIcons } from '../src/vault/site-icons';
-import { startDatabase } from './database';
+import { startDatabase, stopDatabase } from './database';
 
 export const PUBLIC_URL = 'http://yana.test';
 
@@ -154,8 +154,7 @@ export async function startYana(options: Partial<Config> = {}, { asksWindow = fa
     },
     async close() {
       await app.close();
-      await db.pool.end();
-      await container.stop();
+      await stopDatabase(db.pool, container);
     },
   };
   return yana;

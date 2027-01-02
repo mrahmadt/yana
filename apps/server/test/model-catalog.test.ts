@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { ModelCatalogService } from '../src/ai/model-catalog';
 import { createDb, migrateDb } from '../src/db';
 import { modelCatalog } from '../src/db/schema';
-import { startDatabase } from './database';
+import { startDatabase, stopDatabase } from './database';
 
 // Files as each source gives them, trimmed to a model of each main provider with its window and effort levels.
 const MODELS_DEV_ROW = {
@@ -48,8 +48,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await db.pool.end();
-  await container.stop();
+  await stopDatabase(db.pool, container);
 });
 
 beforeEach(async () => {
