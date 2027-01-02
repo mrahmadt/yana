@@ -28,14 +28,14 @@ import {
   Video,
   Wallet,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { PageHead } from '../components/page-head';
 import { Button, Notice } from '../components/ui';
 import { OutLink } from '../i18n/links';
 import { isOf, isShown, useCatalog } from './catalog';
-import { usePlugins } from './data';
+import { useManaged, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
 import { PluginIcon, TIER_ICON, useHolds, useListState } from './parts';
 import { CatalogLine } from './plugin-line';
@@ -140,11 +140,19 @@ export function PluginInfo({
   const lang = i18n.language === 'ar' || i18n.language === 'es' ? i18n.language : 'en';
   const warning = 'image' in entry ? entry.pairingWarning : undefined;
   const Tier = TIER_ICON[entry.tier];
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Opened from a list further down, also the one on this page: it starts at its top, for the keyboard too.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: for each plugin.
+  useEffect(() => {
+    document.getElementById('main')?.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, [entry.id]);
   return (
     <div className="plugins-page plugin-info">
       <div className="plugin-info-columns">
         <div className="plugin-info-start">
           <PageHead
+            heading={heading}
             back={
               <>
                 {back}
@@ -181,7 +189,7 @@ export function PluginInfo({
             <div className="plugin-point">
               <Hand size={18} aria-hidden="true" />
               <div>
-                <p className="label">{t('plugins.info.asksFirst')}</p>
+                <p className="label">{t('plugins.info.approvals')}</p>
                 <p className="supporting">{t('plugins.catalog.asks')}</p>
               </div>
             </div>
@@ -265,15 +273,14 @@ function More({ entry, base }: { entry: Pick<CatalogPlugin, 'id' | 'category'>; 
   const list = useListState();
   const plugins = usePlugins().data;
   const listed = useCatalog().data?.plugins;
+  const managed = useManaged().data;
   const [adding, setAdding] = useState<CatalogPlugin | null>(null);
   if (!plugins || !listed) return null;
-  const more = listed
-    .filter(
-      (other) =>
-        other.id !== entry.id &&
-        isShown(other, `in:${entry.category}`, false) &&
-        !plugins.some((plugin) => isOf(plugin, other)),
-    )
+  const more = [
+    ...listed.filter((other) => !plugins.some((plugin) => isOf(plugin, other))),
+    ...(managed?.catalog ?? []).filter((other) => !managed?.installations.some((row) => row.plugin === other.id)),
+  ]
+    .filter((other) => other.id !== entry.id && isShown(other, `in:${entry.category}`, false))
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, 3);
   if (more.length === 0) return null;

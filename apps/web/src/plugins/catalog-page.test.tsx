@@ -68,23 +68,24 @@ it('says what a plugin can do, and offers others of its category that the person
   const { html, more } = page('a', [{ ...server('a'), can }, server('b'), server('c'), server('d'), server('e')]);
   expect(html).toContain('Finds letters');
   expect(html).toContain('>Connect<');
-  expect(html).toContain('Asks first');
-  expect(more).toEqual(['c', 'd', 'e']);
+  expect(html).toContain('When it asks you');
+  expect(more).toEqual(['c', 'chatter', 'd']);
 });
 
-it('leaves out what it does not know, and a promise to ask for a plugin without tools', () => {
+it('leaves out what it does not know, and when it asks for a plugin without tools', () => {
   const { html, more } = page('pack', [pack(0)]);
   expect(html).not.toContain('What your assistants can do with it');
-  expect(html).not.toContain('Asks first');
+  expect(html).not.toContain('When it asks you');
   expect(html).toContain('>Add<');
-  expect(more).toEqual([]);
-  expect(page('pack', [pack(1)]).html).toContain('Asks first');
+  expect(more).toEqual(['chatter']);
+  expect(page('pack', [pack(1)]).html).toContain('When it asks you');
 });
 
 it('shows a plugin that runs on the server with its warning and Install, until it is installed', () => {
   const { html } = page('managed/chatter', []);
   for (const text of ['Not official.', 'Finds letters', '>Install<', '1.2.3']) expect(html).toContain(text);
   const row = { id: 'row-1', plugin: 'chatter', image: 'i', revision: 1, desired: 'running', state: 'running' };
+  expect(page('a', [server('a')], [row]).more).toEqual([]);
   const installed = page('managed/chatter', [], [row]).html;
   expect(installed).not.toContain('plugin-info-card');
   expect(installed).toContain('Running');

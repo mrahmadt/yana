@@ -9239,6 +9239,7 @@ a.file-card:hover {
 .plugin-info {
   display: flex;
   flex-direction: column;
+  overflow-wrap: anywhere;
   gap: var(--space-32);
 }
 
@@ -9306,6 +9307,10 @@ a.file-card:hover {
 
 .plugin-point > svg {
   flex: none;
+}
+
+.plugin-point > div {
+  min-inline-size: 0;
 }
 
 .plugin-can {

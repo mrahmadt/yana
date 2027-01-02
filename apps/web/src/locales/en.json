@@ -4384,14 +4384,14 @@
       "keyHelp": "Make a key first: <page>open the page at <host>{{host}}</host></page>.",
       "added": "Added",
       "open": "Open",
-      "asks": "Its tools ask you first each time, until you allow them.",
+      "asks": "Whether an assistant asks you before it uses a tool depends on your choice in Approvals.",
       "read": "Read what these skills do before you give them to an assistant: their scripts can run on the assistant’s computer.",
       "loading": "Loading the plugin catalog…",
       "missing": "Yana could not read the plugin catalog yet. Check this server’s internet connection and try again in a minute.",
       "again": "Try again"
     },
     "info": {
-      "asksFirst": "Asks first",
+      "approvals": "When it asks you",
       "can": "What your assistants can do with it",
       "more": "More in <name>{{category}}</name>",
       "includes": "Includes",
