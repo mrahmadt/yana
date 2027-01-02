@@ -301,11 +301,17 @@ export function MeetForm({
                 personality={personality}
                 onText={setInstructions}
                 assistantId={saved?.id}
-                onAbout={(value, written) => setAiAbout({ for: written, about: value })}
+                onAbout={(value, written) => {
+                  // An About still being written is for the words before.
+                  writing.current = null;
+                  setAboutBusy(null);
+                  setAiAbout({ for: written, about: value });
+                }}
                 onPlugins={(plugins, written) => {
                   askedFor.current = written;
                   setSuggested(plugins);
                 }}
+                onSettled={(settled) => void writeAbout(settled)}
               />
             )}
           </div>
@@ -417,6 +423,7 @@ export function WritingHelp({
   onText,
   onAbout,
   onPlugins,
+  onSettled,
   improving = false,
 }: {
   text: string;
@@ -428,6 +435,8 @@ export function WritingHelp({
   onAbout: (about: string, instructions: string) => void;
   // The plugins that fit the instructions as they were written.
   onPlugins: (plugins: PluginSuggestion[], instructions: string) => void;
+  // The instructions after the last question, idea or tip, or after Undo: the About may be for other words by then.
+  onSettled?: (instructions: string) => void;
   // true: the text is already the assistant's instructions, so the button offers to improve them from the start.
   improving?: boolean;
 }) {
@@ -477,7 +486,20 @@ export function WritingHelp({
     }
   };
 
-  const next = () => setStep(step + 1);
+  const change = (changed: string) => {
+    textRef.current = changed;
+    onText(changed);
+  };
+  const next = () => {
+    setStep(step + 1);
+    if (step === items.length - 1) onSettled?.(textRef.current);
+  };
+  const undo = (original: string) => {
+    change(original);
+    setBefore(null);
+    setItems([]);
+    onSettled?.(original);
+  };
   const answer = () => {
     if (item?.kind !== 'question') return;
     const { options, suggested } = item.question;
@@ -485,7 +507,7 @@ export function WritingHelp({
     const old = suggested >= 0 ? options[suggested]?.line : undefined;
     const line = choice === options.length ? own.trim() : options[choice]?.line;
     if (line && line !== old)
-      onText(old && current.includes(old) ? current.replace(old, line) : addLine(current, line));
+      change(old && current.includes(old) ? current.replace(old, line) : addLine(current, line));
     next();
   };
 
@@ -494,14 +516,7 @@ export function WritingHelp({
       <div className="help-card stack">
         <div className="row spread">
           <span className="label">{t('setup.assistant.help.rewrote', { count: items.length })}</span>
-          <Button
-            variant="quiet"
-            onClick={() => {
-              onText(before);
-              setBefore(null);
-              setItems([]);
-            }}
-          >
+          <Button variant="quiet" onClick={() => undo(before)}>
             {t('setup.assistant.help.undo')}
           </Button>
         </div>
@@ -572,7 +587,7 @@ export function WritingHelp({
               <Button
                 variant="primary"
                 onClick={() => {
-                  onText(addLine(textRef.current, item.idea.line));
+                  change(addLine(textRef.current, item.idea.line));
                   next();
                 }}
               >
@@ -596,7 +611,7 @@ export function WritingHelp({
                   onClick={() => {
                     const { line, replaces } = item.tip.fix;
                     const current = textRef.current;
-                    onText(
+                    change(
                       replaces && current.includes(replaces) ? current.replace(replaces, line) : addLine(current, line),
                     );
                     next();
@@ -620,13 +635,7 @@ export function WritingHelp({
       {before !== null && (
         <div className="row spread">
           <span className="supporting">{t('setup.assistant.help.rewritten')}</span>
-          <Button
-            variant="quiet"
-            onClick={() => {
-              onText(before);
-              setBefore(null);
-            }}
-          >
+          <Button variant="quiet" onClick={() => undo(before)}>
             {t('setup.assistant.help.undo')}
           </Button>
         </div>
