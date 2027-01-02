@@ -16,7 +16,7 @@ if (command === 'setup-link') {
   const link = await createSetupLink(db, config.PUBLIC_URL);
   await pool.end();
   if (link) {
-    console.log(`Open this private link to set up Yana (it works once, for one hour):\n\n  ${link}\n`);
+    console.log(`Open this private link to set up Yana (it works once, within three days):\n\n  ${link}\n`);
   } else {
     console.log('Yana already has an admin account. Sign in instead.');
     process.exitCode = 1;

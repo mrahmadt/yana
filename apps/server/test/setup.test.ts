@@ -22,6 +22,19 @@ afterAll(async () => {
 const ADMIN = { name: 'Admin', email: 'admin@example.com', password: 'correct horse 1' };
 
 describe('setup', () => {
+  it('keeps the setup link open for three days', async () => {
+    const link = await createSetupLink(db.db, PUBLIC_URL);
+    const token = new URL(link ?? '').searchParams.get('token') ?? '';
+    const checks = async () => (await browser().get('/api/setup/checks', { 'x-setup-token': token })).status;
+    const age = (time: string) =>
+      db.pool.query('update setup_links set expires_at = expires_at - $1::interval', [time]);
+
+    await age('2 days 23 hours 59 minutes');
+    expect(await checks()).toBe(200);
+    await age('1 minute');
+    expect(await checks()).toBe(403);
+  });
+
   it('lets only the holder of the setup link create the admin, then walks setup to the end', async () => {
     const link = await createSetupLink(db.db, PUBLIC_URL);
     const token = new URL(link ?? '').searchParams.get('token') ?? '';
