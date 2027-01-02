@@ -840,10 +840,13 @@ describe('rules of server tools', () => {
       .flatMap((message) => message?.tools ?? [])
       .filter((tool: { approval?: unknown }) => tool.approval);
   };
-  const waitingCard = (assistantId: string) =>
+  // `answered`: the card that was just answered, which may still be shown as waiting for a moment.
+  const waitingCard = (assistantId: string, answered?: { id: string }) =>
     vi.waitFor(
       async () => {
-        const card = (await cardsOf(assistantId)).find((tool: { status: string }) => tool.status === 'waiting');
+        const card = (await cardsOf(assistantId)).find(
+          (tool: { id: string; status: string }) => tool.status === 'waiting' && tool.id !== answered?.id,
+        );
         if (!card) throw new Error('No card yet');
         return card;
       },
@@ -1007,7 +1010,7 @@ describe('rules of server tools', () => {
     const sent = await chat.send('Save Office.');
     const first = await waitingCard(assistantId);
     await admin.post(`/api/approvals/${first.approval.id}`, { decision: 'allow' });
-    const second = await waitingCard(assistantId);
+    const second = await waitingCard(assistantId, first);
     expect(second.approval.id).not.toBe(first.approval.id);
     expect(notes.notes).toEqual([]);
     await admin.post(`/api/approvals/${second.approval.id}`, { decision: 'allow' });
@@ -2496,6 +2499,8 @@ describe('the plugin catalog', () => {
     let answer = () => Response.json({ format: 1, plugins: [entry] });
     await catalog.start((async () => answer()) as unknown as typeof fetch);
     await catalog.refresh();
+    // The command knows a new copy by its time, and two downloads in a row can have the same millisecond.
+    await yana.db.db.update(pluginCatalog).set({ fetchedAt: new Date(Date.now() - 60_000) });
     const ask = (waitMs?: number) => refreshCatalog(yana.db.db, () => void catalog.refresh(), waitMs);
     answer = () => Response.json({ format: 1, plugins: [entry, { ...entry, id: 'second' }] });
     expect(await ask()).toEqual({ plugins: 2 });
