@@ -1874,7 +1874,7 @@ export default interface Resources {
       "notFound": "This plugin no longer exists",
       "ofAssistant": {
         "intro": "The plugins {{name}} uses.",
-        "open": "Open Plugins"
+        "open": "Manage plugins"
       },
       "package": {
         "connect": "Connect",
@@ -3320,6 +3320,7 @@ export default interface Resources {
           "notifications": "Notifications",
           "phone": "Mobile app",
           "places": "Places",
+          "plugins": "Plugins",
           "profile": "Profile",
           "security": "Sign-in and security"
         },
