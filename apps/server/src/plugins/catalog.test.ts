@@ -465,6 +465,21 @@ describe('the plugin catalog', () => {
     expect(plugins?.[0]).not.toHaveProperty('stars');
   });
 
+  it('reads what a plugin can do, and keeps the plugin when it cannot read that', () => {
+    const can = [{ icon: 'search', title: 'Finds pages', text: 'By their words.' }];
+    const file = parseCatalog({
+      format: 1,
+      plugins: [
+        { ...server, can },
+        { ...server, id: 'later', can: [{ ...can[0], icon: 'hologram' }] },
+        { ...server, id: 'broken', can: 'much' },
+        { ...managed, can },
+      ],
+    });
+    expect(file?.plugins.map((plugin) => plugin.can)).toEqual([can, [{ ...can[0], icon: 'star' }], undefined]);
+    expect(file?.managed[0]?.can).toEqual(can);
+  });
+
   it('refuses a file of another form, or with nothing it can read', () => {
     for (const data of [null, [], 'x', { format: 2, plugins: [server] }, { format: 1 }, { format: 1, plugins: [{}] }])
       expect(parseCatalog(data)).toBeNull();

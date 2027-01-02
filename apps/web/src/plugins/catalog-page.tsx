@@ -160,8 +160,8 @@ export function PluginInfo({
               </>
             }
           />
-          <p className="plugin-lead" dir="auto">
-            {entry.summary}
+          <p className="plugin-lead">
+            <bdi>{entry.summary}</bdi>
           </p>
           {notices}
           {warning && <Notice tone="warning">{warning.message[lang]}</Notice>}
@@ -235,13 +235,17 @@ export function PluginInfo({
               {entry.can.map(({ icon, title, text }) => {
                 const Icon = CAN_ICON[icon];
                 return (
-                  <li key={title} className="plugin-point" dir="auto">
+                  <li key={title} className="plugin-point">
                     <span className="plugin-can-icon">
                       <Icon size={18} aria-hidden="true" />
                     </span>
                     <div>
-                      <p className="label">{title}</p>
-                      <p className="supporting">{text}</p>
+                      <p className="label">
+                        <bdi>{title}</bdi>
+                      </p>
+                      <p className="supporting">
+                        <bdi>{text}</bdi>
+                      </p>
                     </div>
                   </li>
                 );
