@@ -7,8 +7,8 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { priceWaitingUsage } from '../src/ai/usage-history';
-import { createDb, migrateDb } from '../src/db';
-import { startDatabase, stopDatabase } from './database';
+import { migrateDb } from '../src/db';
+import { openDatabase, startDatabase } from './database';
 
 const MIGRATIONS = fileURLToPath(new URL('../drizzle', import.meta.url));
 const VENDOR = {
@@ -25,7 +25,7 @@ const CATALOG = parseModelCatalog('models.dev', {
 });
 
 let container: StartedPostgreSqlContainer;
-let db: ReturnType<typeof createDb>;
+let db: ReturnType<typeof openDatabase>;
 const query = (text: string, values: unknown[] = []) => db.pool.query(text, values);
 
 // The migrations as they were before this step: the folder without its newest migration.
@@ -41,7 +41,7 @@ function before(): string {
 
 beforeAll(async () => {
   container = await startDatabase();
-  db = createDb(container.getConnectionUri());
+  db = openDatabase(container);
   await migrate(db.db, { migrationsFolder: before() });
   for (const id of ['mia', 'omar'])
     await query(`insert into "user" (id, name, email) values ($1, $1, $1 || '@example.com')`, [id]);
@@ -68,7 +68,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await stopDatabase(db.pool, container);
+  await db.stop();
 });
 
 const rows = async () =>

@@ -1,5 +1,7 @@
+import { once } from 'node:events';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import type pg from 'pg';
+import { createDb } from '../src/db';
 
 // A disposable PostgreSQL. Its data is thrown away, so neither creating it nor a commit waits for the disk, which takes
 // seconds on a busy machine.
@@ -26,18 +28,17 @@ export async function startDatabase(attempts = 5): Promise<StartedPostgreSqlCont
   }
 }
 
-// Stops it once the pool's connections are closed. `pool.end()` returns before they are, and a connection that is still
-// open as PostgreSQL stops gets an error that nothing handles, which fails the whole run.
-export async function stopDatabase(pool: pg.Pool, container: StartedPostgreSqlContainer): Promise<void> {
-  let open = pool.totalCount;
-  const closed = new Promise<void>((resolve) => {
-    if (open === 0) resolve();
-    pool.on('remove', () => {
-      open -= 1;
-      if (open === 0) resolve();
-    });
-  });
-  await pool.end();
-  await closed;
-  await container.stop();
+// Yana's connections to it. `stop` closes them and then stops the database: `pool.end()` returns before they are closed,
+// and one that is still open as PostgreSQL stops gets an error that nothing handles, which fails the whole run.
+export function openDatabase(container: StartedPostgreSqlContainer) {
+  const { db, pool } = createDb(container.getConnectionUri());
+  const open = new Set<pg.PoolClient>();
+  pool.on('connect', (client) => open.add(client));
+  pool.on('remove', (client) => open.delete(client));
+  const stop = async () => {
+    await pool.end();
+    while (open.size > 0) await once(pool, 'remove');
+    await container.stop();
+  };
+  return { db, pool, stop };
 }
