@@ -1,4 +1,7 @@
+import { once } from 'node:events';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import type pg from 'pg';
+import { createDb } from '../src/db';
 
 // A disposable PostgreSQL. Its data is thrown away, so neither creating it nor a commit waits for the disk, which takes
 // seconds on a busy machine.
@@ -23,4 +26,19 @@ export async function startDatabase(attempts = 5): Promise<StartedPostgreSqlCont
     if (attempts > 1 && String(error).includes('address already in use')) return startDatabase(attempts - 1);
     throw error;
   }
+}
+
+// Yana's connections to it. `stop` closes them and then stops the database: `pool.end()` returns before they are closed,
+// and one that is still open as PostgreSQL stops gets an error that nothing handles, which fails the whole run.
+export function openDatabase(container: StartedPostgreSqlContainer) {
+  const { db, pool } = createDb(container.getConnectionUri());
+  const open = new Set<pg.PoolClient>();
+  pool.on('connect', (client) => open.add(client));
+  pool.on('remove', (client) => open.delete(client));
+  const stop = async () => {
+    await pool.end();
+    while (open.size > 0) await once(pool, 'remove');
+    await container.stop();
+  };
+  return { db, pool, stop };
 }

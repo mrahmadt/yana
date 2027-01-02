@@ -3,9 +3,9 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ModelCatalogService } from '../src/ai/model-catalog';
-import { createDb, migrateDb } from '../src/db';
+import { migrateDb } from '../src/db';
 import { modelCatalog } from '../src/db/schema';
-import { startDatabase } from './database';
+import { openDatabase, startDatabase } from './database';
 
 // Files as each source gives them, trimmed to a model of each main provider with its window and effort levels.
 const MODELS_DEV_ROW = {
@@ -38,18 +38,17 @@ const OTHER: Record<CatalogSource, CatalogSource> = { 'models.dev': 'litellm', l
 const HOUR_MS = 60 * 60 * 1000;
 
 let container: StartedPostgreSqlContainer;
-let db: ReturnType<typeof createDb>;
+let db: ReturnType<typeof openDatabase>;
 let service: ModelCatalogService;
 
 beforeAll(async () => {
   container = await startDatabase();
-  db = createDb(container.getConnectionUri());
+  db = openDatabase(container);
   await migrateDb(db.db);
 });
 
 afterAll(async () => {
-  await db.pool.end();
-  await container.stop();
+  await db.stop();
 });
 
 beforeEach(async () => {

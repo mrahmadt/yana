@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest';
-import { createDb, migrateDb } from '../src/db';
+import { migrateDb } from '../src/db';
 import { managedPlugins, pluginAccounts, plugins, user } from '../src/db/schema';
-import { startDatabase } from './database';
+import { openDatabase, startDatabase } from './database';
 
 it('defaults to linked access and permits only one credential-free installation target per plugin', async () => {
   const container = await startDatabase();
-  const { db, pool } = createDb(container.getConnectionUri());
+  const { db, stop } = openDatabase(container);
   try {
     await migrateDb(db);
     const [row] = await db.insert(managedPlugins).values({ owner: 'alice', plugin: 'pages', image: 'pin' }).returning();
@@ -24,7 +24,6 @@ it('defaults to linked access and permits only one credential-free installation 
       cause: { code: '23505' },
     });
   } finally {
-    await pool.end();
-    await container.stop();
+    await stop();
   }
 }, 120000);

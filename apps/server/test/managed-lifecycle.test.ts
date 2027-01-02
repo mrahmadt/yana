@@ -7,7 +7,7 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
-import { createDb, migrateDb } from '../src/db';
+import { migrateDb } from '../src/db';
 import {
   assistantPluginAccounts,
   assistantPlugins,
@@ -25,7 +25,7 @@ import type { PluginCatalogService } from '../src/plugins/catalog';
 import { ManagedService, managedView, servingPolicy } from '../src/plugins/managed.service';
 import { materializeInstallation } from '../src/plugins/managed-materialization';
 import { readServer } from '../src/plugins/mcp';
-import { startDatabase } from './database';
+import { openDatabase, startDatabase } from './database';
 
 const image = `ghcr.io/example/test@sha256:${'a'.repeat(64)}`;
 const next = image.replace('aaaa', 'bbbb');
@@ -42,7 +42,7 @@ const headers = [
   { name: 'X-Report-Key', description: 'Report key', format: 'string', isRequired: true, isSecret: true },
 ];
 let container: StartedPostgreSqlContainer;
-let store: ReturnType<typeof createDb>;
+let store: ReturnType<typeof openDatabase>;
 let assistantId: string;
 const command = vi.fn();
 let entry: ManagedPlugin;
@@ -95,7 +95,7 @@ function offerEvents() {
 
 beforeAll(async () => {
   container = await startDatabase();
-  store = createDb(container.getConnectionUri());
+  store = openDatabase(container);
   await migrateDb(store.db);
   await store.db.insert(user).values({ id: 'alice', name: 'Alice', email: 'alice@example.org' });
   const [space] = await store.db.insert(spaces).values({ userId: 'alice', name: 'Work' }).returning();
@@ -111,8 +111,7 @@ beforeAll(async () => {
 afterAll(async () => {
   eventsOnly.closeAllConnections();
   eventsOnly.close();
-  await store.pool.end();
-  await container.stop();
+  await store.stop();
 });
 beforeEach(async () => {
   invalidTools = false;

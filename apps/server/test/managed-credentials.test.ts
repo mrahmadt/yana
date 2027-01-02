@@ -3,7 +3,7 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import type { Config } from '../src/config';
-import { createDb, migrateDb } from '../src/db';
+import { migrateDb } from '../src/db';
 import { managedPlugins, user } from '../src/db/schema';
 import type { PluginCatalogService } from '../src/plugins/catalog';
 import { configuredAccess } from '../src/plugins/configured-access';
@@ -12,7 +12,7 @@ import { ManagedService } from '../src/plugins/managed.service';
 import { sameCredentialBinding } from '../src/plugins/managed-binding';
 import { installationAccess, saveManagedKey } from '../src/plugins/managed-credentials';
 import { SecretBox } from '../src/secret-box';
-import { startDatabase } from './database';
+import { openDatabase, startDatabase } from './database';
 
 const box = new SecretBox(Buffer.alloc(32).toString('base64'));
 const owner = 'alice';
@@ -37,7 +37,7 @@ const event = {
   delivery: ['push', 'poll'],
 };
 let container: StartedPostgreSqlContainer;
-let store: ReturnType<typeof createDb>;
+let store: ReturnType<typeof openDatabase>;
 let managed: ManagedService;
 let id: string;
 const sent: [string, string | null][] = [];
@@ -47,13 +47,12 @@ let respond: (rpcId: number) => Promise<Response | undefined>;
 
 beforeAll(async () => {
   container = await startDatabase();
-  store = createDb(container.getConnectionUri());
+  store = openDatabase(container);
   await migrateDb(store.db);
   await store.db.insert(user).values({ id: owner, name: owner, email: 'alice@example.org' });
 }, 120000);
 afterAll(async () => {
-  await store.pool.end();
-  await container.stop();
+  await store.stop();
 });
 beforeEach(async () => {
   await store.db.delete(managedPlugins);

@@ -6,9 +6,9 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AiService } from '../src/ai/ai.service';
 import { createApp } from '../src/app';
 import type { Config } from '../src/config';
-import { createDb, migrateDb } from '../src/db';
+import { migrateDb } from '../src/db';
 import { SiteIcons } from '../src/vault/site-icons';
-import { startDatabase } from './database';
+import { openDatabase, startDatabase } from './database';
 
 export const PUBLIC_URL = 'http://yana.test';
 
@@ -19,7 +19,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 // `asksWindow`: Yana asks the test's own AI server for a loaded model's window, as it does in use.
 export async function startYana(options: Partial<Config> = {}, { asksWindow = false } = {}) {
   const container = await startDatabase();
-  const db = createDb(container.getConnectionUri());
+  const db = openDatabase(container);
   await migrateDb(db.db);
   const config: Config = {
     DATABASE_URL: container.getConnectionUri(),
@@ -154,8 +154,7 @@ export async function startYana(options: Partial<Config> = {}, { asksWindow = fa
     },
     async close() {
       await app.close();
-      await db.pool.end();
-      await container.stop();
+      await db.stop();
     },
   };
   return yana;

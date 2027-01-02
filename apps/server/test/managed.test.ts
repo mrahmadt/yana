@@ -9,14 +9,14 @@ import type { Computers } from '../../computers/src/computers';
 import { handler as managerHandler, streamUpgrade } from '../../computers/src/main';
 import { ComputerServiceError, computerClient } from '../src/computers/client';
 import type { Config } from '../src/config';
-import { createDb, migrateDb } from '../src/db';
+import { migrateDb } from '../src/db';
 import { managedPlugins, user } from '../src/db/schema';
 import type { PluginCatalogService } from '../src/plugins/catalog';
 import { ManagedService } from '../src/plugins/managed.service';
-import { startDatabase } from './database';
+import { openDatabase, startDatabase } from './database';
 
 let container: StartedPostgreSqlContainer;
-let db: ReturnType<typeof createDb>;
+let db: ReturnType<typeof openDatabase>;
 const image = `ghcr.io/example/test@sha256:${'a'.repeat(64)}`;
 const next = image.replace('aaaa', 'bbbb');
 const config = {
@@ -37,12 +37,11 @@ function manager() {
 }
 beforeAll(async () => {
   container = await startDatabase();
-  db = createDb(container.getConnectionUri());
+  db = openDatabase(container);
   await migrateDb(db.db);
 });
 afterAll(async () => {
-  await db.pool.end();
-  await container.stop();
+  await db.stop();
 });
 beforeEach(async () => {
   await db.db.delete(managedPlugins);
