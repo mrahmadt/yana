@@ -35,7 +35,8 @@ it('fails only the transaction whose connection PostgreSQL ends between two quer
     const ended = new Promise<void>((resolve) => client.once('end', resolve));
     await pool.query('select pg_terminate_backend($1)', [rows[0]?.pid]);
     await ended;
-    next = tx.execute(sql`select 1`);
+    // Drizzle runs a query each time it is awaited: as a promise, once.
+    next = Promise.resolve(tx.execute(sql`select 1`));
     await next;
   });
   await expect(work).rejects.toThrow();
