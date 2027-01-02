@@ -8835,6 +8835,8 @@ a.file-card:hover {
 }
 
 .plugin-found {
+  /* When all show again, the browser would follow the category that was alone. */
+  overflow-anchor: none;
   scroll-margin-block-start: var(--space-16);
 }
 

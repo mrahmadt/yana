@@ -25,7 +25,12 @@ export function FilterChips<Id extends string | null>({
   const line = useRef<HTMLFieldSetElement>(null);
   // Back on a page that had one chosen further on: it is in view, also in a line that scrolls sideways.
   useEffect(() => {
-    line.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const box = line.current?.getBoundingClientRect();
+    const chip = line.current?.querySelector('[aria-pressed="true"]')?.getBoundingClientRect();
+    if (!line.current || !box || !chip) return;
+    // Not `scrollIntoView`, which also scrolls the page.
+    if (chip.right > box.right) line.current.scrollLeft += chip.right - box.right;
+    else if (chip.left < box.left) line.current.scrollLeft += chip.left - box.left;
   }, []);
   return (
     <fieldset ref={line} className="plain-fieldset filter-chips">
