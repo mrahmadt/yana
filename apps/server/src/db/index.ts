@@ -17,9 +17,21 @@ export function createDb(url: string): { db: Db; pool: pg.Pool } {
   const pool = new pg.Pool({ connectionString: url, max: 10 });
   // PostgreSQL ends its connections as it restarts. Without these, that error ends the server too: of a connection that
   // waits in the pool, and of one in use between two queries, whose next query then fails. The pool makes new ones.
-  pool.on('error', (error) => logger.warn(`A database connection ended: ${kindOf(error)}`));
+  // (Logged as an error, so that it goes to stderr: scripts read what the commands print.)
+  pool.on('error', (error) => logger.error(`A database connection ended: ${kindOf(error)}`));
   pool.on('connect', (client) => client.on('error', () => {}));
-  return { db: drizzle(pool, { schema }), pool };
+  const db = drizzle(pool, { schema });
+  // Drizzle keeps the connection for ever when `begin` fails, as it does on one that just ended. Ten of those, and every
+  // query waits. Here the connection always goes back.
+  db.transaction = async (work, config) => {
+    const client = await pool.connect();
+    try {
+      return await drizzle(client, { schema }).transaction(work, config);
+    } finally {
+      client.release();
+    }
+  };
+  return { db, pool };
 }
 
 const MIGRATIONS = fileURLToPath(new URL('../../drizzle', import.meta.url));
