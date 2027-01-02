@@ -839,7 +839,16 @@ describe('a reply that goes on', () => {
         const states = cardStates(pages.events, row.id);
         return states.slice(states.indexOf('added'));
       };
-      await vi.waitFor(() => expect(sinceAdded().length).toBeGreaterThan(1));
+      // The reply's end comes last.
+      const last = await vi.waitFor(() => {
+        const event = pages.events.find(
+          (each) => each.type === 'message' && each.message.id === replyId && each.message.status === 'complete',
+        );
+        if (event?.type !== 'message') throw new Error('No end yet');
+        return event.message;
+      });
+      expect(cardOf(last)?.aboutYou?.decision).toBe('added');
+      expect(sinceAdded().length).toBeGreaterThan(1);
       expect(new Set(sinceAdded())).toEqual(new Set(['added']));
     } finally {
       pages.stop();
