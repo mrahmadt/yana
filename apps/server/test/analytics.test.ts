@@ -1,9 +1,9 @@
 import { AnalyticsReportSchema } from '@app/cloud-protocol';
-import type { AnalyticsView } from '@app/contracts';
+import { type AnalyticsView, IDEAS_DEFAULTS } from '@app/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { AnalyticsService } from '../src/analytics/analytics.service';
-import { aiConnections, aiUsage, pluginServers, plugins, serverSettings, user } from '../src/db/schema';
+import { aiConnections, aiUsage, ideas, pluginServers, plugins, serverSettings, spaces, user } from '../src/db/schema';
 import { PluginCatalogService, parseCatalog } from '../src/plugins/catalog';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -113,6 +113,53 @@ it('reports ranges and public names, and nothing that a person typed', async () 
   expect(report.calls).not.toHaveProperty('judge');
   expect(JSON.stringify(report)).not.toMatch(/olivia|acme|basement|10\.1\.2\.3|riyadh|secret|yana\.test/i);
   expect(JSON.stringify(report)).not.toContain(userId);
+});
+
+it('reports how Ideas is set up and used, and nothing of an idea', async () => {
+  const { db } = yana.db;
+  const userId = (await db.select().from(user))[0]?.id ?? '';
+  await db.delete(spaces);
+  const own = { ...IDEAS_DEFAULTS, every: 'daily' as const, range: 'month' as const };
+  const model = { connectionId: crypto.randomUUID(), model: 'acme-model' };
+  const made = await db
+    .insert(spaces)
+    .values([
+      { userId, name: 'Never changed' },
+      { userId, name: 'Daily', ideas: { ...own, model, sourcesOff: ['web', 'files'] } },
+      { userId, name: 'Daily too', ideas: { ...own, sourcesOff: ['web'] } },
+      { userId, name: 'Off', ideas: { ...IDEAS_DEFAULTS, every: 'off' } },
+    ])
+    .returning();
+  const spaceId = made[0]?.id ?? '';
+  const idea = { userId, spaceId, picture: 'idea' as const, title: 'Acme plan', text: 'x', action: 'x', message: 'x' };
+  const seenAt = new Date();
+  await db
+    .insert(ideas)
+    .values([
+      { ...idea },
+      { ...idea },
+      { ...idea },
+      { ...idea, state: 'seen', seenAt },
+      { ...idea, state: 'done', seenAt },
+      { ...idea, state: 'refused', seenAt },
+      { ...idea, state: 'done', seenAt, createdAt: new Date(Date.now() - 40 * 86_400_000) },
+    ]);
+
+  const { report } = (await admin.get(API)).json as AnalyticsView;
+  expect(AnalyticsReportSchema.parse(report)).toEqual(report);
+  expect(report.ideas).toEqual({
+    allowed: true,
+    every: { daily: '2-5', off: '1', weekly: '1' },
+    range: { month: '2-5', twoWeeks: '2-5' },
+    unchanged: '1',
+    sourcesOff: { files: '1', web: '2-5' },
+    ownModel: '1',
+    last30Days: { made: '6-10', seen: '2-5', used: '1', refused: '1' },
+  });
+  expect(JSON.stringify(report)).not.toMatch(/acme/i);
+
+  await db.update(serverSettings).set({ ideas: { off: true } });
+  expect(((await admin.get(API)).json as AnalyticsView).report).toMatchObject({ ideas: { allowed: false } });
 });
 
 it('sends one report a month, after setup, at a time of its own', async () => {

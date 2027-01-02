@@ -2525,6 +2525,7 @@
         "names": "The AI providers, models and plugins in use. Only public names are sent; your own are “other”",
         "features": "Which features are on, and the languages of the interface",
         "calls": "How many AI calls were made in the last 30 days and for what, as ranges",
+        "ideas": "How Ideas is set up, and how many ideas were made, seen, used and refused in the last 30 days, as ranges. Never the ideas themselves",
         "country": "Yana Cloud adds the country the report comes from. It does not keep the server’s address or the time.",
         "never": "Never sent: names of people, assistants or this server, email addresses, messages, instructions, files, web addresses and keys."
       },

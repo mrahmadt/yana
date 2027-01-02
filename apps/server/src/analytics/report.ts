@@ -2,7 +2,13 @@ import { statfs } from 'node:fs/promises';
 import { availableParallelism, totalmem } from 'node:os';
 import { type ModelCatalog, PROVIDERS } from '@app/ai';
 import type { AnalyticsReport } from '@app/cloud-protocol';
-import type { AiDefaults, EffortSettings, MemorySettings, ModelRef } from '@app/contracts';
+import {
+  type AiDefaults,
+  type EffortSettings,
+  IDEAS_DEFAULTS,
+  type MemorySettings,
+  type ModelRef,
+} from '@app/contracts';
 import { SEARCH_ENGINES } from '@app/search';
 import { and, count, countDistinct, eq, gte, isNotNull, sql } from 'drizzle-orm';
 import type { Config } from '../config';
@@ -12,6 +18,7 @@ import {
   aiUsage,
   assistants,
   groups,
+  ideas,
   phones,
   pluginServers,
   plugins,
@@ -48,6 +55,42 @@ export function publicModel(
 ): string {
   const provider = providers.get(ref.connectionId);
   return provider && catalog?.lists(provider, ref.model) ? `${provider}/${ref.model}` : 'other';
+}
+
+// How many times each word is there, as ranges.
+function tally(words: readonly string[]): Record<string, string> {
+  const counts = new Map<string, number>();
+  for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return Object.fromEntries([...counts].sort().map(([word, n]) => [word, rangeOf(n)]));
+}
+
+// How the Ideas page is set up and used: numbers only, nothing of an idea itself.
+async function ideasReport(db: Db, row: SettingsRow, since: Date): Promise<AnalyticsReport['ideas']> {
+  const saved = (await db.select({ ideas: spaces.ideas }).from(spaces)).map((space) => space.ideas);
+  const settings = saved.map((own) => ({ ...IDEAS_DEFAULTS, ...own }));
+  const [made] = await db
+    .select({
+      made: count(),
+      seen: count(ideas.seenAt),
+      used: sql<number>`count(*) filter (where ${ideas.state} = 'done')`.mapWith(Number),
+      refused: sql<number>`count(*) filter (where ${ideas.state} = 'refused')`.mapWith(Number),
+    })
+    .from(ideas)
+    .where(gte(ideas.createdAt, since));
+  return {
+    allowed: row.ideas?.off !== true,
+    every: tally(settings.map(({ every }) => every)),
+    range: tally(settings.map(({ range }) => range)),
+    unchanged: rangeOf(saved.filter((own) => !own).length),
+    sourcesOff: tally(settings.flatMap(({ sourcesOff }) => sourcesOff)),
+    ownModel: rangeOf(settings.filter(({ model }) => model).length),
+    last30Days: {
+      made: rangeOf(made?.made ?? 0),
+      seen: rangeOf(made?.seen ?? 0),
+      used: rangeOf(made?.used ?? 0),
+      refused: rangeOf(made?.refused ?? 0),
+    },
+  };
 }
 
 type Sources = {
@@ -162,5 +205,6 @@ export async function analyticsReport(sources: Sources): Promise<AnalyticsReport
     languages: languageRows.flatMap(({ language }) => language ?? []).sort(),
     phones: { ios: await phonesOn('ios'), android: await phonesOn('android') },
     calls: Object.fromEntries(callRows.map(({ kind, n }) => [kind, rangeOf(n, CALLS)])),
+    ideas: await ideasReport(db, row, since),
   };
 }

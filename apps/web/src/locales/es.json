@@ -2571,6 +2571,7 @@
         "names": "Los proveedores de IA, modelos y plugins en uso. Solo se envían nombres públicos; los tuyos aparecen como «other»",
         "features": "Qué funciones están activadas y los idiomas de la interfaz",
         "calls": "Cuántas llamadas a la IA se hicieron en los últimos 30 días y para qué, en rangos",
+        "ideas": "Cómo está configurada la página Ideas y cuántas ideas se crearon, se vieron, se usaron y se rechazaron en los últimos 30 días, en rangos. Nunca las ideas en sí",
         "country": "Yana Cloud añade el país del que llega el informe. No guarda la dirección del servidor ni la hora.",
         "never": "Nunca se envían: nombres de personas, de asistentes o de este servidor, correos electrónicos, mensajes, instrucciones, archivos, direcciones web ni claves."
       },

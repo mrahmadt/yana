@@ -12,6 +12,8 @@ const range = z.string().regex(/^\d{1,9}(-\d{1,9}|\+)?$/);
 const word = z.string().regex(/^[A-Za-z0-9][\w.-]{0,63}$/);
 // `automatic`, `off`, `other`, or a provider and a model of the public model list, such as `openai/gpt-6.3-astra`.
 const model = z.string().regex(/^[A-Za-z0-9][\w.:@~/-]{0,199}$/);
+// Ranges under words of Yana, such as `{ weekly: '2-5' }`. Words that are added later are taken too.
+const ranges = z.partialRecord(word, range).refine((each) => Object.keys(each).length <= 50);
 
 export const AnalyticsReportSchema = z.object({
   format: z.literal(1),
@@ -62,6 +64,24 @@ export const AnalyticsReportSchema = z.object({
   languages: z.array(word).max(50),
   phones: z.object({ ios: range, android: range }),
   // AI calls of the last 30 days by what they were for.
-  calls: z.partialRecord(word, range).refine((calls) => Object.keys(calls).length <= 50),
+  calls: ranges,
+  // The Ideas page. Every number but those of `last30Days` counts spaces.
+  ideas: z
+    .object({
+      // Whether the admin allows ideas on the server.
+      allowed: z.boolean(),
+      // By how often new ideas come (`off` too), and by how far back they read.
+      every: ranges,
+      range: ranges,
+      // Spaces whose settings for ideas were never saved: they have Yana's own, and count in `every` and `range` too.
+      unchanged: range,
+      // By the source that is turned off.
+      sourcesOff: ranges,
+      // Spaces with a model of their own for ideas.
+      ownModel: range,
+      // The ideas made in the last 30 days, and how many of them were seen, used (the message was sent) and refused.
+      last30Days: z.object({ made: range, seen: range, used: range, refused: range }),
+    })
+    .optional(),
 });
 export type AnalyticsReport = z.output<typeof AnalyticsReportSchema>;

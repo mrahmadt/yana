@@ -10,7 +10,7 @@ import { SettingsPage } from './settings-pages';
 
 const API = '/api/settings/analytics';
 const KEY = ['settings', 'analytics'];
-const SENT = ['server', 'counts', 'names', 'features', 'calls'] as const;
+const SENT = ['server', 'counts', 'names', 'features', 'calls', 'ideas'] as const;
 
 // Anonymous analytics: the switch, and exactly what is sent.
 export function AnalyticsPage() {
