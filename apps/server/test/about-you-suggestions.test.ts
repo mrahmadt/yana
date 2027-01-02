@@ -840,15 +840,14 @@ describe('a reply that goes on', () => {
         return states.slice(states.indexOf('added'));
       };
       // The reply's end comes last.
-      await vi.waitFor(() =>
-        expect(pages.events).toContainEqual(
-          expect.objectContaining({
-            type: 'message',
-            message: expect.objectContaining({ id: replyId, status: 'complete' }),
-          }),
-        ),
-      );
-      expect(sinceAdded().length).toBeGreaterThan(1);
+      const last = await vi.waitFor(() => {
+        const event = pages.events.find(
+          (each) => each.type === 'message' && each.message.id === replyId && each.message.status === 'complete',
+        );
+        if (event?.type !== 'message') throw new Error('No end yet');
+        return event.message;
+      });
+      expect(cardOf(last)?.aboutYou?.decision).toBe('added');
       expect(new Set(sinceAdded())).toEqual(new Set(['added']));
     } finally {
       pages.stop();
