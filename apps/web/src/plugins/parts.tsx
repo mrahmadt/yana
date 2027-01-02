@@ -51,12 +51,12 @@ export function PluginIcon({
   small?: boolean;
 }) {
   const [missing, setMissing] = useState<string>();
-  const [, setSeen] = useState<string>();
+  const [full, setFull] = useState<string>();
   const { icon } = plugin;
   if (icon && icon !== missing)
     return (
       <span
-        className={`space-mark plugin-logo ${small ? '' : 'large'} ${fills.get(icon) ? 'full' : ''}`}
+        className={`space-mark plugin-logo ${small ? '' : 'large'} ${full === icon || fills.get(icon) ? 'full' : ''}`}
         aria-hidden="true"
       >
         <img
@@ -64,7 +64,8 @@ export function PluginIcon({
           alt=""
           loading="lazy"
           onLoad={(event) => {
-            if (!fills.has(icon) && look(icon, event.currentTarget)) setSeen(icon);
+            // Another copy on the page may have looked already, after this one was drawn.
+            if (fills.get(icon) ?? look(icon, event.currentTarget)) setFull(icon);
           }}
           onError={() => setMissing(icon)}
         />
