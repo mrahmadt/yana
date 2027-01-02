@@ -29,6 +29,7 @@ import { type Auth, authHeaders, oneTimeCode } from '../auth';
 import { UnauthorizedException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { RemoteAccessService } from '../remote/remote.service';
 import { AUTH } from '../tokens';
 import { PhonesService } from './phones.service';
 import { SignIns } from './sign-ins';
@@ -110,12 +111,15 @@ const refused = (): never => {
 @Controller('api/phone-links')
 @UseGuards(SignedInGuard)
 export class PhoneLinksController {
-  constructor(@Inject(SignIns) private readonly signIns: SignIns) {}
+  constructor(
+    @Inject(SignIns) private readonly signIns: SignIns,
+    @Inject(RemoteAccessService) private readonly remote: RemoteAccessService,
+  ) {}
 
   @Post()
   @Header('cache-control', 'no-store')
-  make(@Req() request: AuthedRequest): PhoneLink {
-    return this.signIns.link(request.user?.id ?? '');
+  async make(@Req() request: AuthedRequest): Promise<PhoneLink> {
+    return { ...this.signIns.link(request.user?.id ?? ''), address: await this.remote.anywhereAddress() };
   }
 
   @Get(':id')
