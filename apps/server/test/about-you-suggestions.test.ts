@@ -839,7 +839,16 @@ describe('a reply that goes on', () => {
         const states = cardStates(pages.events, row.id);
         return states.slice(states.indexOf('added'));
       };
-      await vi.waitFor(() => expect(sinceAdded().length).toBeGreaterThan(1));
+      // The reply's end comes last.
+      await vi.waitFor(() =>
+        expect(pages.events).toContainEqual(
+          expect.objectContaining({
+            type: 'message',
+            message: expect.objectContaining({ id: replyId, status: 'complete' }),
+          }),
+        ),
+      );
+      expect(sinceAdded().length).toBeGreaterThan(1);
       expect(new Set(sinceAdded())).toEqual(new Set(['added']));
     } finally {
       pages.stop();
