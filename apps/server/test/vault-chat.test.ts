@@ -1145,7 +1145,11 @@ describe('vault: commands in a routine', () => {
         const card = (messages as ChatMessage[])
           .flatMap((one) => one.tools ?? [])
           .find((one) => one.status === 'waiting');
-        if (!card?.approval) throw new Error('No card yet');
+        if (!card?.approval) {
+          // Once it failed on GitHub for a reason not known yet: say what the run did.
+          const runs = (await owner.get(`${path}/${made.json.id}/runs`)).json;
+          throw new Error(`No card yet: ${JSON.stringify({ fingerprint, runs, left: ai.script.length })}`);
+        }
         return card.approval;
       },
       { timeout: 15_000 },
