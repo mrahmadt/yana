@@ -8,6 +8,7 @@ import { Dialog } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
+import { PluginInfo } from './catalog-page';
 import { ManagedConfiguration } from './configuration';
 import { useManaged, usePlugins } from './data';
 import { type Action, type ManagedPreview, managedActions, managedStatus, sameCredentialBinding } from './managed';
@@ -172,6 +173,108 @@ export function ManagedPage() {
     (action) => action === 'upgrade' || action === 'remove' || action === 'erase' || action === 'reset',
   );
   const header = actions.filter((action) => !rows.some((item) => item === action));
+  const dialog = prompt && (
+    <Dialog open busy={!!busy} onClose={() => setPrompt(null)} title={t(`plugins.managed.${prompt.action}`)}>
+      <div className="stack">
+        <p>
+          <bdi>{name}</bdi>
+        </p>
+        {stale ? (
+          <Notice tone="warning">{t('plugins.managed.changed')}</Notice>
+        ) : (
+          <>
+            <p>
+              {(review(prompt.action) ? entry?.access === 'installation' : installation)
+                ? t(`plugins.managed.installation.${prompt.action}`, { version: entry?.version ?? '' })
+                : t(`plugins.managed.confirm.${prompt.action}`, { version: entry?.version ?? '' })}
+            </p>
+            {installation && !review(prompt.action) && row?.keyState && row.keyState !== 'missing' && (
+              <Notice tone="warning">{t('plugins.managed.deleteKey')}</Notice>
+            )}
+            {review(prompt.action) && entry?.access === 'installation' && (
+              <>
+                <p>{t('plugins.managed.noLogin')}</p>
+                {prompt.action === 'upgrade' && prompt.preview && row && (
+                  <ManagedUpgrade plugin={plugin} row={row} preview={prompt.preview} />
+                )}
+                {entry.settings && prompt.action !== 'upgrade' && (
+                  <p>{t(prompt.action === 'reinstall' ? 'plugins.managed.reenter' : 'plugins.managed.afterInstall')}</p>
+                )}
+                <ManagedKey settings={prompt.preview?.policy.settings ?? entry.settings} name={name} />
+                {prompt.preview && <ManagedSkills {...prompt.preview} />}
+              </>
+            )}
+          </>
+        )}
+        <div className="row">
+          {!stale && (
+            <Button
+              variant={
+                prompt.action === 'reset' || prompt.action === 'erase'
+                  ? 'danger'
+                  : prompt.action === 'remove'
+                    ? 'secondary'
+                    : 'primary'
+              }
+              busy={!!busy}
+              onClick={() => void run(prompt.action)}
+            >
+              {prompt.action === 'remove'
+                ? t('plugins.managed.keep')
+                : prompt.action === 'reset'
+                  ? t('plugins.managed.resetConfirm')
+                  : prompt.action === 'erase'
+                    ? t('plugins.managed.eraseConfirm')
+                    : t(`plugins.managed.${prompt.action}`)}
+            </Button>
+          )}
+          {!stale && prompt.action === 'remove' && (
+            <Button
+              variant="danger-outline"
+              disabled={!!busy}
+              onClick={() => setPrompt({ ...prompt, action: 'erase' })}
+            >
+              {t('plugins.managed.erase')}
+            </Button>
+          )}
+          <Button variant="quiet" disabled={!!busy} onClick={() => setPrompt(null)}>
+            {t('common.cancel')}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+  const problems = (
+    <>
+      {overview.isError && (
+        <LoadProblem
+          error={overview.error}
+          title={t('plugins.loadFailed')}
+          busy={overview.isFetching}
+          onRetry={() => void overview.refetch()}
+        />
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+      {unavailable && actions.some(review) && <Notice tone="warning">{t('plugins.managed.unavailable')}</Notice>}
+    </>
+  );
+  // Not installed: what it is and does, with Install.
+  if (entry && !row)
+    return (
+      <>
+        <PluginInfo entry={entry} back={back} base={base} button={actions.map(button)} notices={problems}>
+          {entry.access === 'installation' ? (
+            <>
+              <p>{t('plugins.managed.local')}</p>
+              <p>{t('plugins.managed.noLogin')}</p>
+            </>
+          ) : (
+            <p>{t('plugins.info.accountLater')}</p>
+          )}
+        </PluginInfo>
+        {dialog}
+      </>
+    );
   return (
     <div className="page stack-24">
       <PageHead
@@ -184,21 +287,12 @@ export function ManagedPage() {
         title={<bdi>{name}</bdi>}
         intro={
           <span className="row" role="status">
-            {row ? t(`plugins.managed.status.${managedStatus(row)}`) : t('plugins.managed.local')}
+            {row && t(`plugins.managed.status.${managedStatus(row)}`)}
           </span>
         }
         action={<div className="row">{header.map(button)}</div>}
       />
-      {overview.isError && (
-        <LoadProblem
-          error={overview.error}
-          title={t('plugins.loadFailed')}
-          busy={overview.isFetching}
-          onRetry={() => void overview.refetch()}
-        />
-      )}
-      {error && <Notice tone="error">{error}</Notice>}
-      {unavailable && actions.some(review) && <Notice tone="warning">{t('plugins.managed.unavailable')}</Notice>}
+      {problems}
       {entry && (
         <div className="stack-8">
           <p dir="auto">{entry.summary}</p>
@@ -274,79 +368,7 @@ export function ManagedPage() {
           ))}
         </ul>
       )}
-      {prompt && (
-        <Dialog open busy={!!busy} onClose={() => setPrompt(null)} title={t(`plugins.managed.${prompt.action}`)}>
-          <div className="stack">
-            <p>
-              <bdi>{name}</bdi>
-            </p>
-            {stale ? (
-              <Notice tone="warning">{t('plugins.managed.changed')}</Notice>
-            ) : (
-              <>
-                <p>
-                  {(review(prompt.action) ? entry?.access === 'installation' : installation)
-                    ? t(`plugins.managed.installation.${prompt.action}`, { version: entry?.version ?? '' })
-                    : t(`plugins.managed.confirm.${prompt.action}`, { version: entry?.version ?? '' })}
-                </p>
-                {installation && !review(prompt.action) && row?.keyState && row.keyState !== 'missing' && (
-                  <Notice tone="warning">{t('plugins.managed.deleteKey')}</Notice>
-                )}
-                {review(prompt.action) && entry?.access === 'installation' && (
-                  <>
-                    <p>{t('plugins.managed.noLogin')}</p>
-                    {prompt.action === 'upgrade' && prompt.preview && row && (
-                      <ManagedUpgrade plugin={plugin} row={row} preview={prompt.preview} />
-                    )}
-                    {entry.settings && prompt.action !== 'upgrade' && (
-                      <p>
-                        {t(prompt.action === 'reinstall' ? 'plugins.managed.reenter' : 'plugins.managed.afterInstall')}
-                      </p>
-                    )}
-                    <ManagedKey settings={prompt.preview?.policy.settings ?? entry.settings} name={name} />
-                    {prompt.preview && <ManagedSkills {...prompt.preview} />}
-                  </>
-                )}
-              </>
-            )}
-            <div className="row">
-              {!stale && (
-                <Button
-                  variant={
-                    prompt.action === 'reset' || prompt.action === 'erase'
-                      ? 'danger'
-                      : prompt.action === 'remove'
-                        ? 'secondary'
-                        : 'primary'
-                  }
-                  busy={!!busy}
-                  onClick={() => void run(prompt.action)}
-                >
-                  {prompt.action === 'remove'
-                    ? t('plugins.managed.keep')
-                    : prompt.action === 'reset'
-                      ? t('plugins.managed.resetConfirm')
-                      : prompt.action === 'erase'
-                        ? t('plugins.managed.eraseConfirm')
-                        : t(`plugins.managed.${prompt.action}`)}
-                </Button>
-              )}
-              {!stale && prompt.action === 'remove' && (
-                <Button
-                  variant="danger-outline"
-                  disabled={!!busy}
-                  onClick={() => setPrompt({ ...prompt, action: 'erase' })}
-                >
-                  {t('plugins.managed.erase')}
-                </Button>
-              )}
-              <Button variant="quiet" disabled={!!busy} onClick={() => setPrompt(null)}>
-                {t('common.cancel')}
-              </Button>
-            </div>
-          </div>
-        </Dialog>
-      )}
+      {dialog}
     </div>
   );
 }

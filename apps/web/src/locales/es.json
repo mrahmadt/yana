@@ -4474,11 +4474,19 @@
       "keyHelp": "Primero crea una clave: <page>abre la página en <host>{{host}}</host></page>.",
       "added": "Agregado",
       "open": "Abrir",
-      "asks": "Sus herramientas te preguntan antes cada vez, hasta que las permitas.",
+      "asks": "Que un asistente te pregunte antes de usar una herramienta depende de lo que elijas en Aprobaciones.",
       "read": "Lee lo que hacen estas habilidades antes de dárselas a un asistente: sus scripts pueden ejecutarse en la computadora del asistente.",
       "loading": "Cargando el catálogo de plugins…",
       "missing": "Yana aún no pudo leer el catálogo de plugins. Revisa la conexión a internet de este servidor e inténtalo de nuevo en un minuto.",
       "again": "Reintentar"
+    },
+    "info": {
+      "approvals": "Cuándo te pregunta",
+      "can": "Qué pueden hacer tus asistentes con él",
+      "more": "Más en <name>{{category}}</name>",
+      "includes": "Incluye",
+      "version": "Versión",
+      "accountLater": "Se ejecuta en tu servidor. Conectas tu cuenta después de instalarlo."
     },
     "settings": {
       "intro": "Esta configuración se aplica a todas las personas de este servidor.",

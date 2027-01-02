@@ -1662,7 +1662,7 @@ export default interface Resources {
         "again": "Try again",
         "appHelp": "Make your app first: <page>open the guide at <host>{{host}}</host></page>.",
         "appSteps": "<page>Open <host>{{host}}</host></page>, then:",
-        "asks": "Its tools ask you first each time, until you allow them.",
+        "asks": "Whether an assistant asks you before it uses a tool depends on your choice in Approvals.",
         "how": {
           "app": "You connect it with the client ID of an app that you make there, then sign in.",
           "key": "You connect it with a key that you make there.",
@@ -1729,6 +1729,14 @@ export default interface Resources {
         "title": "What it includes",
         "unused": "Parts that Yana does not use: {{parts}}.",
         "used": "Last used {{date}}"
+      },
+      "info": {
+        "accountLater": "It runs on your server. You connect your account after you install it.",
+        "approvals": "When it asks you",
+        "can": "What your assistants can do with it",
+        "includes": "Includes",
+        "more": "More in <name>{{category}}</name>",
+        "version": "Version"
       },
       "intro": "Extra skills and services for your assistants.",
       "list": {

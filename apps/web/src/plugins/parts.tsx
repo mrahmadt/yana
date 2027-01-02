@@ -19,6 +19,12 @@ import { SpaceMark } from '../app/sidebar';
 import { TextToggle } from '../components/overlay';
 import { commaList } from '../i18n/format';
 
+// What a link to a plugin's page hands on, for the back link there: what the list shows now.
+export function useListState() {
+  const { search, state } = useLocation();
+  return search ? { search } : state;
+}
+
 // Back to the list of plugins, as it was when one of its plugins was opened.
 export function BackToPlugins({ base }: { base: string }) {
   const { t } = useTranslation();
@@ -97,7 +103,7 @@ export function PluginIcon({
   return <SpaceMark space={{ id: plugin.id, name: plugin.name, photo: null }} large={!small} />;
 }
 
-const TIER_ICON = {
+export const TIER_ICON = {
   verified: BadgeCheck,
   community: Users,
   own: Pencil,
