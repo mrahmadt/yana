@@ -451,6 +451,14 @@ export function WritingHelp({
   const textRef = useRef(text);
   textRef.current = text;
   const item = items[step];
+  // False once another start took the place of the text that this help is for.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (item?.kind === 'question') setChoice(Math.max(item.question.suggested, 0));
@@ -469,6 +477,7 @@ export function WritingHelp({
         name: name || undefined,
         personality,
       });
+      if (!here.current) return;
       setBefore(text);
       onText(draft.instructions);
       onAbout(draft.about, draft.instructions.trim());
