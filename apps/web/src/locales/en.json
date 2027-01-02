@@ -853,7 +853,7 @@
         "part": "{{number}}. {{name}}",
         "parts": {
           "server": "A quick check, your account and a name",
-          "ai": "Connect the AI you already use, then memory and web search",
+          "ai": "Connect the AI you already use, then memory",
           "remote": "Reach Yana from your phone, also away from home"
         },
         "needed": "Needed",
@@ -1174,7 +1174,6 @@
         "server": "Name your server",
         "ai": "Connect your AI",
         "memory": "Assistant memory",
-        "search": "Web search",
         "remote": "Access from anywhere",
         "security": "Protect your account"
       },
@@ -1194,7 +1193,6 @@
       "steps": {
         "server": "Your server",
         "memory": "Assistant memory",
-        "search": "Web search",
         "remote": "Access from anywhere"
       },
       "allSet": "You’re all set",
@@ -1342,9 +1340,7 @@
       "found_one": "{{engine}} found {{count}} results.",
       "found_other": "{{engine}} found {{count}} results.",
       "foundWithBackup_one": "The main engine failed, and {{engine}} found {{count}} results instead.",
-      "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead.",
-      "saveAndContinue": "Save and continue",
-      "explain": "Assistants can look up current information. Search engines or AI providers receive search terms and may charge per search. If you skip this step, web search stays off unless you already set it up."
+      "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead."
     }
   },
   "units": {

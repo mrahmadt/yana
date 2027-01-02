@@ -215,13 +215,11 @@ export class ServerSettingsService {
     }
     const { keys: _keys, ...stored } = resolved;
     await this.settings.update({ search: stored });
-    await this.setup.mark('search', 'done');
   }
 
   // No web search, the AI's own included. The keys stay, for when it is turned on again.
   async turnSearchOff(): Promise<void> {
     await this.settings.update({ search: null });
-    await this.setup.mark('search', 'later');
   }
 }
 

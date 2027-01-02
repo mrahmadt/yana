@@ -14,6 +14,7 @@ export {
 } from './page';
 export { search, testSearch } from './search';
 export {
+  DEFAULT_SEARCH,
   SEARCH_ENGINE_IDS,
   SEARCH_ENGINES,
   type SearchEngineId,

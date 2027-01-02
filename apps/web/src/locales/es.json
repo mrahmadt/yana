@@ -874,7 +874,7 @@
         "part": "{{number}}. {{name}}",
         "parts": {
           "server": "Una revisión rápida, tu cuenta y un nombre",
-          "ai": "Conecta la IA que ya usas; luego, la memoria y la búsqueda web",
+          "ai": "Conecta la IA que ya usas; luego, la memoria",
           "remote": "Usa Yana desde tu teléfono, también fuera de casa"
         },
         "needed": "Necesario",
@@ -1196,7 +1196,6 @@
         "server": "Ponle nombre a tu servidor",
         "ai": "Conecta tu IA",
         "memory": "Memoria de los asistentes",
-        "search": "Búsqueda web",
         "remote": "Acceso desde cualquier lugar",
         "security": "Protege tu cuenta"
       },
@@ -1216,7 +1215,6 @@
       "steps": {
         "server": "Tu servidor",
         "memory": "Memoria de los asistentes",
-        "search": "Búsqueda web",
         "remote": "Acceso desde cualquier lugar"
       },
       "allSet": "Todo listo",
@@ -1367,9 +1365,7 @@
       "found_other": "{{engine}} encontró {{count}} resultados.",
       "foundWithBackup_one": "El buscador principal falló, y {{engine}} encontró {{count}} resultado en su lugar.",
       "foundWithBackup_many": "El buscador principal falló, y {{engine}} encontró {{count}} resultados en su lugar.",
-      "foundWithBackup_other": "El buscador principal falló, y {{engine}} encontró {{count}} resultados en su lugar.",
-      "saveAndContinue": "Guardar y continuar",
-      "explain": "Los asistentes pueden buscar información actualizada. Los buscadores o proveedores de IA reciben los términos de búsqueda y pueden cobrar por consulta. Si omites este paso, la búsqueda web seguirá desactivada a menos que ya la hayas configurado."
+      "foundWithBackup_other": "El buscador principal falló, y {{engine}} encontró {{count}} resultados en su lugar."
     }
   },
   "units": {

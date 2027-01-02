@@ -118,10 +118,16 @@ describe('setup', () => {
       backupDir: '/mnt/server-backups',
       timeZone: 'Asia/Riyadh',
       finished: false,
-      steps: { server: 'done', ai: 'later', memory: 'done', search: 'pending', remote: 'done' },
+      steps: { server: 'done', ai: 'later', memory: 'done', remote: 'done' },
     });
 
+    // Nobody chose a search engine: the default ones are on from the end of the setup.
+    expect((await admin.get('/api/settings/search')).json.settings).toBeNull();
     expect((await admin.post('/api/setup/finish')).status).toBe(204);
+    expect((await admin.get('/api/settings/search')).json.settings).toMatchObject({
+      engine: 'keenable',
+      backupEngine: 'parallel',
+    });
     expect((await stranger.get('/api/setup/status')).json.state).toBe('finished');
     // The early reads can arrive first. Leave a due renewal to the session endpoint, which
     // sends the updated cookie back to the browser along with the new expiry.
@@ -425,15 +431,16 @@ describe('Cloud approval', () => {
 });
 
 describe('web search', () => {
-  it('is as before it was set up once it is turned off, and keeps its key', async () => {
+  it('stays off once it is turned off, and keeps its key', async () => {
     const admin = browser();
     await admin.post('/api/auth/sign-in/email', { email: ADMIN.email, password: ADMIN.password });
     const brave = { engine: 'brave', backupEngine: null, searxngUrl: null, useModelSearch: true };
     expect((await admin.put('/api/settings/search', { ...brave, keys: { brave: 'a-key' } })).status).toBe(204);
-    expect((await admin.get('/api/setup/progress')).json.steps.search).toBe('done');
     expect((await admin.request('DELETE', '/api/settings/search')).status).toBe(204);
     expect((await admin.get('/api/settings/search')).json.settings).toBeNull();
-    expect((await admin.get('/api/setup/progress')).json.steps.search).toBe('later');
+    // Finishing again does not turn it on.
+    expect((await admin.post('/api/setup/finish')).status).toBe(204);
+    expect((await admin.get('/api/settings/search')).json.settings).toBeNull();
     expect((await admin.put('/api/settings/search', { ...brave, keys: {} })).status).toBe(204);
     expect((await admin.request('DELETE', '/api/settings/search')).status).toBe(204);
   });

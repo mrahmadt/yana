@@ -14,6 +14,7 @@ import {
   TRACKED_STEPS,
   type TrackedStep,
 } from '@app/contracts';
+import { DEFAULT_SEARCH } from '@app/search';
 import { Inject, Injectable } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import type { Config } from '../config';
@@ -82,10 +83,15 @@ export class SetupService {
     await this.mark('server', 'done');
   }
 
+  // Nobody is asked about web search: a new server starts with the default engines.
   async finish(): Promise<void> {
     const row = await this.settings.get();
     const state = row.setup as SetupState;
-    if (!state.finishedAt) await this.settings.update({ setup: { ...state, finishedAt: new Date().toISOString() } });
+    if (state.finishedAt) return;
+    await this.settings.update({
+      setup: { ...state, finishedAt: new Date().toISOString() },
+      search: row.search ?? DEFAULT_SEARCH,
+    });
   }
 
   async checks(): Promise<SystemCheck[]> {

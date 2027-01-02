@@ -10,7 +10,7 @@ beforeAll(() => startI18n(['en']));
 
 const page = (ai: StepState, rest: StepState = 'done') => {
   const progress: SetupProgress = {
-    steps: { server: 'done', ai, memory: 'done', search: rest, remote: rest },
+    steps: { server: 'done', ai, memory: rest, remote: rest },
     finished: false,
     serverName: 'Home',
     publicUrl: 'https://home.example.com',
@@ -34,7 +34,7 @@ describe('the last page of the setup', () => {
   });
 
   it('names in one sentence what was left for later', () => {
-    expect(page('done', 'later')).toContain('Not set up yet: Web search and Access from anywhere.');
+    expect(page('done', 'later')).toContain('Not set up yet: Assistant memory and Access from anywhere.');
   });
 
   it('leads to the AI, which the assistant cannot answer without', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type SearchSettings, SearchSettingsSchema } from './index';
+import { DEFAULT_SEARCH, type SearchSettings, SearchSettingsSchema } from './index';
 
 const base: SearchSettings = {
   engine: 'duckduckgo',
@@ -17,7 +17,7 @@ const messages = (settings: unknown) => {
 describe('SearchSettingsSchema', () => {
   it('accepts engines that need no key', () => {
     expect(messages(base)).toEqual([]);
-    expect(messages({ ...base, engine: 'keenable', backupEngine: 'parallel' })).toEqual([]);
+    expect(messages({ ...base, ...DEFAULT_SEARCH })).toEqual([]);
   });
 
   it('requires a key for a key engine, as main or backup', () => {

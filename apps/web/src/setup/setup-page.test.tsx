@@ -21,7 +21,7 @@ afterAll(() => {
 });
 
 const progress: SetupProgress = {
-  steps: { server: 'done', ai: 'later', memory: 'pending', search: 'pending', remote: 'pending' },
+  steps: { server: 'done', ai: 'later', memory: 'pending', remote: 'pending' },
   finished: false,
   serverName: 'Home',
   publicUrl: 'https://home.example',
@@ -36,7 +36,6 @@ function page(step: string, signedIn = false) {
   client.setQueryData(['setup', 'status'], { state: admin ? 'in-progress' : 'needs-admin', serverName: 'Home' });
   client.setQueryData(['setup', 'progress'], progress);
   client.setQueryData(['settings', 'memory'], { memory: null });
-  client.setQueryData(['settings', 'search'], { settings: null, engines: [] });
   client.setQueryData(['ai', 'connections'], []);
   client.setQueryData(['ai', 'defaults'], { defaults: null, recommendedJudge: null });
   client.setQueryData(['first-assistant'], { id: 'one', name: 'Maya', kite: 'rokkaku-meadow', photo: null });
@@ -119,7 +118,6 @@ it('resumes at each pending option, and ends on a page without the steps', () =>
   const steps = { ...progress.steps };
   for (const [step, title] of [
     ['memory', 'Assistant memory'],
-    ['search', 'Web search'],
     ['remote', 'Access from anywhere'],
   ] as const) {
     expect(render()).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
