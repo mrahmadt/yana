@@ -93,12 +93,21 @@ describe('setup', () => {
       admin.post('/api/setup/assistant', { ...assistant, name: 'Ada' }),
     ]);
     const first = made[0]?.json;
-    expect(first).toEqual({ id: expect.any(String), name: first.name, kite: 'delta-sky', photo: null });
+    expect(first).toEqual({ id: expect.any(String), name: expect.any(String), kite: 'delta-sky', photo: null });
+    expect(['Sam', 'Ada']).toContain(first.name);
     expect(made.map(({ status, json }) => [status, json.id])).toEqual([
       [200, first.id],
       [200, first.id],
     ]);
     expect((await admin.post('/api/setup/assistant', { ...assistant, name: 'Zoe' })).json).toEqual(first);
+    // One that was made in an earlier version, where the person chose, keeps its look.
+    const photo = `data:image/png;base64,${Buffer.from('a photo').toString('base64')}`;
+    await db.pool.query('update assistants set kite = null, photo = $1 where id = $2', [photo, first.id]);
+    expect((await admin.post('/api/setup/assistant', assistant)).json).toEqual({
+      ...first,
+      kite: expect.any(String),
+      photo,
+    });
     // Writing help needs a default model.
     expect((await admin.post('/api/assistants/draft', { mode: 'about', goal: 'Plan trips' })).status).toBe(400);
 

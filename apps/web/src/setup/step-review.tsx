@@ -1,12 +1,12 @@
 import type { SetupProgress } from '@app/contracts';
-import { type Ref, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { AssistantMark, Kite } from '../components/kite';
 import { Loading } from '../components/loading';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
-import { formatList } from '../i18n/format';
+import { formatList, isolate } from '../i18n/format';
 import { useFirstAssistant } from './first-assistant';
 
 // What can wait, and is in Settings too.
@@ -19,12 +19,10 @@ const BESIDE = ['delta-meadow', 'round-saffron', 'sled-rose'];
 // page leads to that step instead.
 export function ReviewStep({
   progress,
-  heading,
   onNext,
   onConnectAi,
 }: {
   progress: SetupProgress;
-  heading?: Ref<HTMLHeadingElement>;
   onNext: () => void;
   onConnectAi: () => void;
 }) {
@@ -32,6 +30,12 @@ export function ReviewStep({
   const assistant = useFirstAssistant();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The page says what came of the setup once the assistant is there.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const ready = assistant.isSuccess;
+  useEffect(() => {
+    if (ready) heading.current?.focus();
+  }, [ready]);
 
   const finish = async () => {
     setBusy(true);
@@ -52,7 +56,8 @@ export function ReviewStep({
     );
 
   const ai = progress.steps.ai === 'done';
-  const { name, kite } = assistant.data;
+  const { kite } = assistant.data;
+  const name = isolate(assistant.data.name);
   const left = CAN_WAIT.filter((step) => progress.steps[step] !== 'done');
   const [first, second] = BESIDE.filter((other) => other !== kite);
   return (

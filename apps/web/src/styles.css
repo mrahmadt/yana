@@ -939,8 +939,7 @@ p.vault-mono[dir],
   flex: none;
 }
 
-.setup-rail .done,
-.row-line > .done {
+.setup-rail .done {
   flex: none;
   color: var(--color-success);
 }
@@ -1012,21 +1011,17 @@ p.vault-mono[dir],
 
 /* On a small phone the button goes under the words. */
 @media (max-width: 22.99rem) {
-  .row-line:not(.short):has(> .button) {
+  .row-line:has(> .button) {
     flex-wrap: wrap;
   }
 
-  .row-line:not(.short):has(> .button) > .grow {
+  .row-line:has(> .button) > .grow {
     flex-basis: calc(100% - var(--space-48));
   }
 
-  .row-line:not(.short) > .button {
+  .row-line > .button {
     margin-inline-start: calc(var(--space-32) + var(--space-12));
   }
-}
-
-.row-line.short {
-  padding-block: var(--space-4);
 }
 
 .row-line > .grow {

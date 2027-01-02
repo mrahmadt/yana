@@ -39,7 +39,7 @@ function page(step: string, signedIn = false) {
   client.setQueryData(['settings', 'search'], { settings: null, engines: [] });
   client.setQueryData(['ai', 'connections'], []);
   client.setQueryData(['ai', 'defaults'], { defaults: null, recommendedJudge: null });
-  client.setQueryData(['setup', 'assistant'], { id: 'one', name: 'Maya', kite: 'rokkaku-meadow', photo: null });
+  client.setQueryData(['first-assistant'], { id: 'one', name: 'Maya', kite: 'rokkaku-meadow', photo: null });
   const render = () =>
     renderToStaticMarkup(
       <QueryClientProvider client={client}>
@@ -127,7 +127,7 @@ it('resumes at each pending option, and ends on a page without the steps', () =>
     client.setQueryData(['setup', 'progress'], { ...progress, steps: { ...steps } });
   }
   const end = render();
-  expect(end).toContain('Maya needs an AI');
+  expect(end).toMatch(/Maya.? needs an AI/);
   expect(end).not.toContain('Setup progress');
 });
 

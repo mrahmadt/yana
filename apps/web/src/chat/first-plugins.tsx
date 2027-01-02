@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Dialog } from '../components/overlay';
 import { Notice } from '../components/ui';
+import { isolate } from '../i18n/format';
 import { about, isOf, useCatalog } from '../plugins/catalog';
 import { usePlugins } from '../plugins/data';
 import { EnableSuggestion, SuggestedIcon, SuggestionNeeds } from '../plugins/suggested';
@@ -19,7 +20,8 @@ const KINDS = [
 ] as const;
 
 // In a main assistant's first chat: what to connect, and for each kind its plugins over the chat, so that the person
-// stays in it. `children` shows instead when the catalog has none of them, such as when it is off.
+// stays in it. `children` shows instead when the catalog has none of them, such as when it is off, or the person's
+// plugins could not be read.
 export function FirstPlugins({
   assistant,
   away,
@@ -35,6 +37,7 @@ export function FirstPlugins({
   const titleId = useId();
   const [open, setOpen] = useState<(typeof KINDS)[number]['key'] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  if (plugins.isError && !plugins.data) return children;
   if (catalog.isPending || plugins.isPending) return null;
 
   const has = (entry: CatalogPlugin) =>
@@ -66,7 +69,7 @@ export function FirstPlugins({
               <span className="tight">
                 <span className="label">{t(`chat.connect.${key}.name`)}</span>
                 <span className="supporting">
-                  {added ? t('chat.connect.added', { name: added.name }) : t(`chat.connect.${key}.hint`)}
+                  {added ? t('chat.connect.added', { name: isolate(added.name) }) : t(`chat.connect.${key}.hint`)}
                 </span>
               </span>
             </button>
@@ -76,7 +79,7 @@ export function FirstPlugins({
       <Dialog
         open={shown !== undefined}
         title={shown && t(`chat.connect.${shown.key}.title`)}
-        intro={t('chat.connect.intro', { name: assistant.name })}
+        intro={t('chat.connect.intro', { name: isolate(assistant.name) })}
         className="sheet"
         onClose={() => show(null)}
       >
@@ -100,7 +103,7 @@ export function FirstPlugins({
                     suggestion={suggestion}
                     assistantId={assistant.id}
                     label={t('plugins.suggested.add')}
-                    ariaLabel={t('plugins.suggested.addLabel', { name: entry.name })}
+                    ariaLabel={t('plugins.suggested.addLabel', { name: isolate(entry.name) })}
                     onEnabled={() => show(null)}
                     onError={setError}
                   />

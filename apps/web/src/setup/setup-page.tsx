@@ -14,7 +14,6 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, setupToken } from '../api';
 import { AuthFrame } from '../components/auth-frame';
 import { Loading } from '../components/loading';
-import { LoadProblem } from '../components/page-state';
 import { AppLoading, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { useFirstAssistant } from './first-assistant';
@@ -183,7 +182,6 @@ export function SetupPage() {
       content = progress.data && (
         <ReviewStep
           progress={progress.data}
-          heading={heading}
           onConnectAi={() => setParams({ step: 'ai', from: 'review' })}
           onNext={async () => {
             await refresh();
