@@ -1,6 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatMessage, ToolCall } from '@app/contracts';
+import { Logger } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { roomOf } from '../src/chat/size';
 import { FactsService } from '../src/memory/facts';
@@ -1556,6 +1557,20 @@ describe('memory across a restart', () => {
       expect(JSON.stringify(ai.requests.slice(sentBefore))).not.toContain('Zaytoon');
     },
   );
+
+  it('leaves a reply that waits for its card alone while the server stops', async () => {
+    const { chat, id } = await paused();
+    const warned = vi.spyOn(Logger.prototype, 'warn');
+    // The wait looks at the database every two seconds: it finds it closed while the server is down.
+    await yana.restart(() => new Promise((resolve) => setTimeout(resolve, 2_500)));
+    const said = warned.mock.calls.map(([text]) => String(text));
+    warned.mockRestore();
+    // A call that failed here would go on to the reply's next steps, and its recovery would not match them.
+    expect(said.filter((text) => text.includes('call failed'))).toEqual([]);
+    const again = await chat.card(id);
+    expect((await admin.post(`/api/approvals/${again.approval.id}`, { decision: 'allow' })).status).toBe(204);
+    expect(await chat.ended(id)).toMatchObject({ status: 'complete', text: 'Ran it.' });
+  });
 
   it('goes on after a restart with a window learned smaller, from the request it saved', async () => {
     const { chat, id, asked } = await paused();

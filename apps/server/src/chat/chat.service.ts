@@ -3715,7 +3715,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await this.tell({ chatId: run.chatId, messageId: run.id }).catch(() => {});
     }
     // Always waited for, also when it was answered already, so that a recovered reply takes the same steps.
-    const answer = await waitApproval(opened.id, opened.expiresAt);
+    const answer = await this.answerOf(opened);
     // None by the deadline: it expires, unless someone answered at the last moment.
     if (!answer)
       await this.db
@@ -3800,7 +3800,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       if (opened === 'message') continue;
       ids[key] = opened.id;
       await this.showQuestion(run, name, callId, opened.id, question);
-      if (!(await waitApproval(opened.id, opened.expiresAt)))
+      if (!(await this.answerOf(opened)))
         await this.db
           .update(approvals)
           .set({ state: 'expired', how: 'expired', decidedAt: new Date() })
@@ -6221,6 +6221,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.controller.abort();
       this.forget(run);
     }
+  }
+
+  // Waits for the answer to a card; null when none came by its deadline.
+  private answerOf(opened: { id: string; expiresAt: number }) {
+    return waitApproval(opened.id, opened.expiresAt).catch((error) => {
+      // The server stops: the reply goes on from here after the start. As a failed tool call it would go on now, with
+      // steps that its recovery does not match.
+      if (this.closing) return new Promise<never>(() => {});
+      throw error;
+    });
   }
 
   // Ends a reply, once: the first caller decides how. It stops the model, waits for a tool that is running, writes the
