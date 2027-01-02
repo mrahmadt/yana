@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FirstIdeas } from '../src/assistants/first-ideas';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -120,6 +121,31 @@ describe('ideas for a first message', () => {
     await admin.patch(`/api/assistants/${id}`, { instructions: 'Help me cook.' });
     expect(await ideas(id)).toEqual(setOf(3));
     expect(ai.asked[2]).toContain('"model":"own-model"');
+  });
+
+  it('are not made again for a request that read the assistant just before they were saved', async () => {
+    const service = yana.app.get(FirstIdeas);
+    // None are made in the background here.
+    const prepare = vi.spyOn(service, 'prepare').mockResolvedValue();
+    const id = await newAssistant('Walk the dog.');
+    prepare.mockRestore();
+    const before = ai.asked.length;
+    const db = (service as unknown as { db: { select(fields: object): unknown } }).db;
+    const select = db.select.bind(db) as (fields: object) => { from(t: unknown): { where(w: unknown): unknown } };
+    const userId = (await yana.db.pool.query('select user_id from assistants where id = $1', [id])).rows[0].user_id;
+    // The first request's read ends; before it goes on, another request makes the ideas and saves them.
+    const spy = vi.spyOn(db, 'select').mockImplementationOnce((fields) => ({
+      from: (table: unknown) => ({
+        where: async (which: unknown) => {
+          const rows = await select(fields).from(table).where(which);
+          await service.of(userId, id);
+          return rows;
+        },
+      }),
+    }));
+    expect(await service.of(userId, id)).toEqual(setOf(before + 1));
+    spy.mockRestore();
+    expect(ai.asked).toHaveLength(before + 1);
   });
 
   it('are new ones after the chat is cleared, and the earlier ones when the AI fails', async () => {

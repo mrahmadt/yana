@@ -80,10 +80,14 @@ export class FirstIdeas {
   // The assistant's ideas, made now when there are none for its instructions. Empty: it has no instructions, or the AI
   // could not make them.
   async of(userId: string, assistantId: string): Promise<FirstIdea[]> {
-    const [row] = await this.db
-      .select({ name: assistants.name, instructions: assistants.instructions, saved: assistants.firstIdeas })
-      .from(assistants)
-      .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
+    const read = async () => {
+      const [row] = await this.db
+        .select({ name: assistants.name, instructions: assistants.instructions, saved: assistants.firstIdeas })
+        .from(assistants)
+        .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
+      return row;
+    };
+    const row = await read();
     if (!row) throw new NotFoundException('assistants.gone');
     const instructions = row.instructions.trim();
     if (!instructions) return [];
@@ -93,7 +97,13 @@ export class FirstIdeas {
     const key = `${assistantId} ${hash}`;
     const running = this.making.get(key);
     if (running) return running;
-    const made = this.make(userId, assistantId, { name: row.name, instructions, hash, before: saved?.ideas ?? [] })
+    const make = async () => {
+      // Another request may have saved them since the first read.
+      const now = (await read())?.saved;
+      if (now?.for === hash && !now.renew) return now.ideas;
+      return this.make(userId, assistantId, { name: row.name, instructions, hash, before: saved?.ideas ?? [] });
+    };
+    const made = make()
       .catch((error) => {
         noteError('ai', error);
         this.logger.warn(`No ideas for a first message: ${error instanceof Error ? error.message : error}`);
