@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import type { Socket } from 'node:net';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -28,16 +27,19 @@ it('goes on with new connections when PostgreSQL ends the idle ones', async () =
 
 it('fails only the transaction whose connection PostgreSQL ends between two queries', async () => {
   const { db, pool } = database;
+  const held = new Promise<pg.PoolClient>((resolve) => pool.once('acquire', resolve));
+  let next: Promise<unknown> | undefined;
   const work = db.transaction(async (tx) => {
     const { rows } = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
     const client = await held;
-    const ended = once(client, 'end');
+    const ended = new Promise<void>((resolve) => client.once('end', resolve));
     await pool.query('select pg_terminate_backend($1)', [rows[0]?.pid]);
     await ended;
-    await tx.execute(sql`select 1`);
+    next = tx.execute(sql`select 1`);
+    await next;
   });
-  const held = new Promise<pg.PoolClient>((resolve) => pool.once('acquire', resolve));
   await expect(work).rejects.toThrow();
+  await expect(next).rejects.toThrow();
   expect((await pool.query('select 1 as one')).rows).toEqual([{ one: 1 }]);
 });
 
@@ -52,4 +54,21 @@ it('gives the connection back when a transaction cannot begin', async () => {
   }
   expect(pool.totalCount).toBe(pool.idleCount);
   expect((await pool.query('select 1 as one')).rows).toEqual([{ one: 1 }]);
+});
+
+it('does not use a connection again that could not begin a transaction', async () => {
+  const { db, pool } = database;
+  const used: pg.PoolClient[] = [];
+  const note = (client: pg.PoolClient) => used.push(client);
+  pool.on('acquire', note);
+  try {
+    // `begin` is refused while the connection still looks open, as when PostgreSQL's last word comes before it closes.
+    const begin = db.transaction(async () => {}, { isolationLevel: 'wrong' as 'serializable' });
+    await expect(begin).rejects.toThrow();
+    await db.transaction(async () => {});
+  } finally {
+    pool.off('acquire', note);
+  }
+  expect(used).toHaveLength(2);
+  expect(used[1]).not.toBe(used[0]);
 });
