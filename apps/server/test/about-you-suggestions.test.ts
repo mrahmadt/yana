@@ -848,6 +848,7 @@ describe('a reply that goes on', () => {
         return event.message;
       });
       expect(cardOf(last)?.aboutYou?.decision).toBe('added');
+      expect(sinceAdded().length).toBeGreaterThan(1);
       expect(new Set(sinceAdded())).toEqual(new Set(['added']));
     } finally {
       pages.stop();
