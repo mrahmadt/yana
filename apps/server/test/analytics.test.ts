@@ -137,6 +137,8 @@ it('reports how Ideas is set up and used, and nothing of an idea', async () => {
     .insert(ideas)
     .values([
       { ...idea },
+      { ...idea },
+      { ...idea },
       { ...idea, state: 'seen', seenAt },
       { ...idea, state: 'done', seenAt },
       { ...idea, state: 'refused', seenAt },
@@ -152,7 +154,7 @@ it('reports how Ideas is set up and used, and nothing of an idea', async () => {
     unchanged: '1',
     sourcesOff: { files: '1', web: '2-5' },
     ownModel: '1',
-    last30Days: { made: '2-5', seen: '2-5', used: '1', refused: '1' },
+    last30Days: { made: '6-10', seen: '2-5', used: '1', refused: '1' },
   });
   expect(JSON.stringify(report)).not.toMatch(/acme/i);
 
