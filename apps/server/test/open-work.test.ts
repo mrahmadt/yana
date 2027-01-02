@@ -876,10 +876,14 @@ describe('a routine that reads open work', () => {
       await work.add(chat.assistantId, userId, { title: 'Second item' });
       const task = ((await DBOS.listWorkflowSteps(runId)) ?? []).find((step) => step.name === 'task');
       expect(task).toBeDefined();
-      const recovered = await DBOS.forkWorkflow(runId, (task?.functionID ?? 0) + 1, {
+      await DBOS.forkWorkflow(runId, (task?.functionID ?? 0) + 1, {
         newWorkflowID: `${runId}:recovered`,
       });
-      await recovered.getResult();
+      // The run itself, not its workflow: the timer deletes that as it ends, and `getResult` would then wait for ever.
+      await vi.waitFor(async () => expect((await admin.get(`${path}/${id}/runs`)).json[0]?.status).toBe('complete'), {
+        timeout: 15_000,
+        interval: 50,
+      });
       const sent = ai.requests.slice(before + 1);
       expect(sent.length).toBeGreaterThan(0);
       expect(listOf(sent[0])).toContain('First item');
