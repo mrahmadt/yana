@@ -834,8 +834,13 @@ describe('a reply that goes on', () => {
       expect((await admin.post(`/api/approvals/${approval.id}`, { decision: 'allow' })).status).toBe(204);
       const ended = await chat.ended(replyId);
       expect(cardOf(ended)?.aboutYou?.decision).toBe('added');
-      await vi.waitFor(() => expect(cardStates(pages.events, row.id).length).toBeGreaterThan(1));
-      expect(new Set(cardStates(pages.events, row.id))).toEqual(new Set(['added']));
+      // The approval's own event can still come before the answer, with the card waiting: only what follows it counts.
+      const sinceAdded = () => {
+        const states = cardStates(pages.events, row.id);
+        return states.slice(states.indexOf('added'));
+      };
+      await vi.waitFor(() => expect(sinceAdded().length).toBeGreaterThan(1));
+      expect(new Set(sinceAdded())).toEqual(new Set(['added']));
     } finally {
       pages.stop();
     }

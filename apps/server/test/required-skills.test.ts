@@ -176,12 +176,13 @@ const ended = (id: string) =>
     async () => expect((await chat()).messages).toContainEqual(expect.objectContaining({ id, status: 'complete' })),
     wait,
   );
-const approval = () =>
+// `answered`: the card that was just answered, which may still be shown as waiting for a moment.
+const approval = (answered?: string) =>
   vi.waitFor(async () => {
     const page = await chat();
     const card = [page.activeReply, ...page.messages]
       .flatMap((message) => message?.tools ?? [])
-      .find((tool: ToolCall) => tool.status === 'waiting');
+      .find((tool: ToolCall) => tool.status === 'waiting' && tool.approval?.id !== answered);
     if (!card) throw new Error('No approval');
     return card.approval;
   }, wait);
@@ -409,7 +410,7 @@ it.each([false, true])('withholds parallel calls and asks only about a new decis
   expect(inputs[1]).toContain('Include wind direction.');
   expect(ran).toEqual([]);
   await allow(first.id);
-  await allow((await approval()).id);
+  await allow((await approval(first.id)).id);
   await ended(id);
   expect(ran).toEqual(['C', 'D']);
   expect([opened, closed]).toEqual([2, 2]);
