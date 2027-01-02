@@ -124,10 +124,12 @@ describe('ideas for a first message', () => {
   });
 
   it('are not made again for a request that read the assistant just before they were saved', async () => {
-    const id = await newAssistant('');
-    await yana.db.pool.query("update assistants set instructions = 'Walk the dog.' where id = $1", [id]);
-    const before = ai.asked.length;
     const service = yana.app.get(FirstIdeas);
+    // None are made in the background here.
+    const prepare = vi.spyOn(service, 'prepare').mockResolvedValue();
+    const id = await newAssistant('Walk the dog.');
+    prepare.mockRestore();
+    const before = ai.asked.length;
     const db = (service as unknown as { db: { select(fields: object): unknown } }).db;
     const select = db.select.bind(db) as (fields: object) => { from(t: unknown): { where(w: unknown): unknown } };
     const userId = (await yana.db.pool.query('select user_id from assistants where id = $1', [id])).rows[0].user_id;
