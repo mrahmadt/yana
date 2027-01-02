@@ -2848,6 +2848,13 @@ html[data-move="back"]::view-transition-new(root) {
 
 .space-mark.plugin-logo img {
   object-fit: contain;
+  /* The tile is white in the dark theme too, so an SVG that follows the theme stays in its light form. */
+  color-scheme: light;
+}
+
+/* A logo with a background of its own. */
+.space-mark.plugin-logo.full {
+  padding: 0;
 }
 
 .space-mark.tone-0 {
