@@ -54,7 +54,10 @@ Making a change:
 Merging:
 
 - Have the change reviewed by another agent before you merge it, and fix what it finds.
-- Wait for the checks with `gh pr checks <number> --watch`. Merge only when every check passed on the latest commit.
+- Merge a small change that is easy to undo without waiting for the checks: only tests, documentation, interface text or a
+  simple fix of how something looks. It still needs its local tests and one review, and no check may have failed already.
+- For every other change, wait for the checks with `gh pr checks <number> --watch`, and merge only when every check passed
+  on the latest commit. When you are not sure which kind it is, wait.
 - Bring the latest `main` into the branch, and wait for the checks again, only when the branch conflicts with `main`, when
   `main` has changed the same files or closely related code, or when the change needs the maintainer's approval (listed
   below). Otherwise merge without updating: the checks run on `main` after every merge.
