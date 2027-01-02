@@ -6,6 +6,9 @@ import { showLanguage, startI18n } from '../i18n';
 import * as bridge from '../phone/bridge';
 import { PhonePage } from './phone-page';
 
+// The code as its text.
+vi.mock('qrcode.react', () => ({ QRCodeSVG: ({ value }: { value: string }) => <output>{value}</output> }));
+
 beforeAll(() => startI18n(['en']));
 afterEach(() => {
   vi.restoreAllMocks();
@@ -118,10 +121,12 @@ it('keeps assistant names separate from Arabic text', async () => {
 it('connects a phone at the remote address, and at this page’s own address without one', () => {
   const connect = (address: string | null) => page('unsupported', null, 'browser', 'sam', undefined, address);
   const remote = connect('https://yana.example.com');
+  expect(remote).toContain('<output>https://yana.example.com/connect-phone#code</output>');
   expect(remote).toContain('<bdi dir="ltr">https://yana.example.com</bdi>');
   expect(remote).not.toContain('192.168.1.10');
   expect(remote).not.toContain('home network');
   const local = connect(null);
+  expect(local).toContain('<output>http://192.168.1.10:3000/connect-phone#code</output>');
   expect(local).toContain('<bdi dir="ltr">http://192.168.1.10:3000</bdi>');
   expect(local).toContain('home network');
 });
