@@ -1,16 +1,24 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Logger } from '@nestjs/common';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
+import { kindOf } from '../quiet-errors';
 import * as schema from './schema';
 
 export { schema };
 export type Db = NodePgDatabase<typeof schema>;
 
+const logger = new Logger('Database');
+
 export function createDb(url: string): { db: Db; pool: pg.Pool } {
   const pool = new pg.Pool({ connectionString: url, max: 10 });
+  // PostgreSQL ends its connections as it restarts. Without these, that error ends the server too: of a connection that
+  // waits in the pool, and of one in use between two queries, whose next query then fails. The pool makes new ones.
+  pool.on('error', (error) => logger.warn(`A database connection ended: ${kindOf(error)}`));
+  pool.on('connect', (client) => client.on('error', () => {}));
   return { db: drizzle(pool, { schema }), pool };
 }
 
