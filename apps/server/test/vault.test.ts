@@ -532,7 +532,9 @@ describe('vault: API keys', () => {
     const id = card.json.id as string;
     const { rows } = await yana.db.pool.query('select sealed, details from vault_items where id = $1', [id]);
     expect(rows[0].sealed).not.toContain('4242424242424242');
-    expect(JSON.stringify(rows[0].details)).not.toContain('123');
+    // The contact's random id may hold these three digits itself.
+    expect(rows[0].details.contactId).toBe(contact.json.id);
+    expect(JSON.stringify({ ...rows[0].details, contactId: null })).not.toContain('123');
 
     await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
     const value = async (field?: string) =>
