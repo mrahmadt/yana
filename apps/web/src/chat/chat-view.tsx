@@ -177,6 +177,7 @@ import {
   watchAttached,
 } from './drafts';
 import { listenToChats } from './events';
+import { FirstPlugins } from './first-plugins';
 import { inUse, onUse } from './in-use';
 import { KeyAskCard } from './key-ask-card';
 import { LoginAskCard } from './login-ask-card';
@@ -956,6 +957,11 @@ export function ChatView({
     requestAnimationFrame(() => element?.setSelectionRange(text.length, text.length));
   };
 
+  const away = draft !== '' || attached.length > 0;
+  const starters = fresh && assistant && (
+    <Starters key={assistant.id} assistantId={assistant.id} away={away} onChoose={start} />
+  );
+
   const drop = useFileDrop((files, folders) => {
     void attach(files);
     if (folders.length > 0) setAttachProblem(t('files.noFolders'));
@@ -1481,14 +1487,16 @@ export function ChatView({
           </Button>
         )}
       </form>
-      {fresh && assistant && (
-        <Starters
-          key={assistant.id}
-          assistantId={assistant.id}
-          away={draft !== '' || attached.length > 0}
-          onChoose={start}
-        />
-      )}
+      {fresh &&
+        assistant &&
+        // The first thing to do with a new main assistant is to connect what the person uses; a cleared chat has ideas.
+        (assistant.isMain && !assistant.deletedThrough ? (
+          <FirstPlugins key={assistant.id} assistant={assistant} away={away}>
+            {starters}
+          </FirstPlugins>
+        ) : (
+          starters
+        ))}
       {results.dialogs}
       <FilePreview
         file={previewing}

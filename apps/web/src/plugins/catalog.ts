@@ -26,6 +26,19 @@ export function matches(
     .every((word) => text.includes(word));
 }
 
+// The plugins for one kind of thing, such as calendars, at most five: those of a category named after it, else those whose
+// name or summary speaks of it, first the ones that do so early. `words` are in the catalog's language, English.
+export function about(plugins: CatalogPlugin[], words: string[]): CatalogPlugin[] {
+  const said = new RegExp(`\\b(?:${words.join('|')})s?\\b`, 'i');
+  const place = ({ name, summary }: CatalogPlugin) => {
+    const at = `${name} ${summary}`.search(said);
+    return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+  };
+  const filed = plugins.filter(({ category }) => said.test(category));
+  const found = filed.length > 0 ? filed : plugins.filter(({ name, summary }) => said.test(`${name} ${summary}`));
+  return found.sort((a, b) => place(a) - place(b)).slice(0, 5);
+}
+
 // Whether one of the person's plugins is this one of the catalog: by its server's address or its place on GitHub, never
 // by its name. The commit may be an earlier one of the catalog.
 export function isOf(plugin: PluginView, entry: CatalogPlugin): boolean {

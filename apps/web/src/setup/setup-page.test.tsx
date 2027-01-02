@@ -21,13 +21,12 @@ afterAll(() => {
 });
 
 const progress: SetupProgress = {
-  steps: { server: 'done', ai: 'later', memory: 'pending', search: 'pending', remote: 'pending', assistant: 'pending' },
+  steps: { server: 'done', ai: 'later', memory: 'pending', search: 'pending', remote: 'pending' },
   finished: false,
   serverName: 'Home',
   publicUrl: 'https://home.example',
   backupDir: '/mnt/backups',
   timeZone: 'UTC',
-  mobileDownloadUrl: 'https://example.com',
   analytics: false,
 };
 
@@ -40,6 +39,7 @@ function page(step: string, signedIn = false) {
   client.setQueryData(['settings', 'search'], { settings: null, engines: [] });
   client.setQueryData(['ai', 'connections'], []);
   client.setQueryData(['ai', 'defaults'], { defaults: null, recommendedJudge: null });
+  client.setQueryData(['setup', 'assistant'], { id: 'one', name: 'Maya', kite: 'rokkaku-meadow', photo: null });
   const render = () =>
     renderToStaticMarkup(
       <QueryClientProvider client={client}>
@@ -114,20 +114,21 @@ it('does not offer to overwrite choices when the defaults could not be read', as
   expect(render()).toContain('Try again');
 });
 
-it('resumes at each pending option and keeps skipped choices on review', () => {
+it('resumes at each pending option, and ends on a page without the steps', () => {
   const { client, render } = page('', true);
   const steps = { ...progress.steps };
   for (const [step, title] of [
     ['memory', 'Assistant memory'],
     ['search', 'Web search'],
     ['remote', 'Access from anywhere'],
-    ['assistant', 'Meet your assistant'],
   ] as const) {
     expect(render()).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
     steps[step] = 'later';
     client.setQueryData(['setup', 'progress'], { ...progress, steps: { ...steps } });
   }
-  expect(render().match(/Set up</g)).toHaveLength(5);
+  const end = render();
+  expect(end).toContain('Maya needs an AI');
+  expect(end).not.toContain('Setup progress');
 });
 
 it('uses the first available assistant model regardless of the safety recommendation and keeps a saved choice', () => {

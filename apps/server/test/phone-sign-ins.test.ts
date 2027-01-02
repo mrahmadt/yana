@@ -182,7 +182,8 @@ describe('a QR code signs a phone in', () => {
 
   it('only when the computer that shows it allows the phone', async () => {
     expect((await yana.browser().post('/api/phone-links')).status).toBe(401);
-    const { id, code } = (await app.post('/api/phone-links')).json;
+    const { id, code, downloadUrl } = (await app.post('/api/phone-links')).json;
+    expect(downloadUrl).toBe('https://yana-assistants.com/download');
     const { phone, read: mine } = await read(code);
     // Read once.
     expect((await read(code)).read).toBeNull();

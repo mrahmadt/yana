@@ -1,4 +1,5 @@
 import type { SetupProgress, StepState } from '@app/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -7,30 +8,38 @@ import { ReviewStep } from './step-review';
 
 beforeAll(() => startI18n(['en']));
 
-const page = (ai: StepState, assistant: StepState) => {
+const page = (ai: StepState, rest: StepState = 'done') => {
   const progress: SetupProgress = {
-    steps: { server: 'done', ai, memory: 'done', search: 'later', remote: 'pending', assistant },
+    steps: { server: 'done', ai, memory: 'done', search: rest, remote: rest },
     finished: false,
     serverName: 'Home',
     publicUrl: 'https://home.example.com',
     backupDir: './backups',
     timeZone: 'UTC',
-    mobileDownloadUrl: 'https://example.com',
     analytics: false,
   };
-  return renderToStaticMarkup(createElement(ReviewStep, { progress, onNext: () => {}, onOpen: () => {} }));
+  const client = new QueryClient();
+  client.setQueryData(['setup', 'assistant'], { id: 'felix', name: 'Felix', kite: 'delta-sky', photo: null });
+  const step = createElement(ReviewStep, { progress, onNext: () => {}, onConnectAi: () => {} });
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, step));
 };
 
 describe('the last page of the setup', () => {
-  it('starts the chat when an assistant and an AI are there', () => {
-    const html = page('done', 'done');
-    expect(html).toContain('Start chatting');
-    expect(html.match(/Set up</g)).toHaveLength(2);
+  it('has one button, which starts the chat', () => {
+    const html = page('done');
+    expect(html).toContain('You’re all set');
+    expect(html).toContain('Chat with Felix');
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).not.toContain('Not set up yet');
   });
 
-  it('says what is missing before anyone can chat', () => {
-    expect(page('later', 'done')).toContain('need an AI');
-    expect(page('done', 'later')).toContain('Create your first assistant');
-    expect(page('done', 'later')).not.toContain('Start chatting');
+  it('names in one sentence what was left for later', () => {
+    expect(page('done', 'later')).toContain('Not set up yet: Web search and Access from anywhere.');
+  });
+
+  it('leads to the AI, which the assistant cannot answer without', () => {
+    const html = page('later');
+    expect(html).toMatch(/Felix needs an AI.*Connect an AI/);
+    expect(html).not.toContain('Chat with');
   });
 });

@@ -26,11 +26,12 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { type Auth, authHeaders, oneTimeCode } from '../auth';
+import type { Config } from '../config';
 import { UnauthorizedException } from '../errors';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { RemoteAccessService } from '../remote/remote.service';
-import { AUTH } from '../tokens';
+import { AUTH, CONFIG } from '../tokens';
 import { PhonesService } from './phones.service';
 import { SignIns } from './sign-ins';
 
@@ -114,12 +115,17 @@ export class PhoneLinksController {
   constructor(
     @Inject(SignIns) private readonly signIns: SignIns,
     @Inject(RemoteAccessService) private readonly remote: RemoteAccessService,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   @Post()
   @Header('cache-control', 'no-store')
   async make(@Req() request: AuthedRequest): Promise<PhoneLink> {
-    return { ...this.signIns.link(request.user?.id ?? ''), address: await this.remote.anywhereAddress() };
+    return {
+      ...this.signIns.link(request.user?.id ?? ''),
+      address: await this.remote.anywhereAddress(),
+      downloadUrl: this.config.MOBILE_DOWNLOAD_URL,
+    };
   }
 
   @Get(':id')

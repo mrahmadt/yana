@@ -1,48 +1,37 @@
-import type { SetupProgress, TrackedStep } from '@app/contracts';
-import {
-  Brain,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Globe,
-  type LucideIcon,
-  MessageCircle,
-  QrCode,
-  Server,
-  Smartphone,
-  Sparkles,
-} from 'lucide-react';
-import { QRCodeSVG } from 'qrcode.react';
-import { useId, useState } from 'react';
+import type { SetupProgress } from '@app/contracts';
+import { type Ref, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
+import { AssistantMark, Kite } from '../components/kite';
+import { Loading } from '../components/loading';
+import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
-import { StepFooter, type StepProps } from './footer';
+import { formatList } from '../i18n/format';
+import { useFirstAssistant } from './first-assistant';
 
-const ROWS: { step: TrackedStep; Icon: LucideIcon }[] = [
-  { step: 'server', Icon: Server },
-  { step: 'ai', Icon: Sparkles },
-  { step: 'memory', Icon: Brain },
-  { step: 'search', Icon: Globe },
-  { step: 'remote', Icon: Smartphone },
-  { step: 'assistant', Icon: MessageCircle },
-];
+// What can wait, and is in Settings too.
+const CAN_WAIT = ['server', 'memory', 'search', 'remote'] as const;
 
-// An assistant is there and an AI answers for it.
-export const canChat = (progress: SetupProgress) => progress.steps.ai === 'done' && progress.steps.assistant === 'done';
+// The kites that fly beside the assistant's own.
+const BESIDE = ['delta-meadow', 'round-saffron', 'sled-rose'];
 
-// The last page: start now, or first set up what was left for later.
+// The last page: the first assistant is made, and the chat is one press away. Without an AI it cannot answer yet, so the
+// page leads to that step instead.
 export function ReviewStep({
   progress,
+  heading,
   onNext,
-  onBack,
-  onOpen,
-}: StepProps & { progress: SetupProgress; onOpen: (step: TrackedStep) => void }) {
+  onConnectAi,
+}: {
+  progress: SetupProgress;
+  heading?: Ref<HTMLHeadingElement>;
+  onNext: () => void;
+  onConnectAi: () => void;
+}) {
   const { t } = useTranslation();
+  const assistant = useFirstAssistant();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showCode, setShowCode] = useState(false);
-  const codeId = useId();
 
   const finish = async () => {
     setBusy(true);
@@ -56,96 +45,49 @@ export function ReviewStep({
     }
   };
 
-  const ready = canChat(progress);
-  const left = ROWS.filter(({ step }) => progress.steps[step] !== 'done');
-  const done = ROWS.filter(({ step }) => progress.steps[step] === 'done');
+  if (assistant.isPending) return <Loading label={t('setup.page.loading')} page />;
+  if (!assistant.data)
+    return (
+      <LoadProblem error={assistant.error} whole busy={assistant.isFetching} onRetry={() => void assistant.refetch()} />
+    );
+
+  const ai = progress.steps.ai === 'done';
+  const { name, kite } = assistant.data;
+  const left = CAN_WAIT.filter((step) => progress.steps[step] !== 'done');
+  const [first, second] = BESIDE.filter((other) => other !== kite);
   return (
-    <div className="stack-24">
-      <p className="supporting">
-        {ready
-          ? t('setup.review.start', { server: progress.serverName })
-          : t(progress.steps.ai === 'done' ? 'setup.review.needsAssistant' : 'setup.review.needsAi')}
-      </p>
-      {error && <Notice tone="error">{error}</Notice>}
-      <div>
-        <Button variant="primary" onClick={finish} busy={busy}>
-          {t(ready ? 'setup.review.chat' : 'setup.review.open')}
-        </Button>
+    <main className="setup-end stack-24">
+      <div className="setup-end-kites" aria-hidden="true">
+        {first && <Kite kite={first} size="large" />}
+        <AssistantMark assistant={{ ...assistant.data, newest: null }} size="large" />
+        {second && <Kite kite={second} size="large" />}
       </div>
-
-      <section className="stack-8" aria-labelledby={`${codeId}-left`}>
-        <h2 className="label" id={`${codeId}-left`}>
-          {t('setup.review.left')}
-        </h2>
-        <ul className="card row-card">
-          {left.map(({ step, Icon }) => (
-            <li key={step} className="row-line">
-              <span className="icon-tile">
-                <Icon size={18} aria-hidden="true" />
-              </span>
-              <span className="tight grow">
-                <span className="label">{t(`setup.review.rows.${step}`)}</span>
-                <span className="supporting">{t(`setup.review.about.${step}`)}</span>
-              </span>
-              <Button onClick={() => onOpen(step)}>
-                {t('setup.review.setUp')}
-                <span className="visually-hidden"> {t(`setup.review.rows.${step}`)}</span>
-              </Button>
-            </li>
-          ))}
-          <li>
-            <div className="row-line">
-              <span className="icon-tile">
-                <QrCode size={18} aria-hidden="true" />
-              </span>
-              <span className="tight grow">
-                <span className="label">{t('setup.review.mobileTitle')}</span>
-                <span className="supporting">{t('setup.review.mobileText')}</span>
-              </span>
-              <Button aria-expanded={showCode} aria-controls={codeId} onClick={() => setShowCode(!showCode)}>
-                {t(showCode ? 'setup.review.hideCode' : 'setup.review.showCode')}
-                {showCode ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
-              </Button>
-            </div>
-            <div id={codeId} className="stack setup-code" hidden={!showCode}>
-              <div className="qr">
-                <QRCodeSVG
-                  value={progress.mobileDownloadUrl}
-                  size={184}
-                  marginSize={4}
-                  title={t('setup.review.qrTitle')}
-                />
-              </div>
-              <p>
-                <a href={progress.mobileDownloadUrl} target="_blank" rel="noreferrer">
-                  {t('setup.review.openDownload')}
-                </a>
-              </p>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      {done.length > 0 && (
-        <section className="stack-8" aria-labelledby={`${codeId}-done`}>
-          <h2 className="label" id={`${codeId}-done`}>
-            {t('setup.review.done')}
-          </h2>
-          <ul className="card row-card">
-            {done.map(({ step }) => (
-              <li key={step} className="row-line short">
-                <Check size={16} className="done" aria-hidden="true" />
-                <span className="grow">{t(`setup.review.rows.${step}`)}</span>
-                <Button variant="tonal" onClick={() => onOpen(step)}>
-                  {t('setup.review.review')}
-                  <span className="visually-hidden"> {t(`setup.review.rows.${step}`)}</span>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
+      <div className="stack-8">
+        <h1 ref={heading} tabIndex={-1}>
+          {t(ai ? 'setup.review.allSet' : 'setup.review.missingTitle')}
+        </h1>
+        <p>{t(ai ? 'setup.review.ready' : 'setup.review.needsAi', { name })}</p>
+      </div>
+      {error && <Notice tone="error">{error}</Notice>}
+      {ai ? (
+        <Button variant="primary" onClick={finish} busy={busy}>
+          {t('setup.review.chat', { name })}
+        </Button>
+      ) : (
+        <div className="stack-8">
+          <Button variant="primary" disabled={busy} onClick={onConnectAi}>
+            {t('setup.review.connectAi')}
+          </Button>
+          <Button variant="quiet" onClick={finish} busy={busy}>
+            {t('setup.review.skip')}
+          </Button>
+        </div>
       )}
-      <StepFooter onBack={onBack} />
-    </div>
+      {ai && left.length > 0 && (
+        <p className="supporting">
+          {t('setup.review.left', { list: formatList(left.map((step) => t(`setup.review.steps.${step}`))) })}
+        </p>
+      )}
+    </main>
   );
 }

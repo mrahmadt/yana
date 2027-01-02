@@ -8,8 +8,8 @@ import { Loading } from '../components/loading';
 import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { SetUpSuggested } from '../plugins/suggested';
-import { MeetForm } from '../setup/step-assistant';
 import { useAssistants } from './data';
+import { MeetForm } from './meet-form';
 import type { ShellContext } from './shell';
 import { FirstSpace } from './shell';
 
@@ -63,7 +63,6 @@ export function NewAssistantPage() {
     <div className="page meet-page stack-24">
       <PageHead title={t('pages.newAssistant')} intro={t('pages.newAssistantIntro')} />
       <MeetForm
-        saved={null}
         aiReady={Boolean(defaults.data?.defaults)}
         others={assistants.data ?? []}
         save={async (body) => {

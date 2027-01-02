@@ -60,7 +60,8 @@ export type PhoneApprovalsInput = z.output<typeof PhoneApprovalsSchema>;
 
 // POST /api/phone-links: a QR code of a signed-in computer. GET /api/phone-links/:id: what became of it; `phone`: the
 // one that read it and waits for Allow. `address`: where a phone reaches this server from anywhere, null without one.
-export type PhoneLink = { id: string; code: string; address: string | null };
+// `downloadUrl`: the page to get the phone app from.
+export type PhoneLink = { id: string; code: string; address: string | null; downloadUrl: string };
 export type PhoneLinkState = { state: SignInState; phone: (Device & { number: string }) | null };
 export const PhoneLinkAnswerSchema = z.strictObject({ allow: z.boolean() });
 // POST /api/sign-in/phone-link, by the phone that read the code. Null: the code has ended or was read before.

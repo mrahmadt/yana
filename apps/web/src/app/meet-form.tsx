@@ -1,32 +1,13 @@
-import {
-  type AiDefaultsView,
-  type AssistantDraft,
-  type AssistantView,
-  defaultKite,
-  type FirstAssistant,
-  type Personality,
-  type PluginSuggestion,
-} from '@app/contracts';
-import { useQuery } from '@tanstack/react-query';
+import type { AssistantDraft, AssistantView, FirstAssistant, Personality, PluginSuggestion } from '@app/contracts';
 import { CalendarDays, GraduationCap, Mail, Plane, ReceiptText, Users } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { freeKite, LookChoice, PersonalityChoice } from '../components/assistant-look';
 import { AssistantMark } from '../components/kite';
-import { Loading, Waiting } from '../components/loading';
+import { Waiting } from '../components/loading';
 import { Button, Field, Notice } from '../components/ui';
-import { ChooseSuggested, SetUpSuggested } from '../plugins/suggested';
-import { StepFooter, type StepProps } from './footer';
-
-// The suggested names are names, not text.
-const SUGGESTED_NAMES: Record<Personality, string> = {
-  warm: 'Felix',
-  calm: 'Adam',
-  playful: 'Lina',
-  direct: 'Omar',
-  thoughtful: 'Maya',
-};
+import { ChooseSuggested } from '../plugins/suggested';
 
 // The starting points offered for the instructions; their words are under setup.assistant.starters.
 const STARTERS = [
@@ -38,99 +19,36 @@ const STARTERS = [
   { id: 'trips', Icon: Plane },
 ] as const;
 
-type Saved = FirstAssistant & { id: string };
-
-export const useFirstAssistant = (enabled = true) =>
-  useQuery({
-    queryKey: ['setup', 'assistant'],
-    queryFn: () => api<{ assistant: Saved | null }>('GET', '/api/setup/assistant'),
-    enabled,
-  });
-
-export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
-  const { t } = useTranslation();
-  const saved = useFirstAssistant();
-  const defaults = useQuery({
-    queryKey: ['ai', 'defaults'],
-    queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
-  });
-  // What to set up for the assistant once it is saved.
-  const [setUp, setSetUp] = useState<{ chosen: PluginSuggestion[]; assistant: Saved }>();
-  if (setUp)
-    return (
-      <SetUpSuggested
-        {...setUp}
-        doneLabel={t('plugins.suggested.continue')}
-        heading={(title, intro) => (
-          <div className="stack-8">
-            <h2>{title}</h2>
-            <p className="supporting">{intro}</p>
-          </div>
-        )}
-        onDone={onNext}
-      />
-    );
-  if (saved.isPending || defaults.isPending) return <Loading label={t('setup.assistant.loading')} page />;
-  return (
-    <MeetForm
-      saved={saved.data?.assistant ?? null}
-      aiReady={Boolean(defaults.data?.defaults)}
-      save={(body) => api('PUT', '/api/setup/assistant', body)}
-      intro={t('setup.assistant.intro')}
-      submitLabel={saved.data?.assistant ? t('setup.assistant.saveAndContinue') : t('setup.assistant.create')}
-      onNext={async (chosen) => {
-        const assistant =
-          chosen.length > 0 ? (await api<{ assistant: Saved | null }>('GET', '/api/setup/assistant')).assistant : null;
-        if (assistant) setSetUp({ chosen, assistant });
-        else onNext();
-      }}
-      onBack={onBack}
-      onLater={onLater}
-    />
-  );
-}
-
 // Meeting a new assistant: a start to pick and what it helps with, and beside them the assistant as it takes shape.
-// `others`: the space's assistants, when it is made in the app and not in the first-time setup. Then no name is
-// suggested, so that it does not take the name of one the space has, and Create is with the assistant itself.
-// `onNext` gets the suggested plugins that the person chose, to set up now that the assistant is there.
+// `others`: the space's assistants. `onNext` gets the suggested plugins that the person chose, to set up now that the assistant is there.
 export function MeetForm({
-  saved,
   aiReady,
   save,
-  intro,
-  submitLabel,
   others,
   onNext,
   onBack,
-  onLater,
-}: Omit<StepProps, 'onNext'> & {
-  onNext: (chosen: PluginSuggestion[]) => void | Promise<void>;
-  saved: Saved | null;
+}: {
   aiReady: boolean;
   save: (body: FirstAssistant) => Promise<unknown>;
-  intro?: string;
-  submitLabel?: string;
-  others?: AssistantView[];
+  others: AssistantView[];
+  onNext: (chosen: PluginSuggestion[]) => void | Promise<void>;
+  onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const [instructions, setInstructions] = useState(saved?.instructions ?? '');
+  const [instructions, setInstructions] = useState('');
   // The start that was picked last, until the person types; and how many were, so that each begins its help again.
   const [starter, setStarter] = useState<string | null>(null);
   const [starts, setStarts] = useState(0);
   // The person's own text that a start took the place of.
   const [replaced, setReplaced] = useState<string | null>(null);
-  const [personality, setPersonality] = useState<Personality | null>(saved ? saved.personality : 'warm');
-  const [automatic] = useState(() =>
-    saved ? defaultKite(saved.id) : freeKite((others ?? []).map((assistant) => assistant.kite)),
-  );
-  const [look, setLook] = useState({ kite: saved?.kite ?? automatic, photo: saved?.photo ?? null });
-  // What the person typed as the name, or null while the field holds the personality's name.
-  const [typedName, setTypedName] = useState<string | null>(saved?.name ?? null);
+  const [personality, setPersonality] = useState<Personality | null>('warm');
+  const [automatic] = useState(() => freeKite(others.map((assistant) => assistant.kite)));
+  const [look, setLook] = useState<{ kite: string; photo: string | null }>({ kite: automatic, photo: null });
+  const [name, setName] = useState('');
   const nameInput = useRef<HTMLInputElement>(null);
   const [nameMissing, setNameMissing] = useState(false);
   // What the person typed as the About, or null while it follows the AI's.
-  const [typedAbout, setTypedAbout] = useState<string | null>(saved?.about || null);
+  const [typedAbout, setTypedAbout] = useState<string | null>(null);
   const [aiAbout, setAiAbout] = useState<{ for: string; about: string } | null>(null);
   // The About being written, and the text it is for.
   const writing = useRef<{ for: string; about: Promise<string | null> } | null>(null);
@@ -143,7 +61,6 @@ export function MeetForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const name = typedName ?? (!others && personality ? SUGGESTED_NAMES[personality] : '');
   // An About written for another text is not this assistant's.
   const about = typedAbout ?? (aiAbout?.for === instructions.trim() ? aiAbout.about : null);
 
@@ -156,7 +73,7 @@ export function MeetForm({
       // The person wrote the About: only the plugins are asked for.
       if (askedFor.current !== goal) {
         askedFor.current = goal;
-        void api<AssistantDraft>('POST', '/api/assistants/draft', { mode: 'plugins', goal, assistantId: saved?.id })
+        void api<AssistantDraft>('POST', '/api/assistants/draft', { mode: 'plugins', goal })
           .then((draft) => {
             if (askedFor.current === goal) setSuggested(draft.plugins);
           })
@@ -169,7 +86,6 @@ export function MeetForm({
     const request = api<AssistantDraft>('POST', '/api/assistants/draft', {
       mode: 'about',
       suggest: true,
-      assistantId: saved?.id,
       goal,
       name: name || undefined,
       personality,
@@ -235,7 +151,6 @@ export function MeetForm({
 
   return (
     <form className="meet stack-24" onSubmit={submit} noValidate>
-      {intro && <p className="supporting">{intro}</p>}
       {!aiReady && (
         <Notice>
           <p>{t('setup.assistant.noAi')}</p>
@@ -300,7 +215,6 @@ export function MeetForm({
                 name={name}
                 personality={personality}
                 onText={setInstructions}
-                assistantId={saved?.id}
                 onAbout={(value, written) => {
                   // An About still being written is for the words before.
                   writing.current = null;
@@ -358,7 +272,6 @@ export function MeetForm({
           <AssistantMark assistant={{ id: '', ...look, newest: null }} size="large" />
           <Field
             label={t('setup.assistant.name')}
-            hint={!others && typedName === null && name ? t('setup.assistant.nameHint') : undefined}
             error={nameMissing && !name.trim() ? t('setup.assistant.nameMissing') : undefined}
           >
             {(props) => (
@@ -368,41 +281,21 @@ export function MeetForm({
                 className="input"
                 maxLength={80}
                 value={name}
-                onChange={(event) => setTypedName(event.target.value)}
+                onChange={(event) => setName(event.target.value)}
               />
             )}
           </Field>
-          <PersonalityChoice
-            value={personality}
-            onChange={(id) => {
-              setPersonality(id);
-              if (typedName?.trim() === '') setTypedName(null);
-            }}
-          />
+          <PersonalityChoice value={personality} onChange={setPersonality} />
           <LookChoice {...look} automatic={automatic} photoTitle={t('setup.assistant.photoTitle')} onChange={setLook} />
-          {others && (
-            <>
-              {error && <Notice tone="error">{error}</Notice>}
-              <Button type="submit" variant="primary" busy={busy}>
-                {name.trim() ? t('setup.assistant.createNamed', { name: name.trim() }) : t('setup.assistant.create')}
-              </Button>
-              <Button variant="quiet" onClick={onBack}>
-                {t('common.cancel')}
-              </Button>
-            </>
-          )}
+          {error && <Notice tone="error">{error}</Notice>}
+          <Button type="submit" variant="primary" busy={busy}>
+            {name.trim() ? t('setup.assistant.createNamed', { name: name.trim() }) : t('setup.assistant.create')}
+          </Button>
+          <Button variant="quiet" onClick={onBack}>
+            {t('common.cancel')}
+          </Button>
         </section>
       </div>
-      {!others && (
-        <>
-          {error && <Notice tone="error">{error}</Notice>}
-          <StepFooter onBack={onBack} later={onLater}>
-            <Button type="submit" variant="primary" busy={busy}>
-              {submitLabel}
-            </Button>
-          </StepFooter>
-        </>
-      )}
     </form>
   );
 }

@@ -875,7 +875,7 @@
         "parts": {
           "server": "Una revisión rápida, tu cuenta y un nombre",
           "ai": "Conecta la IA que ya usas; luego, la memoria y la búsqueda web",
-          "assistant": "Úsalo desde tu teléfono y elige en qué te ayuda"
+          "remote": "Usa Yana desde tu teléfono, también fuera de casa"
         },
         "needed": "Necesario",
         "canWait": "Puede esperar",
@@ -1198,7 +1198,6 @@
         "memory": "Memoria de los asistentes",
         "search": "Búsqueda web",
         "remote": "Acceso desde cualquier lugar",
-        "assistant": "Conoce a tu asistente",
         "security": "Protege tu cuenta"
       },
       "onlyAdmin": "Solo el administrador puede configurar este servidor. Iniciaste sesión como {{email}}.",
@@ -1210,52 +1209,34 @@
       "parts": {
         "server": "Tu servidor",
         "ai": "Tu IA",
-        "assistant": "Tu asistente"
+        "remote": "Tus dispositivos"
       }
     },
     "review": {
-      "rows": {
+      "steps": {
         "server": "Tu servidor",
-        "ai": "Conexión de IA y modelos",
         "memory": "Memoria de los asistentes",
         "search": "Búsqueda web",
-        "remote": "Acceso desde cualquier lugar",
-        "assistant": "Tu primer asistente"
+        "remote": "Acceso desde cualquier lugar"
       },
-      "review": "Revisar",
-      "setUp": "Configurar",
-      "mobileTitle": "Yana en tu teléfono",
-      "mobileText": "Escanea un código para descargar la app",
-      "qrTitle": "Página de descarga de la app móvil",
-      "openDownload": "Abrir la página de descarga",
-      "ready": "Ya puedes usar {{name}}",
-      "serverReady": "{{name}} ya está en marcha",
-      "start": "{{server}} ya está en marcha. Puedes empezar ahora.",
-      "needsAi": "Tus asistentes necesitan una IA para poder responder. Conecta una abajo, o más tarde en Configuración.",
-      "needsAssistant": "Crea tu primer asistente abajo, o más tarde en Yana.",
-      "chat": "Empezar a chatear",
-      "open": "Abrir Yana",
-      "left": "También puedes hacer esto ahora, o más tarde en Configuración",
-      "done": "Hecho",
-      "about": {
-        "server": "Su nombre y zona horaria",
-        "ai": "Los asistentes necesitan una para responder",
-        "memory": "Cómo recuerdan los asistentes lo importante",
-        "search": "Los asistentes pueden buscar cosas en la web",
-        "remote": "Usa Yana fuera de casa",
-        "assistant": "Elige en qué te ayuda"
-      },
-      "showCode": "Mostrar código",
-      "hideCode": "Ocultar código"
+      "allSet": "Todo listo",
+      "ready": "Ya puedes hablar con {{name}}. Saluda y pide lo primero que necesites.",
+      "chat": "Chatear con {{name}}",
+      "left": "Aún sin configurar: {{list}}. Puedes hacerlo más tarde en Configuración.",
+      "missingTitle": "Falta una cosa",
+      "needsAi": "{{name}} necesita una IA para poder responderte.",
+      "connectAi": "Conectar una IA",
+      "skip": "Hacerlo más tarde"
+    },
+    "firstAssistant": {
+      "instructions": "Ayúdame con mi vida diaria: planea mi día y mi semana, lleva la cuenta de lo que viene, recuérdame las cosas antes de la fecha límite, responde mis preguntas y busca información. Usa un tono amable y práctico, y sugiere el siguiente paso cuando ayude.",
+      "about": "Ayuda con tu día, tus planes y cualquier pregunta."
     },
     "footer": {
       "back": "Atrás",
       "later": "Configurar más tarde"
     },
     "assistant": {
-      "loading": "Cargando tu asistente…",
-      "intro": "Tu primer asistente es el asistente principal de tu espacio, Personal. Ayuda con cualquier cosa y, más adelante, reparte trabajo a otros asistentes que agregues allí.",
-      "saveAndContinue": "Guardar y continuar",
       "create": "Crear asistente",
       "noAi": "La ayuda para escribir necesita una conexión de IA. Puedes crear tu asistente ahora y conectar una IA más tarde.",
       "instructions": "¿En qué debe ayudarte este asistente?",
@@ -1294,7 +1275,6 @@
         }
       },
       "name": "Nombre",
-      "nameHint": "Sugerido según la personalidad. Escribe otro si quieres.",
       "aboutPreview": "Cómo verán a {{name}} tus otros asistentes",
       "thisAssistant": "este asistente",
       "edit": "Editar",
@@ -1564,6 +1544,33 @@
         "title": "Buscar algo",
         "hint": "Busco y muestro de dónde salió",
         "text": "Búscame esto: "
+      }
+    },
+    "connect": {
+      "title": "Conecta lo que usas",
+      "text": "Así puedo ayudarte con tu día a día real. También puedes hacerlo más tarde.",
+      "intro": "Para {{name}}. No se agrega nada hasta que presiones «Agregar».",
+      "added": "Se agregó {{name}}",
+      "browse": "Explorar todos los plugins",
+      "email": {
+        "name": "Correo",
+        "hint": "Leer, ordenar y preparar respuestas",
+        "title": "Conecta tu correo"
+      },
+      "calendar": {
+        "name": "Calendario",
+        "hint": "Ver y planear tus días",
+        "title": "Conecta tu calendario"
+      },
+      "files": {
+        "name": "Archivos",
+        "hint": "Buscar y leer documentos",
+        "title": "Conecta tus archivos"
+      },
+      "tasks": {
+        "name": "Tareas",
+        "hint": "Llevar tus listas de pendientes",
+        "title": "Conecta tus tareas"
       }
     },
     "showMore_one": "Mostrar {{count}} más",
@@ -2121,7 +2128,13 @@
       "changeServer": "Cambiar de servidor",
       "changeText": "Puedes volver a este servidor más tarde; quizá debas iniciar sesión de nuevo.",
       "privacy": "Política de privacidad",
-      "terms": "Términos"
+      "terms": "Términos",
+      "appTitle": "Descargar la app",
+      "appText": "Escanea un código con tu teléfono para descargarla",
+      "appQrTitle": "Página de descarga de la app móvil",
+      "appOpen": "Abrir la página de descarga",
+      "showCode": "Mostrar código",
+      "hideCode": "Ocultar código"
     },
     "space": {
       "photo": "Foto del espacio",
@@ -4242,7 +4255,6 @@
       "setUpTitle": "Prepara los plugins de {{name}}",
       "setUpText": "{{name}} ya está listo. Agrega ahora los plugins que quieras, o más tarde en Plugins.",
       "toChat": "Continuar al chat",
-      "continue": "Continuar",
       "switchTitle": "Sugerencias",
       "switch": "Sugerir plugins, habilidades y rutinas",
       "switchText": "Plugins cuando cambien las instrucciones de {{name}} o una tarea necesite uno, habilidades para las formas de trabajar que enseñes en el chat y rutinas para el trabajo que pidas una y otra vez. Cada dos semanas, {{name}} también repasa tu chat en busca de las tres cosas. No se agrega nada hasta que digas que sí.",

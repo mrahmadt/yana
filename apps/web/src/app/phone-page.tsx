@@ -8,8 +8,9 @@ import {
   type SignInState,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, ChevronUp, QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
@@ -59,6 +60,38 @@ export function PhonePage() {
 
 const EVERY_MS = 2000;
 
+// The code to download the app, closed at first: the page has the code that connects a phone too.
+function GetApp({ url }: { url: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="card row-card">
+      <div className="row-line">
+        <span className="icon-tile">
+          <QrCode size={18} aria-hidden="true" />
+        </span>
+        <span className="tight grow">
+          <span className="label">{t('settings.phone.appTitle')}</span>
+          <span className="supporting">{t('settings.phone.appText')}</span>
+        </span>
+        <Button aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          {t(open ? 'settings.phone.hideCode' : 'settings.phone.showCode')}
+          {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+        </Button>
+      </div>
+      <div id={id} className="stack app-code" hidden={!open}>
+        <div className="qr">
+          <QRCodeSVG value={url} size={184} marginSize={4} title={t('settings.phone.appQrTitle')} />
+        </div>
+        <p>
+          <OutLink href={url}>{t('settings.phone.appOpen')}</OutLink>
+        </p>
+      </div>
+    </div>
+  );
+}
+
 // The QR code is good for one phone and a few minutes; a used or old one gives way to a new one while the page is open.
 function ConnectPhone() {
   const { t } = useTranslation();
@@ -105,6 +138,7 @@ function ConnectPhone() {
 
   return (
     <section className="stack" aria-labelledby="connect-phone">
+      {link.data && <GetApp url={link.data.downloadUrl} />}
       <h2 id="connect-phone">{t('settings.phone.connectTitle')}</h2>
       <p>{t('settings.phone.connectText')}</p>
       {allowed && <Notice tone="success">{t('settings.phone.allowed')}</Notice>}
