@@ -8,7 +8,7 @@ import {
 import { Check, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link, Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
+import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { errorText } from '../api';
 import { ModeNote } from '../app/approvals-page';
 import { useAssistants } from '../app/data';

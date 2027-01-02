@@ -37,6 +37,7 @@ export function PluginsPage() {
   // The one server of a package that is nothing else.
   const [named, setNamed] = useState<PackageServer | null>(null);
   const navigate = useNavigate();
+  const { search } = useLocation();
   const plugins = usePlugins();
   // A plugin of the catalog that is being added.
   const [adding, setAdding] = useState<CatalogPlugin | null>(null);
@@ -93,7 +94,7 @@ export function PluginsPage() {
         <AddEntryDialog
           entry={adding}
           onClose={() => setAdding(null)}
-          onAdded={(plugin) => navigate(`${base}/${plugin.id}`)}
+          onAdded={(plugin) => navigate(`${base}/${plugin.id}`, { state: { search } })}
         />
       )}
       {writing && (
@@ -194,6 +195,7 @@ function PluginList({
   // The words that were asked for last.
   const [asked, setAsked] = useState('');
   const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   if (plugins.isPending || managed.isPending || catalog.isPending)
     return <Loading shape="rows" label={t('plugins.catalog.loading')} />;
   if (plugins.isError)
@@ -227,12 +229,23 @@ function PluginList({
       count: all.filter((entry) => entry.category === name).length,
     })),
   ];
-  const show = chips.find((chip) => chip.id === params.get('show'))?.id ?? '';
+  // Without the catalog there is nothing to choose from: the person's own are all there is.
+  const show = (listed && chips.find((chip) => chip.id === params.get('show'))?.id) || '';
   const looked = words.trim();
   const found = all.filter((entry) => isShown(entry, show, has(entry)) && matches(entry, looked));
 
+  const usersOf = (plugin: PluginView | undefined) =>
+    (assistants.data ?? []).filter((assistant) => plugin?.assistants.includes(assistant.id));
+  const namesOf = (users: ReturnType<typeof usersOf>) =>
+    users.length > 0 ? (
+      // The faces beside it say the names to a screen reader.
+      <span aria-hidden="true">{commaList(users.map((assistant) => assistant.name))}</span>
+    ) : (
+      assistants.data && t('plugins.yours.unused')
+    );
   const yours = [
     ...installations.map((row) => {
+      const users = usersOf(plugins.data.find((plugin) => plugin.id === row.id));
       const entry = managed.data?.catalog.find((item) => item.id === row.plugin);
       const name = entry?.name ?? row.plugin;
       return {
@@ -248,12 +261,15 @@ function PluginList({
               entry &&
               entry.image !== row.image && <span className="pill">{t('plugins.update.ready')}</span>
             }
-          />
+            note={namesOf(users)}
+          >
+            {users.length > 0 && <AssistantStack assistants={users} />}
+          </Line>
         ),
       };
     }),
     ...own.map((plugin) => {
-      const users = (assistants.data ?? []).filter((assistant) => plugin.assistants.includes(assistant.id));
+      const users = usersOf(plugin);
       const entry = listed?.find((each) => isOf(plugin, each));
       const does = entry?.summary ?? plugin.skills[0]?.description ?? holds.plugin(plugin);
       const broken = plugin.blocked ? undefined : brokenAccount(plugin);
@@ -278,14 +294,7 @@ function PluginList({
             mark={
               state && <span className={`pill ${plugin.blocked ? 'danger' : broken ? 'warning' : ''}`}>{state}</span>
             }
-            note={
-              users.length > 0 ? (
-                // The faces beside it say the names to a screen reader.
-                <span aria-hidden="true">{commaList(users.map((assistant) => assistant.name))}</span>
-              ) : (
-                assistants.data && t('plugins.yours.unused')
-              )
-            }
+            note={namesOf(users)}
           >
             {users.length > 0 && <AssistantStack assistants={users} />}
             <RowMenu
@@ -345,16 +354,20 @@ function PluginList({
             : ''}
       </p>
       <div className="plugin-browse">
-        <div className="plugin-columns">
+        <div className={listed ? 'plugin-columns' : undefined}>
           {listed && (
             <FilterChips
               label={t('plugins.browse.category')}
               chips={chips}
               chosen={show}
-              onChoose={(id) => setParams(id ? { show: id } : {}, { replace: true })}
+              onChoose={(id) => {
+                setParams(id ? { show: id } : {}, { replace: true });
+                // The chips stay in view while the list scrolls: another category starts at its top.
+                if ((list.current?.getBoundingClientRect().top ?? 0) < 0) list.current?.scrollIntoView();
+              }}
             />
           )}
-          <div className="stack plugin-found">
+          <div ref={list} className="stack plugin-found">
             {count > 0 && (
               <div className="card plugin-lines">
                 {foundYours.length > 0 && (
@@ -452,6 +465,7 @@ function CatalogLine({
   const holds = useHolds();
   const managed = 'image' in entry;
   const to = managed ? `${base}/managed/${entry.id}` : `${base}/${own?.id ?? entry.id}`;
+  const { search } = useLocation();
   const label = t('plugins.addNamed', { name: isolate(entry.name) });
   return (
     <Line
@@ -473,7 +487,7 @@ function CatalogLine({
           {t('plugins.catalog.added')}
         </span>
       ) : managed ? (
-        <Link className="button tonal" to={to} aria-label={label}>
+        <Link className="button tonal" to={to} state={{ search }} aria-label={label}>
           {t('common.add')}
         </Link>
       ) : (

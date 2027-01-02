@@ -1,7 +1,7 @@
 import type { ManagedChange, ManagedInstallation } from '@app/contracts';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
+import { useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import type { ShellContext } from '../app/shell';
 import { Dialog } from '../components/overlay';
