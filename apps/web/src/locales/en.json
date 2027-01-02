@@ -4396,7 +4396,7 @@
       "more": "More in <name>{{category}}</name>",
       "includes": "Includes",
       "version": "Version",
-      "accountLater": "You connect your account after you install it."
+      "accountLater": "It runs on your server. You connect your account after you install it."
     },
     "settings": {
       "intro": "These settings apply to everyone on this server.",

@@ -37,7 +37,7 @@ import { OutLink } from '../i18n/links';
 import { isOf, isShown, useCatalog } from './catalog';
 import { usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
-import { PluginIcon, TIER_ICON, useHolds } from './parts';
+import { PluginIcon, TIER_ICON, useHolds, useListState } from './parts';
 import { CatalogLine } from './plugin-line';
 import { ServerDialog } from './server-dialog';
 
@@ -75,6 +75,7 @@ const CAN_ICON: Record<PluginCanIcon, LucideIcon> = {
 export function CatalogPage({ entry, back, base }: { entry: CatalogPlugin; back: ReactNode; base: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const list = useListState();
   const plugins = usePlugins();
   const [adding, setAdding] = useState(false);
   const added = plugins.data?.find((plugin) => isOf(plugin, entry));
@@ -110,7 +111,7 @@ export function CatalogPage({ entry, back, base }: { entry: CatalogPlugin; back:
         <AddEntryDialog
           entry={entry}
           onClose={() => setAdding(false)}
-          onAdded={(plugin) => navigate(`${base}/${plugin.id}`)}
+          onAdded={(plugin) => navigate(`${base}/${plugin.id}`, { state: list })}
         />
       )}
     </>
@@ -256,8 +257,8 @@ export function PluginInfo({
 
 // Three other plugins of the same category that the person does not have.
 function More({ entry, base }: { entry: Pick<CatalogPlugin, 'id' | 'category'>; base: string }) {
-  const { t } = useTranslation();
   const navigate = useNavigate();
+  const list = useListState();
   const plugins = usePlugins().data;
   const listed = useCatalog().data?.plugins;
   const [adding, setAdding] = useState<CatalogPlugin | null>(null);
@@ -288,7 +289,7 @@ function More({ entry, base }: { entry: Pick<CatalogPlugin, 'id' | 'category'>; 
         <AddEntryDialog
           entry={adding}
           onClose={() => setAdding(null)}
-          onAdded={(plugin) => navigate(`${base}/${plugin.id}`)}
+          onAdded={(plugin) => navigate(`${base}/${plugin.id}`, { state: list })}
         />
       )}
     </section>

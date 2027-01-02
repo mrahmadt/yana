@@ -8834,6 +8834,10 @@ a.file-card:hover {
   padding: var(--space-4) var(--space-8);
 }
 
+.plugin-found {
+  scroll-margin-block-start: var(--space-16);
+}
+
 .plugin-lines h2 {
   padding: var(--space-16) var(--space-8) var(--space-4);
 }
@@ -8979,6 +8983,7 @@ a.file-card:hover {
 
 .plugin-row-text > .pill {
   align-self: flex-start;
+  white-space: normal;
 }
 
 /* On a phone, who uses it goes under the words, which then keep the row's width. */
@@ -9156,6 +9161,13 @@ a.file-card:hover {
 .plugin-info-card hr {
   inline-size: 100%;
   margin: 0;
+  border: 0;
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.plugin-info-card .plugin-facts {
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
 }
 
 .plugin-point {

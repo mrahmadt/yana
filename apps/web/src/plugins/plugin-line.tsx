@@ -2,10 +2,10 @@ import type { CatalogPlugin, ManagedOverview, PluginView } from '@app/contracts'
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import { Button } from '../components/ui';
 import { isolate } from '../i18n/format';
-import { PluginIcon, TierBadge, useHolds } from './parts';
+import { PluginIcon, TierBadge, useHolds, useListState } from './parts';
 
 // One plugin of the list: the whole line opens its page. `note`: what it needs, or who uses it, on a wide page.
 export function Line({
@@ -23,12 +23,12 @@ export function Line({
   note?: ReactNode;
   children?: ReactNode;
 }) {
-  const { search } = useLocation();
+  const list = useListState();
   return (
     <li className="plugin-line">
       <PluginIcon plugin={plugin} />
       <span className="plugin-row-text">
-        <Link className="label plugin-line-name" to={to} state={{ search }}>
+        <Link className="label plugin-line-name" to={to} state={list}>
           <bdi>{plugin.name}</bdi>
         </Link>
         {text && (
@@ -62,6 +62,7 @@ export function CatalogLine({
   const holds = useHolds();
   const managed = 'image' in entry;
   const to = managed ? `${base}/managed/${entry.id}` : `${base}/${own?.id ?? entry.id}`;
+  const list = useListState();
   const label = t('plugins.addNamed', { name: isolate(entry.name) });
   return (
     <Line
@@ -83,7 +84,7 @@ export function CatalogLine({
           {t('plugins.catalog.added')}
         </span>
       ) : managed ? (
-        <Link className="button tonal" to={to} aria-label={label}>
+        <Link className="button tonal" to={to} state={list} aria-label={label}>
           {t('common.add')}
         </Link>
       ) : (

@@ -91,5 +91,9 @@ it('shows only the person’s plugins, without a search, when the admin turned t
   const off = page('', { file: { plugins: null, off: true } });
   expect(off.lines).toEqual(['own-1']);
   expect(off.html).not.toContain('type="search"');
+  // No column for the categories, which are not there.
+  expect(off.html).not.toContain('plugin-columns');
+  // An address that was kept from before.
+  expect(page('?show=free', { file: { plugins: null, off: true } }).lines).toEqual(['own-1']);
   expect(page('', { plugins: [], file: { plugins: null, off: true } }).html).toContain('You have no plugin yet.');
 });

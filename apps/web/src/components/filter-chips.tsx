@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { formatNumber } from '../i18n/format';
 
 export type FilterChip<Id> = {
@@ -22,8 +22,13 @@ export function FilterChips<Id extends string | null>({
   chosen: Id;
   onChoose: (id: Id) => void;
 }) {
+  const line = useRef<HTMLFieldSetElement>(null);
+  // Back on a page that had one chosen further on: it is in view, also in a line that scrolls sideways.
+  useEffect(() => {
+    line.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, []);
   return (
-    <fieldset className="plain-fieldset filter-chips">
+    <fieldset ref={line} className="plain-fieldset filter-chips">
       <legend className="visually-hidden">{label}</legend>
       {chips.map((chip) => {
         const on = chosen === chip.id;

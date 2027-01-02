@@ -4486,7 +4486,7 @@
       "more": "Más en <name>{{category}}</name>",
       "includes": "Incluye",
       "version": "Versión",
-      "accountLater": "Conectas tu cuenta después de instalarlo."
+      "accountLater": "Se ejecuta en tu servidor. Conectas tu cuenta después de instalarlo."
     },
     "settings": {
       "intro": "Esta configuración se aplica a todas las personas de este servidor.",

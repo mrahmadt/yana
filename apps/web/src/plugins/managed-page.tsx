@@ -1,7 +1,7 @@
 import type { ManagedChange, ManagedInstallation } from '@app/contracts';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
+import { useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import type { ShellContext } from '../app/shell';
 import { Dialog } from '../components/overlay';
@@ -263,8 +263,14 @@ export function ManagedPage() {
     return (
       <>
         <PluginInfo entry={entry} back={back} base={base} button={actions.map(button)} notices={problems}>
-          <p>{t('plugins.managed.local')}</p>
-          <p>{t(entry.access === 'installation' ? 'plugins.managed.noLogin' : 'plugins.info.accountLater')}</p>
+          {entry.access === 'installation' ? (
+            <>
+              <p>{t('plugins.managed.local')}</p>
+              <p>{t('plugins.managed.noLogin')}</p>
+            </>
+          ) : (
+            <p>{t('plugins.info.accountLater')}</p>
+          )}
         </PluginInfo>
         {dialog}
       </>

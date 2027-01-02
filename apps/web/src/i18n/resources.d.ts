@@ -1731,7 +1731,7 @@ export default interface Resources {
         "used": "Last used {{date}}"
       },
       "info": {
-        "accountLater": "You connect your account after you install it.",
+        "accountLater": "It runs on your server. You connect your account after you install it.",
         "asksFirst": "Asks first",
         "can": "What your assistants can do with it",
         "includes": "Includes",
