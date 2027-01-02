@@ -63,7 +63,6 @@ const EVERY_MS = 2000;
 function ConnectPhone() {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const { origin, protocol } = window.location;
   const link = useQuery({
     queryKey: ['phone-link'],
     queryFn: () => api<PhoneLink>('POST', '/api/phone-links'),
@@ -71,6 +70,8 @@ function ConnectPhone() {
     gcTime: 0,
   });
   const id = link.data?.id;
+  // The remote address when the server has one: this page may be open at an address that works only at home.
+  const address = link.data?.address ?? window.location.origin;
   const { data: now } = useQuery({
     queryKey: ['phone-link', id],
     queryFn: () => api<PhoneLinkState>('GET', `/api/phone-links/${id}`),
@@ -112,7 +113,7 @@ function ConnectPhone() {
       ) : link.data ? (
         <div className="qr">
           <QRCodeSVG
-            value={`${origin}${PHONE_LINK_PATH}#${link.data.code}`}
+            value={`${address}${PHONE_LINK_PATH}#${link.data.code}`}
             size={184}
             marginSize={4}
             title={t('settings.phone.qrTitle')}
@@ -121,13 +122,17 @@ function ConnectPhone() {
       ) : (
         <Loading label={t('settings.phone.qrLoading')} />
       )}
-      <div className="tight">
-        <p className="supporting">{t('settings.phone.address')}</p>
-        <p>
-          <bdi dir="ltr">{origin}</bdi>
-        </p>
-      </div>
-      {protocol === 'http:' && <Notice>{t('settings.phone.local')}</Notice>}
+      {!link.isPending && (
+        <>
+          <div className="tight">
+            <p className="supporting">{t('settings.phone.address')}</p>
+            <p>
+              <bdi dir="ltr">{address}</bdi>
+            </p>
+          </div>
+          {address.startsWith('http:') && <Notice>{t('settings.phone.local')}</Notice>}
+        </>
+      )}
       <ConfirmDialog
         open={!!phone}
         title={t('settings.phone.allowTitle')}

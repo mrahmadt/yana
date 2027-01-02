@@ -3,6 +3,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { deviceOf } from '@app/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { RemoteAccessService } from '../src/remote/remote.service';
+import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -214,6 +216,47 @@ describe('a QR code signs a phone in', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 4 * 60_000 });
     await app.post(`/api/phone-links/${link.id}/answer`, { allow: true });
     expect((await linked(second.phone, second.read.secret)).json).toEqual({ state: 'ended' });
+  });
+
+  it('at the address that works from anywhere, when there is one that works now', async () => {
+    const settings = yana.app.get(SettingsStore);
+    const remote = yana.app.get(RemoteAccessService);
+    const address = async () => (await app.post('/api/phone-links')).json.address;
+    expect(await address()).toBeNull();
+
+    await settings.update({ remote: { mode: 'custom', customUrl: 'https://yana.example.com' } });
+    expect(await address()).toBe('https://yana.example.com');
+
+    const id = crypto.randomUUID();
+    const publicUrl = `https://connect-${id}.example.com`;
+    const cloud = { installationId: id, publicUrl, tunnelUrl: 'https://connect.example.com' };
+    await settings.update({ remote: { mode: 'cloud', cloud } });
+    await settings.setSecret('cloud.credential', 'linked-server');
+    // The tunnel is down.
+    expect(await address()).toBeNull();
+
+    Object.assign(remote, { status: { state: 'connected', installationId: id, publicUrl } });
+    let enabled = true;
+    let paused = false;
+    const api = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        installation: { id, publicUrl, name: 'Home', enabled, createdAt: '2026-12-01T00:00:00Z' },
+        usage: { usedBytes: 10, limitBytes: 1_000, resetAt: '2027-01-01T00:00:00Z', paused },
+      }),
+    );
+    try {
+      expect(await address()).toBe(publicUrl);
+      paused = true;
+      expect(await address()).toBeNull();
+      paused = false;
+      enabled = false;
+      expect(await address()).toBeNull();
+    } finally {
+      api.mockRestore();
+      Object.assign(remote, { status: { state: 'offline' } });
+      await settings.setSecret('cloud.credential', null);
+      await settings.update({ remote: null });
+    }
   });
 });
 
