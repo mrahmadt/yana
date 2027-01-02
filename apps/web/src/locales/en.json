@@ -1930,7 +1930,8 @@
         "approvals": "Approvals",
         "notifications": "Notifications",
         "phone": "Mobile app",
-        "places": "Places"
+        "places": "Places",
+        "plugins": "Plugins"
       },
       "space": {
         "details": "Space details",
@@ -4180,7 +4181,7 @@
     },
     "ofAssistant": {
       "intro": "The plugins {{name}} uses.",
-      "open": "Open Plugins"
+      "open": "Manage plugins"
     },
     "list": {
       "title_one": "{{count}} plugin in this repository’s list",

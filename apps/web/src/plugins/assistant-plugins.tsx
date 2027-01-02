@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { SuggestionsSwitch, withAssistant } from '../app/assistant-settings';
 import { SettingsPage } from '../app/settings-pages';
 import { LoadProblem } from '../components/page-state';
+import { useCatalog } from './catalog';
 import { useManaged, usePlugins } from './data';
 import { accountNeeds, brokenAccount, PluginIcon, useHolds } from './parts';
 import { UseSwitch } from './plugin-page';
@@ -14,6 +15,7 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
   const holds = useHolds();
   const plugins = usePlugins();
   const managed = useManaged();
+  const catalog = useCatalog().data;
   const base = `/s/${assistant.spaceId}/plugins`;
   return (
     <SettingsPage
@@ -21,6 +23,14 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
       groupName={assistant.name}
       title={t('plugins.title')}
       intro={t('plugins.ofAssistant.intro', { name: assistant.name })}
+      action={
+        catalog &&
+        !catalog.off && (
+          <Link className="button secondary" to={`${base}?tab=browse`}>
+            {t('plugins.browse.title')}
+          </Link>
+        )
+      }
     >
       {plugins.isError ? (
         <LoadProblem

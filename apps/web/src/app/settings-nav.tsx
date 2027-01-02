@@ -50,7 +50,8 @@ import { AccountMenu, PersonMark, SpaceMark } from './sidebar';
 
 export type SettingsGroup = 'assistant' | 'space' | 'account' | 'server';
 // `label`: the key of the page's name in en.json.
-type Page = { path: string; label: ParseKeysWithoutVariables; icon: LucideIcon };
+// `to`: the address of a page outside its group.
+type Page = { path: string; label: ParseKeysWithoutVariables; icon: LucideIcon; to?: string };
 
 export const ASSISTANT_PAGES: Page[] = [
   { path: 'profile', label: 'settings.pages.assistant.profile', icon: SquareUser },
@@ -93,6 +94,18 @@ export const SERVER_PAGES: Page[] = [
   { path: 'about', label: 'settings.pages.server.about', icon: Info },
 ];
 
+// The person's plugins have their page in a space, so a person without spaces has no row for it.
+export function accountPages(space: SpaceView | null): Page[] {
+  if (!space) return ACCOUNT_PAGES;
+  const plugins: Page = {
+    path: 'plugins',
+    label: 'settings.pages.account.plugins',
+    icon: Blocks,
+    to: `/s/${space.id}/plugins`,
+  };
+  return ACCOUNT_PAGES.flatMap((page) => (page.path === 'approvals' ? [plugins, page] : [page]));
+}
+
 // What a group's settings apply to, in the interface's language.
 export const groupCaption = (group: SettingsGroup) => i18n.t(`settings.captions.${group}`);
 
@@ -120,7 +133,7 @@ function Pages({
         const alert = alerts[page.path];
         return (
           <li key={page.path}>
-            <NavLink to={`${base}/${page.path}`} className="nav-row settings-row">
+            <NavLink to={page.to ?? `${base}/${page.path}`} className="nav-row settings-row">
               <page.icon className="settings-icon" size={16} aria-hidden="true" />
               <span className="grow">{t(page.label)}</span>
               {alert && <AttentionMark label={alert} />}
@@ -316,7 +329,7 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
           mark={<PersonMark name={me.user.name} photo={me.user.photo} />}
           name={t('settings.groups.account')}
         >
-          <Pages base="/settings/account" pages={ACCOUNT_PAGES} label={t('settings.groups.account')} />
+          <Pages base="/settings/account" pages={accountPages(space)} label={t('settings.groups.account')} />
         </Group>
         {me.user.role === 'admin' && (
           <Group
