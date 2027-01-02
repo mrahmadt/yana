@@ -2905,6 +2905,7 @@ export default interface Resources {
           "country": "Yana Cloud adds the country the report comes from. It does not keep the server’s address or the time.",
           "counts": "How many people, spaces, assistants, groups, routines and phones there are, as ranges such as 2-5",
           "features": "Which features are on, and the languages of the interface",
+          "ideas": "How Ideas is set up, and how many ideas were made, seen, used and refused in the last 30 days, as ranges. Never the ideas themselves",
           "names": "The AI providers, models and plugins in use. Only public names are sent; your own are “other”",
           "never": "Never sent: names of people, assistants or this server, email addresses, messages, instructions, files, web addresses and keys.",
           "server": "The version of Yana, and the server’s processor, memory and free disk space",
