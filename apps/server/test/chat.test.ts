@@ -236,6 +236,15 @@ function startFakeAi() {
         response.end('data: [DONE]\n\n');
         return;
       }
+      // An assistant's ideas for a first message are made in the background after its instructions were saved, at any time
+      // during a test: they are no request of a reply or a routine, and take none of the answers set for one.
+      if (system.includes('You write ideas for a person’s first message')) {
+        response.setHeader('content-type', 'text/event-stream');
+        send(response, { role: 'assistant', content: '{"ideas":[]}' });
+        send(response, {}, 'stop');
+        response.end('data: [DONE]\n\n');
+        return;
+      }
       state.requests.push(parsed);
       if (state.interrupt) {
         // Close a chunked HTTP response after partial model output, before a final tool or usage event.
