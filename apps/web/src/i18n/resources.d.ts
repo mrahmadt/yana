@@ -1730,6 +1730,14 @@ export default interface Resources {
         "unused": "Parts that Yana does not use: {{parts}}.",
         "used": "Last used {{date}}"
       },
+      "info": {
+        "accountLater": "You connect your account after you install it.",
+        "asksFirst": "Asks first",
+        "can": "What your assistants can do with it",
+        "includes": "Includes",
+        "more": "More in <name>{{category}}</name>",
+        "version": "Version"
+      },
       "intro": "Extra skills and services for your assistants.",
       "list": {
         "back": "Back to the list",

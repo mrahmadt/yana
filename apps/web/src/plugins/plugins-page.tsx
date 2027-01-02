@@ -1,8 +1,8 @@
-import type { CatalogPlugin, ManagedOverview, PackageServer, PluginView } from '@app/contracts';
-import { Check, ChevronDown, GitBranch, Plus, Search, Server, Terminal, Trash2 } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import type { CatalogPlugin, PackageServer, PluginView } from '@app/contracts';
+import { ChevronDown, GitBranch, Plus, Search, Server, Terminal, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
+import { useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { errorText } from '../api';
 import { useAssistants } from '../app/data';
 import type { ShellContext } from '../app/shell';
@@ -13,7 +13,7 @@ import { ConfirmDialog, MenuButton, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { LoadProblem } from '../components/page-state';
 import { Button, Notice } from '../components/ui';
-import { commaList, isolate } from '../i18n/format';
+import { commaList } from '../i18n/format';
 import { AskDialog } from './ask-dialog';
 import { isOf, isShown, matches, needsNoAccount, type Show, updateReady, useCatalog } from './catalog';
 import { AddEntryDialog } from './catalog-page';
@@ -21,7 +21,8 @@ import { useManaged, usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
 import { managedStatus } from './managed';
 import { ConnectDialog, connectedTo } from './package-servers';
-import { accountNeeds, brokenAccount, PluginIcon, TierBadge, useHolds } from './parts';
+import { accountNeeds, brokenAccount, useHolds } from './parts';
+import { CatalogLine, Line } from './plugin-line';
 import { ProgramDialog } from './program-dialog';
 import { ServerDialog } from './server-dialog';
 import { SkillDialog } from './skill-dialog';
@@ -131,43 +132,6 @@ export function PluginsPage() {
         />
       )}
     </div>
-  );
-}
-
-// One plugin of the list: the whole line opens its page. `note`: what it needs, or who uses it, on a wide page.
-function Line({
-  plugin,
-  to,
-  text,
-  mark,
-  note,
-  children,
-}: {
-  plugin: { id: string; name: string; icon?: string | undefined };
-  to: string;
-  text?: ReactNode;
-  mark?: ReactNode;
-  note?: ReactNode;
-  children?: ReactNode;
-}) {
-  const { search } = useLocation();
-  return (
-    <li className="plugin-line">
-      <PluginIcon plugin={plugin} />
-      <span className="plugin-row-text">
-        <Link className="label plugin-line-name" to={to} state={{ search }}>
-          <bdi>{plugin.name}</bdi>
-        </Link>
-        {text && (
-          <span className="supporting plugin-does" dir="auto">
-            {text}
-          </span>
-        )}
-        {mark}
-      </span>
-      <span className="supporting plugin-line-note">{note}</span>
-      {children && <span className="plugin-line-end">{children}</span>}
-    </li>
   );
 }
 
@@ -431,57 +395,6 @@ function PluginList({
         <RemoveDialog plugin={removing} onClose={() => setRemoving(null)} onRemoved={() => setRemoving(null)} />
       )}
     </>
-  );
-}
-
-// One plugin of the catalog, with Add. One that runs on the server is installed on its page, so Add opens that.
-function CatalogLine({
-  entry,
-  base,
-  own,
-  added,
-  onAdd,
-}: {
-  entry: CatalogPlugin | ManagedOverview['catalog'][number];
-  base: string;
-  own: PluginView | undefined;
-  added: boolean;
-  onAdd: (entry: CatalogPlugin) => void;
-}) {
-  const { t } = useTranslation();
-  const holds = useHolds();
-  const managed = 'image' in entry;
-  const to = managed ? `${base}/managed/${entry.id}` : `${base}/${own?.id ?? entry.id}`;
-  const label = t('plugins.addNamed', { name: isolate(entry.name) });
-  return (
-    <Line
-      plugin={entry}
-      to={to}
-      text={entry.summary}
-      mark={entry.tier === 'community' && <TierBadge tier="community" />}
-      note={
-        managed
-          ? t('plugins.managed.local')
-          : 'server' in entry
-            ? t(`plugins.catalog.needs.${entry.signIn.kind}`)
-            : holds.of(entry.holds)
-      }
-    >
-      {added ? (
-        <span className="plugin-added">
-          <Check size={16} aria-hidden="true" />
-          {t('plugins.catalog.added')}
-        </span>
-      ) : managed ? (
-        <Link className="button tonal" to={to} aria-label={label}>
-          {t('common.add')}
-        </Link>
-      ) : (
-        <Button variant="tonal" aria-label={label} onClick={() => onAdd(entry)}>
-          {t('common.add')}
-        </Button>
-      )}
-    </Line>
   );
 }
 

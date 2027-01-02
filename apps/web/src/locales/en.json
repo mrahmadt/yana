@@ -4390,6 +4390,14 @@
       "missing": "Yana could not read the plugin catalog yet. Check this server’s internet connection and try again in a minute.",
       "again": "Try again"
     },
+    "info": {
+      "asksFirst": "Asks first",
+      "can": "What your assistants can do with it",
+      "more": "More in <name>{{category}}</name>",
+      "includes": "Includes",
+      "version": "Version",
+      "accountLater": "You connect your account after you install it."
+    },
     "settings": {
       "intro": "These settings apply to everyone on this server.",
       "loading": "Loading plugin settings…",

@@ -380,6 +380,43 @@ const CatalogSignInSchema = z.discriminatedUnion('kind', [
 ]);
 export type CatalogSignIn = z.output<typeof CatalogSignInSchema>;
 
+// The pictures beside what a plugin can do. Yana Cloud has the same list; one that this Yana does not know is a star.
+export const PLUGIN_CAN_ICONS = [
+  'star',
+  'search',
+  'message',
+  'mail',
+  'calendar',
+  'clock',
+  'file',
+  'folder',
+  'note',
+  'table',
+  'chart',
+  'money',
+  'cart',
+  'people',
+  'code',
+  'image',
+  'video',
+  'sound',
+  'map',
+  'link',
+  'shield',
+  'tasks',
+  'edit',
+  'book',
+  'globe',
+] as const;
+export type PluginCanIcon = (typeof PLUGIN_CAN_ICONS)[number];
+// What an assistant can do with a plugin, in the words of the catalog: "Finds records", and one sentence.
+const CanSchema = z.object({
+  icon: z.enum(PLUGIN_CAN_ICONS).catch('star'),
+  title: z.string().min(1).max(60),
+  text: z.string().min(1).max(160),
+});
+export type PluginCan = z.output<typeof CanSchema>;
+
 const ListingSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,64}$/),
   name: z.string().min(1).max(PLUGIN_NAME_MAX),
@@ -395,6 +432,7 @@ const ListingSchema = z.object({
     .regex(/^[0-9a-f]{32}\.(png|jpg|webp|svg|ico)$/)
     .optional()
     .catch(undefined),
+  can: z.array(CanSchema).max(8).optional().catch(undefined),
 });
 
 const ServicesSchema = z

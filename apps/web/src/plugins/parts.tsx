@@ -97,7 +97,7 @@ export function PluginIcon({
   return <SpaceMark space={{ id: plugin.id, name: plugin.name, photo: null }} large={!small} />;
 }
 
-const TIER_ICON = {
+export const TIER_ICON = {
   verified: BadgeCheck,
   community: Users,
   own: Pencil,

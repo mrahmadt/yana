@@ -9101,6 +9101,103 @@ a.file-card:hover {
   overflow-wrap: anywhere;
 }
 
+/* A plugin that the person does not have: what it does, with a card beside it of all there is to know before adding it.
+   On a phone the card comes after the first words. */
+.plugin-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-32);
+}
+
+.plugin-info-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-24);
+}
+
+.plugin-info-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.plugin-info .page-start {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.plugin-info .page-start-words {
+  display: flex;
+}
+
+.plugin-info .page-start h1 {
+  flex: none;
+  overflow-wrap: anywhere;
+}
+
+.plugin-info .page-start .plugin-logo {
+  inline-size: calc(var(--space-48) + var(--space-16));
+  block-size: calc(var(--space-48) + var(--space-16));
+  border-radius: var(--radius-card);
+}
+
+.plugin-lead {
+  max-inline-size: var(--width-form);
+  font-size: var(--text-section-title-size);
+  line-height: var(--text-section-title-line-height);
+}
+
+.plugin-info-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.plugin-info-card hr {
+  inline-size: 100%;
+  margin: 0;
+}
+
+.plugin-point {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+}
+
+.plugin-point > svg {
+  flex: none;
+}
+
+.plugin-can {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--width-auth) * 0.65)), 1fr));
+  gap: var(--space-24);
+}
+
+.plugin-can-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+  border-radius: var(--radius-control);
+  background: var(--color-selection);
+}
+
+@media (min-width: 64rem) {
+  .plugin-info-columns {
+    grid-template-columns: minmax(0, 1fr) calc(var(--width-auth) * 0.8);
+    grid-template-rows: auto 1fr;
+    gap: var(--space-32) var(--space-48);
+    align-items: start;
+  }
+
+  .plugin-info-card {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+}
+
 /* An assistant's screen: a wide dialog, the whole screen on a phone. The screen keeps its shape and fits. */
 .screen-dialog {
   inline-size: min(75rem, calc(100vw - 2 * var(--gutter-compact)));

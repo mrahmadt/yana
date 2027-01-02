@@ -4480,6 +4480,14 @@
       "missing": "Yana aún no pudo leer el catálogo de plugins. Revisa la conexión a internet de este servidor e inténtalo de nuevo en un minuto.",
       "again": "Reintentar"
     },
+    "info": {
+      "asksFirst": "Pregunta antes",
+      "can": "Qué pueden hacer tus asistentes con él",
+      "more": "Más en <name>{{category}}</name>",
+      "includes": "Incluye",
+      "version": "Versión",
+      "accountLater": "Conectas tu cuenta después de instalarlo."
+    },
     "settings": {
       "intro": "Esta configuración se aplica a todas las personas de este servidor.",
       "loading": "Cargando la configuración de los plugins…",
