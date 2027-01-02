@@ -70,6 +70,14 @@ export type SearchSettings = {
   useModelSearch: boolean;
 };
 
+// What a new server starts with: engines that work without a key. The admin changes them in Settings.
+export const DEFAULT_SEARCH: Omit<SearchSettings, 'keys'> = {
+  engine: 'keenable',
+  backupEngine: 'parallel',
+  searxngUrl: null,
+  useModelSearch: false,
+};
+
 export function isHttpUrl(text: string): boolean {
   const url = URL.parse(text);
   return url !== null && (url.protocol === 'http:' || url.protocol === 'https:');

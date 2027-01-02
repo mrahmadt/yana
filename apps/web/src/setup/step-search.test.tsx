@@ -15,11 +15,11 @@ const engines = [
 const saved = { engine: 'parallel', backupEngine: null, searxngUrl: null, useModelSearch: false, savedKeys: [] };
 const OFF = 'Web search is off. Choose a search engine and save to turn it on.';
 
-function page(settings: SearchSettingsView['settings'], inSettings: boolean) {
+function page(settings: SearchSettingsView['settings']) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(['settings', 'search'], { engines, settings });
   // The save bar of a settings page asks before the page is left, which needs this kind of router.
-  const router = createMemoryRouter([{ path: '/', element: <SearchStep inSettings={inSettings} onNext={() => {}} /> }]);
+  const router = createMemoryRouter([{ path: '/', element: <SearchStep onNext={() => {}} /> }]);
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
@@ -28,20 +28,13 @@ function page(settings: SearchSettingsView['settings'], inSettings: boolean) {
 }
 
 it('shows Off in Settings while nothing is saved, without the fields of an engine', () => {
-  const html = page(null, true);
+  const html = page(null);
   expect(html).toContain(OFF);
   expect(html).toContain('<option value="" selected="">Off</option>');
   expect(html).not.toContain('Backup engine');
   expect(html).not.toContain('Test search');
 });
 
-it('offers the default engines in setup, where the step is put off instead', () => {
-  const html = page(null, false);
-  expect(html).not.toContain(OFF);
-  expect(html).not.toContain('>Off<');
-  expect(html).toMatch(/<option value="keenable" selected="">Keenable<\/option>/);
-});
-
 it('says nothing about it once web search is saved', () => {
-  expect(page(saved, true)).not.toContain(OFF);
+  expect(page(saved)).not.toContain(OFF);
 });

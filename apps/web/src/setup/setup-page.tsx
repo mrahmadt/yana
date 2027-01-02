@@ -23,12 +23,11 @@ import { AccountStep, ServerStep, TwoStepStep, WelcomeKites, WelcomeStep } from 
 import { MemoryStep } from './step-memory';
 import { RemoteStep } from './step-remote';
 import { ReviewStep } from './step-review';
-import { SearchStep } from './step-search';
 
 // What the person sees of the steps: three parts. The welcome comes before them, and the last page after them.
 const PARTS = [
   { id: 'server', steps: ['account', 'security', 'server'] },
-  { id: 'ai', steps: ['ai', 'memory', 'search'] },
+  { id: 'ai', steps: ['ai', 'memory'] },
   { id: 'remote', steps: ['remote'] },
 ] as const satisfies { id: TrackedStep; steps: SetupStep[] }[];
 
@@ -171,13 +170,10 @@ export function SetupPage() {
       content = <AiStep onBack={() => go('server')} onNext={after('memory')} onLater={later('ai', 'memory')} />;
       break;
     case 'memory':
-      content = <MemoryStep onBack={() => go('ai')} onNext={after('search')} onLater={later('memory', 'search')} />;
-      break;
-    case 'search':
-      content = <SearchStep onBack={() => go('memory')} onNext={after('remote')} onLater={later('search', 'remote')} />;
+      content = <MemoryStep onBack={() => go('ai')} onNext={after('remote')} onLater={later('memory', 'remote')} />;
       break;
     case 'remote':
-      content = <RemoteStep onBack={() => go('search')} onNext={after('review')} onLater={later('remote', 'review')} />;
+      content = <RemoteStep onBack={() => go('memory')} onNext={after('review')} onLater={later('remote', 'review')} />;
       break;
     case 'review':
       content = progress.data && (

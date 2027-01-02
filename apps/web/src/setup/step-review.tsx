@@ -10,7 +10,7 @@ import { formatList } from '../i18n/format';
 import { useFirstAssistant } from './first-assistant';
 
 // What can wait, and is in Settings too.
-const CAN_WAIT = ['server', 'memory', 'search', 'remote'] as const;
+const CAN_WAIT = ['server', 'memory', 'remote'] as const;
 
 // The kites that fly beside the assistant's own.
 const BESIDE = ['delta-meadow', 'round-saffron', 'sled-rose'];

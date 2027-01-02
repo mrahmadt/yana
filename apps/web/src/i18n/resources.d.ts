@@ -3975,7 +3975,7 @@ export default interface Resources {
           "needed": "Needed",
           "part": "{{number}}. {{name}}",
           "parts": {
-            "ai": "Connect the AI you already use, then memory and web search",
+            "ai": "Connect the AI you already use, then memory",
             "remote": "Reach Yana from your phone, also away from home",
             "server": "A quick check, your account and a name"
           }
@@ -4035,7 +4035,6 @@ export default interface Resources {
           "ai": "Connect your AI",
           "memory": "Assistant memory",
           "remote": "Access from anywhere",
-          "search": "Web search",
           "security": "Protect your account",
           "server": "Name your server"
         },
@@ -4130,7 +4129,6 @@ export default interface Resources {
         "steps": {
           "memory": "Assistant memory",
           "remote": "Access from anywhere",
-          "search": "Web search",
           "server": "Your server"
         }
       },
@@ -4138,7 +4136,6 @@ export default interface Resources {
         "apiKey": "{{engine}} API key",
         "backupEngine": "Backup engine",
         "engine": "Search engine",
-        "explain": "Assistants can look up current information. Search engines or AI providers receive search terms and may charge per search. If you skip this step, web search stays off unless you already set it up.",
         "foundWithBackup_one": "The main engine failed, and {{engine}} found {{count}} results instead.",
         "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead.",
         "found_one": "{{engine}} found {{count}} results.",
@@ -4151,7 +4148,6 @@ export default interface Resources {
         "noBackup": "No backup",
         "off": "Web search is off. Choose a search engine and save to turn it on.",
         "offChoice": "Off",
-        "saveAndContinue": "Save and continue",
         "searxngUrl": "SearXNG address",
         "searxngUrlHint": "The address of your SearXNG server, with JSON output turned on.",
         "test": "Test search",

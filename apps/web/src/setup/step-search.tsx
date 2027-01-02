@@ -9,18 +9,19 @@ import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { saidText } from '../i18n/said';
-import { StepFooter, type StepProps } from './footer';
+import type { StepProps } from './footer';
 
-export function SearchStep({ onNext, onBack, onLater, inSettings, justSaved = false }: StepProps) {
+// In Settings only: a new server starts with the default engines.
+export function SearchStep({ onNext, justSaved = false }: Pick<StepProps, 'onNext' | 'justSaved'>) {
   const { t } = useTranslation();
   const view = useQuery({
     queryKey: ['settings', 'search'],
     queryFn: () => api<SearchSettingsView>('GET', '/api/settings/search'),
   });
-  // A choice made here; until then the page shows what is saved, or off, and in setup the default engines.
+  // A choice made here; until then the page shows what is saved, or off.
   const [touched, setTouched] = useState(false);
-  // Empty: off, a choice of Settings only. In setup the step is put off instead.
-  const [engine, setEngine] = useState(inSettings ? '' : 'keenable');
+  // Empty: off.
+  const [engine, setEngine] = useState('');
   const [backupEngine, setBackupEngine] = useState('parallel');
   const [searxngUrl, setSearxngUrl] = useState('');
   const [keys, setKeys] = useState<Record<string, string>>({});
@@ -99,8 +100,8 @@ export function SearchStep({ onNext, onBack, onLater, inSettings, justSaved = fa
 
   return (
     <div className="stack-24" onChange={() => setTouched(true)}>
-      <p className="supporting">{t(inSettings ? 'setup.search.intro' : 'setup.search.explain')}</p>
-      {inSettings && !settings && <Notice tone="warning">{t('setup.search.off')}</Notice>}
+      <p className="supporting">{t('setup.search.intro')}</p>
+      {!settings && <Notice tone="warning">{t('setup.search.off')}</Notice>}
       <div className="stack">
         <Field label={t('setup.search.engine')}>
           {(props) => (
@@ -114,7 +115,7 @@ export function SearchStep({ onNext, onBack, onLater, inSettings, justSaved = fa
                 setResult(null);
               }}
             >
-              {inSettings && <option value="">{t('setup.search.offChoice')}</option>}
+              <option value="">{t('setup.search.offChoice')}</option>
               {engines.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.needsKey ? t('setup.search.needsKey', { engine: item.label }) : item.label}
@@ -219,25 +220,14 @@ export function SearchStep({ onNext, onBack, onLater, inSettings, justSaved = fa
           {result && !result.ok && <Notice tone="error">{saidText(result)}</Notice>}
         </div>
       )}
-      {inSettings ? (
-        <SaveBar
-          dirty={touched && differs}
-          saved={justSaved}
-          busy={busy === 'save'}
-          error={error}
-          disabled={!differs}
-          onSave={save}
-        />
-      ) : (
-        <>
-          {error && <Notice tone="error">{error}</Notice>}
-          <StepFooter onBack={onBack} later={onLater}>
-            <Button variant="primary" onClick={save} busy={busy === 'save'}>
-              {t('setup.search.saveAndContinue')}
-            </Button>
-          </StepFooter>
-        </>
-      )}
+      <SaveBar
+        dirty={touched && differs}
+        saved={justSaved}
+        busy={busy === 'save'}
+        error={error}
+        disabled={!differs}
+        onSave={save}
+      />
     </div>
   );
 }

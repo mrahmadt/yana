@@ -8,24 +8,14 @@ import type { PluginSuggestion } from './plugins';
 
 // The API between Yana Server and its apps.
 
-export const SETUP_STEPS = [
-  'welcome',
-  'account',
-  'security',
-  'server',
-  'ai',
-  'memory',
-  'search',
-  'remote',
-  'review',
-] as const;
+export const SETUP_STEPS = ['welcome', 'account', 'security', 'server', 'ai', 'memory', 'remote', 'review'] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 // The steps whose outcome is kept. The other steps are passed through only.
-export const TRACKED_STEPS = ['server', 'ai', 'memory', 'search', 'remote'] as const;
+export const TRACKED_STEPS = ['server', 'ai', 'memory', 'remote'] as const;
 export type TrackedStep = (typeof TRACKED_STEPS)[number];
 // Steps that can be left for later.
-export const OPTIONAL_STEPS = ['ai', 'memory', 'search', 'remote'] as const;
+export const OPTIONAL_STEPS = ['ai', 'memory', 'remote'] as const;
 export type OptionalStep = (typeof OPTIONAL_STEPS)[number];
 export type StepState = 'pending' | 'done' | 'later';
 
