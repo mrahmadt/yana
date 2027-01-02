@@ -282,7 +282,8 @@ describe('vault: API keys', () => {
       password: 'Blue-Window-83!',
       fields: [
         { label: 'Membership number', value: ' 7720 4410 93 ', secret: false },
-        { label: 'Passport PIN', value: '4417', secret: true },
+        // Letters that no id has: four digits alone can also be part of a random one.
+        { label: 'Passport PIN', value: 'PIN-4417', secret: true },
       ],
     };
     const added = await owner.post(home.path, login);
@@ -301,17 +302,17 @@ describe('vault: API keys', () => {
     const pin = added.json.fields[1].id as string;
     for (const response of [added, await owner.get(home.path), await owner.get(`${home.path}/${id}`)]) {
       expect(JSON.stringify(response.json)).not.toContain('Blue-Window');
-      expect(JSON.stringify(response.json)).not.toContain('4417');
+      expect(JSON.stringify(response.json)).not.toContain('PIN-4417');
     }
     const { rows } = await yana.db.pool.query('select sealed, details from vault_items where id = $1', [id]);
     expect(rows[0].sealed).not.toContain('Blue-Window');
-    expect(JSON.stringify(rows[0].details)).not.toContain('4417');
+    expect(JSON.stringify(rows[0].details)).not.toContain('PIN-4417');
 
     await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
     const value = async (field?: string) =>
       (await owner.post(`${home.path}/${id}/value`, { for: 'show', ...(field && { field }) })).json.value;
     expect(await value()).toBe('Blue-Window-83!');
-    expect(await value(pin)).toBe('4417');
+    expect(await value(pin)).toBe('PIN-4417');
     expect((await owner.post(`${home.path}/${id}/value`, { for: 'show', field: added.json.fields[0].id })).status).toBe(
       400,
     );
@@ -325,7 +326,7 @@ describe('vault: API keys', () => {
     expect(kept.status).toBe(200);
     expect(kept.json.fields.map((field: { label: string }) => field.label)).toEqual(['Passport PIN', 'Seat']);
     expect(await value()).toBe('Blue-Window-83!');
-    expect(await value(pin)).toBe('4417');
+    expect(await value(pin)).toBe('PIN-4417');
     await owner.patch(`${home.path}/${id}`, {
       ...login,
       password: 'New-Pass-1',
