@@ -347,8 +347,9 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
         )}
       </nav>
       <div className="grow" />
-      <hr className="nav-rule" />
-      <AccountMenu me={me} />
+      <div className="menu-bar">
+        <AccountMenu me={me} />
+      </div>
     </>
   );
 }

@@ -30,6 +30,14 @@ export type ColorRole =
   | 'on-user-bubble'
   | 'tab-open'
   | 'on-tab-open'
+  | 'menu-edge'
+  | 'on-menu'
+  | 'on-menu-muted'
+  | 'menu-open'
+  | 'on-menu-open'
+  | 'on-menu-open-muted'
+  | 'menu-mark'
+  | 'menu-alert'
   | 'danger'
   | 'danger-soft'
   | 'on-danger'
@@ -72,6 +80,14 @@ type LookRole =
   | 'on-user-bubble'
   | 'tab-open'
   | 'on-tab-open'
+  | 'menu-edge'
+  | 'on-menu'
+  | 'on-menu-muted'
+  | 'menu-open'
+  | 'on-menu-open'
+  | 'on-menu-open-muted'
+  | 'menu-mark'
+  | 'menu-alert'
   | 'danger'
   | 'success'
   | 'warning';
@@ -144,10 +160,16 @@ type Surface =
   | 'shadow-card'
   | 'shadow-bubble'
   | 'shadow-composer'
-  | 'shadow-tab-open';
+  | 'shadow-tab-open'
+  // The side menu, and what is drawn in its free space: a picture, or none.
+  | 'menu-fill'
+  | 'menu-art'
+  // The edge of the menu over the page, on a phone.
+  | 'shadow-menu';
 
 export type LookValues = {
-  // Its header is dark in the light theme: the phone shows its clock in light letters over it.
+  // Its header, and the side menu, are dark in the light theme: the phone shows its clock in light letters over them, and
+  // the menu has the logo for a dark ground.
   lightClock: boolean;
   titles: { font: 'sans' | 'display'; weight: number };
   // The corners of the message box.
@@ -200,6 +222,14 @@ export const looks: Record<Look, LookValues> = {
         'on-user-bubble': '#15324c',
         'tab-open': '#ffffff',
         'on-tab-open': '#15324c',
+        'menu-edge': '#184a782e',
+        'on-menu': '#15324c',
+        'on-menu-muted': '#3f5871',
+        'menu-open': '#ffffff',
+        'on-menu-open': '#15324c',
+        'on-menu-open-muted': '#3f5871',
+        'menu-mark': '#15324c',
+        'menu-alert': '#a01d46',
         danger: '#a01d46',
         success: '#1b6240',
         warning: '#7a4900',
@@ -212,6 +242,9 @@ export const looks: Record<Look, LookValues> = {
         'shadow-bubble': '0 1px 2px rgb(24 74 120 / 7%), 0 8px 24px rgb(24 74 120 / 10%)',
         'shadow-composer': '0 1px 2px rgb(24 74 120 / 7%), 0 8px 24px rgb(24 74 120 / 10%)',
         'shadow-tab-open': '0 1px 2px rgb(24 74 120 / 10%), 0 4px 14px rgb(24 74 120 / 12%)',
+        'menu-fill': 'var(--page-fill)',
+        'menu-art': 'var(--pattern-wind)',
+        'shadow-menu': '0 0 40px rgb(15 46 77 / 28%)',
       },
     },
     dark: {
@@ -235,6 +268,14 @@ export const looks: Record<Look, LookValues> = {
         'on-user-bubble': '#f4f6f8',
         'tab-open': '#3c536b',
         'on-tab-open': '#f4f6f8',
+        'menu-edge': '#425466',
+        'on-menu': '#f4f6f8',
+        'on-menu-muted': '#a7b6c7',
+        'menu-open': '#2a4560',
+        'on-menu-open': '#f4f6f8',
+        'on-menu-open-muted': '#a7b6c7',
+        'menu-mark': '#b5d5f2',
+        'menu-alert': '#ff7a9a',
         danger: '#ff7a9a',
         success: '#5cc48a',
         warning: '#f5c46b',
@@ -248,6 +289,9 @@ export const looks: Record<Look, LookValues> = {
         'shadow-bubble': 'none',
         'shadow-composer': 'none',
         'shadow-tab-open': 'none',
+        'menu-fill': 'var(--page-fill)',
+        'menu-art': 'var(--pattern-wind-faint)',
+        'shadow-menu': 'none',
       },
     },
   },
@@ -278,6 +322,14 @@ export const looks: Record<Look, LookValues> = {
         'on-user-bubble': '#ffffff',
         'tab-open': '#314a62',
         'on-tab-open': '#ffffff',
+        'menu-edge': 'transparent',
+        'on-menu': '#ffffff',
+        'on-menu-muted': '#aebfd1',
+        'menu-open': '#314a62',
+        'on-menu-open': '#ffffff',
+        'on-menu-open-muted': '#c6d3df',
+        'menu-mark': '#f4b948',
+        'menu-alert': '#ff7a9a',
         danger: '#b0234f',
         success: '#23704a',
         warning: '#8a5300',
@@ -290,6 +342,9 @@ export const looks: Record<Look, LookValues> = {
         'shadow-bubble': 'none',
         'shadow-composer': '0 1px 2px rgb(21 50 76 / 5%)',
         'shadow-tab-open': 'none',
+        'menu-fill': 'var(--header-fill)',
+        'menu-art': 'none',
+        'shadow-menu': '0 0 40px rgb(15 46 77 / 28%)',
       },
     },
     dark: {
@@ -313,6 +368,14 @@ export const looks: Record<Look, LookValues> = {
         'on-user-bubble': '#f4f6f8',
         'tab-open': '#364f65',
         'on-tab-open': '#f4f6f8',
+        'menu-edge': 'transparent',
+        'on-menu': '#f4f6f8',
+        'on-menu-muted': '#a7b6c7',
+        'menu-open': '#364f65',
+        'on-menu-open': '#f4f6f8',
+        'on-menu-open-muted': '#c6d3df',
+        'menu-mark': '#f4b948',
+        'menu-alert': '#ff7a9a',
         danger: '#ff7a9a',
         success: '#5cc48a',
         warning: '#f5c46b',
@@ -325,6 +388,9 @@ export const looks: Record<Look, LookValues> = {
         'shadow-bubble': 'none',
         'shadow-composer': 'none',
         'shadow-tab-open': 'none',
+        'menu-fill': 'var(--header-fill)',
+        'menu-art': 'none',
+        'shadow-menu': 'none',
       },
     },
   },
@@ -355,6 +421,14 @@ export const looks: Record<Look, LookValues> = {
         'on-user-bubble': '#ffffff',
         'tab-open': '#15324c',
         'on-tab-open': '#ffffff',
+        'menu-edge': '#e2ddd2',
+        'on-menu': '#15324c',
+        'on-menu-muted': '#4a5f75',
+        'menu-open': '#f4b948',
+        'on-menu-open': '#15324c',
+        'on-menu-open-muted': '#3d4a4b',
+        'menu-mark': '#15324c',
+        'menu-alert': '#b0234f',
         danger: '#b0234f',
         success: '#23704a',
         warning: '#8a5300',
@@ -367,6 +441,9 @@ export const looks: Record<Look, LookValues> = {
         'shadow-bubble': 'none',
         'shadow-composer': 'none',
         'shadow-tab-open': 'none',
+        'menu-fill': 'var(--page-fill)',
+        'menu-art': 'none',
+        'shadow-menu': '0 0 40px rgb(15 46 77 / 28%)',
       },
       // The main button is navy: saffron is for where you are.
       primary: {
@@ -404,6 +481,14 @@ export const looks: Record<Look, LookValues> = {
         'on-user-bubble': '#132d42',
         'tab-open': '#f4b948',
         'on-tab-open': '#132d42',
+        'menu-edge': '#425466',
+        'on-menu': '#f4f6f8',
+        'on-menu-muted': '#a7b6c7',
+        'menu-open': '#3d3319',
+        'on-menu-open': '#f4f6f8',
+        'on-menu-open-muted': '#a7b6c7',
+        'menu-mark': '#b5d5f2',
+        'menu-alert': '#ff7a9a',
         danger: '#ff7a9a',
         success: '#5cc48a',
         warning: '#f5c46b',
@@ -416,6 +501,9 @@ export const looks: Record<Look, LookValues> = {
         'shadow-bubble': 'none',
         'shadow-composer': 'none',
         'shadow-tab-open': 'none',
+        'menu-fill': 'var(--page-fill)',
+        'menu-art': 'none',
+        'shadow-menu': 'none',
       },
     },
   },

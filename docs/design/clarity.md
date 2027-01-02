@@ -85,14 +85,18 @@ look is a whole set, so that no value of another look is left.
 | `--header-fill` | The header: a color, a pattern over a color, or transparent |
 | `--strip-fill` | Behind the phone's clock, before the app shows the clock in light letters |
 | `--scroll-fade` | What the text that scrolls under a header fades into: the page's fill, or `none` |
-| `--shadow-card`, `--shadow-bubble`, `--shadow-composer`, `--shadow-tab-open` | Shadows, or `none`. The Android app has none in any look: its web view draws them slowly |
+| `--menu-fill` | The side menu: the page's fill, or the header's |
+| `--menu-art` | What is drawn in the free space of the side menu, such as Sky's lines of wind, or `none`. It shows only where it fits whole, and never moves |
+| `--menu-logo-light`, `--menu-logo-dark` | Which logo the side menu shows, as its `display` |
+| `--shadow-card`, `--shadow-bubble`, `--shadow-composer`, `--shadow-tab-open`, `--shadow-menu` | Shadows, or `none`. The Android app has none in any look: its web view draws them slowly |
 | `--sheet-radius`, `--sheet-edge-width` | The page under a header as a sheet: its round top corners and the line on its edge, or 0 |
 | `--radius-composer` | The corners of the message box |
 | `--font-title`, `--text-page-title-weight`, `--text-section-title-weight` | Titles |
 | `--button-primary-…` | Its own main button, where it has one |
 | `--pattern-strings` | Shared: the fine lines on Navy's header |
+| `--pattern-wind`, `--pattern-wind-faint` | Shared: the lines of wind in Sky's side menu, in light and in dark mode |
 | `--look-…-swatch`, `--look-…-swatch-mark` | Shared: the two colors that show each look in the settings |
-| `--light-clock` | `1` where the header is dark in light mode: the page asks the phone app for light clock letters (`LightClock` in `apps/web/src/phone/bridge.ts`) |
+| `--light-clock` | `1` where the header and the side menu are dark in light mode: the page asks the phone app for light clock letters (`LightClock` in `apps/web/src/phone/bridge.ts`) |
 
 - What stands on the page itself, such as supporting text, an error, a line or a field, is read on the darkest part of
   the sky too. The package test checks the text and the borders of controls on every color of the page's fill.
@@ -118,6 +122,9 @@ is never a link, status or focus color.
 | `header`, `on-header`, `on-header-muted` | The bar at the top of a page with its tabs: its fill, its words and icons, and its quieter words |
 | `header-mark` | The unread dot and the dot of a computer in use in the header, and the line on the edge of the sheet under it |
 | `tab-open`, `on-tab-open` | The open tab of an assistant: its pill and its word |
+| `on-menu`, `on-menu-muted`, `menu-edge` | The side menu: its words and icons, its quieter words, and the line beside the page |
+| `menu-open`, `on-menu-open`, `on-menu-open-muted` | The row of the open chat in the side menu: its fill, its words, and its quieter words |
+| `menu-mark`, `menu-alert` | On a chat's row in the side menu: the unread dot, and the sign of a problem |
 | `header-ring` | The ring around an assistant's picture in the header |
 | `action`, `action-hover`, `action-pressed` | Primary action fill at rest, under the pointer, pressed |
 | `on-action` | Words and icons on `action` |
@@ -142,7 +149,9 @@ Surfaces:
   chat's message box is the exception (`composer-border`).
 - `subtle` is for a quiet part inside a white surface. Avoid it for a box on the canvas, where it hardly shows.
 - The header has `--header-fill`, with no line and no shadow. What opens from it, such as a menu, has the usual colors.
-  The side menu stays `panel`. In the phone app the header goes on behind the clock.
+  In the phone app the header goes on behind the clock.
+- The side menu has `--menu-fill`. What stands on it takes the `menu` colors (`--ground-ink` and `--ground-muted` in
+  `styles.css`); its white cards and bar, and the menus that open from it, have the usual ones.
 - An iPhone Duo keeps its clock in a strip on the right (folded, and unfolded on its long side). There the header goes on
   down the strip, with the chat's buttons under the clock as icons: the menu button, the assistant's tabs, and at the
   bottom its other buttons. The open tab is `header-mark` with a `header` icon. The strip stays on the right in Arabic.
@@ -161,8 +170,8 @@ Accessibility:
 ## Fonts and text
 
 Use Rethink Sans (`--font-sans`) for reading and controls, and `--font-title` for titles: Rethink Sans too, unless the
-look has another. Gabarito (`--font-display`) is only for brand and display uses set by the brand kit, and for such
-titles. IBM Plex Sans Arabic is the Arabic font: it follows both in their variables, so Arabic
+look has another. Gabarito (`--font-display`) is only for brand and display uses set by the brand kit, for such
+titles, and for the name of the space in the side menu. IBM Plex Sans Arabic is the Arabic font: it follows both in their variables, so Arabic
 letters use it while Latin letters and digits stay as they are, and it loads only when a page shows Arabic letters. Keep
 its files unmodified: a changed file may not carry its name. On mobile, `Words` in `apps/mobile/src/ui.tsx` does the same. Serve the font files from `packages/design/fonts` with the app; sign-in and other
 sensitive pages make no third-party font, image or analytics requests.
@@ -255,7 +264,7 @@ empty `alt`), `--space-48` wide, and no other screen uses these pictures.
 | Tabs and navigation | Visible and announced selected state, clear focus, predictable back. `Tabs` in `apps/web/src/components/tabs.tsx` groups related views in equal segments. Tab enters on the selected view. Left and Right follow the visual order; Home and End select the first and last views. |
 | Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. An item that cannot be chosen now stays, with the reason under it. A long one has groups with a small heading (`.menu-label`), what most people need first. A small setting (the theme) can be one row of icon segments, each with an accessible name and a tooltip; choosing one keeps the menu open. |
 | Page header | `PageHead` in `apps/web/src/components/page-head.tsx`. The start of every page but a chat: one `page-title`, at most one short line under it, and the main action at the end. Always in the page's own column, never in a bar above it. |
-| Side menu | `apps/web/src/app/sidebar.tsx`. Chats first: each row has its picture, name and time, with the newest message, or what the assistant is doing, under them. + beside a heading makes a new one. The other places are one row of small tiles (Ideas first, with the number of new ideas at its icon's corner, in `information` with `panel` words), with a second row only when the words of a language need it, and Settings is beside the person's name. On a wide screen the button beside the logo hides it, for the page to fill the screen, and the menu button at the start of the header shows it again; the device remembers it, and the settings menu always stays. On a phone it is a drawer. In the iPhone app a swipe from the edge opens it on an assistant's page, a group's chat, the places of the menu and the settings pages (there the settings menu), and goes back on every other page (`menu-swipe.ts`). |
+| Side menu | `apps/web/src/app/sidebar.tsx`. Chats first: each row has its picture, name and time, with the newest message, or what the assistant is doing, under them. + beside a heading makes a new one. The name of the space stands above them as a title, in Gabarito, and opens the list of spaces. The places, the person and Settings share one white bar at the bottom (`.menu-bar`). The other places are one row of small tiles (Ideas first, with the number of new ideas at its icon's corner, in `information` with `panel` words), with a second row only when the words of a language need it, and Settings is beside the person's name. On a wide screen the button beside the logo hides it, for the page to fill the screen, and the menu button at the start of the header shows it again; the device remembers it, and the settings menu always stays. On a phone it is a drawer. In the iPhone app a swipe from the edge opens it on an assistant's page, a group's chat, the places of the menu and the settings pages (there the settings menu), and goes back on every other page (`menu-swipe.ts`). |
 | Assistant tabs | `apps/web/src/app/assistant-page.tsx`. An assistant's page has one head (picture, name, what it is doing) with tabs under it: Chat, Files, Open work, Routines, Memory, with a number on Open work and Routines. The open one is a pill (`tab-open`). How it is set up is in Settings, behind the gear. The Computer button beside the gear opens the Computer window over the tab that is open: an icon with its word on a wide screen, the icon alone on a phone, and a dot (`header-mark`) while a reply in this chat uses the computer, which its accessible name says too. On a phone the tabs, the Computer button, Saved replies and the gear are one menu at the end of the head (`MenuButton`), with the numbers beside the names; its button has the dot for a computer in use and for a new reply, and the line under the name says which page is open. An iPhone Duo keeps them in its strip. |
 | Vault tabs | `VaultTabs` in `apps/web/src/app/vault-page.tsx`. Tabs with a line under the open one, under the page header: Items and Payments, with the number of each, on a phone too. |
 | Page outside the app | `AuthFrame` in `apps/web/src/components/auth-frame.tsx`. Sign-in and every short page before or outside the app: the logo over one card in the middle, with a centered title and one line under it. On a phone the page itself is the card. Help that few people need, such as for a lost password, opens under the card with a Text toggle. |
@@ -271,7 +280,7 @@ empty `alt`), `--space-48` wide, and no other screen uses these pictures.
 | File preview | `FilePreview` in `apps/web/src/files/files.tsx`. A dialog with the file, its name and Close. Its buttons are Share (the file itself, to another app), Use in chat, and ⋯ with Full screen and Download: above the file, and on a narrow screen under it, near the thumb. Where the browser cannot share the file, Download stands in place of Share (`useShare` in `share.tsx`). In full screen the file fills the screen under Exit full screen and Close. A video has the player's own full screen. |
 | Made picture | `MadePicture` in `apps/web/src/files/files.tsx`. A picture the assistant made, under its answer: whole, at most `--picture-height` high, with `card` corners. The whole picture opens its preview, where Download is. |
 | Sources | Under an answer: up to three sites as small chips, then "2 more", which lists every page by its title. |
-| Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. On a phone the settings button opens the menu as a page of its own, on the canvas, with every group closed and each a white card. |
+| Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. Each is a white card on the fill of the side menu. On a phone the settings button opens the menu as a page of its own, on the canvas, with every group closed. |
 | File tile | `FileTile` in `apps/web/src/app/files-page.tsx`. A file as a picture (a thumbnail, or the icon and ending of its kind), its name, short details and the start of its description. The whole tile opens it; everything else is in its ⋯ menu, with Delete last. Two in a row on a phone. |
 | Computer window | `ScreenPanel` in `apps/web/src/chat/screen-panel.tsx`. An assistant's computer with two tabs: Screen, live, and Files, its newest files (`ComputerFilesView`), each with Download and a ⋯ menu. The screen stays connected while Files is open, so that the person's control stays too. |
 | Card logo | `CardTile` in `apps/web/src/app/vault-parts.tsx`. A payment card of the vault shows the logo of its type (Visa, Mastercard and so on) on a `logo-tile` tile, and in its form as the number is typed. A type that is not known keeps the card icon. The logos are in `apps/web/src/components/card-logos`. |

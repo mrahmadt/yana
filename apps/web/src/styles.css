@@ -75,6 +75,7 @@
   --shadow-bubble: none;
   --shadow-composer: none;
   --shadow-tab-open: none;
+  --shadow-menu: none;
 }
 
 html,
@@ -2138,12 +2139,20 @@ p.vault-mono[dir],
   gap: var(--space-8);
   inline-size: calc(var(--width-auth) * 0.66);
   max-inline-size: 85vw;
-  /* A border, so that what scrolls does not pass behind the clock. */
-  border-block-start: var(--edge-top) solid var(--color-panel);
+  /* A border, so that what scrolls does not pass behind the clock. The menu's fill goes on behind it. */
+  border-block-start: var(--edge-top) solid transparent;
   padding: var(--space-12) var(--space-12) max(var(--space-12), var(--edge-bottom));
   overflow-y: auto;
-  border-inline-end: 1px solid var(--color-separator);
-  background: var(--color-panel);
+  border-inline-end: 1px solid var(--color-menu-edge);
+  background: var(--menu-fill);
+  background-origin: border-box;
+  /* A pattern goes on into the header beside it. */
+  background-position: right top;
+
+  /* What stands on the menu itself. Its cards, its bar and what opens from it have the usual colors. */
+  --ground-ink: var(--color-on-menu);
+  --ground-muted: var(--color-on-menu-muted);
+  --ground-hover: color-mix(in srgb, var(--color-menu-open) 50%, transparent);
 }
 
 .sidebar .logo {
@@ -2329,6 +2338,7 @@ a.row-card-row {
     inset-inline-start: 0;
     z-index: 40;
     display: none;
+    box-shadow: var(--shadow-menu);
   }
 
   .app > .sidebar.open {
@@ -2345,15 +2355,13 @@ a.row-card-row {
     display: flex;
     flex: 1;
     max-inline-size: none;
-    border-block-start-color: transparent;
     border-inline-end: 0;
     background: none;
-  }
+    box-shadow: none;
 
-  .app > .sidebar.whole .settings-group {
-    border-color: var(--color-card-border);
-    background: var(--color-panel);
-    box-shadow: var(--shadow-card);
+    --ground-ink: var(--color-ink);
+    --ground-muted: var(--color-ink-muted);
+    --ground-hover: var(--color-subtle);
   }
 
   .app > .sidebar.whole ~ .app-main {
@@ -2514,7 +2522,7 @@ html[data-move="back"]::view-transition-new(root) {
   align-items: center;
   justify-content: space-between;
   padding-inline-start: var(--space-8);
-  color: var(--color-ink-muted);
+  color: var(--ground-muted);
   font-size: var(--text-label-size);
   font-weight: var(--text-section-title-weight);
 }
@@ -2526,6 +2534,37 @@ html[data-move="back"]::view-transition-new(root) {
 
 .nav-row.chat-row {
   padding-block: var(--space-8);
+}
+
+.sidebar .chat-row {
+  gap: var(--space-12);
+  border-radius: var(--radius-dialog);
+}
+
+.sidebar .chat-row[aria-current="page"] {
+  background: var(--color-menu-open);
+  color: var(--color-on-menu-open);
+  box-shadow: var(--shadow-card);
+
+  --ground-ink: var(--color-on-menu-open);
+  --ground-muted: var(--color-on-menu-open-muted);
+}
+
+.sidebar .chat-row > :is(.assistant-mark, .group-mark) {
+  inline-size: calc(var(--space-32) + var(--space-8));
+  block-size: calc(var(--space-32) + var(--space-8));
+}
+
+.sidebar .chat-row .unread-dot {
+  background: var(--color-menu-mark);
+}
+
+.sidebar .chat-row .nav-alert {
+  color: var(--color-menu-alert);
+}
+
+.sidebar .chat-row .nav-needs {
+  color: inherit;
 }
 
 .chat-row-words {
@@ -2548,12 +2587,12 @@ html[data-move="back"]::view-transition-new(root) {
 .chat-row-line time {
   flex: none;
   margin-inline-start: auto;
-  color: var(--color-ink-muted);
+  color: var(--ground-muted);
   font-size: var(--text-metadata-size);
 }
 
 .chat-row-text {
-  color: var(--color-ink-muted);
+  color: var(--ground-muted);
 }
 
 /* What another app shared to Yana, above the list of who may get it. */
@@ -2588,8 +2627,8 @@ html[data-move="back"]::view-transition-new(root) {
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
-  inline-size: calc(var(--space-16) + var(--space-4));
-  block-size: calc(var(--space-16) + var(--space-4));
+  inline-size: 62.5%;
+  block-size: 62.5%;
 }
 
 .group-mark > .assistant-mark.small + .assistant-mark.small {
@@ -2886,9 +2925,94 @@ html[data-move="back"]::view-transition-new(root) {
   font-weight: var(--text-section-title-weight);
 }
 
+/* The space's name is the title of the menu. */
 .switcher {
-  border: 1px solid var(--color-separator);
-  font-weight: var(--text-section-title-weight);
+  font-family: var(--font-display);
+  font-size: var(--text-page-title-size);
+  font-weight: 700;
+  line-height: var(--text-page-title-line-height);
+}
+
+.switcher > .end {
+  margin-inline-start: 0;
+}
+
+/* What stands on the side menu itself. */
+
+:root .app > .sidebar .logo-light {
+  display: var(--menu-logo-light);
+}
+
+:root .app > .sidebar .logo-dark {
+  display: var(--menu-logo-dark);
+}
+
+.sidebar > .nav-row,
+.sidebar > .settings-title,
+.sidebar > .menu-wrapper > .nav-row,
+.sidebar > .drawer-close > .icon-button,
+.sidebar .nav-section > .icon-button,
+.sidebar .chat-row {
+  color: var(--ground-ink);
+}
+
+.sidebar > .nav-row > svg,
+.sidebar > .menu-wrapper > .nav-row > .end,
+.sidebar .chat-row .end {
+  color: inherit;
+}
+
+.sidebar > .nav-row:hover,
+.sidebar > .menu-wrapper > .nav-row:hover,
+.sidebar > .drawer-close > .icon-button:hover,
+.sidebar .nav-section > .icon-button:hover,
+.sidebar .nav-section > .icon-button[aria-current="page"],
+.sidebar .chat-row:hover {
+  background: var(--ground-hover);
+}
+
+.sidebar > .nav-row:focus-visible,
+.sidebar > .menu-wrapper > .nav-row:focus-visible,
+.sidebar > .drawer-close > .icon-button:focus-visible,
+.sidebar .nav-section > .icon-button:focus-visible,
+.sidebar .chat-row:focus-visible {
+  outline-color: var(--ground-ink);
+}
+
+.sidebar .bone {
+  background: var(--ground-hover);
+}
+
+/* The free space of the menu, with what its look draws there when the whole picture has room. */
+.menu-art {
+  flex: 1;
+  margin-inline: calc(-1 * var(--space-12));
+  container: menu-art / size;
+}
+
+@container menu-art (height >= 18.75rem) {
+  .menu-art::before {
+    display: block;
+    block-size: 100%;
+    background: var(--menu-art) center / 100% auto no-repeat;
+    content: "";
+  }
+}
+
+/* The places, the person and the settings. */
+.menu-bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: var(--space-4);
+  border: 1px solid var(--color-card-border);
+  border-radius: var(--radius-dialog);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.menu-bar > .nav-rule {
+  margin: var(--space-4) var(--space-8);
 }
 
 .menu.up {
@@ -4974,13 +5098,10 @@ a.mention-chip:hover {
 }
 
 .settings-group {
-  border: 1px solid var(--color-separator);
+  border: 1px solid var(--color-card-border);
   border-radius: var(--radius-card);
-}
-
-.settings-group.open {
-  border-color: transparent;
-  background: var(--color-subtle);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
 }
 
 .settings-group-pages:not([hidden]) {
@@ -4994,15 +5115,6 @@ a.mention-chip:hover {
   color: var(--color-ink-muted);
   font-size: var(--text-metadata-size);
   line-height: var(--text-metadata-line-height);
-}
-
-.settings-group.open .settings-row:hover,
-.settings-group.open .settings-another:hover {
-  background: var(--color-selection);
-}
-
-.settings-group.open .settings-row[aria-current="page"] {
-  background: var(--color-panel);
 }
 
 /* These menus open upward: a long list scrolls instead of leaving the top of the screen. */

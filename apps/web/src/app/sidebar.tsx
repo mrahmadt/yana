@@ -143,7 +143,6 @@ function SpaceSwitcher({ me, space }: { me: Me; space: SpaceView }) {
         placement="down"
         trigger={
           <>
-            <SpaceMark space={space} />
             <span className="nav-name">{space.name}</span>
             <span className="end">
               <ChevronsUpDown size={16} aria-hidden="true" />
@@ -361,31 +360,32 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
           );
         })}
       </nav>
-      <div className="grow" />
-      <hr className="nav-rule" />
-      <nav className="nav-tiles" aria-label={t('sidebar.navigation', { name: space.name })}>
-        {places.map(({ to, label, Icon, count }) => (
-          <NavLink key={to} to={to} className="nav-tile">
-            <span className="nav-tile-icon">
-              <Icon size={20} aria-hidden="true" />
-              {!!count && (
-                <span className="nav-tile-count" aria-hidden="true">
-                  {formatNumber(count)}
-                </span>
-              )}
-            </span>
-            {label}
-            {!!count && <span className="visually-hidden">{t('ideas.fresh', { count })}</span>}
+      <div className="menu-art" />
+      <div className="menu-bar">
+        <nav className="nav-tiles" aria-label={t('sidebar.navigation', { name: space.name })}>
+          {places.map(({ to, label, Icon, count }) => (
+            <NavLink key={to} to={to} className="nav-tile">
+              <span className="nav-tile-icon">
+                <Icon size={20} aria-hidden="true" />
+                {!!count && (
+                  <span className="nav-tile-count" aria-hidden="true">
+                    {formatNumber(count)}
+                  </span>
+                )}
+              </span>
+              {label}
+              {!!count && <span className="visually-hidden">{t('ideas.fresh', { count })}</span>}
+            </NavLink>
+          ))}
+        </nav>
+        <hr className="nav-rule" />
+        <div className="nav-foot">
+          <AccountMenu me={me} />
+          <NavLink to="/settings" className="icon-button" aria-label={settingsLabel} title={settingsLabel}>
+            <Settings size={18} aria-hidden="true" />
+            {(backups || updates) && <CircleAlert size={16} className="nav-alert" aria-hidden="true" />}
           </NavLink>
-        ))}
-      </nav>
-      <hr className="nav-rule" />
-      <div className="nav-foot">
-        <AccountMenu me={me} />
-        <NavLink to="/settings" className="icon-button" aria-label={settingsLabel} title={settingsLabel}>
-          <Settings size={18} aria-hidden="true" />
-          {(backups || updates) && <CircleAlert size={16} className="nav-alert" aria-hidden="true" />}
-        </NavLink>
+        </div>
       </div>
     </>
   );
