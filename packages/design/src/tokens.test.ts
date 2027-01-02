@@ -83,6 +83,8 @@ for (const [look, theme] of each) {
         ['on-header-muted', 'header'],
         ['on-user-bubble', 'user-bubble'],
         ['on-tab-open', 'tab-open'],
+        ['on-menu-open', 'menu-open'],
+        ['on-menu-open-muted', 'menu-open'],
       ]);
     });
 
@@ -100,6 +102,19 @@ for (const [look, theme] of each) {
       need(3, ['control-border', 'focus']);
       // What stays at the bottom of the page is painted in `canvas`, and meets the page there without a step.
       assert.equal(stops.at(-1) ?? c.canvas, c.canvas);
+    });
+
+    it('keeps the side menu readable on every color of its fill', () => {
+      const fill = looks[look][theme].surfaces['menu-fill'];
+      const page = looks[look][theme].surfaces['page-fill'].match(/#[0-9a-f]{6}/g) ?? [c.canvas];
+      const grounds = fill === 'var(--header-fill)' ? [c.header] : page;
+      for (const ground of grounds) {
+        for (const [role, ratio] of [['on-menu', 4.5], ['on-menu-muted', 4.5], ['menu-mark', 3], ['menu-alert', 3]] as const) {
+          const actual = contrast(c[role], ground);
+          assert.ok(actual >= ratio, `${role} on the menu at ${ground} is ${actual.toFixed(2)}:1, needs ${ratio}:1`);
+        }
+      }
+      atLeast(3, [['menu-alert', 'menu-open']]);
     });
 
     it('keeps control boundaries and the focus ring visible (3:1)', () => {

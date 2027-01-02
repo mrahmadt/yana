@@ -21,6 +21,7 @@ import {
   type Paint,
   type Theme,
 } from './tokens.ts';
+import { wind } from './wind.ts';
 
 const header = 'Generated from packages/design/src/tokens.ts by `pnpm run build` in packages/design. Do not edit.';
 
@@ -45,11 +46,15 @@ function lookLines(prefix: string, look: ButtonLook) {
 
 // What a look sets in one theme.
 function themeLines(look: Look, theme: Theme, indent: string) {
+  const darkMenu = looks[look].lightClock || theme === 'dark';
   const values = {
     ...Object.fromEntries(Object.entries(lookColors(look, theme)).map(([role, value]) => [`color-${role}`, value])),
     ...looks[look][theme].surfaces,
     // Behind the phone's clock the header goes on, but not before the clock can be read on it.
     'strip-fill': looks[look].lightClock && theme === 'light' ? 'transparent' : 'var(--header-fill)',
+    // Which logo shows in the side menu, as its `display`.
+    'menu-logo-light': darkMenu ? 'none' : 'block',
+    'menu-logo-dark': darkMenu ? 'block' : 'none',
   };
   return Object.entries(values).map(([name, value]) => `${indent}--${name}: ${value};`);
 }
@@ -125,6 +130,8 @@ export function renderCss() {
     ...Object.entries(width).map(([name, value]) => `  --width-${name}: ${rem(value)};`),
     ...Object.entries(radius).map(([name, value]) => `  --radius-${name}: ${rem(value)};`),
     `  --pattern-strings: ${strings};`,
+    `  --pattern-wind: ${wind(1)};`,
+    `  --pattern-wind-faint: ${wind(0.16)};`,
     // What shows a look in the settings, whichever is on: its header and its mark in light mode.
     ...(Object.keys(looks) as Look[]).flatMap((look) => [
       `  --look-${look}-swatch: ${looks[look].light.colors.header};`,

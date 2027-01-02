@@ -125,7 +125,7 @@ export function AppShell() {
       <ActivityFeed onPause={setPause} />
       <DirectWay key={me.data.user.id} />
       <PhoneRegistration />
-      <LightClock on={strip || (isNarrow && !open && !menuPage)} />
+      <LightClock on={strip || (isNarrow && !menuPage)} />
       <IconActions spaceId={space?.id} />
       <LocationQuestion />
       <AiPermission me={me.data} />
@@ -243,8 +243,10 @@ function NoSpaceSide({ me }: { me: Me }) {
   return (
     <>
       <Logo />
-      <div className="grow" />
-      <AccountMenu me={me} />
+      <div className="menu-art" />
+      <div className="menu-bar">
+        <AccountMenu me={me} />
+      </div>
     </>
   );
 }
