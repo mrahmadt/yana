@@ -120,7 +120,7 @@ if ! command -v docker >/dev/null 2>&1; then
   say "  Yana can install it from Docker's official packages. You may be asked for your password."
   yes "Install Docker now?" || stop "Yana needs Docker." \
     "1. Install Docker Engine with Docker Compose:  https://docs.docker.com/engine/install/" "2. Run:  $again"
-  # Not `sudo -v`: it wants a password on cloud servers too, where sudo needs none.
+  # Not `sudo -v`: it can want a password where commands need none, as on many cloud servers.
   if [ "$(id -u)" != 0 ]; then sudo true || stop "Docker was not installed: this needs an administrator." "Run it with an account that can use sudo:  $again"; fi
   if ! quiet "Installing Docker, this takes a few minutes" bash scripts/install-docker.sh install; then
     show_log
