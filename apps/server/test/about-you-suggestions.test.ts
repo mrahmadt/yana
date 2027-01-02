@@ -238,12 +238,10 @@ const answer = (id: string, decision: 'add' | 'dismiss', as = admin) =>
   as.post(`/api/about-you-suggestions/${id}`, { decision });
 const idOf = async (email: string): Promise<string> =>
   (await yana.db.pool.query('select id from "user" where email = $1', [email])).rows[0].id;
-// What a person's open pages are told, from now on (the server's current instance).
-const listen = async (email = 'admin@example.com') => {
+// What a person's open pages are told, from now on (by default from the server's current instance).
+const listen = async (email = 'admin@example.com', hub = yana.app.get(ChatEvents)) => {
   const events: ChatEvent[] = [];
-  const stop = yana.app
-    .get(ChatEvents)
-    .subscribe(await idOf(email), { next: (event) => events.push(event), end: () => {} });
+  const stop = hub.subscribe(await idOf(email), { next: (event) => events.push(event), end: () => {} });
   return { events, stop };
 };
 // The card of suggestion `id` in each event that carries it, by its decision, in order.
@@ -929,9 +927,10 @@ describe('the pages', () => {
     // As any part of Yana sends them (a reply's end, a recovery, learning): the call as saved, without the decision.
     const { decision: _, ...saved } = call?.aboutYou ?? { id };
     const bare = { ...reply, tools: [{ ...call, aboutYou: saved }] } as ChatMessage;
-    const pages = await listen();
+    // Its own instance: the server's may still be sending the end of the reply and the answer above.
+    const events = new ChatEvents(yana.db.db, yana.app.get(AboutYouSuggestions));
+    const pages = await listen('admin@example.com', events);
     try {
-      const events = yana.app.get(ChatEvents);
       const userId = await idOf('admin@example.com');
       events.publish(userId, { type: 'message', chatId: chat.chatId, assistantId: chat.assistantId, message: bare });
       events.publish(userId, {
